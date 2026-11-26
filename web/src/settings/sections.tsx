@@ -1,5 +1,5 @@
 import { createContext, useContext, type ComponentType } from "react";
-import { Bell, Bot, CalendarClock, ChartColumn, Palette, Puzzle, Server, SlidersHorizontal, Sparkles, type LucideIcon } from "lucide-react";
+import { Bell, Bot, CalendarClock, ChartColumn, Palette, Plug, Puzzle, Server, SlidersHorizontal, Sparkles, WandSparkles, type LucideIcon } from "lucide-react";
 import type { MachineInfo } from "../api";
 import { AppearanceSection } from "./Appearance";
 import { DeviceSection } from "./Device";
@@ -7,7 +7,9 @@ import { MachinesSection } from "./MachinesSection";
 import { ClaudeCodeSection } from "./ClaudeCode";
 import { DefaultsSection } from "./Defaults";
 import { GeneralSection } from "./General";
-import { ModsSection } from "./Mods";
+import { McpSection } from "./McpSection";
+import { PluginsSection } from "./PluginsSection";
+import { SkillsSection } from "./SkillsSection";
 import { RoutinesSection } from "./RoutinesSection";
 import { UsageSection } from "./UsageSection";
 import { mismatched } from "./versions";
@@ -35,7 +37,9 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
   { id: "device", label: "Notifications and app", Icon: Bell, group: "device", Component: DeviceSection },
   { id: "defaults", label: "Defaults", Icon: Sparkles, group: "machine", Component: DefaultsSection },
   { id: "routines", label: "Routines and wakes", Icon: CalendarClock, group: "machine", Component: RoutinesSection },
-  { id: "mods", label: "Mods", Icon: Puzzle, group: "machine", Component: ModsSection },
+  { id: "mcp", label: "MCP servers", Icon: Plug, group: "machine", Component: McpSection },
+  { id: "skills", label: "Skills", Icon: WandSparkles, group: "machine", Component: SkillsSection },
+  { id: "mods", label: "Plugins and mods", Icon: Puzzle, group: "machine", Component: PluginsSection },
   { id: "usage", label: "Usage", Icon: ChartColumn, group: "machine", Component: UsageSection },
   { id: "general", label: "General", Icon: SlidersHorizontal, group: "machine", Component: GeneralSection },
   { id: "machines", label: "Machines", Icon: Server, group: "clod", Component: MachinesSection, attention: (c) => mismatched(c.machines).length > 0 },

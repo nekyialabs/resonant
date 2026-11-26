@@ -1,6 +1,8 @@
 import crypto from "node:crypto";
 import {
   query,
+  type ElicitationRequest,
+  type ElicitationResult,
   type PermissionResult,
   type Query,
   type SDKMessage,
@@ -14,8 +16,11 @@ import { isMode, rememberModels, toModelOptions } from "./models.js";
 import { toContent, withNotes, type ContentBlock } from "./prompt.js";
 import { extraPlugins, noteTerminalCommands, readModStatus, rememberCommands, statusList, toCommandInfo } from "./mods.js";
 import { ModSurface } from "./surface.js";
+import { sameMcp, toMcpInfo } from "./mcp-info.js";
 import type {
   Attachment,
+  ElicitationAsk,
+  McpServerInfo,
   PermissionMode,
   PermissionRequest,
   QueuedMessage,
@@ -75,6 +80,11 @@ interface PendingPermission {
   resolve: (result: PermissionResult) => void;
 }
 
+interface PendingElicitation {
+  ask: ElicitationAsk;
+  resolve: (result: ElicitationResult) => void;
+}
+
 /** "Full access" needs Claude Code started in it: the session has to be reopened. */
 export class NeedsRestart extends Error {
   constructor() {
@@ -121,6 +131,13 @@ export class Runner {
   commands: SlashCommandInfo[] | null = null;
   /** Mod panes: Clod drawing as one of Claude Code's display surfaces. */
   readonly surface: ModSurface;
+  /** The session's MCP servers, as Claude Code last reported them. */
+  mcp: McpServerInfo[] = [];
+  /** Questions MCP servers asked that the person hasn't answered. */
+  readonly elicitations = new Map<string, PendingElicitation>();
+  /** A reload asked for while Claude worked: it runs when the turn ends. */
+  private reloadAfterTurn = false;
+  private mcpPoll: NodeJS.Timeout | null = null;
   private themeAsked = false;
 
   private readonly input = new InputQueue();
@@ -174,6 +191,8 @@ export class Runner {
         },
         allowedTools: [ARTIFACT_TOOL, ...ROUTINE_TOOLS],
         canUseTool: (toolName, input, opts) => this.askPermission(toolName, input, opts),
+        // An MCP server asking the person something: a sign-in page, or a short form.
+        onElicitation: (request, opts) => this.askElicitation(request, opts.signal),
         stderr: (data) => process.stderr.write(`[claude ${this.sessionId ?? "new"}] ${data}`),
         env: sessionEnv(),
       },
@@ -194,6 +213,119 @@ export class Runner {
       .supportedModels()
       .then((list) => rememberModels(toModelOptions(list)))
       .catch(() => {});
+    void this.refreshMcp();
+  }
+
+  // ---- MCP servers, skills and plugins ----
+
+  /**
+   * Ask Claude Code for the MCP servers now and tell the pages if anything changed. While a
+   * server is still connecting, ask again shortly, for up to half a minute.
+   */
+  async refreshMcp(tries = 20): Promise<McpServerInfo[]> {
+    if (this.mcpPoll) clearTimeout(this.mcpPoll);
+    this.mcpPoll = null;
+    if (this.exited) return this.mcp;
+    try {
+      const list = (await this.q.mcpServerStatus()).map(toMcpInfo);
+      if (!sameMcp(list, this.mcp)) {
+        this.mcp = list;
+        this.emit({ type: "mcp_status", sessionId: this.sessionId!, servers: list });
+      }
+      if (tries > 0 && list.some((s) => s.status === "pending")) {
+        this.mcpPoll = setTimeout(() => void this.refreshMcp(tries - 1), 1500);
+        this.mcpPoll.unref?.();
+      }
+    } catch {
+      // The process is starting or gone; the next init brings the list.
+    }
+    return this.mcp;
+  }
+
+  /** Reconnect one MCP server: it starts again and lists its tools afresh. */
+  async reconnectMcp(name: string): Promise<void> {
+    try {
+      await this.q.reconnectMcpServer(name);
+    } finally {
+      await this.refreshMcp();
+    }
+  }
+
+  /** Turn a server on or off. Claude Code remembers it for this folder. */
+  async toggleMcp(name: string, enabled: boolean): Promise<void> {
+    try {
+      await this.q.toggleMcpServer(name, enabled);
+    } finally {
+      await this.refreshMcp();
+    }
+  }
+
+  /**
+   * Re-read plugins, skills, agents and MCP config from disk, as /reload-plugins does. While
+   * Claude works it waits for the turn to end, so tools don't change under a running step.
+   * Returns "later" when it waits.
+   */
+  async reloadTools(): Promise<"done" | "later"> {
+    if (this.status !== "idle") {
+      this.reloadAfterTurn = true;
+      return "later";
+    }
+    this.reloadAfterTurn = false;
+    const res = await this.q.reloadPlugins();
+    await this.q.reloadSkills().catch(() => null);
+    this.setCommands(toCommandInfo(res.commands));
+    const list = res.mcpServers.map(toMcpInfo);
+    if (!sameMcp(list, this.mcp)) {
+      this.mcp = list;
+      this.emit({ type: "mcp_status", sessionId: this.sessionId!, servers: list });
+    }
+    // Servers that were just added are still connecting.
+    void this.refreshMcp();
+    return "done";
+  }
+
+  /** A turn ended: run a reload that waited for it. */
+  private afterTurn(): void {
+    if (!this.reloadAfterTurn) return;
+    this.reloadTools()
+      .then(() => this.emit({ type: "tools_note", sessionId: this.sessionId!, text: "Reloaded plugins, skills and MCP servers.", ok: true }))
+      .catch((err) => this.emit({ type: "tools_note", sessionId: this.sessionId!, text: `Couldn't reload: ${errText(err)}`, ok: false }));
+  }
+
+  get openElicitations(): ElicitationAsk[] {
+    return [...this.elicitations.values()].map((e) => e.ask);
+  }
+
+  private askElicitation(request: ElicitationRequest, signal: AbortSignal): Promise<ElicitationResult> {
+    const ask: ElicitationAsk = {
+      id: crypto.randomUUID(),
+      server: request.serverName,
+      message: request.message,
+      mode: request.mode === "url" ? "url" : "form",
+      ...(request.url ? { url: request.url } : {}),
+      ...(request.title ? { title: request.title } : {}),
+      ...(request.requestedSchema ? { schema: request.requestedSchema } : {}),
+    };
+    return new Promise<ElicitationResult>((resolve) => {
+      this.elicitations.set(ask.id, { ask, resolve });
+      signal.addEventListener("abort", () => {
+        if (this.elicitations.delete(ask.id)) {
+          resolve({ action: "cancel" });
+          this.emit({ type: "elicitation_resolved", sessionId: this.sessionId!, id: ask.id });
+        }
+      });
+      this.emit({ type: "elicitation", sessionId: this.sessionId!, request: ask });
+    });
+  }
+
+  /** The person answered an MCP server's question. */
+  answerElicitation(id: string, action: "accept" | "decline" | "cancel", content?: Record<string, unknown>): boolean {
+    const pending = this.elicitations.get(id);
+    if (!pending) return false;
+    this.elicitations.delete(id);
+    pending.resolve(action === "accept" ? { action, content: cleanAnswer(content) } : { action });
+    this.emit({ type: "elicitation_resolved", sessionId: this.sessionId!, id });
+    return true;
   }
 
   get alive(): boolean {
@@ -246,6 +378,11 @@ export class Runner {
   /** The process started in "Full access", so it can switch to it and back. */
   get canBypass(): boolean {
     return this.startedBypass;
+  }
+
+  /** The model, effort and mode the process runs with now. */
+  get settings(): SessionSettings {
+    return { ...this.applied, mode: this.mode };
   }
 
   /** Switch the permission mode now. Claude Code says which mode it took. */
@@ -412,7 +549,10 @@ export class Runner {
           // A steered message that missed the turn runs as a turn of its own; queued ones wait for it.
           const more = (message as { queued_turn_count?: number }).queued_turn_count ?? 0;
           const steering = this.waiting.some((w) => w.when === "steer");
-          if ((steering || !this.drain()) && !more) this.setStatus("idle");
+          if ((steering || !this.drain()) && !more) {
+            this.setStatus("idle");
+            this.afterTurn();
+          }
         }
       }
     } catch (err) {
@@ -423,6 +563,9 @@ export class Runner {
         pending.resolve({ behavior: "deny", message: "Session closed" });
       }
       this.permissions.clear();
+      for (const e of this.elicitations.values()) e.resolve({ action: "cancel" });
+      this.elicitations.clear();
+      if (this.mcpPoll) clearTimeout(this.mcpPoll);
       // Mod panes go with the process that drew them.
       this.emit({ type: "mod_panes", sessionId: this.sessionId!, panes: { panes: [], shownId: null, unavailable: null } });
       if (this.surface.theme) this.emit({ type: "mod_theme", sessionId: this.sessionId!, theme: null });
@@ -454,6 +597,12 @@ export class Runner {
   private onSystem(message: SDKMessage): void {
     const m = message as { subtype?: string; commands?: unknown; terminal_slash_commands?: unknown; permissionMode?: unknown };
     if ((m.subtype === "init" || m.subtype === "status") && isMode(m.permissionMode)) this.noteMode(m.permissionMode);
+    if (m.subtype === "init") {
+      // Each turn's init lists the servers and their state; ask for the details when it moved.
+      const listed = (message as { mcp_servers?: { name: string; status: string }[] }).mcp_servers ?? [];
+      const known = new Map(this.mcp.map((s) => [s.name, s.status as string]));
+      if (listed.length !== known.size || listed.some((s) => known.get(s.name) !== s.status)) void this.refreshMcp();
+    }
     const mod = readModStatus(message);
     if (this.surface.notePanes(message) || this.surface.notePlaced(message)) return;
     if (m.subtype === "init" && !this.themeAsked) {
@@ -544,6 +693,23 @@ export class RunnerRegistry {
     for (const runner of this.all()) runner.close();
   }
 
+  /**
+   * Close a session's Claude Code and start it again on the same conversation, with the
+   * same model, effort and mode. Everything (settings, MCP servers, plugins, skills) is read
+   * afresh. Only when idle: a turn would be cut off.
+   */
+  async restart(sessionId: string): Promise<Runner> {
+    const old = this.get(sessionId);
+    if (!old) throw new Error("This session isn't open here.");
+    if (old.status !== "idle") throw new Error("Claude is working. Restart once this turn ends.");
+    const settings = old.settings;
+    old.close();
+    await old.closed;
+    // Our own process just wrote to it: not a sign of a terminal.
+    this.closedAt.set(sessionId, Date.now());
+    return this.create(old.cwd, sessionId, settings);
+  }
+
   private closeIdle(): void {
     const cutoff = Date.now() - config.idleCloseMinutes * 60_000;
     for (const runner of this.all()) {
@@ -566,4 +732,16 @@ export function sessionEnv(source: NodeJS.ProcessEnv = process.env): Record<stri
     env[key] = value;
   }
   return env;
+}
+
+const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+/** An MCP form answer holds strings, numbers, booleans and lists of strings only. */
+function cleanAnswer(content: Record<string, unknown> | undefined): Record<string, string | number | boolean | string[]> {
+  const out: Record<string, string | number | boolean | string[]> = {};
+  for (const [k, v] of Object.entries(content ?? {})) {
+    if (typeof v === "string" || typeof v === "boolean" || (typeof v === "number" && Number.isFinite(v))) out[k] = v;
+    else if (Array.isArray(v)) out[k] = v.filter((x): x is string => typeof x === "string");
+  }
+  return out;
 }

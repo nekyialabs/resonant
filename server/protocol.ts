@@ -271,6 +271,16 @@ export type ClientMessage =
   | { type: "pane_focus"; sessionId: string; paneId: string | null }
   /** A button press, a field edit or a pick in a mod pane. */
   | ({ type: "pane_act"; sessionId: string } & PaneAct)
+  /** Ask for the session's MCP servers again (answered with "mcp_status"). */
+  | { type: "mcp_status"; sessionId: string }
+  /** Reconnect one MCP server, or turn it on or off in this session's folder. */
+  | { type: "mcp"; sessionId: string; action: "reconnect" | "enable" | "disable"; name: string }
+  /** Reload plugins, skills and MCP config in the running session (after this turn, if it's busy). */
+  | { type: "reload_tools"; sessionId: string }
+  /** Close Claude Code and start it again on the same conversation, so it reads everything afresh. */
+  | { type: "restart"; sessionId: string }
+  /** Answer an MCP server's question (elicitation). action "accept" sends content. */
+  | { type: "elicitation"; sessionId: string; id: string; action: "accept" | "decline" | "cancel"; content?: Record<string, unknown> }
   /** A Client widget's code: answered with client_module. */
   | { type: "client_module"; sessionId: string; plugin: string }
   /** A Button, Input or Select inside a Client widget was used. Answered with client_reached. */
@@ -322,6 +332,8 @@ export type ServerMessage =
       modPlaced: ModPlaced[];
       mode: PermissionMode;
       queue: QueuedMessage[];
+      mcp?: McpServerInfo[];
+      elicitations?: ElicitationAsk[];
     }
   | {
       type: "permission_request";
@@ -351,6 +363,13 @@ export type ServerMessage =
       commands: SlashCommandInfo[];
       live: boolean;
     }
+  /** The session's MCP servers now. */
+  | { type: "mcp_status"; sessionId: string; servers: McpServerInfo[] }
+  /** A tools action finished (reconnect, reload, restart): a short line for a toast. */
+  | { type: "tools_note"; sessionId: string; text: string; ok: boolean }
+  /** An MCP server asks the person something (a form, or a page to open). */
+  | { type: "elicitation"; sessionId: string; request: ElicitationAsk }
+  | { type: "elicitation_resolved"; sessionId: string; id: string }
   /** Every mod status line the session shows now (a mod clears its own by sending none). */
   | { type: "mod_status"; sessionId: string; status: ModStatus[] }
   /** The mod panes open in the session now. */
@@ -441,4 +460,98 @@ export interface ClodSettings {
   modPanes: boolean;
   timeZone: string;
   pluginDirs: string[];
+}
+
+// ---- Skills, MCP servers and plugins (Settings and the session's tools) ----
+
+export type McpState = "connected" | "failed" | "needs-auth" | "pending" | "disabled";
+
+/** One MCP server, as Claude Code reports it. Never carries env values or headers. */
+export interface McpServerInfo {
+  name: string;
+  status: McpState;
+  /**
+   * Where it was set up: "user" (every folder), "project" (the folder's .mcp.json), "local"
+   * (this folder, just you), "plugin", "claudeai" (a claude.ai connector), "sdk" (Clod's
+   * own), "managed", "dynamic", or another value Claude Code adds later.
+   */
+  source: string;
+  transport: "stdio" | "http" | "sse" | "ws" | "sdk" | "claudeai" | "other";
+  /** The command line for stdio, else the URL. */
+  target: string;
+  error?: string;
+  version?: string;
+  tools: { name: string; description?: string; readOnly?: boolean; destructive?: boolean }[];
+  /** For a plugin's server: the plugin. */
+  plugin?: string;
+}
+
+/** How Claude sees a skill: Claude Code's skillOverrides values ("on" when not set). */
+export type SkillState = "on" | "name-only" | "user-invocable-only" | "off";
+
+export interface SkillInfo {
+  name: string;
+  description: string;
+  source: "user" | "project" | "plugin" | "builtin" | "other";
+  /** A file in .claude/commands rather than a skill folder. */
+  command?: boolean;
+  plugin?: string;
+  path?: string;
+  state: SkillState;
+}
+
+export interface PluginInfo {
+  /** name@marketplace, or name for a folder Clod loads. */
+  id: string;
+  name: string;
+  marketplace?: string;
+  version?: string;
+  scope?: string;
+  enabled: boolean;
+  /** "marketplace": installed with /plugin; "builtin": part of Claude Code; "folder": CLOD_PLUGIN_DIRS or --plugin-dir. */
+  kind: "marketplace" | "builtin" | "folder";
+  description?: string;
+  path?: string;
+  errors: string[];
+}
+
+export interface MarketplaceInfo {
+  name: string;
+  source: string;
+  where: string;
+}
+
+export interface AvailablePlugin {
+  id: string;
+  name: string;
+  marketplace: string;
+  description: string;
+  version?: string;
+  installed: boolean;
+}
+
+export interface ExtensionsInfo {
+  /** The folder the lists are for (project and local servers and skills depend on it). */
+  folder: string;
+  home: string;
+  mcp: McpServerInfo[];
+  skills: SkillInfo[];
+  agents: { name: string; description: string }[];
+  plugins: PluginInfo[];
+  marketplaces: MarketplaceInfo[];
+  /** Sessions open on this machine now, which a change reaches. */
+  openSessions: number;
+  at: number;
+}
+
+/** A question from an MCP server. mode "url": open this page (a sign-in, usually). */
+export interface ElicitationAsk {
+  id: string;
+  server: string;
+  message: string;
+  mode: "form" | "url";
+  url?: string;
+  title?: string;
+  /** JSON Schema of the answer (form mode): a flat object of strings, numbers, booleans and enums. */
+  schema?: Record<string, unknown>;
 }

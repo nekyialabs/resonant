@@ -20,6 +20,9 @@ import { useJumpTo } from "./jump";
 import { folderName } from "./folders";
 import { useSessionSettings } from "./components/ModelPicker";
 import { DetailsCard } from "./components/DetailsCard";
+import { ElicitationCard, ToolsChip, ToolsSection } from "./components/SessionTools";
+import { toast as appToast } from "./components/ui/toast";
+import type { ElicitationAsk, McpServerInfo } from "./api";
 import { WorkbenchProvider, useWorkbenchState } from "./workbench";
 import { HistorySkeleton } from "./components/ui/Skeleton";
 
@@ -64,6 +67,9 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
   // Mods: status lines, toasts, and the "/" command list (null until it arrives).
   const [modStatus, setModStatus] = useState<ModStatus[]>([]);
   const [commands, setCommands] = useState<SlashCommandInfo[] | null>(null);
+  // The running session's MCP servers, and questions they asked (elicitations).
+  const [mcp, setMcp] = useState<McpServerInfo[]>([]);
+  const [asks, setAsks] = useState<ElicitationAsk[]>([]);
   const commandsAsked = useRef(false);
   const toasts = useToasts();
   // Panes mods opened: in the side panel's Mods section, as dialogs over the composer, or as
@@ -148,6 +154,8 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
             setPermissions(msg.permissions);
             setModStatus(msg.modStatus ?? []);
             setQueue(msg.queue ?? []);
+            setMcp(msg.mcp ?? []);
+            setAsks(msg.elicitations ?? []);
             if (msg.mode) setLiveMode(msg.mode);
             for (const m of msg.messages) t.add(m, true);
             rerender();
@@ -193,6 +201,18 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
           case "error":
             setError(msg.message);
             break;
+          case "mcp_status":
+            setMcp(msg.servers);
+            break;
+          case "tools_note":
+            appToast({ kind: msg.ok ? "done" : "error", text: msg.text });
+            break;
+          case "elicitation":
+            setAsks((a) => [...a.filter((x) => x.id !== msg.request.id), msg.request]);
+            break;
+          case "elicitation_resolved":
+            setAsks((a) => a.filter((x) => x.id !== msg.id));
+            break;
         }
       }),
     [socket, sessionId, onForked, toasts.push],
@@ -228,6 +248,12 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
   });
   const [details, setDetails] = useState(false);
   const closeDetails = useCallback(() => setDetails(false), []);
+  // The command palette's "MCP servers in this session" opens the details card.
+  useEffect(() => {
+    const open = () => setDetails(true);
+    window.addEventListener("clod:session-tools", open);
+    return () => window.removeEventListener("clod:session-tools", open);
+  }, []);
 
   // Token use, refreshed when a turn ends.
   const [usage, setUsage] = useState<SessionUsage | null>(null);
@@ -277,6 +303,13 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
   const send = (req: SendRequest) => {
     if (!connected) return false;
     setError("");
+    // Clod answers these itself: in a terminal they open Claude Code's own screens.
+    const bare = req.attachments.length ? "" : req.text.trim();
+    if (summary?.live && (bare === "/mcp" || bare === "/reload-plugins" || bare === "/reload-skills")) {
+      if (bare === "/mcp") setDetails(true);
+      else socket.send({ type: "reload_tools", sessionId });
+      return true;
+    }
     stick.current = true;
     socket.send({
       type: "send",
@@ -348,6 +381,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
           </div>
           {state && <StatusLabel state={state} />}
           {usage && usage.messages > 0 && <UsageChip usage={usage} onOpenTotals={onOpenUsage} />}
+          {summary?.live && <ToolsChip servers={mcp} onOpen={() => setDetails(!details)} />}
           <div className="top-tools">
             {modTheme.theme && (
               <button
@@ -408,6 +442,19 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
             files={fileCount}
             items={t.items}
             onClose={closeDetails}
+            tools={
+              <ToolsSection
+                sessionId={sessionId}
+                servers={mcp}
+                live={Boolean(summary?.live)}
+                busy={busy}
+                send={(m) => socket.send(m)}
+                onSettings={() => {
+                  closeDetails();
+                  window.dispatchEvent(new CustomEvent("clod:settings", { detail: { section: "mcp", machine: socket.machine } }));
+                }}
+              />
+            }
           />
         )}
 
@@ -486,6 +533,13 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
             </label>
           )}
 
+          {asks[0] && (
+            <ElicitationCard
+              key={asks[0].id}
+              ask={asks[0]}
+              onAnswer={(action, content) => socket.send({ type: "elicitation", sessionId, id: asks[0].id, action, content })}
+            />
+          )}
           {pending && pending.toolName === "ExitPlanMode" ? (
             <div className="banner approval-banner plan-banner">
               <span className="what">
@@ -537,7 +591,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
             placeholder={summary?.live ? "Reply to Claude" : "Message Claude to pick this session up here"}
             connected={connected}
             working={busy}
-            attached={Boolean(pending)}
+            attached={Boolean(pending || asks[0])}
             commands={commands}
             onWantCommands={wantCommands}
             settings={settings}

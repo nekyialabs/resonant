@@ -1,4 +1,19 @@
-import type { ClaudeUpdateJob, ClientMessage, ClodSettings, MachineInfo, ModelOption, ServerMessage, SessionSettings, SessionSummary, SlashCommandInfo, VersionInfo } from "../../server/protocol";
+import type {
+  AvailablePlugin,
+  ClaudeUpdateJob,
+  ClientMessage,
+  ClodSettings,
+  ExtensionsInfo,
+  MachineInfo,
+  ModelOption,
+  ServerMessage,
+  SessionSettings,
+  SessionSummary,
+  SkillState,
+  SlashCommandInfo,
+  VersionInfo,
+} from "../../server/protocol";
+export type { AvailablePlugin, ElicitationAsk, ExtensionsInfo, McpServerInfo, PluginInfo, SkillInfo, SkillState } from "../../server/protocol";
 export type { Attachment, PermissionMode, QueuedMessage } from "../../server/protocol";
 
 export type { ClodSettings, ClaudeUpdateJob, ClientMessage, MachineInfo, ServerMessage, SessionSummary, VersionInfo };
@@ -60,6 +75,22 @@ export function apiFor(machine: string) {
     folderIconUrl: (cwd: string) => `${base}/folder/icon?${new URLSearchParams({ cwd })}`,
     /** The models that machine's Claude Code offers, and its default model and effort. */
     models: () => fetch(`${base}/models`).then((r) => json<{ models: ModelOption[]; defaults: SessionSettings }>(r)),
+    /** Skills, MCP servers and plugins a new session in that folder would get (Settings). */
+    extensions: (cwd?: string, fresh = false) =>
+      fetch(`${base}/extensions?${new URLSearchParams({ ...(cwd ? { cwd } : {}), ...(fresh ? { fresh: "1" } : {}) })}`).then((r) => json<ExtensionsInfo>(r)),
+    mcpAction: (body: { action: "add" | "remove" | "enable" | "disable" | "reconnect"; name: string; cwd?: string; scope?: string; config?: Record<string, unknown> }) =>
+      fetch(`${base}/extensions/mcp`, post(body)).then((r) => json<{ ok: true; sessions?: string[] }>(r)),
+    setSkill: (name: string, state: SkillState) => fetch(`${base}/extensions/skills`, post({ name, state })).then((r) => json<{ ok: true }>(r)),
+    pluginAction: (body: { action: "install" | "uninstall" | "enable" | "disable" | "update"; id: string; scope?: string; accept?: string }) =>
+      fetch(`${base}/extensions/plugins`, post(body)).then((r) => json<{ ok: boolean; message?: string; confirm?: { sha256: string; command: string } }>(r)),
+    availablePlugins: (q: string, fresh = false) =>
+      fetch(`${base}/extensions/plugins/available?${new URLSearchParams({ q, ...(fresh ? { fresh: "1" } : {}) })}`).then((r) =>
+        json<{ plugins: AvailablePlugin[]; total: number; matches: number }>(r),
+      ),
+    marketplaceAction: (body: { action: "add" | "remove" | "update" | "update-all"; source?: string; name?: string }) =>
+      fetch(`${base}/extensions/marketplaces`, post(body)).then((r) => json<{ ok: true }>(r)),
+    /** Reload plugins, skills and MCP config in every session open on that machine. */
+    reloadOpen: () => fetch(`${base}/extensions/reload`, post({})).then((r) => json<{ done: number; later: number; failed: number }>(r)),
     history: (id: string) =>
       fetch(`${base}/sessions/${encodeURIComponent(id)}/messages`).then((r) =>
         json<{ total: number; messages: HistoryMessage[]; subagents?: HistoryMessage[]; info: { cwd?: string } | null }>(r),

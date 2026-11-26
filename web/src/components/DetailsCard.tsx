@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Bot, ExternalLink, FileDiff, FolderTree, GitBranch, Layers, Server } from "lucide-react";
 import { api } from "../api";
 import type { Item, ToolItem } from "../transcript";
@@ -20,9 +20,11 @@ interface Props {
   files: number;
   items: Item[];
   onClose: () => void;
+  /** The session's MCP servers and tool actions (SessionTools). */
+  tools?: ReactNode;
 }
 
-export function DetailsCard({ sessionId, cwd, branch, added, removed, files, items, onClose }: Props) {
+export function DetailsCard({ sessionId, cwd, branch, added, removed, files, items, onClose, tools }: Props) {
   const wb = useWorkbench();
   const [host, setHost] = useState("");
   const [error, setError] = useState("");
@@ -114,6 +116,7 @@ export function DetailsCard({ sessionId, cwd, branch, added, removed, files, ite
           ))}
         </>
       )}
+      {tools}
       {agents.length > 0 && (
         <>
           <hr />

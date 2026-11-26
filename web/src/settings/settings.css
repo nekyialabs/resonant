@@ -125,3 +125,91 @@
 @media (prefers-reduced-transparency: reduce) {
   .settings { backdrop-filter: none; }
 }
+
+/* Skills, MCP servers and plugins (ext.tsx and its sections). */
+.ext-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.ext-bar-gap { flex: 1; }
+.ext-folder { min-width: 0; max-width: 16rem; }
+.ext-folder .select-btn, .ext-add .select-btn { height: 32px; font-size: 13px; }
+.ext-add .select { width: 100%; }
+.ext-bar-note { flex-basis: 100%; margin-top: 2px; }
+.ext-group-hint { margin-top: -4px; }
+
+.ext-row { display: flex; align-items: flex-start; gap: 12px; min-height: 52px; padding: 11px 12px 11px 14px; }
+.ext-row.is-off .ext-name, .ext-row.is-off .ext-desc, .ext-row.is-off .ext-meta { opacity: 0.55; }
+.ext-main { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.ext-title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.ext-name { font: 500 13px var(--sans); color: var(--text); overflow-wrap: anywhere; }
+.ext-name.mono { font: 500 12.5px var(--mono); font-variant-ligatures: none; }
+.ext-ver { font: 11px var(--mono); color: var(--text-3); }
+.ext-desc { font-size: 12px; line-height: 1.5; color: var(--text-3); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ext-meta { display: flex; align-items: baseline; gap: 6px; min-width: 0; font-size: 12px; color: var(--text-3); }
+.ext-meta span { flex: none; }
+.ext-meta code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 11.5px var(--mono); color: var(--text-2); font-variant-ligatures: none; }
+.ext-err { font-size: 12px; line-height: 1.45; color: var(--st-failed); overflow-wrap: anywhere; }
+.ext-hint { font-size: 12px; line-height: 1.5; color: var(--text-2); }
+.ext-hint code { font: 11.5px var(--mono); }
+.ext-ctl { flex: none; display: flex; align-items: center; gap: 4px; min-height: 30px; }
+.ext-ctl .switch { margin-left: 4px; }
+
+/* Status: a dot, and the word beside the name. */
+.ext-dot { flex: none; width: 8px; height: 8px; margin-top: 5px; border-radius: 50%; background: var(--text-3); box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 0%, transparent); }
+.ext-dot.ok { background: var(--st-done); }
+.ext-dot.bad { background: var(--st-failed); }
+.ext-dot.warn { background: var(--st-approval); }
+.ext-dot.wait { background: var(--st-working); animation: pulse 1.4s var(--ease) infinite; }
+.ext-dot.off { background: transparent; border: 1.5px solid var(--text-3); }
+.ext-state { font-size: 11px; color: var(--text-3); }
+.ext-state.bad { color: var(--st-failed); }
+.ext-state.warn { color: var(--st-approval); }
+.ext-state.ok { color: var(--text-3); }
+.ext-row .ext-state.ok { display: none; }
+.ext-ctl .ext-state.ok { display: inline; padding: 0 6px; font-size: 12px; }
+
+.ext-tools-toggle { justify-self: start; display: inline-flex; align-items: center; gap: 4px; height: 22px; margin-left: -4px; padding: 0 6px 0 3px; border: 0; border-radius: var(--r-sm); background: transparent; font: 12px var(--sans); color: var(--text-2); cursor: pointer; }
+.ext-tools-toggle:hover { background: var(--hover); color: var(--text); }
+.ext-tools-toggle svg { transition: transform var(--t-1) var(--ease); }
+.ext-tools-toggle svg.rot { transform: rotate(90deg); }
+.ext-tools-toggle .ext-ver { margin-left: 4px; }
+.ext-tools { list-style: none; margin: 2px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; }
+.ext-tools li { min-width: 0; max-width: 100%; }
+.ext-tools code { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 2px 7px; border-radius: var(--r-sm); background: var(--input); border: 1px solid var(--line); font: 11.5px var(--mono); color: var(--text-2); font-variant-ligatures: none; }
+.ext-tools li.has-desc { flex-basis: 100%; display: grid; gap: 2px; }
+.ext-tools li.has-desc span { font-size: 11.5px; line-height: 1.45; color: var(--text-3); }
+
+.ext-search { position: relative; display: flex; align-items: center; }
+.ext-search > svg:first-child { position: absolute; left: 10px; color: var(--text-3); pointer-events: none; }
+.ext-search .field { padding-left: 32px; height: 34px; font-size: 13px; }
+.ext-search-spin { position: absolute; right: 10px; color: var(--text-3); }
+.ext-find { padding: 10px 12px; }
+.ext-pad { margin: 0; padding: 10px 14px; }
+.ext-state-pick { font-size: 12px; }
+.select.native.ext-state-pick select { text-align: right; text-align-last: right; }
+
+.ext-details { display: grid; gap: 8px; }
+.ext-details > summary { cursor: pointer; width: fit-content; font: 500 12px var(--sans); color: var(--text-2); list-style: none; display: inline-flex; align-items: center; gap: 6px; }
+.ext-details > summary::-webkit-details-marker { display: none; }
+.ext-details > summary::before { content: ""; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform var(--t-1) var(--ease); }
+.ext-details[open] > summary::before { transform: rotate(45deg); }
+.ext-details > .st-note { margin: 0; }
+
+.ext-add .ext-add-top { display: flex; }
+.ext-add textarea.field { height: auto; min-height: 0; padding: 8px 10px; font: 12.5px/1.5 var(--mono); resize: vertical; }
+.ext-add .field.mono { font: 12.5px var(--mono); font-variant-ligatures: none; }
+.ext-add-url { display: grid; grid-template-columns: 1fr 7.5rem; gap: 10px; }
+.ext-add-btns { display: inline-flex; gap: 6px; margin-left: auto; }
+.ext-add label .st-note { display: inline; font-size: 11px; }
+.ext-add-row { align-items: center; padding-top: 10px; padding-bottom: 10px; }
+.ext-add-row .field { flex: 1; min-width: 0; height: 32px; font: 12.5px var(--mono); }
+.ext-confirm { margin-top: 6px; font-size: 12px; }
+.ext-confirm code { font: 11.5px var(--mono); overflow-wrap: anywhere; }
+.ext-skel .ext-main { gap: 7px; padding-top: 2px; }
+
+@media (max-width: 640px) {
+  .ext-row { flex-wrap: wrap; row-gap: 8px; }
+  .ext-row .ext-main { flex-basis: calc(100% - 30px); }
+  .ext-row > .ext-ctl { margin-left: auto; }
+  .ext-folder { max-width: none; flex: 1 1 100%; }
+  .ext-bar .btn { flex: 1; }
+  .ext-add-url { grid-template-columns: 1fr; }
+}

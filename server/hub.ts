@@ -160,6 +160,8 @@ export class Hub {
             modPlaced: runner.surface.placed,
             mode: runner.mode,
             queue: runner.queue,
+            mcp: runner.mcp,
+            elicitations: runner.openElicitations,
           });
         }
         return;
@@ -333,6 +335,53 @@ export class Hub {
         const handled = await runner.surface.act(readAct(msg as unknown as Record<string, unknown>));
         // A handle from an older drawing: redraw so the page has fresh ones.
         if (!handled) this.send(socket, { type: "mod_redraw", sessionId: msg.sessionId });
+        return;
+      }
+      case "mcp_status": {
+        const runner = this.registry.get(msg.sessionId);
+        this.send(socket, { type: "mcp_status", sessionId: msg.sessionId, servers: runner ? await runner.refreshMcp(0) : [] });
+        return;
+      }
+      case "mcp": {
+        const runner = this.registry.get(msg.sessionId);
+        if (!runner) throw new Error("The session isn't running here. Its servers connect when it starts.");
+        const name = String(msg.name ?? "");
+        if (!runner.mcp.some((s) => s.name === name)) throw new Error(`This session has no MCP server called ${name}.`);
+        const note = (text: string, ok: boolean) => this.send(socket, { type: "tools_note", sessionId: msg.sessionId, text, ok });
+        try {
+          if (msg.action === "reconnect") await runner.reconnectMcp(name);
+          else await runner.toggleMcp(name, msg.action === "enable");
+          const now = runner.mcp.find((s) => s.name === name);
+          if (msg.action === "reconnect") note(now?.status === "connected" ? `${name} reconnected, with ${now.tools.length} ${now.tools.length === 1 ? "tool" : "tools"}.` : `${name}: ${now?.error ?? now?.status ?? "not connected"}`, now?.status === "connected");
+          else note(msg.action === "enable" ? `${name} is on in this folder.` : `${name} is off in this folder.`, true);
+        } catch (err) {
+          note(`${name}: ${err instanceof Error ? err.message : String(err)}`, false);
+        }
+        return;
+      }
+      case "reload_tools": {
+        const runner = this.registry.get(msg.sessionId);
+        if (!runner) throw new Error("The session isn't running here. It reads everything afresh when it starts.");
+        const when = await runner.reloadTools();
+        this.send(socket, {
+          type: "tools_note",
+          sessionId: msg.sessionId,
+          text: when === "later" ? "Reloads when this turn ends." : "Reloaded plugins, skills and MCP servers.",
+          ok: true,
+        });
+        return;
+      }
+      case "restart": {
+        await this.registry.restart(msg.sessionId);
+        this.broadcast({ type: "sessions_changed" });
+        this.send(socket, { type: "tools_note", sessionId: msg.sessionId, text: "Claude Code restarted. The conversation carries on.", ok: true });
+        return;
+      }
+      case "elicitation": {
+        const runner = this.registry.get(msg.sessionId);
+        const action = msg.action === "accept" || msg.action === "decline" ? msg.action : "cancel";
+        const content = msg.content && typeof msg.content === "object" ? (msg.content as Record<string, unknown>) : undefined;
+        if (!runner?.answerElicitation(String(msg.id), action, content)) throw new Error("That question is no longer waiting.");
         return;
       }
       default:

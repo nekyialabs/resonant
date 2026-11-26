@@ -27,6 +27,7 @@ import { registerSettings, sessionDefaults } from "./clod-settings.js";
 import { peerOf } from "./peers.js";
 import { registerWorkbench } from "./workbench.js";
 import { registerFolders } from "./folders.js";
+import { registerExtensions } from "./extensions.js";
 import { setPinned } from "./pins.js";
 import { Orchestrator } from "./orchestrator.js";
 import { registerRoutines } from "./routines-routes.js";
@@ -150,6 +151,7 @@ startWatchers((machine, notice) => void sendPush({ ...notice, machine: machine.i
 registerRoutines(app, orchestrator);
 registerWorkbench(app);
 registerFolders(app);
+registerExtensions(app, { runners: () => hub.registry.all() });
 registerPush(app, {
   resolvePermission: (sessionId, requestId, allow) => hub.registry.get(sessionId)?.resolvePermission(requestId, allow) ?? false,
   needsYou: () => hub.registry.all().filter((r) => r.permissions.size > 0).length,

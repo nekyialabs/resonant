@@ -26,6 +26,11 @@ import {
   PanelLeft,
   PanelRight,
   Pin,
+  Plug,
+  Power,
+  Puzzle,
+  RotateCw,
+  WandSparkles,
   PinOff,
   MessagesSquare,
   Search,
@@ -238,7 +243,18 @@ function Shell({ onLogout }: { onLogout: () => void }) {
     setSettingsSection(section);
     setMenuOpen(false);
   }, []);
-  const closeSettings = useCallback(() => setSettingsSection(null), []);
+  const closeSettings = useCallback(() => (setSettingsSection(null), setSettingsMachine(null)), []);
+  // A session asks for a section on its own machine ("Manage servers and skills").
+  const [settingsMachine, setSettingsMachine] = useState<string | null>(null);
+  useEffect(() => {
+    const on = (e: Event) => {
+      const d = (e as CustomEvent<{ section?: string; machine?: string }>).detail ?? {};
+      setSettingsMachine(d.machine ?? null);
+      openSettings(d.section ?? "");
+    };
+    window.addEventListener("clod:settings", on);
+    return () => window.removeEventListener("clod:settings", on);
+  }, [openSettings]);
   const signOut = useCallback(() => void api.logout().then(onLogout), [onLogout]);
 
   const choosePanel = (p: string | null) => {
@@ -459,6 +475,29 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           { id: "diff", label: "Show changes", keywords: "diff edits files", Icon: FileDiff, run: () => choosePanel("diff") },
         ]
       : []),
+    ...(inSession && current?.live && selected
+      ? [
+          { id: "session-mcp", label: "MCP servers in this session", keywords: "mcp tools reconnect connectors", Icon: Plug, run: () => window.dispatchEvent(new Event("clod:session-tools")) },
+          {
+            id: "reload-tools",
+            label: "Reload plugins, skills and MCP servers",
+            keywords: "reload refresh mcp tools plugins skills",
+            Icon: RotateCw,
+            run: () => sockets.get(selectedMachine)?.send({ type: "reload_tools", sessionId: selected }),
+          },
+          ...(current.status !== "running" && current.status !== "waiting"
+            ? [
+                {
+                  id: "restart-session",
+                  label: "Restart Claude Code in this session",
+                  keywords: "restart reconnect mcp tools fresh",
+                  Icon: Power,
+                  run: () => sockets.get(selectedMachine)?.send({ type: "restart", sessionId: selected }),
+                },
+              ]
+            : []),
+        ]
+      : []),
     ...(current && current.status !== "running" && current.status !== "waiting"
       ? [
           {
@@ -497,6 +536,9 @@ function Shell({ onLogout }: { onLogout: () => void }) {
     { id: "machines", label: "Machines", keywords: "pair vps computer remote rename settings", Icon: Server, run: () => openSettings("machines") },
     { id: "defaults", label: "Default model, effort and permission mode", keywords: "settings new session", Icon: Sparkles, run: () => openSettings("defaults") },
     { id: "claude-version", label: "Claude Code version and updates", keywords: "update upgrade settings", Icon: Bot, run: () => openSettings("claude") },
+    { id: "mcp-servers", label: "MCP servers", keywords: "mcp tools connectors reconnect settings", Icon: Plug, run: () => openSettings("mcp") },
+    { id: "skills", label: "Skills", keywords: "skills commands slash settings", Icon: WandSparkles, run: () => openSettings("skills") },
+    { id: "plugins", label: "Plugins and mods", keywords: "plugins mods marketplace install settings", Icon: Puzzle, run: () => openSettings("mods") },
     { id: "routines", label: "Routines, timers and watchers", keywords: "schedule cron reminder timer watcher orchestrator", Icon: CalendarClock, run: openRoutines },
     { id: "sidebar", label: "Show or hide the sidebar", Icon: PanelLeft, keys: keys("toggleSidebar"), run: toggleSidebar },
     { id: "back", label: "Back to the previous session", Icon: ArrowLeft, keys: keys("back"), run: () => step("back") },
@@ -892,7 +934,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           reloadMachines={m.reloadMachines}
           signOut={signOut}
           openView={openView}
-          initialMachine={shownMachine === "all" ? LOCAL : shownMachine}
+          initialMachine={settingsMachine ?? (shownMachine === "all" ? LOCAL : shownMachine)}
         />
       )}
       <TooltipLayer />
