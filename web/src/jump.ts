@@ -21,7 +21,6 @@ export function useJumpTo(
     setUuid(focus.uuid);
     setMissed("");
     stick.current = false;
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     let tries = 0;
     let frame = 0;
     let timer = 0;
@@ -29,7 +28,10 @@ export function useJumpTo(
     const find = () => {
       const el = scroller.current?.querySelector<HTMLElement>(`[data-uuid="${CSS.escape(focus.uuid)}"]`);
       if (el) {
-        el.scrollIntoView({ block: "center", behavior: reduced ? "auto" : "smooth" });
+        // Jump rather than glide: a smooth scroll starts near the bottom, where the
+        // stick-to-bottom check would pull the view back down.
+        el.scrollIntoView({ block: "center" });
+        stick.current = false;
         el.classList.remove("found");
         void el.offsetWidth; // restart the flash when the same hit is opened again
         el.classList.add("found");

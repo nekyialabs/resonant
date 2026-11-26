@@ -477,8 +477,8 @@ pre, code, .diff, .crumb-branch, .file-head, .term-cmd, .add-n, .del-n, .row .br
 .uv-total { display: grid; gap: 6px; }
 .uv-cost { font: 500 40px/1.1 var(--serif); color: var(--text); font-variant-numeric: tabular-nums; }
 .uv-note { max-width: 34rem; font-size: 13px; line-height: 1.55; color: var(--text-2); }
-.uv-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); gap: 1px; margin: 0; border-radius: var(--r-card); overflow: hidden; border: 1px solid var(--line); background: var(--line); }
-.uv-stats div { display: grid; gap: 2px; padding: 12px 14px; background: var(--bg-2); }
+.uv-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr)); gap: 12px 8px; margin: 0; padding: 14px 16px; border-radius: var(--r-card); border: 1px solid var(--line); background: var(--bg-2); }
+.uv-stats div { display: grid; gap: 2px; }
 .uv-stats dt { font-size: 12px; color: var(--text-3); }
 .uv-stats dd { margin: 0; font: 500 16px var(--mono); color: var(--text); font-variant-numeric: tabular-nums; }
 .uv-h { margin: 4px 0 -8px; font: 500 12.5px var(--sans); color: var(--text-2); }
