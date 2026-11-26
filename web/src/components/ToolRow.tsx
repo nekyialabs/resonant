@@ -12,13 +12,14 @@ import {
   ListTodo,
   Search,
   Sparkles,
+  ShieldX,
   SquarePen,
   Terminal,
   Wrench,
   X,
   type LucideProps,
 } from "lucide-react";
-import { ARTIFACT_TOOL, EDIT_TOOLS, toolSummary, type Item, type ToolItem } from "../transcript";
+import { ARTIFACT_TOOL, EDIT_TOOLS, toolSummary, type Blocked, type Item, type ToolItem } from "../transcript";
 import { ArtifactBlock } from "./Artifacts";
 import { DiffView, diffForTool } from "./DiffView";
 import { Markdown } from "./Markdown";
@@ -80,6 +81,7 @@ function outcome(tool: ToolItem): { text: string; tone?: "add" | "fail" } | null
     return { text: `+${d.added} −${d.removed}`, tone: "add" };
   }
   if (!r) return null;
+  if (r.blocked) return { text: "blocked", tone: "fail" };
   if (r.isError) return { text: "failed", tone: "fail" };
   if (tool.name === "Agent" || tool.name === "Task") {
     const n = tool.children.filter((c) => c.kind === "tool").length;
@@ -132,6 +134,7 @@ function ToolRow({ tool, cwd }: { tool: ToolItem; cwd: string | null }) {
   const Icon = toolIcon(tool.name);
   const summary = tool.name === "Agent" || tool.name === "Task" ? String(tool.input.description ?? "") || toolSummary(tool.name, tool.input, cwd) : toolSummary(tool.name, tool.input, cwd);
   const out = outcome(tool);
+  const blocked = tool.result?.blocked;
   return (
     <div className={`w-item ${failed ? "fail" : ""}`}>
       <button className="w-row" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -150,8 +153,24 @@ function ToolRow({ tool, cwd }: { tool: ToolItem; cwd: string | null }) {
         )}
         <ChevronRight className="chev" size={14} strokeWidth={1.75} aria-hidden="true" />
       </button>
+      {blocked && <BlockedLine blocked={blocked} />}
       {open && <ToolBody tool={tool} cwd={cwd} />}
     </div>
+  );
+}
+
+/** Why a hook or a mod stopped the call: shown under the row without opening it. */
+function BlockedLine({ blocked }: { blocked: Blocked }) {
+  const by = blocked.plugin ? `Blocked by ${blocked.plugin}` : "Blocked by a hook";
+  return (
+    <p className="w-blocked" title={`${by}: ${blocked.reason}`}>
+      <ShieldX size={13} strokeWidth={1.75} aria-hidden="true" />
+      <span>
+        <b>{by}</b>
+        <span className="sep">·</span>
+        {blocked.reason}
+      </span>
+    </p>
   );
 }
 
@@ -183,7 +202,16 @@ function ThoughtRow({ text }: { text: string }) {
 }
 
 function ToolBody({ tool, cwd }: { tool: ToolItem; cwd: string | null }) {
-  const r = tool.result;
+  // A refused call never ran: show what it asked to do, and no output (the reason is on the row).
+  const r = tool.result?.blocked ? null : tool.result;
+  if (tool.result?.blocked && !EDIT_TOOLS.has(tool.name)) {
+    const asked = typeof tool.input.command === "string" ? tool.input.command : JSON.stringify(tool.input, null, 2);
+    return (
+      <div className="w-body">
+        <pre className="w-cmd">{asked}</pre>
+      </div>
+    );
+  }
   if (EDIT_TOOLS.has(tool.name)) {
     return (
       <div className="w-body flush">

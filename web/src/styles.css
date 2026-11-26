@@ -367,6 +367,12 @@ svg.lucide { flex-shrink: 0; }
 .w-cmd { color: var(--text); }
 .w-out-text.error { color: var(--st-failed); }
 .w-body.flush .w-out-text { margin: 6px 8px 0; }
+/* Why a hook or a mod refused a tool call: under the row, readable without opening it. */
+.w-blocked { display: flex; align-items: flex-start; gap: 6px; margin: 0 0 4px 30px; padding: 0; font-size: 12.5px; line-height: 1.5; color: var(--text-2); }
+.w-blocked svg { flex: none; margin-top: 2px; color: var(--st-failed); }
+.w-blocked > span { min-width: 0; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.w-blocked b { font-weight: 500; color: var(--st-failed); }
+.w-blocked .sep { margin: 0 6px; color: var(--text-3); }
 .w-body.agent { border-left: 1px solid var(--line-2); padding-left: 12px; margin-left: 11px; }
 .agent-brief { margin: 0; color: var(--text-2); font-size: 13px; white-space: pre-wrap; max-height: 9rem; overflow: auto; }
 .w-thought { margin: 2px 0 8px 30px; padding-left: 12px; border-left: 1px solid var(--line-2); color: var(--text-2); font: italic 14px/1.65 var(--serif); white-space: pre-wrap; }
@@ -642,6 +648,46 @@ pre, code, .diff, .heading-path, .file-head, .term-cmd, .add-n, .del-n, .row .br
   .usage-view { padding-top: 16px; }
   .uv-cost { font-size: 32px; }
 }
+
+/* Mod panes: a mod's drawing (Box / Text / Button...) in Hearth's own styles. */
+.mod-pane { display: flex; flex-direction: column; gap: 10px; min-height: 100%; padding: 14px 16px 12px; font-size: 13px; line-height: 1.5; color: var(--text); }
+.mod-pane > .panel-empty { margin: 0; padding: 0; }
+.mod-pane-from { margin: auto 0 0; padding-top: 10px; font: 11px var(--mono); color: var(--text-3); }
+.mt-box { display: flex; min-width: 0; }
+.mt-text { min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.mt-text.dim { color: var(--text-3); }
+.mt-text.clip { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
+.mt-text.size-caption { font-size: 11px; }
+.mt-text.size-footnote { font-size: 12px; }
+.mt-text.size-heading { font-size: 15px; font-weight: 600; }
+.mt-text.size-title { font: 600 18px/1.35 var(--serif); }
+.mt-button { align-self: flex-start; }
+.mt-button.dim { opacity: 0.7; }
+.mt-plain { padding: 2px 4px; margin: 0 -4px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.mt-plain:hover:not(:disabled) { background: var(--hover); }
+.mt-link { color: var(--amber-text); text-decoration: underline; text-decoration-color: var(--amber-line); text-underline-offset: 2px; }
+.mt-md .md { font-size: 13px; }
+.mt-md .md > :first-child { margin-top: 0; }
+.mt-md .md > :last-child { margin-bottom: 0; }
+.mt-code { min-width: 0; border: 1px solid var(--line); border-radius: var(--r-control); background: var(--input); overflow: hidden; }
+.mt-code-path { padding: 4px 10px; border-bottom: 1px solid var(--line); font: 11px var(--mono); color: var(--text-3); }
+.mt-code pre { margin: 0; padding: 8px 10px; max-height: 24rem; overflow: auto; font: 11.5px/1.6 var(--mono); color: var(--text-2); white-space: pre; }
+.mt-code .add { color: var(--add); background: var(--add-bg); }
+.mt-code .del { color: var(--del); background: var(--del-bg); }
+.mt-code .hunk { color: var(--text-3); }
+.mt-progress { display: flex; flex-direction: column; gap: 4px; }
+.mt-progress .dim { color: var(--text-3); font-variant-numeric: tabular-nums; }
+.mt-progress .bar { display: block; height: 6px; border-radius: 3px; background: var(--soft-fill); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
+.mt-progress .bar > span { display: block; height: 100%; border-radius: 3px; background: var(--amber); }
+.mt-progress .bar.indeterminate > span { width: 30%; animation: mt-slide 1.4s ease-in-out infinite; }
+@keyframes mt-slide { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+.mt-input { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.mt-label { font-size: 12px; color: var(--text-2); }
+.mt-input-row { display: flex; gap: 6px; }
+.mt-field { flex: 1; min-width: 0; padding: 6px 8px; border: 1px solid var(--field-border); border-radius: var(--r-control); background: var(--input); color: var(--text); font: inherit; }
+.mt-field:focus-visible { outline: 2px solid var(--amber); outline-offset: 1px; }
+.mt-unknown { font: 11px var(--mono); color: var(--text-3); }
+@media (prefers-reduced-motion: reduce) { .mt-progress .bar.indeterminate > span { animation: none; } }
 
 /* Machines: the switcher, the tag on mixed lists, and the Machines view */
 .sb-machine { position: relative; display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 10px; margin: 0 2px 2px; border-radius: var(--r-control); color: var(--text-3); transition: background 150ms; }

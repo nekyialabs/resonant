@@ -4,6 +4,7 @@ import { forkSession } from "@anthropic-ai/claude-agent-sdk";
 import { cleanSettings } from "./models.js";
 import { config } from "./config.js";
 import { commandsForFolder } from "./mods.js";
+import { readAct } from "./surface.js";
 import { RunnerRegistry, sessionEnv, type Runner } from "./runner.js";
 import { isSessionId, sessionInfo } from "./sessions.js";
 import { observeForPush } from "./push.js";
@@ -130,6 +131,7 @@ export class Hub {
             messages: runner.turnMessages,
             permissions: [...runner.permissions.values()].map((p) => p.request),
             modStatus: [...runner.modStatus].map(([plugin, text]) => ({ plugin, text })),
+            modPanes: runner.surface.state,
           });
         }
         return;
@@ -200,6 +202,38 @@ export class Hub {
           return [];
         });
         this.send(socket, { type: "commands", sessionId: msg.sessionId, commands, live: false });
+        return;
+      }
+      case "pane_render": {
+        const runner = this.registry.get(msg.sessionId);
+        const paneId = String(msg.paneId ?? "");
+        const seq = Number(msg.seq) || 0;
+        if (!runner) return this.send(socket, { type: "pane_tree", sessionId: msg.sessionId, paneId, seq, tree: null, error: "The session isn't running here." });
+        try {
+          const tree = await runner.surface.render(paneId, msg.columns, msg.rows);
+          this.send(socket, { type: "pane_tree", sessionId: msg.sessionId, paneId, seq, tree });
+        } catch (err) {
+          this.send(socket, { type: "pane_tree", sessionId: msg.sessionId, paneId, seq, tree: null, error: err instanceof Error ? err.message : String(err) });
+        }
+        return;
+      }
+      case "pane_show": {
+        // Only tells Claude Code which tab is in front; nothing to report if it fails.
+        await this.registry.get(msg.sessionId)?.surface.show(String(msg.paneId ?? "")).catch(() => {});
+        return;
+      }
+      case "pane_close": {
+        const runner = this.registry.get(msg.sessionId);
+        if (!runner) throw new Error("The session isn't running here.");
+        await runner.surface.close(String(msg.paneId ?? ""));
+        return;
+      }
+      case "pane_act": {
+        const runner = this.registry.get(msg.sessionId);
+        if (!runner) throw new Error("The session isn't running here.");
+        const handled = await runner.surface.act(readAct(msg as unknown as Record<string, unknown>));
+        // A handle from an older drawing: redraw so the page has fresh ones.
+        if (!handled) this.send(socket, { type: "mod_redraw", sessionId: msg.sessionId });
         return;
       }
       default:

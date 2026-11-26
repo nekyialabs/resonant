@@ -34,6 +34,9 @@ export const config = {
     .map((d) => d.trim())
     .filter(Boolean)
     .map((d) => path.resolve(d)),
+  // Draw mods' panes in the side panel. This uses an internal part of the Agent SDK (Claude
+  // Code's remote-surface protocol), so it can be switched off: CLOD_MOD_PANES=off.
+  modPanes: !/^(0|off|false|no)$/i.test(process.env.CLOD_MOD_PANES?.trim() ?? ""),
 };
 
 fs.mkdirSync(config.dataDir, { recursive: true });
