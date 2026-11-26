@@ -26,6 +26,24 @@ export interface PermissionRequest {
   reason: string | null;
 }
 
+/** A "/" command the session understands: Claude Code's own, a skill, or one a plugin or mod added. */
+export interface SlashCommandInfo {
+  name: string;
+  description: string;
+  argumentHint: string;
+  aliases?: string[];
+  /** Claude Code's own command. */
+  builtin?: boolean;
+  /** The plugin (or mod) that added it. */
+  plugin?: string;
+}
+
+/** One mod's status line, from $.ui.status(). */
+export interface ModStatus {
+  plugin: string;
+  text: string;
+}
+
 export type ClientMessage =
   | { type: "subscribe"; sessionId: string }
   | { type: "unsubscribe"; sessionId: string }
@@ -34,7 +52,9 @@ export type ClientMessage =
   /** Start a brand-new session in a folder. clientRef lets the page match the reply. */
   | { type: "start"; clientRef: string; cwd: string; text: string }
   | { type: "interrupt"; sessionId: string }
-  | { type: "permission"; sessionId: string; requestId: string; allow: boolean };
+  | { type: "permission"; sessionId: string; requestId: string; allow: boolean }
+  /** Ask for the session's "/" commands. Answered with a "commands" message. */
+  | { type: "commands"; sessionId: string };
 
 export type ServerMessage =
   | { type: "hello" }
@@ -42,10 +62,24 @@ export type ServerMessage =
   | { type: "sdk"; sessionId: string; message: unknown }
   | { type: "status"; sessionId: string; status: SessionStatus }
   /** Replay for a page that subscribes while a turn is in progress. */
-  | { type: "snapshot"; sessionId: string; status: SessionStatus; messages: unknown[]; permissions: PermissionRequest[] }
+  | {
+      type: "snapshot";
+      sessionId: string;
+      status: SessionStatus;
+      messages: unknown[];
+      permissions: PermissionRequest[];
+      modStatus: ModStatus[];
+    }
   | { type: "permission_request"; sessionId: string; request: PermissionRequest }
   | { type: "permission_resolved"; sessionId: string; requestId: string }
   /** A fork or a new session got its real id. */
   | { type: "session_started"; sessionId: string; clientRef?: string; forkedFrom?: string }
   | { type: "sessions_changed" }
+  /**
+   * The session's "/" commands. live: read from the running session; otherwise a recent
+   * list for the same folder, which may be missing commands added since.
+   */
+  | { type: "commands"; sessionId: string; commands: SlashCommandInfo[]; live: boolean }
+  /** Every mod status line the session shows now (a mod clears its own by sending none). */
+  | { type: "mod_status"; sessionId: string; status: ModStatus[] }
   | { type: "error"; sessionId?: string; clientRef?: string; message: string };

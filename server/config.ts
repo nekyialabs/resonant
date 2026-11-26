@@ -28,6 +28,12 @@ export const config = {
   // Close a resumed session's Claude Code process after this long with no activity.
   idleCloseMinutes: num(process.env.IDLE_CLOSE_MINUTES, 30),
   sessionDays: 7,
+  // Extra plugin or mod folders for every session (Claude Code's installed ones load anyway).
+  pluginDirs: (process.env.CLOD_PLUGIN_DIRS || "")
+    .split(path.delimiter)
+    .map((d) => d.trim())
+    .filter(Boolean)
+    .map((d) => path.resolve(d)),
 };
 
 fs.mkdirSync(config.dataDir, { recursive: true });
