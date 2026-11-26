@@ -405,6 +405,8 @@ export type ServerMessage =
   | { type: "sessions_changed" }
   /** A routine, timer or watcher changed, or one ran. */
   | { type: "routines_changed" }
+  /** Something on Home or Command changed (Claude used a home tool, or another page did). */
+  | { type: "home_changed" }
   /**
    * The session's "/" commands. live: read from the running session; otherwise a recent
    * list for the same folder, which may be missing commands added since.

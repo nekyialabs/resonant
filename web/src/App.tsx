@@ -44,6 +44,7 @@ import {
   SquarePen,
   Sun,
   type LucideIcon,
+  House,
 } from "lucide-react";
 import { readTheme, setTheme, type ThemePref } from "./theme";
 import { ago } from "./time";
@@ -62,6 +63,7 @@ import { FolderIcon } from "./components/FolderIcon";
 import { MachineSwitch } from "./components/Machines";
 import { readHash, useMachines, writeHash, type Row } from "./machines";
 import { RoutinesView } from "./components/Routines";
+import { HomeView, needsCount, useCommandData, type HomePage } from "./components/Home";
 import { RoutinesApiContext, routinesFor } from "./routines-api";
 import { Settings } from "./settings/Settings";
 import { needsAttention } from "./settings/sections";
@@ -257,13 +259,16 @@ function Shell({ onLogout }: { onLogout: () => void }) {
 
   const [usageOpen, setUsageOpen] = useState(false);
   const [routinesOpen, setRoutinesOpen] = useState(false);
+  // Home (the two of you) and Command (the machine), one of each per machine.
+  const [homePage, setHomePage] = useState<HomePage | null>(() => (location.hash === "#home" ? "home" : location.hash === "#command" ? "command" : null));
+  const [homePick, setHomePick] = useState(LOCAL);
   // Every machine's watchers want to know you're here, not just this one's.
   const everywhere = useMemo(() => ({ send: (msg: ClientMessage) => sockets.forEach((x) => x.send(msg)) }) as Socket, [sockets]);
   usePresence(everywhere);
   // Rename from the palette, F2 or a row's sheet: the header title turns into a box.
   const [renameAsk, setRenameAsk] = useState<{ id: string; at: number } | null>(null);
   const askRename = (s: Row) => {
-    if (s.sessionId !== selected || newOpen || usageOpen || routinesOpen) open(s.sessionId, null, s.machine);
+    if (s.sessionId !== selected || newOpen || usageOpen || routinesOpen || homePage) open(s.sessionId, null, s.machine);
     setRenameAsk({ id: s.sessionId, at: Date.now() });
   };
   // A message to scroll to after opening a session from a search hit.
@@ -276,16 +281,27 @@ function Shell({ onLogout }: { onLogout: () => void }) {
     setNewOpen(false);
     setUsageOpen(false);
     setRoutinesOpen(false);
+    setHomePage(null);
     setMenuOpen(false);
   };
   const openUsage = () => {
     setUsageOpen(true);
     setRoutinesOpen(false);
     setNewOpen(false);
+    setHomePage(null);
     setMenuOpen(false);
   };
   const openRoutines = () => {
     setRoutinesOpen(true);
+    setUsageOpen(false);
+    setNewOpen(false);
+    setHomePage(null);
+    setMenuOpen(false);
+  };
+  const openHome = (page: HomePage, machine?: string) => {
+    setHomePage(page);
+    if (machine) setHomePick(machine);
+    setRoutinesOpen(false);
     setUsageOpen(false);
     setNewOpen(false);
     setMenuOpen(false);
@@ -321,6 +337,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
     setNewOpen(true);
     setUsageOpen(false);
     setRoutinesOpen(false);
+    setHomePage(null);
     setMenuOpen(false);
   };
 
@@ -466,6 +483,9 @@ function Shell({ onLogout }: { onLogout: () => void }) {
   const routinesSessions = useMemo(() => m.sessions.filter((s) => s.machine === routinesMachine), [m.sessions, routinesMachine]);
   const routinesFolders = useMemo(() => [...new Set(routinesSessions.map((s) => s.cwd).filter(Boolean) as string[])], [routinesSessions]);
   const settingsDot = needsAttention({ machines: m.machines });
+  const homeMachine = sockets.has(homePick) ? homePick : LOCAL;
+  const commandData = useCommandData(sockets);
+  const needsTotal = [...commandData.values()].reduce((n, c) => n + needsCount(c), 0);
   const openView = useCallback((view: "routines" | "usage", machine: string) => {
     setSettingsSection(null);
     if (view === "routines") {
@@ -605,6 +625,8 @@ function Shell({ onLogout }: { onLogout: () => void }) {
     { id: "mcp-servers", label: "MCP servers", keywords: "mcp tools connectors reconnect settings", Icon: Plug, run: () => openSettings("mcp") },
     { id: "skills", label: "Skills", keywords: "skills commands slash settings", Icon: WandSparkles, run: () => openSettings("skills") },
     { id: "plugins", label: "Plugins and mods", keywords: "plugins mods marketplace install settings", Icon: Puzzle, run: () => openSettings("mods") },
+    { id: "home", label: "Home", keywords: "mantel orb notes card countdown", Icon: House, run: () => openHome("home") },
+    { id: "command", label: "Command: what needs you on this machine", keywords: "approvals needs you status mcp usage", Icon: Server, run: () => openHome("command") },
     { id: "routines", label: "Routines, timers and watchers", keywords: "schedule cron reminder timer watcher orchestrator", Icon: CalendarClock, run: openRoutines },
     { id: "sidebar", label: "Show or hide the sidebar", Icon: PanelLeft, keys: keys("toggleSidebar"), run: toggleSidebar },
     { id: "back", label: "Back to the previous session", Icon: ArrowLeft, keys: keys("back"), run: () => step("back") },
@@ -632,9 +654,9 @@ function Shell({ onLogout }: { onLogout: () => void }) {
     document.title = top ? `${n > 1 ? `${n} · ` : ""}${STATE_LABEL[top]} · Clod` : "Clod";
     setBadge(states.filter((st) => st === "approval").length);
   }, [m.sessions]);
-  const showPanel = Boolean(panel && selected && !newOpen && !usageOpen && !routinesOpen);
+  const showPanel = Boolean(panel && selected && !newOpen && !usageOpen && !routinesOpen && !homePage);
   useDrawerSwipe({ sidebar: sidebarRef, scrim: scrimRef, open: menuOpen, onChange: setMenuOpen, blocked: showPanel || settingsSection !== null || paletteOpen || helpOpen });
-  useInertBehind(menuOpen, [selected, newOpen, usageOpen, routinesOpen, showPanel]);
+  useInertBehind(menuOpen, [selected, newOpen, usageOpen, routinesOpen, homePage, showPanel]);
 
   return (
     <div className={`shell ${showPanel ? "with-panel" : ""} ${menuOpen ? "menu-open" : ""} ${sidebarHidden ? "sb-hidden" : ""}`}>
@@ -665,6 +687,17 @@ function Shell({ onLogout }: { onLogout: () => void }) {
             ))}
           </button>
         </label>
+        <div className="home-nav-wrap">
+          <button className="home-nav" aria-current={homePage === "home" ? "page" : undefined} onClick={() => openHome("home")}>
+            <House size={16} strokeWidth={1.75} aria-hidden="true" />
+            Home
+          </button>
+          <button className="home-nav" aria-current={homePage === "command" ? "page" : undefined} onClick={() => openHome("command")}>
+            <Server size={16} strokeWidth={1.75} aria-hidden="true" />
+            Command
+            {needsTotal > 0 && <span className="cnt">{needsTotal}</span>}
+          </button>
+        </div>
         {listError && <p className="error small sb-error">{listError}</p>}
         <nav className="sessions" aria-label="Sessions" onKeyDown={arrowThroughList}>
           {lists.pinned.length > 0 && (
@@ -858,7 +891,24 @@ function Shell({ onLogout }: { onLogout: () => void }) {
       </aside>
       <div ref={scrimRef} className={`scrim ${menuOpen ? "on" : ""}`} aria-hidden="true" onClick={() => setMenuOpen(false)} />
 
-      {newOpen ? (
+      {homePage && sockets.get(homeMachine) ? (
+        <HomeView
+          page={homePage}
+          onPage={(p) => openHome(p)}
+          machines={m.machines}
+          machine={homeMachine}
+          onMachine={setHomePick}
+          socket={sockets.get(homeMachine)!}
+          sessions={m.sessions.filter((s) => s.machine === homeMachine)}
+          command={commandData}
+          onOpen={(id) => open(id, null, homeMachine)}
+          onMenu={toggleMenu}
+          onSettings={(section) => {
+            setSettingsMachine(homeMachine);
+            openSettings(section);
+          }}
+        />
+      ) : newOpen ? (
         <NewSession
           key={`${newMachine ?? "any"}:${newFolder ?? "any"}`}
           machines={m.machines.filter((x) => sockets.has(x.id))}

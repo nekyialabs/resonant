@@ -5,6 +5,7 @@ import { ARTIFACT_SERVER, ARTIFACT_TOOL, PREVIEW_TOOL, REACT_TOOL, artifactServe
 import { cleanEmoji, excerpt, findPrompt, promptText, savedPrompts, setReaction, type Prompt } from "./reactions.js";
 import { rememberContext, toContextInfo } from "./context.js";
 import { ROUTINE_SERVER, ROUTINE_TOOLS, routineServer } from "./routine-tools.js";
+import { HOME_SERVER, HOME_TOOLS, homeServer } from "./home-tools.js";
 import { config } from "./config.js";
 import { syncSession, takeNotes } from "./library.js";
 import { isMode, rememberModels, toModelOptions } from "./models.js";
@@ -202,12 +203,14 @@ export class Runner {
         effort: settings.effort,
         // The artifact tool only draws in this page and the preview tool only looks at pages on
         // this computer, so neither needs asking about. The
-        // routine tools are allowed too, so Claude can manage its own routines without asking.
+        // routine tools are allowed too, so Claude can manage its own routines without asking,
+        // and so are the home tools, which only change this machine's Home and Command pages.
         mcpServers: {
           [ARTIFACT_SERVER]: artifactServer({ cwd, react: (args) => this.react(args) }),
           [ROUTINE_SERVER]: routineServer({ sessionId: () => this.sessionId, cwd }),
+          [HOME_SERVER]: homeServer({ sessionId: () => this.sessionId, cwd }),
         },
-        allowedTools: [ARTIFACT_TOOL, PREVIEW_TOOL, REACT_TOOL, ...ROUTINE_TOOLS],
+        allowedTools: [ARTIFACT_TOOL, PREVIEW_TOOL, REACT_TOOL, ...ROUTINE_TOOLS, ...HOME_TOOLS],
         canUseTool: (toolName, input, opts) => this.askPermission(toolName, input, opts),
         // An MCP server asking the person something: a sign-in page, or a short form.
         onElicitation: (request, opts) => this.askElicitation(request, opts.signal),

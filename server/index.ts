@@ -36,6 +36,9 @@ import { setPinned } from "./pins.js";
 import { Orchestrator } from "./orchestrator.js";
 import { registerRoutines } from "./routines-routes.js";
 import { setRoutineBackend } from "./routine-tools.js";
+import { HomeStore } from "./home.js";
+import { setHomeBackend } from "./home-tools.js";
+import { PlanLimits, registerHome } from "./home-routes.js";
 import { registerPush, sendPush } from "./push.js";
 import { hasPasskeys, registerPasskeys } from "./passkeys.js";
 import { isSessionId, listAllSessions, sessionHistory, sessionInfo, setArchived, setTitle } from "./sessions.js";
@@ -48,6 +51,12 @@ const orchestrator = new Orchestrator({
 });
 hub.onPresence = () => orchestrator.notePresence();
 setRoutineBackend(orchestrator);
+const home = new HomeStore(undefined, () => hub.notifyHomeChanged());
+setHomeBackend(home);
+const planLimits = new PlanLimits();
+hub.onSessionMessage = (message) => {
+  if (planLimits.observe(message)) hub.notifyHomeChanged();
+};
 const app = express();
 app.disable("x-powered-by");
 app.set("trust proxy", "loopback");
@@ -181,6 +190,7 @@ registerVersions(app, { busy: () => hub.registry.all().some((r) => r.status !== 
 // Notifications for sessions on paired machines reach your devices through this one.
 startWatchers((machine, notice) => void sendPush({ ...notice, machine: machine.id, title: notice.title && `${notice.title} · ${machine.name}` }));
 registerRoutines(app, orchestrator);
+registerHome(app, home, { runners: () => hub.registry.all(), limits: () => planLimits.list() });
 registerWorkbench(app);
 registerChat(app, hub);
 registerPreview(app);

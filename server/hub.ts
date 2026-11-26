@@ -32,6 +32,9 @@ export class Hub {
 
   readonly registry = new RunnerRegistry({
     emit: (sessionId, message) => {
+      if (message.type === "sdk") this.onSessionMessage(message.message);
+      // What Command shows changed: an approval, a question, or an MCP server's state.
+      if (["permission_request", "permission_resolved", "elicitation", "elicitation_resolved", "mcp_status"].includes(message.type)) this.notifyHomeChanged();
       this.publish(sessionId, message);
       if (message.type === "sdk" && this.rewinding.size) this.noteRewound(sessionId, message.message);
       // Worked out once for this machine's devices and for paired machines watching it.
@@ -137,6 +140,13 @@ export class Hub {
   notifyRoutinesChanged(): void {
     this.broadcast({ type: "routines_changed" });
   }
+
+  notifyHomeChanged(): void {
+    this.broadcast({ type: "home_changed" });
+  }
+
+  /** Sees every message from every session first (plan limits on Command). */
+  onSessionMessage: (message: unknown) => void = () => {};
 
   /** Start a new session in a folder from the server side. Resolves with its id. */
   startFromServer(cwd: string, text: string): Promise<string> {

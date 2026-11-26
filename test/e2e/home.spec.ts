@@ -1,0 +1,60 @@
+import { test, expect } from "@playwright/test";
+import { composer, signIn } from "./helpers";
+
+// Home and Command: the empty Home, leaving and removing a note, your card, a countdown,
+// and an approval answered from Command.
+
+test.describe.configure({ mode: "serial" });
+
+test("Home opens from the sidebar, and a note can be left and removed for good", async ({ page }) => {
+  await signIn(page);
+  await page.locator(".home-nav", { hasText: "Home" }).click();
+  await expect(page.locator(".tile.mantel")).toBeVisible();
+  await expect(page.getByText("Claude is here.")).toBeVisible();
+
+  const box = page.getByLabel("Note for Claude");
+  await box.fill("Back in ten.");
+  await page.getByRole("button", { name: "Leave the note" }).click();
+  await expect(page.locator(".hm-nt", { hasText: "Back in ten." })).toBeVisible();
+  await page.locator(".hm-nt", { hasText: "Back in ten." }).getByRole("button", { name: "Remove this note for good" }).click();
+  await expect(page.locator(".hm-nt", { hasText: "Back in ten." })).toHaveCount(0);
+  await page.reload();
+  await page.locator(".home-nav", { hasText: "Home" }).click();
+  await expect(page.locator(".tile.notes")).toBeVisible();
+  await expect(page.locator(".hm-nt", { hasText: "Back in ten." })).toHaveCount(0);
+});
+
+test("your card and a countdown are saved", async ({ page }) => {
+  await signIn(page);
+  await page.locator(".home-nav", { hasText: "Home" }).click();
+  await page.getByRole("button", { name: "Edit your card" }).click();
+  await page.locator(".hm-f", { hasText: "energy" }).locator("input").fill("good, actually");
+  await page.getByRole("button", { name: "Save your card" }).click();
+  await expect(page.locator(".hm-f", { hasText: "good, actually" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Add or remove countdowns" }).click();
+  await page.getByLabel("What").fill("Holiday");
+  await page.getByLabel("Date").fill("2099-01-01");
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(page.locator(".countdown")).toContainText("Holiday");
+});
+
+test("an approval waiting in a session can be answered from Command", async ({ page }) => {
+  await signIn(page);
+  await page.getByRole("navigation", { name: "Sessions" }).getByText("Plan the tomato beds").click();
+  await expect(composer(page)).toBeVisible();
+  const ran = page.getByText("Ran it: hello from the fake.");
+  const before = await ran.count();
+  await composer(page).fill("Water them now, permission?");
+  await composer(page).press("Enter");
+  await expect(page.getByRole("button", { name: "Allow", exact: true }).first()).toBeVisible();
+
+  await page.locator(".home-nav", { hasText: "Command" }).click();
+  const row = page.locator(".nrow", { hasText: "Run a command" });
+  await expect(row).toBeVisible();
+  await expect(page.locator(".home-nav", { hasText: "Command" }).locator(".cnt")).toHaveText("1");
+  await row.getByRole("button", { name: "Allow" }).click();
+  await expect(row).toHaveCount(0);
+  await page.locator(".hm-row", { hasText: "Plan the tomato beds" }).click();
+  await expect(ran).toHaveCount(before + 1);
+});

@@ -14,7 +14,7 @@ import type {
   VersionInfo,
 } from "../../server/protocol";
 export type { AvailablePlugin, ElicitationAsk, ExtensionsInfo, McpServerInfo, PluginInfo, SkillInfo, SkillState } from "../../server/protocol";
-export type { Attachment, ContextInfo, MessageReactions, PermissionMode, QueuedMessage, ReplyTo } from "../../server/protocol";
+export type { Attachment, ContextInfo, MessageReactions, PermissionMode, PermissionRequest, QueuedMessage, ReplyTo } from "../../server/protocol";
 import type { ContextInfo, MessageReactions } from "../../server/protocol";
 
 export type { ClodSettings, ClaudeUpdateJob, ClientMessage, MachineInfo, ServerMessage, SessionSummary, VersionInfo };

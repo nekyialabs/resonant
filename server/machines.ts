@@ -272,11 +272,15 @@ async function relay(req: Request, res: Response): Promise<void> {
   const query = req.originalUrl.includes("?") ? req.originalUrl.slice(req.originalUrl.indexOf("?")) : "";
   const pathname = "/api/" + rest.map(encodeURIComponent).join("/") + query;
   const hasBody = req.method !== "GET" && req.method !== "HEAD";
+  // JSON is re-sent as parsed; anything else (a voice note, a selfie) goes through as bytes.
+  const reqType = String(req.headers["content-type"] ?? "");
+  const json = !reqType || /json/i.test(reqType);
   try {
+    const body = !hasBody ? undefined : json ? JSON.stringify(req.body ?? {}) : new Uint8Array(await rawBody(req, 11 * 1024 * 1024));
     const upstream = await call(machine, pathname, {
       method: req.method,
-      headers: hasBody ? { "content-type": "application/json" } : {},
-      body: hasBody ? JSON.stringify(req.body ?? {}) : undefined,
+      headers: hasBody ? { "content-type": json ? "application/json" : reqType } : {},
+      body,
     });
     res.status(upstream.status);
     const type = upstream.headers.get("content-type");
@@ -286,6 +290,23 @@ async function relay(req: Request, res: Response): Promise<void> {
   } catch (err) {
     res.status(502).json({ error: `${machine.name}: ${reason(err)}` });
   }
+}
+
+/** A request's body as bytes, refusing anything past limit. */
+function rawBody(req: Request, limit: number): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    req.on("data", (c: Buffer) => {
+      size += c.length;
+      if (size > limit) {
+        reject(new Error("The file is too big"));
+        req.destroy();
+      } else chunks.push(c);
+    });
+    req.on("end", () => resolve(Buffer.concat(chunks)));
+    req.on("error", reject);
+  });
 }
 
 /**
