@@ -7,6 +7,7 @@ import {
   type SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 import { ARTIFACT_SERVER, ARTIFACT_TOOL, artifactServer } from "./artifacts.js";
+import { ROUTINE_SERVER, ROUTINE_TOOLS, routineServer } from "./routine-tools.js";
 import { config } from "./config.js";
 import { syncSession, takeNotes } from "./library.js";
 import { rememberModels, toModelOptions } from "./models.js";
@@ -117,9 +118,13 @@ export class Runner {
         permissionMode: "default",
         model: settings.model,
         effort: settings.effort,
-        // The artifact tool only draws in this page, so it never needs asking about.
-        mcpServers: { [ARTIFACT_SERVER]: artifactServer() },
-        allowedTools: [ARTIFACT_TOOL],
+        // The artifact tool only draws in this page, so it never needs asking about. The
+        // routine tools are allowed too: Robin wants Claude in full control of its routines.
+        mcpServers: {
+          [ARTIFACT_SERVER]: artifactServer(),
+          [ROUTINE_SERVER]: routineServer({ sessionId: () => this.sessionId, cwd }),
+        },
+        allowedTools: [ARTIFACT_TOOL, ...ROUTINE_TOOLS],
         canUseTool: (toolName, input, opts) => this.askPermission(toolName, input, opts),
         stderr: (data) => process.stderr.write(`[claude ${this.sessionId ?? "new"}] ${data}`),
         env: sessionEnv(),

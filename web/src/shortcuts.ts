@@ -16,7 +16,7 @@ export interface Combo {
   code: string;
 }
 
-export type ShortcutId = "palette" | "newSession" | "toggleSidebar" | "togglePanel" | "back" | "forward" | "cycleTheme" | "help" | "nextRegion";
+export type ShortcutId = "palette" | "newSession" | "toggleSidebar" | "togglePanel" | "back" | "forward" | "cycleTheme" | "help" | "nextRegion" | "prevRegion";
 
 export const SHORTCUTS: Record<ShortcutId, { combo: Combo; label: string }> = {
   palette: { combo: { mod: true, code: "KeyK" }, label: "Command palette" },
@@ -28,6 +28,7 @@ export const SHORTCUTS: Record<ShortcutId, { combo: Combo; label: string }> = {
   cycleTheme: { combo: { mod: true, shift: true, code: "KeyL" }, label: "Next theme: System, Light, Dark" },
   help: { combo: { mod: true, code: "Slash" }, label: "Keyboard shortcuts" },
   nextRegion: { combo: { code: "F6" }, label: "Move between sidebar, conversation and panel" },
+  prevRegion: { combo: { shift: true, code: "F6" }, label: "The same, the other way" },
 };
 
 /** Other keys worth knowing, shown in the shortcuts list but handled where they live. */

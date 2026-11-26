@@ -26,6 +26,7 @@ import { peerOf } from "./peers.js";
 import { registerWorkbench } from "./workbench.js";
 import { Orchestrator } from "./orchestrator.js";
 import { registerRoutines } from "./routines-routes.js";
+import { setRoutineBackend } from "./routine-tools.js";
 import { registerPush } from "./push.js";
 import { isSessionId, listAllSessions, sessionHistory, sessionInfo, setArchived } from "./sessions.js";
 
@@ -36,6 +37,7 @@ const orchestrator = new Orchestrator({
   changed: () => hub.notifyRoutinesChanged(),
 });
 hub.onPresence = () => orchestrator.notePresence();
+setRoutineBackend(orchestrator);
 const app = express();
 app.disable("x-powered-by");
 app.set("trust proxy", "loopback");
@@ -128,7 +130,10 @@ registerExtras(app);
 registerMachines(app);
 registerRoutines(app, orchestrator);
 registerWorkbench(app);
-registerPush(app);
+registerPush(app, {
+  resolvePermission: (sessionId, requestId, allow) => hub.registry.get(sessionId)?.resolvePermission(requestId, allow) ?? false,
+  needsYou: () => hub.registry.all().filter((r) => r.permissions.size > 0).length,
+});
 
 app.use("/api", (_req, res) => {
   res.status(404).json({ error: "Not found" });

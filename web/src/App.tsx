@@ -39,14 +39,25 @@ import { STATE_LABEL, StatusLabel, stateOf, type State } from "./components/Stat
 import { CommandPalette, ShortcutsDialog, type PaletteAction } from "./components/CommandPalette";
 import { DeviceButton } from "./components/DeviceCard";
 import { SHORTCUTS, comboKeys, focusNextRegion, useShortcuts } from "./shortcuts";
-import { disablePush, enablePush, onOpenSession, promptInstall, testPush, useInstallState, usePushState } from "./pwa";
+import { disablePush, enablePush, onOpenSession, promptInstall, setBadge, testPush, useInstallState, usePushState } from "./pwa";
+import { Offline } from "./components/Offline";
 
 export function App() {
-  const [auth, setAuth] = useState<"checking" | "in" | "out">("checking");
+  const [auth, setAuth] = useState<"checking" | "in" | "out" | "offline">("checking");
+  const check = useCallback(
+    () =>
+      // No answer at all, or Tailscale saying the server behind it is down, is not a sign-out.
+      api.me().then(
+        (r) => setAuth(r.authenticated ? "in" : "out"),
+        (err: Error) => setAuth(err instanceof TypeError || /\((502|503|504)\)/.test(err.message) ? "offline" : "out"),
+      ),
+    [],
+  );
   useEffect(() => {
-    api.me().then((r) => setAuth(r.authenticated ? "in" : "out")).catch(() => setAuth("out"));
-  }, []);
+    void check();
+  }, [check]);
   if (auth === "checking") return <div className="splash"><span className="orb big live" /></div>;
+  if (auth === "offline") return <Offline onRetry={check} />;
   if (auth === "out") return <Login onDone={() => setAuth("in")} />;
   return <Shell onLogout={() => setAuth("out")} />;
 }
@@ -237,7 +248,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
   };
 
   // A tapped notification, while Clod is already open, shows its session.
-  useEffect(() => onOpenSession((id) => open(id)));
+  useEffect(() => onOpenSession((id, machine) => open(id, null, machine)));
 
   const lists = useMemo(() => {
     const q = filter.trim().toLowerCase();
@@ -348,6 +359,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
       setHelpOpen((o) => !o);
     },
     nextRegion: () => focusNextRegion(),
+    prevRegion: () => focusNextRegion(true),
   });
   const closePalette = useCallback(() => setPaletteOpen(false), []);
   const closeHelp = useCallback(() => setHelpOpen(false), []);
@@ -413,6 +425,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
     const top = (["approval", "working"] as State[]).find((st) => states.includes(st));
     const n = top ? states.filter((st) => st === top).length : 0;
     document.title = top ? `${n > 1 ? `${n} · ` : ""}${STATE_LABEL[top]} · Clod` : "Clod";
+    setBadge(states.filter((st) => st === "approval").length);
   }, [m.sessions]);
   const showPanel = Boolean(panel && selected && !newOpen && !usageOpen && !machinesOpen && !routinesOpen);
 

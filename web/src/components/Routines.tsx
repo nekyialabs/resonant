@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlarmClock, ArrowUpRight, Eye, Pencil, Play, Plus, Repeat, Trash2 } from "lucide-react";
+import { AlarmClock, ArrowUpRight, Eye, Pencil, Play, Plus, Repeat, Sparkles, Trash2 } from "lucide-react";
 import type { ServerMessage, SessionSummary, Socket } from "../api";
 import { folderName } from "../SessionView";
 import { MenuButton } from "./MenuButton";
@@ -214,6 +214,10 @@ function RoutineCard({
       </div>
       <p className="rt-when">{describeSchedule(r.schedule)}</p>
       <p className="rt-where">{describeTarget(r, titles)}</p>
+      {r.madeBy?.kind === "claude" && (
+        // Name the conversation only when it isn't the one the routine continues (named just above).
+        <MadeBy sessionId={r.target.kind === "session" && r.target.sessionId === r.madeBy.sessionId ? null : r.madeBy.sessionId} titles={titles} onOpen={onOpen} />
+      )}
       <div className="rt-meta">
         {state}
         {r.lastRunAt && (
@@ -274,6 +278,26 @@ function RoutineCard({
       </div>
       {note && <p className="rt-note">{note}</p>}
     </li>
+  );
+}
+
+/** Routines Claude set up itself say so, with a way back to the conversation it came from. */
+function MadeBy({ sessionId, titles, onOpen }: { sessionId: string | null; titles: Map<string, SessionSummary>; onOpen: (id: string) => void }) {
+  const from = sessionId ? titles.get(sessionId) : undefined;
+  return (
+    <p className="rt-by">
+      <Sparkles size={12} strokeWidth={1.75} aria-hidden="true" />
+      {from ? (
+        <>
+          <span className="rt-by-lead">Set up by Claude in</span>
+          <button className="inline-btn" title={from.title} onClick={() => onOpen(sessionId!)}>
+            {from.title}
+          </button>
+        </>
+      ) : (
+        "Set up by Claude"
+      )}
+    </p>
   );
 }
 
