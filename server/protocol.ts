@@ -90,7 +90,9 @@ export type ClientMessage =
   /** The person closed a pane (the mod may keep it open). */
   | { type: "pane_close"; sessionId: string; paneId: string }
   /** A button press, a field edit or a pick in a mod pane. */
-  | ({ type: "pane_act"; sessionId: string } & PaneAct);
+  | ({ type: "pane_act"; sessionId: string } & PaneAct)
+  /** You're at this page (a key, a click, the tab shown). Watchers use it to tell when you're away. */
+  | { type: "presence" };
 
 export type ServerMessage =
   | { type: "hello" }
@@ -112,6 +114,8 @@ export type ServerMessage =
   /** A fork or a new session got its real id. */
   | { type: "session_started"; sessionId: string; clientRef?: string; forkedFrom?: string }
   | { type: "sessions_changed" }
+  /** A routine, timer or watcher changed, or one ran. */
+  | { type: "routines_changed" }
   /**
    * The session's "/" commands. live: read from the running session; otherwise a recent
    * list for the same folder, which may be missing commands added since.
