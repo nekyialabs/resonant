@@ -15,8 +15,8 @@ export interface ToolItem {
 }
 
 export type Item =
-  | { kind: "user"; key: string; text: string; images: string[] }
-  | { kind: "assistant"; key: string; text: string }
+  | { kind: "user"; key: string; text: string; images: string[]; uuid?: string }
+  | { kind: "assistant"; key: string; text: string; uuid?: string }
   | { kind: "thinking"; key: string; text: string }
   | ToolItem
   | { kind: "result"; key: string; ok: boolean; text: string; durationMs: number | null }
@@ -142,7 +142,7 @@ export class Transcript {
     // Live prompts arrive as our own echo; skip the SDK's replay of them.
     const showPrompt = !live || msg.local;
     if (typeof content === "string") {
-      if (showPrompt && !nested) return this.pushUser(target, content, []);
+      if (showPrompt && !nested) return this.pushUser(target, content, [], msg.uuid);
       return false;
     }
     if (!Array.isArray(content)) return false;
@@ -163,7 +163,7 @@ export class Transcript {
       }
     }
     if (showPrompt && !nested && (texts.length || images.length)) {
-      changed = this.pushUser(target, texts.join("\n\n"), images) || changed;
+      changed = this.pushUser(target, texts.join("\n\n"), images, msg.uuid) || changed;
     }
     return changed;
   }
@@ -173,7 +173,8 @@ export class Transcript {
     let changed = false;
     for (const block of Array.isArray(content) ? (content as Block[]) : []) {
       if (block.type === "text" && block.text?.trim()) {
-        target.push({ kind: "assistant", key: this.key(), text: block.text });
+        // The saved line's uuid, so a search hit can scroll to this reply.
+        target.push({ kind: "assistant", key: this.key(), text: block.text, uuid: msg.uuid });
         changed = true;
       } else if (block.type === "thinking" && block.thinking?.trim()) {
         target.push({ kind: "thinking", key: this.key(), text: block.thinking });
@@ -197,14 +198,14 @@ export class Transcript {
     return changed;
   }
 
-  private pushUser(target: Item[], text: string, images: string[]): boolean {
+  private pushUser(target: Item[], text: string, images: string[], uuid?: string): boolean {
     const trimmed = text.trim();
     // Claude Code stores some internal notes as user messages; hide them.
     if (!images.length && /^<(command-|local-command|system-reminder|bash-|task-notification)/.test(trimmed)) return false;
     if (!trimmed && !images.length) return false;
     // Opening a session mid-turn: the saved history may already hold this prompt.
     if (target.slice(-8).some((i) => i.kind === "user" && i.text === text)) return false;
-    target.push({ kind: "user", key: this.key(), text, images });
+    target.push({ kind: "user", key: this.key(), text, images, uuid });
     return true;
   }
 

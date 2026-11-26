@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
-import { ArrowUp, ChevronRight, Coins, FileDiff, GitBranch, PanelRight, ShieldAlert, ShieldCheck, Square } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
+import { ArrowUp, ChevronRight, FileDiff, GitBranch, PanelRight, ShieldAlert, ShieldCheck, Square } from "lucide-react";
 import { api, type ServerMessage, type SessionSummary, type SessionUsage, Socket } from "./api";
 import type { ModStatus, PermissionRequest, SessionStatus, SlashCommandInfo } from "../../server/protocol";
 import { Transcript, formatDuration, toolSummary } from "./transcript";
@@ -11,6 +11,8 @@ import { StatusLabel, stateOf } from "./components/Status";
 import { diffForTool } from "./components/DiffView";
 import { SlashMenu, useSlashMenu, type PickHandler } from "./components/SlashMenu";
 import { ModStatusStrip, Toasts, toastFrom, useToasts } from "./components/Mods";
+import { UsageChip } from "./components/Usage";
+import { useJumpTo } from "./jump";
 
 interface Props {
   sessionId: string;
@@ -21,6 +23,9 @@ interface Props {
   panel: string | null;
   onPanel: (p: string | null) => void;
   onMenu: () => void;
+  /** A message to scroll to, from a search hit. `at` changes on every click, so the same hit can be opened twice. */
+  focus?: { uuid: string; at: number } | null;
+  onOpenUsage: () => void;
 }
 
 export function folderName(cwd: string | null) {
@@ -29,7 +34,7 @@ export function folderName(cwd: string | null) {
   return parts[parts.length - 1] || cwd;
 }
 
-export function SessionView({ sessionId, summary, socket, connected, onForked, panel, onPanel, onMenu }: Props) {
+export function SessionView({ sessionId, summary, socket, connected, onForked, panel, onPanel, onMenu, focus, onOpenUsage }: Props) {
   const transcript = useRef(new Transcript());
   const [version, rerender] = useReducer((n: number) => n + 1, 0);
   const [loading, setLoading] = useState(true);
@@ -48,6 +53,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
   const [commands, setCommands] = useState<SlashCommandInfo[] | null>(null);
   const commandsAsked = useRef(false);
   const toasts = useToasts();
+  const jump = useJumpTo(scroller, stick, focus ?? null, loading, olderCount);
 
   // Default to forking when the session looks like it's still open in a terminal.
   useEffect(() => setFork(Boolean(summary?.maybeOpenElsewhere)), [summary?.maybeOpenElsewhere]);
@@ -161,16 +167,21 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
   }, [sessionId, busy]);
 
   // One short line for screen readers per event, never the token stream.
-  const [announce, setAnnounce] = useState("");
+  const [announce, setAnnounceText] = useState("");
+  // Clear first, so the same line ("Claude replied") is announced again next time.
+  const setAnnounce = useCallback((text: string) => {
+    setAnnounceText("");
+    window.setTimeout(() => setAnnounceText(text), 50);
+  }, []);
   const wasBusy = useRef(busy);
   useEffect(() => {
     if (wasBusy.current && !busy) setAnnounce("Claude replied");
     wasBusy.current = busy;
-  }, [busy]);
+  }, [busy, setAnnounce]);
   const firstPermission = permissions[0];
   useEffect(() => {
     if (firstPermission) setAnnounce(`Needs approval: ${firstPermission.toolName}`);
-  }, [firstPermission]);
+  }, [firstPermission, setAnnounce]);
   const send = () => {
     if (!text.trim() || busy) return;
     setError("");
@@ -236,7 +247,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
             )}
           </div>
           {state && <StatusLabel state={state} />}
-          {usage && usage.messages > 0 && <UsageChip usage={usage} />}
+          {usage && usage.messages > 0 && <UsageChip usage={usage} onOpenTotals={onOpenUsage} />}
           <div className="top-tools">
             {edits.length > 0 && (
               <button className="btn xs muted" aria-pressed={panel === "diff"} title="Changes in this session" onClick={() => onPanel(panel === "diff" ? null : "diff")}>
@@ -268,6 +279,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
           <div className="column">
             {loading && <p className="history-note">Loading history…</p>}
             {olderCount > 0 && <p className="history-note">{olderCount} earlier messages not shown</p>}
+            {jump.missed && <p className="history-note">{jump.missed}</p>}
             <Timeline
               items={t.items}
               busy={busy}
@@ -276,6 +288,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
               permissions={permissions}
               onPermission={answer}
               onOpenDiff={() => onPanel("diff")}
+              focusUuid={jump.uuid}
             />
             {draft && (
               <div className="a-prose streaming">
@@ -390,28 +403,4 @@ function useElapsed(on: boolean) {
     return () => clearInterval(id);
   }, [on]);
   return start ? Date.now() - start : 0;
-}
-
-function tokens(n: number) {
-  if (n >= 1e6) return `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)}M`;
-  if (n >= 1e3) return `${Math.round(n / 1e3)}k`;
-  return String(n);
-}
-
-/** What this session's tokens would cost on the API. On a subscription it's only a yardstick. */
-function UsageChip({ usage }: { usage: SessionUsage }) {
-  const read = usage.input + usage.cacheRead + usage.cacheWrite5m + usage.cacheWrite1h;
-  const cost = usage.costUsd < 0.01 ? "<$0.01" : `$${usage.costUsd.toFixed(usage.costUsd < 10 ? 2 : 0)}`;
-  const lines = [
-    `API-equivalent estimate: ${cost}`,
-    `${tokens(read)} tokens in (${tokens(usage.cacheRead)} from cache), ${tokens(usage.output)} out, ${usage.messages} replies`,
-    ...Object.entries(usage.byModel).map(([model, t]) => `${model}: $${t.costUsd.toFixed(2)}`),
-    usage.unpricedModels.length ? `No price known for ${usage.unpricedModels.join(", ")}` : "",
-    "A subscription is billed differently; this is what the same use would cost on the API.",
-  ].filter(Boolean);
-  return (
-    <span className="usage-chip" title={lines.join("\n")} aria-label={`API-equivalent estimate ${cost}, ${tokens(usage.output)} tokens out`}>
-      <Coins size={12} strokeWidth={1.75} aria-hidden="true" />~{cost}
-    </span>
-  );
 }
