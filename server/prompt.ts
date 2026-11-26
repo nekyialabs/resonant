@@ -1,4 +1,5 @@
-import type { Attachment } from "./protocol.js";
+import type { Attachment, ReplyTo } from "./protocol.js";
+export type { ReplyTo };
 
 // What a person sends: their words plus any files, turned into the content of one user message.
 
@@ -79,4 +80,31 @@ export function withNotes(notes: string, content: string | ContentBlock[]): { be
   if (typeof content === "string") return { before: null, content: notes + content };
   if (content[0]?.type === "text") return { before: null, content: [{ type: "text", text: notes + content[0].text }, ...content.slice(1)] };
   return { before: null, content: [{ type: "text", text: notes.trimEnd() }, ...content] };
+}
+
+const esc = (s: string) => s.replace(/[&"<>]/g, (c) => ({ "&": "&amp;", '"': "&quot;", "<": "&lt;", ">": "&gt;" })[c] ?? c);
+
+/** Checks a reply-to the page sent. */
+export function cleanReplyTo(raw: unknown): ReplyTo | undefined {
+  const r = raw as Partial<ReplyTo> | null | undefined;
+  if (!r || typeof r.uuid !== "string" || !/^[\w-]{1,80}$/.test(r.uuid)) return undefined;
+  const text = typeof r.text === "string" ? r.text.replace(/\s+/g, " ").trim().slice(0, 300) : "";
+  return { uuid: r.uuid, role: r.role === "user" ? "user" : "assistant", text };
+}
+
+/**
+ * Mark a prompt as a reply to an earlier message, the way a chat app quotes it. Claude reads
+ * <clod-reply to="id" of="your message">quote</clod-reply> (or of="their message" for one of the
+ * person's own); the page shows the quote above the person's message. A "/" command stays as
+ * it is, since it must come first to run.
+ */
+export function withReply(content: string | ContentBlock[], reply: ReplyTo | undefined): string | ContentBlock[] {
+  if (!reply) return content;
+  const first = typeof content === "string" ? content : content[0]?.type === "text" ? content[0].text : "";
+  if (first.trimStart().startsWith("/")) return content;
+  const of = reply.role === "user" ? "their message" : "your message";
+  const tag = `<clod-reply to="${esc(reply.uuid)}" of="${of}">${esc(reply.text)}</clod-reply>\n`;
+  if (typeof content === "string") return tag + content;
+  if (content[0]?.type === "text") return [{ type: "text", text: tag + content[0].text }, ...content.slice(1)];
+  return [{ type: "text", text: tag.trimEnd() }, ...content];
 }

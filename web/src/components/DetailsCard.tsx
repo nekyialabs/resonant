@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Bot, ExternalLink, FileDiff, FolderTree, GitBranch, Layers, Server } from "lucide-react";
-import { api } from "../api";
+import { Bot, Brain, Clock, ExternalLink, FileDiff, FolderTree, GitBranch, Layers, Server } from "lucide-react";
+import { api, type ContextInfo } from "../api";
+import { ContextRow } from "./ContextGauge";
 import type { Item, ToolItem } from "../transcript";
 import { useWorkbench } from "../workbench";
 import { workbenchApi } from "../workbenchApi";
@@ -22,9 +23,15 @@ interface Props {
   onClose: () => void;
   /** The session's MCP servers and tool actions (SessionTools). */
   tools?: ReactNode;
+  /** How full the context window was after the last turn. */
+  context?: ContextInfo | null;
+  onJumpTime?: () => void;
+  /** Thinking is hidden in this session (the header's switch, here too for phones). */
+  thinkingHidden?: boolean;
+  onToggleThinking?: () => void;
 }
 
-export function DetailsCard({ sessionId, cwd, branch, added, removed, files, items, onClose, tools }: Props) {
+export function DetailsCard({ sessionId, cwd, branch, added, removed, files, items, onClose, tools, context, onJumpTime, thinkingHidden, onToggleThinking }: Props) {
   const wb = useWorkbench();
   const [host, setHost] = useState("");
   const [error, setError] = useState("");
@@ -101,6 +108,25 @@ export function DetailsCard({ sessionId, cwd, branch, added, removed, files, ite
           )}
         </span>
       </button>
+      {context && (
+        <div className="d-ctx">
+          <ContextRow context={context} />
+        </div>
+      )}
+      {(onJumpTime || onToggleThinking) && <hr />}
+      {onJumpTime && (
+        <button className="d-row" onClick={() => (onClose(), onJumpTime())}>
+          <Clock size={16} strokeWidth={1.75} aria-hidden="true" />
+          <span className="d-main">Jump to a date or time</span>
+        </button>
+      )}
+      {onToggleThinking && (
+        <button className="d-row" role="switch" aria-checked={!thinkingHidden} onClick={onToggleThinking}>
+          <Brain size={16} strokeWidth={1.75} aria-hidden="true" />
+          <span className="d-main">Claude's thinking</span>
+          <span className="end">{thinkingHidden ? "hidden" : "shown"}</span>
+        </button>
+      )}
       {artifacts.length > 0 && (
         <>
           <hr />

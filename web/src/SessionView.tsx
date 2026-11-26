@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
-import { ArrowDown, ClipboardList, FileDiff, GitBranch, Info, Palette, PanelRight, Puzzle, Server, ShieldAlert, ShieldCheck, Sparkles } from "lucide-react";
+import { ArrowDown, Brain, ClipboardList, Clock, FileDiff, GitBranch, Info, Palette, PanelRight, Puzzle, RefreshCw, Server, ShieldAlert, ShieldCheck, Sparkles } from "lucide-react";
 import { useSessionActions } from "./sessionActions";
 import { MODES } from "./components/ModePicker";
 import { SessionTitle } from "./components/SessionTitle";
-import { apiFor, newId, noteSessionMachine, type ServerMessage, type SessionSummary, type SessionUsage, Socket } from "./api";
+import { apiFor, newId, noteSessionMachine, type ContextInfo, type MessageReactions, type ServerMessage, type SessionSummary, type SessionUsage, Socket } from "./api";
 import type { ModStatus, PermissionMode, PermissionRequest, QueuedMessage, SessionStatus, SlashCommandInfo } from "../../server/protocol";
-import { Transcript, formatDuration, toolSummary } from "./transcript";
+import { Transcript, formatDuration, toolSummary, type ReplyRef } from "./transcript";
+import { ChatActionsProvider, type ChatActions } from "./components/MessageActions";
+import { ContextChip } from "./components/ContextGauge";
+import { JumpToTime } from "./components/JumpToTime";
 import { Timeline } from "./components/Timeline";
 import { Markdown } from "./components/Markdown";
 import { PanelRail, SidePanel } from "./components/SidePanel";
@@ -69,6 +72,17 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
   const [restore, setRestore] = useState<{ text: string; at: number } | null>(null);
   const [fork, setFork] = useState(false);
   const [settings, setSettings] = useSessionSettings(sessionId);
+  // Reactions on this session's messages, by uuid; the message the next send replies to.
+  const [reactions, setReactions] = useState<Record<string, MessageReactions>>({});
+  const [replyTo, setReplyTo] = useState<ReplyRef | null>(null);
+  const [context, setContext] = useState<ContextInfo | null>(null);
+  const [hideThinking, setHideThinking] = useThinkingHidden(sessionId);
+  // Bumped to read the history again (after Regenerate, the file has the new branch).
+  const [reloadKey, reload] = useReducer((n: number) => n + 1, 0);
+  const historyIn = useRef(false);
+  /** Regenerate is under way: when its turn ends (or fails), read the history again. */
+  const regenerating = useRef(false);
+  const [jumpRequest, setJumpRequest] = useState(0);
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   // Scrolled up from the bottom: show the "Latest" pill (polish #16).
@@ -118,6 +132,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
   useEffect(() => {
     let cancelled = false;
     const t = (transcript.current = new Transcript());
+    historyIn.current = false;
     setLoading(true);
     setModStatus([]);
     setCommands(null);
@@ -126,6 +141,10 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
     commandsAsked.current = false;
     toasts.clear();
     api
+      .reactions(sessionId)
+      .then((r) => !cancelled && setReactions(r.reactions))
+      .catch(() => !cancelled && setReactions({}));
+    api
       .history(sessionId)
       .then((h) => {
         if (cancelled) return;
@@ -133,6 +152,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
         // Subagent work, from its own files: nests under the Agent call that started it.
         for (const m of h.subagents ?? []) t.add(m, false);
         setOlderCount(h.total - h.messages.length);
+        historyIn.current = true;
         setLoading(false);
         rerender();
         socket.send({ type: "subscribe", sessionId });
@@ -142,7 +162,11 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
       cancelled = true;
       socket.send({ type: "unsubscribe", sessionId });
     };
-  }, [sessionId, socket, toasts.clear]);
+  }, [sessionId, socket, toasts.clear, reloadKey]);
+  useEffect(() => {
+    setReplyTo(null);
+    setContext(null);
+  }, [sessionId]);
 
   // The server forgets subscriptions when the socket drops, so ask again after reconnecting.
   const wasConnected = useRef(connected);
@@ -166,10 +190,14 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
             setMcp(msg.mcp ?? []);
             setAsks(msg.elicitations ?? []);
             if (msg.mode) setLiveMode(msg.mode);
+            if (msg.context) setContext(msg.context);
             for (const m of msg.messages) t.add(m, true);
             rerender();
             break;
           case "sdk": {
+            // Before the saved history is in, a live message would land above the prompt it
+            // answers; the snapshot that follows subscribing brings this turn's messages again.
+            if (!historyIn.current) return;
             const m = msg.message as { type?: string; event?: { type?: string; delta?: { type?: string; text?: string } } };
             if (m.type === "stream_event") {
               const ev = m.event;
@@ -186,6 +214,21 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
           case "status":
             setStatus(msg.status);
             if (msg.status === "idle") setDraft("");
+            if (msg.status === "idle" && regenerating.current) {
+              regenerating.current = false;
+              reload();
+            }
+            break;
+          case "context":
+            setContext(msg.context);
+            break;
+          case "reactions":
+            setReactions((r) => ({ ...r, [msg.uuid]: msg.reactions }));
+            break;
+          case "rewound":
+            // Regenerate: the last turn goes; the same prompt comes back as the new turn starts.
+            regenerating.current = true;
+            if (t.dropLastTurn()) rerender();
             break;
           case "permission_request":
             setPermissions((p) => [...p.filter((x) => x.requestId !== msg.request.requestId), msg.request]);
@@ -209,6 +252,10 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
             break;
           case "error":
             setError(msg.message);
+            if (regenerating.current) {
+              regenerating.current = false;
+              reload();
+            }
             break;
           case "mcp_status":
             setMcp(msg.servers);
@@ -273,6 +320,10 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
       .usage(sessionId)
       .then((r) => !cancelled && setUsage(r.usage))
       .catch(() => !cancelled && setUsage(null));
+    api
+      .context(sessionId)
+      .then((r) => !cancelled && r.context && setContext(r.context))
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
@@ -329,6 +380,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
       attachments: req.attachments.length ? req.attachments : undefined,
       when: req.when,
       id: req.when ? newId() : undefined,
+      replyTo: req.replyTo,
     });
     return true;
   };
@@ -352,6 +404,38 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
 
   const answer = (requestId: string, allow: boolean, next?: PermissionMode) =>
     socket.send({ type: "permission", sessionId, requestId, allow, mode: next });
+
+  // Reactions, Reply, keeping a reply, Regenerate: what the conversation's messages offer.
+  const regenerate = () => {
+    setError("");
+    stick.current = true;
+    socket.send({ type: "regenerate", sessionId, settings });
+  };
+  const canRegenerate = connected && !busy && !(summary?.maybeOpenElsewhere && !summary.live);
+  const chat: ChatActions = {
+    reactions,
+    react: (uuid, emoji, on, text) => {
+      // Shown at once; the server's answer (and any other page's change) settles it.
+      setReactions((r) => {
+        const mine = r[uuid]?.you ?? [];
+        const you = on ? [...mine.filter((e) => e !== emoji), emoji] : mine.filter((e) => e !== emoji);
+        return { ...r, [uuid]: { ...r[uuid], you } };
+      });
+      api
+        .react(sessionId, uuid, emoji, on, text)
+        .then((res) => setReactions((r) => ({ ...r, [uuid]: res.reactions })))
+        .catch((err: Error) => setError(`Couldn't react: ${err.message}`));
+    },
+    reply: setReplyTo,
+    jump: jumpTo,
+    keep: (uuid, text) => {
+      workbench
+        .keepReply(uuid, text)
+        .then(() => appToast({ kind: "done", text: "Kept as a document. It's in the side panel." }))
+        .catch((err: Error) => setError(`Couldn't keep it: ${err.message}`));
+    },
+    regenerate: canRegenerate ? regenerate : undefined,
+  };
 
   // The new title shows at once; the list catches up when it refreshes.
   const [renamed, setRenamed] = useState<string | null>(null);
@@ -384,6 +468,15 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
     ...(mods.docked.length > 0
       ? [{ id: "mods", label: modsShown ? "Hide the Mods section" : "Show the Mods section", keywords: "plugins panes", Icon: Puzzle, run: toggleMods }]
       : []),
+    {
+      id: "thinking",
+      label: hideThinking ? "Show Claude's thinking in this session" : "Hide Claude's thinking in this session",
+      keywords: "reasoning eye",
+      Icon: Brain,
+      run: () => setHideThinking(!hideThinking),
+    },
+    { id: "jump-time", label: "Jump to a date or time", keywords: "clock when scroll history", Icon: Clock, run: later(() => setJumpRequest(Date.now())) },
+    ...(canRegenerate && t0HasReply(transcript.current) ? [{ id: "regenerate", label: "Regenerate the last reply", keywords: "retry again redo", Icon: RefreshCw, run: regenerate }] : []),
   ]);
 
   const cwd = summary?.cwd ?? null;
@@ -402,7 +495,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
   const pending = permissions[0];
 
   return (
-    <Providers workbench={workbench} mods={modSites}>
+    <Providers workbench={workbench} mods={modSites} chat={chat}>
       <section className="convo">
         <header className="topbar">
           <MenuButton onClick={onMenu} />
@@ -426,9 +519,20 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
             </div>
           </div>
           {state && <StatusLabel state={state} />}
+          {context && <ContextChip context={context} onCompact={summary?.live && !busy && connected ? () => send({ text: "/compact", attachments: [] }) : undefined} />}
           {usage && usage.messages > 0 && <UsageChip usage={usage} onOpenTotals={onOpenUsage} />}
           {summary?.live && <ToolsChip servers={mcp} onOpen={() => setDetails(!details)} />}
           <div className="top-tools">
+            <JumpToTime items={t.items} onJump={jumpTo} openRequest={jumpRequest} />
+            <button
+              className="btn icon sm muted thinking-toggle"
+              aria-pressed={!hideThinking}
+              aria-label={hideThinking ? "Show Claude's thinking" : "Hide Claude's thinking"}
+              data-tip={hideThinking ? "Thinking is hidden in this session. Click to show it" : "Hide Claude's thinking in this session"}
+              onClick={() => setHideThinking(!hideThinking)}
+            >
+              <Brain size={16} strokeWidth={1.75} aria-hidden="true" className={hideThinking ? "off" : ""} />
+            </button>
             {modTheme.theme && (
               <button
                 className="btn icon sm muted"
@@ -487,6 +591,10 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
             removed={removed}
             files={fileCount}
             items={t.items}
+            context={context}
+            onJumpTime={() => setJumpRequest(Date.now())}
+            thinkingHidden={hideThinking}
+            onToggleThinking={() => setHideThinking(!hideThinking)}
             onClose={closeDetails}
             tools={
               <ToolsSection
@@ -518,6 +626,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
             {olderCount > 0 && <p className="history-note">{olderCount} earlier messages not shown</p>}
             {jump.missed && <p className="history-note">{jump.missed}</p>}
             <Timeline
+              hideThinking={hideThinking}
               items={t.items}
               busy={busy}
               cwd={cwd}
@@ -651,6 +760,8 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
             onSend={send}
             onStop={stop}
             restore={restore}
+            replyTo={replyTo}
+            onClearReply={() => setReplyTo(null)}
           />
           {summary?.live && <ModStatusStrip items={modStatus} />}
         </div>
@@ -680,12 +791,57 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
 }
 
 /** What the session's parts read from context: the workbench, and where mods draw. */
-function Providers({ workbench, mods, children }: { workbench: Parameters<typeof WorkbenchProvider>[0]["value"]; mods: ReturnType<typeof useModSiteState>; children: ReactNode }) {
+function Providers({
+  workbench,
+  mods,
+  chat,
+  children,
+}: {
+  workbench: Parameters<typeof WorkbenchProvider>[0]["value"];
+  mods: ReturnType<typeof useModSiteState>;
+  chat: ChatActions;
+  children: ReactNode;
+}) {
   return (
     <ModSites value={mods}>
-      <WorkbenchProvider value={workbench}>{children}</WorkbenchProvider>
+      <WorkbenchProvider value={workbench}>
+        <ChatActionsProvider value={chat}>{children}</ChatActionsProvider>
+      </WorkbenchProvider>
     </ModSites>
   );
+}
+
+/** Whether the conversation has a reply from Claude yet. */
+function t0HasReply(t: Transcript): boolean {
+  return t.items.some((i) => i.kind === "assistant");
+}
+
+/** Show or hide Claude's thinking, per session, remembered in this browser. Shown by default. */
+function useThinkingHidden(sessionId: string): [boolean, (hide: boolean) => void] {
+  const key = `clod.hideThinking.${sessionId}`;
+  const read = () => {
+    try {
+      return localStorage.getItem(key) === "1";
+    } catch {
+      return false;
+    }
+  };
+  const [hidden, setHidden] = useState(read);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => setHidden(read()), [key]);
+  const set = useCallback(
+    (hide: boolean) => {
+      setHidden(hide);
+      try {
+        if (hide) localStorage.setItem(key, "1");
+        else localStorage.removeItem(key);
+      } catch {
+        // a private window: it lasts this visit
+      }
+    },
+    [key],
+  );
+  return [hidden, set];
 }
 
 /** Milliseconds since `on` last turned true, ticking once a second. */

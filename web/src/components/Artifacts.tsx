@@ -291,6 +291,7 @@ export function ArtifactPanel({ refId }: { refId: string }) {
 function footLine(a: ArtifactVersion, prev: ArtifactVersion | undefined, changed: string | null, shown: number) {
   if (a.from === "show") return prev ? `You kept what Claude showed as v${shown}` : "Kept from the conversation";
   if (a.from === "file") return prev ? `You kept the file again as v${shown}` : "Kept from a file Claude wrote";
+  if (a.from === "reply") return "Kept from a reply";
   if (!prev) return a.by === "you" ? "First version, yours" : "First version";
   return `${a.by === "you" ? "You" : "Claude"} ${changed} in v${shown}`;
 }

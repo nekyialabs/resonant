@@ -1,0 +1,313 @@
+import { test, after } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import type { AddressInfo } from "node:net";
+import { fileURLToPath } from "node:url";
+import { tmp } from "./helpers.ts";
+
+// The conversation's extras: reactions both ways, reply-to, regenerate, the context gauge,
+// the compaction line, keeping a reply. The live parts run end to end over a WebSocket with
+// the stand-in Claude Code (test/fake-claude/claude.mjs), as in hub.test.ts.
+process.env.CLOD_CLAUDE_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), "fake-claude", "claude.mjs");
+
+const express = (await import("express")).default;
+const auth = await import("../server/auth.ts");
+const { WebSocketServer, WebSocket } = await import("ws");
+const { Hub } = await import("../server/hub.ts");
+const { registerChat } = await import("../server/chat-routes.ts");
+const { cleanEmoji, findPrompt, promptText, setReaction, sessionReactions } = await import("../server/reactions.ts");
+const { withReply, withNotes, cleanReplyTo } = await import("../server/prompt.ts");
+const { pendingNotes, replyTitle } = await import("../server/library.ts");
+const { toContextInfo } = await import("../server/context.ts");
+const { getSessionMessages } = await import("../server/sdk.ts");
+const { Transcript, splitReply, toBlocks } = await import("../web/src/transcript.ts");
+
+const work = path.join(tmp, "chat-work");
+fs.mkdirSync(work, { recursive: true });
+
+// ---- pieces ----
+
+test("only one emoji goes in as a reaction", () => {
+  for (const ok of ["❤️", "👍", "🎉", "👩🏽‍💻", "🇬🇧", "✨"]) assert.equal(cleanEmoji(ok), ok, ok);
+  for (const bad of ["", "a", "ok 👍", "<b>", "12", "❤️❤️❤️❤️❤️❤️❤️❤️❤️❤️❤️❤️❤️", 5, null]) assert.equal(cleanEmoji(bad), null, String(bad));
+});
+
+test("reactions toggle, per side, and the last one off clears the message", async () => {
+  const s = "44444444-4444-4444-8444-444444444444";
+  let r = await setReaction(s, "msg-1", "you", "❤️");
+  assert.deepEqual(r.reactions, { you: ["❤️"] });
+  r = await setReaction(s, "msg-1", "claude", "🎉", true);
+  assert.deepEqual(r.reactions, { you: ["❤️"], claude: ["🎉"] });
+  r = await setReaction(s, "msg-1", "claude", "🎉", true);
+  assert.equal(r.changed, false);
+  r = await setReaction(s, "msg-1", "you", "❤️");
+  assert.deepEqual(r.reactions, { claude: ["🎉"] });
+  await setReaction(s, "msg-1", "claude", "🎉", false);
+  assert.deepEqual(await sessionReactions(s), {});
+});
+
+test("Claude's react tool finds the person's message: latest, n back, by id, or by a quote", () => {
+  const prompts = [
+    { uuid: "p1", text: "Plan the tomato beds, please" },
+    { uuid: "p2", text: "Make them south facing" },
+    { uuid: "p3", text: "Thank you!" },
+  ];
+  assert.equal(findPrompt(prompts, undefined)?.uuid, "p3");
+  assert.equal(findPrompt(prompts, "last")?.uuid, "p3");
+  assert.equal(findPrompt(prompts, "last-2")?.uuid, "p2");
+  assert.equal(findPrompt(prompts, "p1")?.uuid, "p1");
+  assert.equal(findPrompt(prompts, '"tomato beds"')?.uuid, "p1");
+  assert.equal(findPrompt(prompts, "SOUTH facing")?.uuid, "p2");
+  assert.equal(findPrompt(prompts, "zucchini"), null);
+  assert.equal(findPrompt([], "last"), null);
+});
+
+test("a reply quotes its message for Claude, and the page reads the quote back", () => {
+  const reply = cleanReplyTo({ uuid: "a-1", role: "assistant", text: "Three beds,\n south facing." })!;
+  assert.deepEqual(reply, { uuid: "a-1", role: "assistant", text: "Three beds, south facing." });
+  assert.equal(cleanReplyTo({ uuid: "bad id!" }), undefined);
+  const content = withReply("Why south?", reply);
+  assert.equal(content, '<clod-reply to="a-1" of="your message">Three beds, south facing.</clod-reply>\nWhy south?');
+  // Side panel notes go in front of the quote, and the page takes both off again.
+  const prompt = withNotes('<clod-note say="Reverted a.ts">The person reverted a.ts.</clod-note>\n\n', content);
+  const split = splitReply(prompt.content.toString().replace(/^<clod-note[\s\S]*?<\/clod-note>\s*/, ""));
+  assert.deepEqual(split, { replyTo: { uuid: "a-1", role: "assistant", text: "Three beds, south facing." }, text: "Why south?" });
+  assert.equal(promptText(prompt.content), "Why south?");
+  // A "/" command must stay first, so it goes without the quote.
+  assert.equal(withReply("/compact", reply), "/compact");
+  // Quoting your own message says so.
+  assert.match(String(withReply("more", { uuid: "u-1", role: "user", text: "x" })), /of="their message"/);
+});
+
+test("the transcript: prompts carry their id and time, a reply its quote, compaction a line", () => {
+  const t = new Transcript();
+  t.add({ type: "user", uuid: "u1", timestamp: "2026-11-25T09:00:00Z", message: { role: "user", content: "Plan the beds" } }, false);
+  t.add({ type: "assistant", uuid: "a1", timestamp: "2026-11-25T09:00:05Z", message: { role: "assistant", content: [{ type: "text", text: "Three beds." }] } }, false);
+  t.add({ type: "user", uuid: "s1", isCompactSummary: true, message: { role: "user", content: "This session is being continued from a previous conversation that ran out of context." } }, false);
+  t.add({ type: "user", local: true, uuid: "u2", message: { role: "user", content: '<clod-note say="">The person reacted ❤️ to your message (id a1).</clod-note>\n\n<clod-reply to="a1" of="your message">Three beds.</clod-reply>\nWhy three?' } }, true);
+  const [u1, a1, compact, u2] = t.items;
+  assert.equal(u1.kind === "user" && u1.at, Date.parse("2026-11-25T09:00:00Z"));
+  assert.equal(a1.kind === "assistant" && a1.uuid, "a1");
+  assert.equal(compact.kind, "compact");
+  // The reaction note has nothing to say on the page: no dim line for it.
+  assert.equal(t.items.length, 4);
+  assert.ok(u2.kind === "user" && u2.uuid === "u2" && u2.text === "Why three?" && u2.replyTo?.uuid === "a1");
+  assert.ok(u2.kind === "user" && typeof u2.at === "number");
+  // Live compaction: a row while it runs, then the token counts.
+  t.add({ type: "system", subtype: "status", status: "compacting", uuid: "st1" }, true);
+  assert.ok(t.items.at(-1)?.kind === "compact" && (t.items.at(-1) as { active?: boolean }).active);
+  t.add({ type: "system", subtype: "compact_boundary", uuid: "cb1", compact_metadata: { trigger: "auto", pre_tokens: 180000, post_tokens: 12000 } }, true);
+  const live = t.items.at(-1) as { kind: string; active?: boolean; before?: number; after?: number; auto?: boolean };
+  assert.deepEqual([live.kind, live.active, live.before, live.after, live.auto], ["compact", false, 180000, 12000, true]);
+});
+
+test("Regenerate drops the last turn from the page, and thinking can be hidden", () => {
+  const t = new Transcript();
+  t.add({ type: "user", uuid: "u1", message: { role: "user", content: "one" } }, false);
+  t.add({ type: "assistant", uuid: "a1", message: { role: "assistant", content: [{ type: "text", text: "first" }] } }, false);
+  t.add({ type: "user", uuid: "u2", message: { role: "user", content: "two" } }, false);
+  t.add({ type: "assistant", uuid: "a2", message: { role: "assistant", content: [{ type: "thinking", thinking: "hmm" }, { type: "text", text: "second" }] } }, false);
+  assert.equal(t.dropLastTurn(), true);
+  assert.deepEqual(t.items.map((i) => i.kind), ["user", "assistant"]);
+  // The same prompt can come back once its turn starts again.
+  assert.equal(t.add({ type: "user", local: true, uuid: "u3", message: { role: "user", content: "two" } }, true), true);
+  t.add({ type: "assistant", uuid: "a3", message: { role: "assistant", content: [{ type: "thinking", thinking: "hmm" }, { type: "tool_use", id: "r1", name: "mcp__clod__react", input: { emoji: "👍" } }, { type: "text", text: "again" }] } }, true);
+  const shown = toBlocks(t.items, false);
+  const work = shown.find((b) => b.kind === "work") as { items: { kind: string }[] } | undefined;
+  // Claude's reactions show on the message, not as a step.
+  assert.deepEqual(work?.items.map((i) => i.kind), ["thinking"]);
+  assert.equal(toBlocks(t.items, false, { hideThinking: true }).some((b) => b.kind === "work"), false);
+});
+
+test("the gauge reads Claude Code's context usage", () => {
+  assert.deepEqual({ ...toContextInfo({ totalTokens: 170_000, rawMaxTokens: 200_000, maxTokens: 180_000, percentage: 85, model: "claude-opus-5-5" }), at: 0 }, { used: 170_000, max: 200_000, percent: 85, model: "claude-opus-5-5", at: 0 });
+  assert.equal(toContextInfo({ totalTokens: 1, rawMaxTokens: 0 }), null);
+  assert.equal(toContextInfo(null), null);
+});
+
+test("a kept reply is titled by its heading or first line", () => {
+  assert.equal(replyTitle("## The plan\n\nThree beds."), "The plan");
+  assert.equal(replyTitle("\n**Three beds**, south facing.\n\nMore."), "Three beds, south facing.");
+  assert.equal(replyTitle(""), "Reply");
+});
+
+// ---- live, end to end ----
+
+const hub = new Hub();
+const wss = new WebSocketServer({ port: 0, host: "127.0.0.1" });
+wss.on("connection", (ws) => hub.attach(ws));
+await new Promise((resolve) => wss.once("listening", resolve));
+const wsUrl = `ws://127.0.0.1:${(wss.address() as AddressInfo).port}`;
+
+const app = express();
+app.use(express.json({ limit: "2mb" }));
+app.post("/api/login", (req, res) => {
+  auth.setSessionCookie(req, res);
+  res.json({ ok: true });
+});
+registerChat(app, hub);
+const server = app.listen(0, "127.0.0.1");
+await new Promise((resolve) => server.once("listening", resolve));
+const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+after(() => {
+  hub.shutdown();
+  wss.close();
+  server.close();
+});
+const cookie = (await fetch(`${base}/api/login`, { method: "POST" })).headers.get("set-cookie")!.split(";")[0];
+const post = (p: string, body: unknown) => fetch(base + p, { method: "POST", headers: { cookie, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
+type Msg = { type: string; [key: string]: unknown };
+async function page() {
+  const ws = new WebSocket(wsUrl);
+  const seen: Msg[] = [];
+  const waiters: { match: (m: Msg) => boolean; resolve: (m: Msg) => void }[] = [];
+  ws.on("message", (raw) => {
+    const m = JSON.parse(String(raw)) as Msg;
+    seen.push(m);
+    for (const w of [...waiters]) if (w.match(m)) (waiters.splice(waiters.indexOf(w), 1), w.resolve(m));
+  });
+  await new Promise((resolve) => ws.once("open", resolve));
+  after(() => ws.close());
+  let from = 0;
+  return {
+    seen,
+    send: (m: object) => ws.send(JSON.stringify(m)),
+    next(match: (m: Msg) => boolean, what = "a message", ms = 15_000): Promise<Msg> {
+      const earlier = seen.slice(from).find(match);
+      if (earlier) return Promise.resolve(earlier);
+      return new Promise((resolve, reject) => {
+        const t = setTimeout(() => reject(new Error(`Timed out waiting for ${what}. Seen: ${seen.map((s) => s.type).join(", ")}`)), ms);
+        waiters.push({ match, resolve: (m) => (clearTimeout(t), resolve(m)) });
+      });
+    },
+    mark: () => void (from = seen.length),
+  };
+}
+const said = (m: Msg) => {
+  const msg = m.message as { type?: string; message?: { content?: { text?: string }[] } };
+  return m.type === "sdk" && msg?.type === "assistant" ? (msg.message?.content ?? []).map((b) => b.text ?? "").join("") : "";
+};
+const saysText = (text: string) => (m: Msg) => said(m).includes(text);
+const isIdle = (m: Msg) => m.type === "status" && m.status === "idle";
+const echoOf = (text: string) => (m: Msg) => {
+  const msg = m.message as { local?: boolean; message?: { content?: unknown } };
+  return m.type === "sdk" && Boolean(msg?.local) && String(msg.message?.content ?? "").includes(text);
+};
+/** The conversation as Claude Code would resume it: [role, text] in order. */
+async function chain(sessionId: string) {
+  const all = await getSessionMessages(sessionId, { dir: work });
+  return all.map((m) => {
+    const c = (m.message as { content?: unknown })?.content;
+    const text = typeof c === "string" ? c : Array.isArray(c) ? c.map((b: { text?: string }) => b.text ?? "").join("") : "";
+    return `${m.type}: ${text}`;
+  });
+}
+
+let sid = "";
+
+test("each prompt is saved under the id the page saw, and the gauge and a reply-to come through", async () => {
+  const p = await page();
+  p.send({ type: "start", clientRef: "chat-1", cwd: work, text: "plan the beds" });
+  sid = String((await p.next((m) => m.type === "session_started" && m.clientRef === "chat-1", "session_started")).sessionId);
+  await p.next(isIdle, "idle");
+  const ctx = (await p.next((m) => m.type === "context", "the context gauge")).context as { percent: number; max: number };
+  assert.equal(ctx.max, 200_000);
+  assert.ok(ctx.percent > 0);
+  p.mark();
+  p.send({ type: "send", sessionId: sid, text: "and the paths" });
+  const echo = await p.next(echoOf("and the paths"), "the echo");
+  const uuid = (echo.message as { uuid?: string }).uuid!;
+  assert.match(uuid, /^[0-9a-f-]{36}$/);
+  await p.next(isIdle, "idle");
+  // The page's id is the transcript's id: reactions and replies point at real messages.
+  const saved = await getSessionMessages(sid, { dir: work });
+  assert.ok(saved.some((m) => m.uuid === uuid && m.type === "user"));
+  // A reply-to goes to Claude as a quote in front of the words.
+  p.mark();
+  p.send({ type: "send", sessionId: sid, text: "why south?", replyTo: { uuid: "x-1", role: "assistant", text: "Three beds" } });
+  await p.next(saysText('You said: <clod-reply to="x-1" of="your message">Three beds</clod-reply>'), "the quoted prompt");
+  await p.next(isIdle, "idle");
+  const got = await (await fetch(`${base}/api/sessions/${sid}/context`, { headers: { cookie } })).json();
+  assert.ok(got.context.percent >= ctx.percent);
+});
+
+test("the person's reaction reaches the pages now and Claude with the next message", async () => {
+  const p = await page();
+  p.send({ type: "subscribe", sessionId: sid });
+  const r = await post(`/api/sessions/${sid}/reactions`, { uuid: "a-77", emoji: "❤️", on: true, text: "Three beds, south facing." });
+  assert.deepEqual((await r.json()).reactions, { you: ["❤️"] });
+  const live = await p.next((m) => m.type === "reactions", "the reactions message");
+  assert.deepEqual(live.reactions, { you: ["❤️"] });
+  let notes = await pendingNotes(sid);
+  assert.equal(notes.length, 1);
+  assert.match(notes[0].text, /reacted ❤️ to your message \(id a-77\): "Three beds, south facing\."/);
+  assert.equal(notes[0].say, "");
+  // Taken back before the next message: Claude never hears of it.
+  await post(`/api/sessions/${sid}/reactions`, { uuid: "a-77", emoji: "❤️", on: false });
+  notes = await pendingNotes(sid);
+  assert.equal(notes.length, 0);
+  assert.equal((await post(`/api/sessions/${sid}/reactions`, { uuid: "a-77", emoji: "nope" })).status, 400);
+});
+
+test("Regenerate replaces the last reply in place, and the old one leaves the conversation", async () => {
+  const p = await page();
+  p.send({ type: "subscribe", sessionId: sid });
+  p.mark();
+  p.send({ type: "send", sessionId: sid, text: "third message" });
+  await p.next(saysText("You said: third message"), "the reply");
+  await p.next(isIdle, "idle");
+  const before = await chain(sid);
+  p.mark();
+  p.send({ type: "regenerate", sessionId: sid });
+  await p.next((m) => m.type === "rewound", "rewound");
+  await p.next(saysText("You said: third message"), "the new reply");
+  await p.next(isIdle, "idle");
+  const afterChain = await chain(sid);
+  assert.equal(afterChain.length, before.length);
+  assert.deepEqual(afterChain.slice(-2), ["user: third message", "assistant: You said: third message"]);
+  assert.equal(afterChain.filter((l) => l === "user: third message").length, 1);
+  // The session kept its id.
+  assert.ok(!p.seen.some((m) => m.type === "session_started"));
+});
+
+test("Regenerate on a session's first reply starts it again as a new session", async () => {
+  const p = await page();
+  p.send({ type: "start", clientRef: "chat-2", cwd: work, text: "just one" });
+  const first = String((await p.next((m) => m.type === "session_started" && m.clientRef === "chat-2", "session_started")).sessionId);
+  await p.next(isIdle, "idle");
+  p.mark();
+  p.send({ type: "regenerate", sessionId: first });
+  const moved = await p.next((m) => m.type === "session_started" && m.forkedFrom === first, "the new session");
+  assert.notEqual(moved.sessionId, first);
+  await p.next(saysText("You said: just one"), "the new reply");
+});
+
+test("compaction shows up live, and nothing to regenerate says so", async () => {
+  const p = await page();
+  p.send({ type: "subscribe", sessionId: sid });
+  p.mark();
+  p.send({ type: "send", sessionId: sid, text: "please compact" });
+  const boundary = await p.next((m) => m.type === "sdk" && (m.message as { subtype?: string }).subtype === "compact_boundary", "the compact boundary");
+  assert.equal((boundary.message as { compact_metadata: { pre_tokens: number } }).compact_metadata.pre_tokens, 182000);
+  await p.next(isIdle, "idle");
+
+  const q = await page();
+  q.send({ type: "regenerate", sessionId: "55555555-5555-4555-8555-555555555555" });
+  const err = await q.next((m) => m.type === "error", "an error");
+  assert.match(String(err.message), /not found/i);
+});
+
+test("a reply kept as a document opens as an artifact, and Claude is told its id", async () => {
+  const r = await post(`/api/sessions/${sid}/artifacts/from-reply`, { uuid: "a-90", text: "# Bed plan\n\nThree beds, south facing." });
+  const { artifact } = await r.json();
+  assert.match(artifact.id, /^reply-bed-plan-a90/);
+  assert.equal(artifact.versions[0].type, "markdown");
+  assert.equal(artifact.versions[0].from, "reply");
+  assert.equal(artifact.versions[0].title, "Bed plan");
+  const again = await (await post(`/api/sessions/${sid}/artifacts/from-reply`, { uuid: "a-90", text: "# Bed plan\n\nThree beds, south facing." })).json();
+  assert.equal(again.artifact.id, artifact.id);
+  const notes = await pendingNotes(sid);
+  assert.ok(notes.some((n) => n.text.includes(artifact.id)));
+});

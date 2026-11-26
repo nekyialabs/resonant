@@ -10,6 +10,7 @@ import "@fontsource/lora/400-italic.css";
 import "./styles.css";
 import "./ui.css";
 import "./everyday.css";
+import "./chat-extras.css";
 import "./mobile.css";
 import "./theme";
 import { registerServiceWorker } from "./pwa";

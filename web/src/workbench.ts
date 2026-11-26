@@ -33,6 +33,8 @@ export interface Workbench {
   keepShown: (toolId: string) => Promise<void>;
   /** Keeps an .html, .svg or .md file as an artifact (a copy, with versions), then opens it. */
   keepFile: (path: string) => Promise<void>;
+  /** Keep one of Claude's replies as a document, and open it. */
+  keepReply: (uuid: string, text: string) => Promise<void>;
   /** The kept artifact a show call became, if the person kept it. */
   keptFrom: (toolId: string) => string | null;
   /** Opens a built-in tab, such as "diff" or "files". */
@@ -235,6 +237,16 @@ export function useWorkbenchState({ sessionId, cwd, transcript, version, busy, p
     [sessionId, openArtifact],
   );
 
+  const keepReply = useCallback(
+    async (uuid: string, text: string) => {
+      const r = await workbenchApi.keepReply(sessionId, uuid, text);
+      setStored((list) => [...(list ?? []).filter((a) => a.id !== r.artifact.id), r.artifact]);
+      setTick((n) => n + 1);
+      openArtifact(r.artifact.id);
+    },
+    [sessionId, openArtifact],
+  );
+
   const pinKeys = useMemo(() => new Set(pins.map((p) => p.key)), [pins]);
   const isPinned = useCallback((key: string) => pinKeys.has(key), [pinKeys]);
   const togglePin = useCallback(
@@ -265,6 +277,7 @@ export function useWorkbenchState({ sessionId, cwd, transcript, version, busy, p
       saveVersion,
       keepShown,
       keepFile,
+      keepReply,
       keptFrom,
       openPanel: onPanel,
       pins,
@@ -275,6 +288,6 @@ export function useWorkbenchState({ sessionId, cwd, transcript, version, busy, p
       jumpTo,
       notice,
     }),
-    [sessionId, cwd, busy, artifacts, versionsOf, openTabs, pinned, openArtifact, closeArtifact, pinVersion, saveVersion, keepShown, keepFile, keptFrom, onPanel, pins, isPinned, togglePin, refParts, sendPrompt, jumpTo, notice],
+    [sessionId, cwd, busy, artifacts, versionsOf, openTabs, pinned, openArtifact, closeArtifact, pinVersion, saveVersion, keepShown, keepFile, keepReply, keptFrom, onPanel, pins, isPinned, togglePin, refParts, sendPrompt, jumpTo, notice],
   );
 }

@@ -6,6 +6,7 @@ import { ArtifactBlock } from "./Artifacts";
 import { diffForTool } from "./DiffView";
 import { Markdown } from "./Markdown";
 import { WorkList } from "./ToolRow";
+import { CompactRow, KeepReplyButton, MoreButton, MsgTime, ReactButton, ReactionChips, RegenerateButton, ReplyButton, ReplyQuote } from "./MessageActions";
 import { useWorkbench } from "../workbench";
 import { pinKey } from "../workbenchApi";
 
@@ -23,13 +24,25 @@ interface Props {
   placed?: { key: string; anchor: string | null; node: ReactNode }[];
   /** The model the newest reply came from. Replies from another model say which. */
   currentModel?: string | null;
+  /** This session hides Claude's thinking (the eye in the header). */
+  hideThinking?: boolean;
 }
 
 /** The conversation: prompts, Claude's replies, and each turn's work folded into one line. */
 // Not memoised: the transcript updates items in place, so every render must look again.
-export function Timeline({ items, busy, cwd, latestTodoId, permissions, onPermission, onOpenDiff, focusUuid, placed = [], currentModel }: Props) {
-  const blocks = toBlocks(items, busy);
+export function Timeline({ items, busy, cwd, latestTodoId, permissions, onPermission, onOpenDiff, focusUuid, placed = [], currentModel, hideThinking }: Props) {
+  const blocks = toBlocks(items, busy, { hideThinking });
   const after = placedAfter(blocks, placed);
+  // Regenerate is offered on the newest reply only, once its turn is over.
+  let lastAnswer = -1;
+  for (let i = blocks.length - 1; i >= 0; i--) {
+    const b = blocks[i];
+    if (b.kind === "answer") {
+      lastAnswer = i;
+      break;
+    }
+    if (b.kind === "item" && b.item.kind === "user") break;
+  }
   return (
     <>
       {placed.filter((p) => p.anchor === null).map((p) => (
@@ -37,7 +50,7 @@ export function Timeline({ items, busy, cwd, latestTodoId, permissions, onPermis
       ))}
       {blocks.map((b, i) => (
         <Fragment key={b.kind === "work" ? b.key : b.item.key}>
-          <BlockView block={b} cwd={cwd} latestTodoId={latestTodoId} onOpenDiff={onOpenDiff} focusUuid={focusUuid} currentModel={currentModel} />
+          <BlockView block={b} cwd={cwd} latestTodoId={latestTodoId} onOpenDiff={onOpenDiff} focusUuid={focusUuid} currentModel={currentModel} last={i === lastAnswer && !busy} />
           {after.get(i)?.map((p) => <Fragment key={p.key}>{p.node}</Fragment>)}
         </Fragment>
       ))}
@@ -86,6 +99,7 @@ function BlockView({
   onOpenDiff,
   focusUuid,
   currentModel,
+  last,
 }: {
   block: Block;
   cwd: string | null;
@@ -93,6 +107,8 @@ function BlockView({
   onOpenDiff: () => void;
   focusUuid?: string | null;
   currentModel?: string | null;
+  /** The newest reply: it can be regenerated. */
+  last?: boolean;
 }) {
   if (block.kind === "work") return <WorkGroup block={block} cwd={cwd} latestTodoId={latestTodoId} focusUuid={focusUuid} />;
   if (block.kind === "answer") {
@@ -109,9 +125,16 @@ function BlockView({
           <Markdown text={block.item.text} />
         </div>
         {block.edits.length > 0 && <ChangedFiles edits={block.edits} onOpen={onOpenDiff} />}
+        <ReactionChips uuid={block.item.uuid} text={block.item.text} align="start" />
         <div className="msg-tools">
           <CopyButton text={block.item.text} />
+          <ReactButton uuid={block.item.uuid} text={block.item.text} align="start" />
+          <ReplyButton uuid={block.item.uuid} text={block.item.text} role="assistant" />
           <PinButton uuid={block.item.uuid} text={block.item.text} role="assistant" />
+          <KeepReplyButton uuid={block.item.uuid} text={block.item.text} />
+          {last && <RegenerateButton changedFiles={block.edits.length > 0} />}
+          <MoreButton uuid={block.item.uuid} text={block.item.text} role="assistant" last={last} changedFiles={block.edits.length > 0} />
+          <MsgTime at={block.item.at} />
         </div>
       </div>
     );
@@ -122,6 +145,7 @@ function BlockView({
     case "user":
       return (
         <div className="u-msg" data-uuid={item.uuid}>
+          {item.replyTo && <ReplyQuote reply={item.replyTo} />}
           {item.images.map((src, i) => (
             <img key={i} src={src} alt="Attached image" className="msg-image" />
           ))}
@@ -136,8 +160,11 @@ function BlockView({
             </div>
           )}
           {item.text && <div className="u-bub">{item.text}</div>}
+          <ReactionChips uuid={item.uuid} text={item.text} align="end" />
           {item.text && (
             <div className="msg-tools">
+              <MsgTime at={item.at} />
+              <ReplyButton uuid={item.uuid} text={item.text} role="user" />
               <CopyButton text={item.text} />
               <PinButton uuid={item.uuid} text={item.text} role="user" />
             </div>
@@ -146,6 +173,8 @@ function BlockView({
       );
     case "result":
       return <p className="turn-failed">{item.text}</p>;
+    case "compact":
+      return <CompactRow item={item} />;
     case "notice":
       return item.source ? (
         <p className="notice mod-log">

@@ -2,12 +2,13 @@ import fs from "node:fs";
 import type { WebSocket } from "ws";
 import { forkSession } from "./sdk.js";
 import { cleanSettings, isMode } from "./models.js";
-import { cleanAttachments } from "./prompt.js";
+import { cleanAttachments, cleanReplyTo } from "./prompt.js";
+import { REWIND_REFUSED, lastTurn } from "./regenerate.js";
 import { config } from "./config.js";
 import { commandsForFolder } from "./mods.js";
 import { readAct, readAddress, readClientEvent } from "./surface.js";
 import { RunnerRegistry, sessionEnv, type Runner } from "./runner.js";
-import { isSessionId, sessionInfo } from "./sessions.js";
+import { isSessionId, sessionInfo, setArchived } from "./sessions.js";
 import { clodDefaults } from "./clod-settings.js";
 import { observeForPush } from "./push.js";
 import type { ClientMessage, ModNode, ServerMessage } from "./protocol.js";
@@ -22,12 +23,17 @@ export class Hub {
   private readonly starters = new Map<Runner, { socket: WebSocket; clientRef: string }>();
   /** New sessions started by the server itself (routines), waiting for their id. */
   private readonly serverStarts = new Map<Runner, { resolve: (id: string) => void; reject: (err: Error) => void }>();
+  /** Runners started by Regenerate, until their turn ends: a failure there gets its own words. */
+  private readonly rewinding = new Set<Runner>();
+  /** Regenerates Claude Code turned down, already reported. */
+  private readonly refused = new WeakSet<Runner>();
   /** Called when a page says you're there. */
   onPresence: () => void = () => {};
 
   readonly registry = new RunnerRegistry({
     emit: (sessionId, message) => {
       this.publish(sessionId, message);
+      if (message.type === "sdk" && this.rewinding.size) this.noteRewound(sessionId, message.message);
       // Worked out once for this machine's devices and for paired machines watching it.
       observeForPush(
         sessionId,
@@ -60,13 +66,20 @@ export class Hub {
       this.subscriptions.delete(from);
       this.broadcast({ type: "sessions_changed" });
     },
+    onReaction: (sessionId, uuid, reactions) => this.publish(sessionId, { type: "reactions", sessionId, uuid, reactions }),
     onExit: (runner, error) => {
       this.serverStarts.get(runner)?.reject(error ?? new Error("Claude Code stopped before the session started."));
       this.serverStarts.delete(runner);
       const starter = this.starters.get(runner);
       this.starters.delete(runner);
-      if (error) {
-        const message = `Claude Code stopped: ${error.message}`;
+      const rewinding = this.rewinding.has(runner);
+      this.rewinding.delete(runner);
+      if (error && !this.refused.has(runner)) {
+        const message = rewinding
+          ? REWIND_REFUSED.test(error.message)
+            ? REFUSED
+            : `Couldn't regenerate: ${error.message}`
+          : `Claude Code stopped: ${error.message}`;
         console.error(`[session ${runner.sessionId ?? "new"}]`, error);
         if (runner.sessionId) this.publish(runner.sessionId, { type: "error", sessionId: runner.sessionId, message });
         else if (starter) this.send(starter.socket, { type: "error", clientRef: starter.clientRef, message });
@@ -96,6 +109,25 @@ export class Hub {
       this.watchers.delete(socket);
       for (const subs of this.subscriptions.values()) subs.delete(socket);
     });
+  }
+
+  /** A regenerated turn ended: it's an ordinary session again, or Claude Code turned the resume down. */
+  private noteRewound(sessionId: string, message: unknown): void {
+    const m = message as { type?: string; subtype?: string; result?: string; errors?: string[] };
+    if (m?.type !== "result") return;
+    for (const r of this.rewinding) {
+      if (r.sessionId !== sessionId) continue;
+      if (m.subtype !== "success" && REWIND_REFUSED.test([m.result, ...(m.errors ?? [])].join(" "))) {
+        this.publish(sessionId, { type: "error", sessionId, message: REFUSED });
+        this.refused.add(r);
+      }
+      this.rewinding.delete(r);
+    }
+  }
+
+  /** Tell the pages watching a session about a change made outside a running session. */
+  publishTo(sessionId: string, message: ServerMessage): void {
+    this.publish(sessionId, message);
   }
 
   notifySessionsChanged(): void {
@@ -162,6 +194,7 @@ export class Hub {
             queue: runner.queue,
             mcp: runner.mcp,
             elicitations: runner.openElicitations,
+            context: runner.context,
           });
         }
         return;
@@ -198,7 +231,53 @@ export class Hub {
           }
           this.broadcast({ type: "sessions_changed" });
         }
-        await runner.send(text, settings, { attachments, when: msg.when, id: msg.id });
+        await runner.send(text, settings, { attachments, when: msg.when, id: msg.id, replyTo: cleanReplyTo(msg.replyTo) });
+        return;
+      }
+      case "regenerate": {
+        if (!isSessionId(msg.sessionId)) throw new Error("Unknown session");
+        const old = this.registry.get(msg.sessionId);
+        if (old && old.status !== "idle") throw new Error("Claude is working. Regenerate once this turn ends.");
+        const info = await sessionInfo(msg.sessionId);
+        if (!info) throw new Error("Session not found");
+        const cwd = checkDir(info.cwd);
+        if (!old) {
+          const closedHere = this.registry.closedAt.get(msg.sessionId) ?? 0;
+          const recent = Date.now() - config.liveWindowMinutes * 60_000;
+          if (info.lastModified > recent && info.lastModified > closedHere + 5_000) {
+            throw new Error("This session changed in the last few minutes, so it may be open in a terminal. Regenerate there, or send a message here first.");
+          }
+        }
+        const turn = await lastTurn(msg.sessionId, cwd);
+        if (!turn) throw new Error("There's no reply to regenerate here.");
+        const { model, effort } = clodDefaults();
+        const settings = { model, effort, ...(old?.settings ?? {}), ...cleanSettings(msg.settings) };
+        if (old) {
+          old.close();
+          await old.closed;
+          this.registry.closedAt.set(msg.sessionId, Date.now());
+        }
+        if (!turn.parent) {
+          // The first reply: there's nothing before it to go back to, so start the same
+          // prompt in a new session and settle the old one.
+          const runner = this.registry.create(cwd, null, settings);
+          const from = msg.sessionId;
+          const started = new Promise<string>((resolve, reject) => this.serverStarts.set(runner, { resolve, reject }));
+          await runner.begin(turn.content, settings);
+          const id = await started;
+          for (const s of this.subscriptions.get(from) ?? []) {
+            this.subscribe(s, id);
+            this.send(s, { type: "session_started", sessionId: id, forkedFrom: from });
+          }
+          await setArchived(from, true).catch(() => {});
+          this.broadcast({ type: "sessions_changed" });
+          return;
+        }
+        const runner = this.registry.create(cwd, msg.sessionId, settings, { at: turn.parent, drops: turn.prompt });
+        this.rewinding.add(runner);
+        this.publish(msg.sessionId, { type: "rewound", sessionId: msg.sessionId });
+        this.broadcast({ type: "sessions_changed" });
+        await runner.begin(turn.content, settings);
         return;
       }
       case "start": {
@@ -408,6 +487,8 @@ export class Hub {
     if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(message));
   }
 }
+
+const REFUSED = "Couldn't regenerate: something else went into that turn (a message sent while Claude worked), and it would be lost too. The conversation is as it was.";
 
 function cleanText(text: unknown, hasFiles = false): string {
   if (typeof text !== "string") throw new Error("Write a message first.");

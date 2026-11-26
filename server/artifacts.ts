@@ -14,6 +14,17 @@ import { runPreviewCheck } from "./preview-check.js";
 export const ARTIFACT_SERVER = "clod";
 export const ARTIFACT_TOOL = `mcp__${ARTIFACT_SERVER}__artifact`;
 export const PREVIEW_TOOL = `mcp__${ARTIFACT_SERVER}__preview`;
+export const REACT_TOOL = `mcp__${ARTIFACT_SERVER}__react`;
+
+const REACT_DESCRIPTION = `React to one of the person's messages with an emoji, as in a chat app. They see it on their message in Clod. The person can react to your replies too; you hear about those in a note with their next message.
+
+message picks which of their messages: leave it out for their latest one, "last-2" for the one before, a message id from a note, or a few words quoted from the message. remove: true takes your reaction back.`;
+
+export interface ReactArgs {
+  emoji: string;
+  message?: string;
+  remove?: boolean;
+}
 
 const DESCRIPTION = `Show the person something in Clod, the web page they're using to talk to you.
 
@@ -38,7 +49,7 @@ device "phone" checks a 390px-wide phone view. full_page captures the whole page
 
 The person sees each check, with its screenshot, in the conversation.`;
 
-export function artifactServer(ctx: { cwd: string | null } = { cwd: null }) {
+export function artifactServer(ctx: { cwd: string | null; react?: (args: ReactArgs) => Promise<string> } = { cwd: null }) {
   return createSdkMcpServer({
     name: ARTIFACT_SERVER,
     version: "1.0.0",
@@ -94,6 +105,23 @@ export function artifactServer(ctx: { cwd: string | null } = { cwd: null }) {
             const content: ({ type: "text"; text: string } | { type: "image"; data: string; mimeType: string })[] = [{ type: "text", text: r.text }];
             if (r.image) content.push({ type: "image", data: r.image.data, mimeType: r.image.mimeType });
             return { content, isError: r.isError };
+          } catch (err) {
+            return { content: [{ type: "text", text: (err as Error).message || String(err) }], isError: true };
+          }
+        },
+      ),
+      tool(
+        "react",
+        REACT_DESCRIPTION,
+        {
+          emoji: z.string().min(1).max(32).describe('One emoji, like "❤️" or "🎉".'),
+          message: z.string().max(300).optional().describe('Which of their messages: "last" (default), "last-2", an id, or a few words from it.'),
+          remove: z.boolean().optional().describe("Take this reaction back."),
+        },
+        async (args) => {
+          try {
+            if (!ctx.react) throw new Error("Reactions aren't available in this session.");
+            return { content: [{ type: "text", text: await ctx.react(args) }] };
           } catch (err) {
             return { content: [{ type: "text", text: (err as Error).message || String(err) }], isError: true };
           }

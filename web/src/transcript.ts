@@ -14,15 +14,28 @@ export interface ToolItem {
   children: Item[];
 }
 
+/** The message a prompt answers (the person picked Reply on it). */
+export interface ReplyRef {
+  uuid: string;
+  role: "user" | "assistant";
+  text: string;
+}
+
+/** `at`: when it was written, ms since 1970, when known. */
 export type Item =
-  | { kind: "user"; key: string; text: string; images: string[]; files?: string[]; uuid?: string }
+  | { kind: "user"; key: string; text: string; images: string[]; files?: string[]; uuid?: string; at?: number; replyTo?: ReplyRef }
   /** `model`: the model that wrote it, as Claude Code saved it (claude-opus-5-5-…). */
-  | { kind: "assistant"; key: string; text: string; uuid?: string; model?: string }
+  | { kind: "assistant"; key: string; text: string; uuid?: string; model?: string; at?: number }
   | { kind: "thinking"; key: string; text: string }
   | ToolItem
   | { kind: "result"; key: string; ok: boolean; text: string; durationMs: number | null }
   /** A dim line: a mod's log line (source = plugin) or a notice from Claude Code itself. */
-  | { kind: "notice"; key: string; text: string; source?: string; warning?: boolean };
+  | { kind: "notice"; key: string; text: string; source?: string; warning?: boolean }
+  /**
+   * Claude Code compacted the conversation: a summary took the place of what came before.
+   * Token counts come with the live event only; active while it's still compacting.
+   */
+  | { kind: "compact"; key: string; before?: number; after?: number; auto?: boolean; active?: boolean; failed?: string; at?: number };
 
 export interface ToolResult {
   text: string;
@@ -58,6 +71,12 @@ interface RawMessage {
   type?: string;
   uuid?: string;
   local?: boolean;
+  timestamp?: string;
+  isCompactSummary?: boolean;
+  status?: string | null;
+  compact_result?: string;
+  compact_error?: string;
+  compact_metadata?: { trigger?: string; pre_tokens?: number; post_tokens?: number };
   parent_tool_use_id?: string | null;
   message?: { content?: unknown; model?: string };
   subtype?: string;
@@ -111,7 +130,7 @@ export class Transcript {
     const target = parent ? parent.children : this.items;
 
     if (msg.type === "user") return this.addUser(msg, target, live, Boolean(parent));
-    if (msg.type === "assistant") return this.addAssistant(msg, target);
+    if (msg.type === "assistant") return this.addAssistant(msg, target, live);
     if (msg.type === "system" && !parent) {
       const relabelled = this.notePlugins(msg);
       return this.addSystem(msg) || relabelled;
@@ -130,6 +149,7 @@ export class Transcript {
 
   /** Mod log lines and Claude Code's own notices. Toasts and status lines are shown elsewhere. */
   private addSystem(msg: RawMessage): boolean {
+    if (msg.subtype === "status" || msg.subtype === "compact_boundary") return this.noteCompact(msg);
     if (msg.subtype === "ui_log" && typeof msg.text === "string" && msg.text.trim()) {
       this.items.push({ kind: "notice", key: this.key(), text: msg.text, source: msg.plugin });
       return true;
@@ -168,6 +188,46 @@ export class Transcript {
       if (blocked) (r.blocked = blocked), (changed = true);
     }
     return changed;
+  }
+
+  /** Compaction, live: "compacting" opens a row, the boundary fills in the counts, a failure says so. */
+  private noteCompact(msg: RawMessage): boolean {
+    const open = [...this.items].reverse().find((i): i is CompactItem => i.kind === "compact" && Boolean(i.active));
+    if (msg.subtype === "status") {
+      if (msg.status === "compacting" && !open) {
+        this.items.push({ kind: "compact", key: this.key(), active: true, at: Date.now() });
+        return true;
+      }
+      if (open && msg.status !== "compacting") {
+        open.active = false;
+        if (msg.compact_result === "failed") open.failed = msg.compact_error || "Compaction failed";
+        return true;
+      }
+      return false;
+    }
+    const meta = msg.compact_metadata ?? {};
+    const item: CompactItem = open ?? { kind: "compact", key: this.key() };
+    item.active = false;
+    item.before = meta.pre_tokens;
+    item.after = meta.post_tokens;
+    item.auto = meta.trigger === "auto";
+    item.at ??= stamp(msg, true);
+    if (!open) this.items.push(item);
+    return true;
+  }
+
+  /**
+   * Regenerate: the last turn leaves the conversation, from the person's prompt on. The same
+   * prompt comes back under a new id as the new turn starts.
+   */
+  dropLastTurn(): boolean {
+    let i = this.items.length - 1;
+    while (i >= 0 && this.items[i].kind !== "user") i--;
+    if (i < 0) return false;
+    // Notes shown just before the prompt belong to it.
+    while (i > 0 && this.items[i - 1].kind === "notice" && !(this.items[i - 1] as { source?: string }).source) i--;
+    for (const item of this.items.splice(i)) if ("uuid" in item && item.uuid) this.seen.delete(item.uuid);
+    return true;
   }
 
   notice(text: string): void {
@@ -236,10 +296,17 @@ export class Transcript {
 
   private addUser(msg: RawMessage, target: Item[], live: boolean, nested: boolean): boolean {
     const content = msg.message?.content;
+    // The summary Claude Code wrote when it compacted: a line, not a message from the person.
+    if (!nested && (msg.isCompactSummary || (typeof content === "string" && COMPACT_SUMMARY.test(content)))) {
+      if (live) return false; // the live boundary event drew it already
+      target.push({ kind: "compact", key: this.key(), at: stamp(msg, false) });
+      return true;
+    }
     // Live prompts arrive as our own echo; skip the SDK's replay of them.
     const showPrompt = !live || msg.local;
+    const at = stamp(msg, live);
     if (typeof content === "string") {
-      if (showPrompt && !nested) return this.pushUser(target, content, [], msg.uuid);
+      if (showPrompt && !nested) return this.pushUser(target, content, [], msg.uuid, [], at);
       return false;
     }
     if (!Array.isArray(content)) return false;
@@ -269,12 +336,12 @@ export class Transcript {
       }
     }
     if (showPrompt && !nested && (texts.length || images.length || files.length)) {
-      changed = this.pushUser(target, texts.join("\n\n"), images, msg.uuid, files) || changed;
+      changed = this.pushUser(target, texts.join("\n\n"), images, msg.uuid, files, at) || changed;
     }
     return changed;
   }
 
-  private addAssistant(msg: RawMessage, target: Item[]): boolean {
+  private addAssistant(msg: RawMessage, target: Item[], live: boolean): boolean {
     const content = msg.message?.content;
     // "<synthetic>" marks Claude Code's own stand-in replies (an error, an interrupt).
     const model = typeof msg.message?.model === "string" && !msg.message.model.startsWith("<") ? msg.message.model : undefined;
@@ -283,7 +350,7 @@ export class Transcript {
     for (const block of Array.isArray(content) ? (content as Block[]) : []) {
       if (block.type === "text" && block.text?.trim()) {
         // The saved line's uuid, so a search hit can scroll to this reply.
-        target.push({ kind: "assistant", key: this.key(), text: block.text, uuid: msg.uuid, model });
+        target.push({ kind: "assistant", key: this.key(), text: block.text, uuid: msg.uuid, model, at: stamp(msg, live) });
         changed = true;
       } else if (block.type === "thinking" && block.thinking?.trim()) {
         target.push({ kind: "thinking", key: this.key(), text: block.thinking });
@@ -307,25 +374,41 @@ export class Transcript {
     return changed;
   }
 
-  private pushUser(target: Item[], raw: string, images: string[], uuid?: string, files: string[] = []): boolean {
+  private pushUser(target: Item[], raw: string, images: string[], uuid?: string, files: string[] = [], at?: number): boolean {
     // Notes Clod put in front of the prompt (a revert, an edited artifact) show as dim lines.
-    const { notes, text } = splitNotes(raw);
+    const split = splitNotes(raw);
+    const notes = split.notes;
+    const { replyTo, text } = splitReply(split.text);
     const trimmed = text.trim();
     // Claude Code stores some internal notes as user messages; hide them.
     const attached = images.length + files.length;
     if (!attached && /^<(command-|local-command|system-reminder|bash-|task-notification)/.test(trimmed)) return false;
     if (!trimmed && !attached) return false;
     // Opening a session mid-turn: the saved history may already hold this prompt.
-    if (target.slice(-8).some((i) => i.kind === "user" && i.text === text && i.images.length === images.length)) return false;
+    // (A prompt with its own id is matched by id instead, in take().)
+    if (!uuid && target.slice(-8).some((i) => i.kind === "user" && i.text === text && i.images.length === images.length)) return false;
     // Before the prompt, so they close the turn the person did them after.
-    for (const say of notes) target.push({ kind: "notice", key: this.key(), text: say });
-    target.push({ kind: "user", key: this.key(), text, images, files: files.length ? files : undefined, uuid });
+    // A note with nothing to say (a reaction, which shows on its message) stays out of sight.
+    for (const say of notes) if (say.trim()) target.push({ kind: "notice", key: this.key(), text: say });
+    target.push({ kind: "user", key: this.key(), text, images, files: files.length ? files : undefined, uuid, at, replyTo });
     return true;
   }
 
   private key() {
     return `i${this.n++}`;
   }
+}
+
+export type CompactItem = Extract<Item, { kind: "compact" }>;
+
+/** How Claude Code opens the summary it writes when it compacts a conversation. */
+const COMPACT_SUMMARY = /^This session is being continued from a previous conversation/;
+
+/** When a message was written: its saved timestamp, or now for one arriving live. */
+function stamp(msg: RawMessage, live: boolean): number | undefined {
+  const t = msg.timestamp ? Date.parse(msg.timestamp) : NaN;
+  if (Number.isFinite(t)) return t;
+  return live ? Date.now() : undefined;
 }
 
 export const EDIT_TOOLS = new Set(["Edit", "MultiEdit", "Write", "NotebookEdit"]);
@@ -372,9 +455,21 @@ export function splitNotes(text: string): { notes: string[]; text: string } {
   return { notes, text };
 }
 
+const REPLY = /^\s*<clod-reply to="([^"]*)" of="([^"]*)">([\s\S]*?)<\/clod-reply>\s*/;
+const unescape = (s: string) => s.replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+
+/** Takes the quote Clod put in front of a reply (server/prompt.ts withReply) off a prompt. */
+export function splitReply(text: string): { replyTo?: ReplyRef; text: string } {
+  const m = REPLY.exec(text);
+  if (!m) return { text };
+  return { replyTo: { uuid: unescape(m[1]), role: m[2] === "their message" ? "user" : "assistant", text: unescape(m[3]) }, text: text.slice(m[0].length) };
+}
+
 /** Clod's own artifact tool (server/artifacts.ts). */
 export const ARTIFACT_TOOL = "mcp__clod__artifact";
 export const PREVIEW_TOOL = "mcp__clod__preview";
+/** Claude's reactions show on the message, not as a step. */
+export const REACT_TOOL = "mcp__clod__react";
 export const isArtifact = (item: Item): item is ToolItem => item.kind === "tool" && item.name === ARTIFACT_TOOL;
 
 export interface ArtifactVersion {
@@ -391,7 +486,7 @@ export interface ArtifactVersion {
   /** Who wrote it. Absent means Claude. */
   by?: "claude" | "you";
   /** Kept by the person from something Claude only showed. */
-  from?: "show" | "file";
+  from?: "show" | "file" | "reply";
 }
 
 /** Reads one artifact call. Null when its input isn't usable. */
@@ -475,7 +570,7 @@ export type TimelineBlock =
  * the tools, thinking and in-between text before Claude's last reply fold into one "work"
  * group; the last reply stays on show. The turn still running stays open, in order.
  */
-export function toBlocks(items: Item[], busy: boolean): TimelineBlock[] {
+export function toBlocks(items: Item[], busy: boolean, opts: { hideThinking?: boolean } = {}): TimelineBlock[] {
   const blocks: TimelineBlock[] = [];
   const segments: Item[][] = [[]];
   for (const item of items) {
@@ -488,10 +583,17 @@ export function toBlocks(items: Item[], busy: boolean): TimelineBlock[] {
     const live = isLast && busy;
     const rest = segment[0]?.kind === "user" ? segment.slice(1) : segment;
     if (segment[0]?.kind === "user") blocks.push({ kind: "item", item: segment[0] });
-    const notices = rest.filter((i) => i.kind === "notice");
+    const notices = rest.filter((i) => i.kind === "notice" || i.kind === "compact");
     const results = rest.filter((i): i is ResultItem => i.kind === "result");
     const result = results[results.length - 1] ?? null;
-    const body = rest.filter((i) => i.kind !== "notice" && i.kind !== "result");
+    const body = rest.filter(
+      (i) =>
+        i.kind !== "notice" &&
+        i.kind !== "compact" &&
+        i.kind !== "result" &&
+        !(i.kind === "tool" && i.name === REACT_TOOL) &&
+        !(opts.hideThinking && i.kind === "thinking"),
+    );
     const last = body[body.length - 1];
     const answer = !live && last?.kind === "assistant" ? last : null;
     let work = answer ? body.slice(0, -1) : body;

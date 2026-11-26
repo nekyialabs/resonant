@@ -1,0 +1,117 @@
+/* The conversation's extras: reactions, reply-to, message times, Regenerate, the compaction
+   line, the context gauge, jump to a time, and the thinking switch. Hearth tokens only. */
+
+/* ---- Message row: time, phone-only and desk-only actions ---- */
+.msg-time { font: 11px var(--mono); color: var(--text-3); padding: 0 4px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.u-msg .msg-tools { flex-direction: row; }
+.touch-only { display: none; }
+@media (pointer: coarse) {
+  .touch-only { display: inline-flex; }
+  .desk-only { display: none; }
+}
+
+/* ---- Reactions ---- */
+.reacts { display: flex; flex-wrap: wrap; gap: 4px; margin-top: -2px; }
+.reacts.end { justify-content: flex-end; }
+.react-chip { display: inline-flex; align-items: center; justify-content: center; gap: 3px; min-width: 30px; height: 24px; padding: 0 7px; border-radius: var(--r-pill); border: 1px solid var(--line-2); background: var(--bg-2); font-size: 13px; line-height: 1; color: var(--text); animation: react-in var(--t-3) var(--spring) both; }
+.react-chip.claude { border-color: var(--amber-line); background: var(--amber-wash); cursor: default; }
+.react-chip.you { border-color: var(--lavender-line); background: var(--lavender-wash); cursor: pointer; font: inherit; font-size: 13px; }
+.react-chip.you:hover { background: var(--active); }
+.react-chip.you:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+@keyframes react-in { from { transform: scale(0.6); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .react-chip { animation: none; } }
+
+.react-wrap { position: relative; display: inline-flex; }
+.emoji-pop { position: absolute; bottom: calc(100% + 6px); z-index: 25; display: flex; gap: 2px; padding: 4px; border-radius: var(--r-pill); background: var(--surface); border: 1px solid var(--line-2); box-shadow: var(--shadow-drawer); animation: pop-in var(--t-2) var(--ease) both; }
+.emoji-pop.start { left: -4px; }
+.emoji-pop.end { right: -4px; }
+.emoji-pop button { width: 32px; height: 32px; border: 0; border-radius: var(--r-pill); background: none; font-size: 18px; line-height: 1; cursor: pointer; transition: transform var(--t-2) var(--spring), background var(--t-1) var(--ease); }
+.emoji-pop button:hover, .emoji-pop button:focus-visible { background: var(--hover); transform: scale(1.18); outline: none; }
+.emoji-pop button.on { background: var(--lavender-wash); box-shadow: inset 0 0 0 1px var(--lavender-line); }
+@keyframes pop-in { from { opacity: 0; transform: translateY(4px) scale(0.97); } }
+@media (pointer: coarse) { .emoji-pop button { width: 40px; height: 40px; font-size: 22px; } }
+/* On a phone the row of emoji is nearly as wide as the screen: it rises from the message's
+   edge, not from the button, so none of it falls off the side. */
+@media (max-width: 640px) {
+  .msg-tools { position: relative; }
+  .msg-tools .react-wrap { position: static; }
+  .emoji-pop.start { left: 0; }
+  .emoji-pop.end { right: 0; }
+  .emoji-pop { max-width: calc(100vw - 32px); overflow-x: auto; }
+}
+
+/* ---- Reply ---- */
+.reply-quote { display: flex; align-items: center; gap: 6px; max-width: 100%; min-width: 0; padding: 3px 10px 3px 8px; border: 0; border-left: 2px solid var(--amber-line); border-radius: 0 var(--r-sm) var(--r-sm) 0; background: var(--hover); font: 12px var(--sans); color: var(--text-2); cursor: pointer; text-align: left; }
+.reply-quote.own { border-left-color: var(--lavender-line); }
+.reply-quote:hover { color: var(--text); background: var(--active); }
+.reply-quote .reply-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reply-quote svg { flex: none; color: var(--text-3); }
+
+.reply-strip { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; padding: 4px 4px 4px 10px; border-left: 2px solid var(--amber-line); border-radius: 0 var(--r-control) var(--r-control) 0; background: var(--hover); font-size: 12.5px; color: var(--text-2); animation: pop-in var(--t-2) var(--ease) both; }
+.reply-strip.own { border-left-color: var(--lavender-line); }
+.reply-strip > svg { flex: none; color: var(--text-3); }
+.reply-strip .reply-who { flex: none; font-weight: 500; color: var(--text); }
+.reply-strip .reply-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---- Regenerate ---- */
+.regen-pop { position: absolute; bottom: calc(100% + 6px); left: -8px; z-index: 25; width: 18rem; max-width: calc(100vw - 32px); padding: 12px; display: grid; gap: 10px; border-radius: var(--r-card); background: var(--surface); border: 1px solid var(--line-2); box-shadow: var(--shadow-drawer); font-size: 13px; color: var(--text-2); animation: pop-in var(--t-2) var(--ease) both; }
+.regen-pop p { margin: 0; line-height: 1.45; }
+.regen-acts { display: flex; justify-content: flex-end; gap: 6px; }
+.regen-acts .btn svg { margin-right: 2px; }
+/* On a phone it rises as a card above the composer, not from a small button. */
+@media (pointer: coarse) {
+  .touch-only > .regen-pop { position: fixed; left: 16px; right: 16px; bottom: calc(env(safe-area-inset-bottom, 0px) + 96px); width: auto; max-width: none; }
+}
+
+/* ---- Compaction line (T3 Code's row, in Hearth) ---- */
+.compact-row { display: flex; align-items: center; gap: 12px; margin: 4px 0; font-size: 12px; color: var(--text-3); }
+.compact-line { flex: 1; height: 1px; background: var(--line-2); }
+.compact-label { display: inline-flex; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; }
+.compact-label > svg { flex: none; }
+.compact-tokens { display: inline-flex; align-items: center; gap: 3px; font: 11px var(--mono); color: var(--text-3); font-variant-numeric: tabular-nums; }
+.compact-row.failed { color: var(--st-failed); }
+.compact-row.failed .compact-line { background: var(--st-failed-wash); }
+@media (max-width: 640px) { .compact-label { white-space: normal; text-align: center; justify-content: center; flex-wrap: wrap; } }
+
+/* ---- Context gauge ---- */
+.ctx-bar { position: relative; display: inline-block; width: 26px; height: 3px; border-radius: var(--r-pill); background: var(--line-2); overflow: hidden; flex: none; }
+.ctx-bar > span { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: var(--text-3); transition: width var(--t-3) var(--ease); }
+.ctx-chip { gap: 6px; }
+.ctx-chip.warn { color: var(--st-approval); }
+.ctx-chip.warn .ctx-bar > span, .ctx-row.warn .ctx-bar > span { background: var(--st-approval); }
+.ctx-chip.full { color: var(--st-failed); }
+.ctx-chip.full .ctx-bar > span, .ctx-row.full .ctx-bar > span { background: var(--st-failed); }
+.ctx-row { display: grid; grid-template-columns: auto minmax(3rem, 1fr) auto; align-items: center; gap: 12px; font-size: 12px; }
+.ctx-row .ctx-label { color: var(--text-2); }
+.ctx-row .ctx-bar { width: auto; }
+.ctx-row .ctx-value { font: 12px var(--mono); color: var(--text-2); font-variant-numeric: tabular-nums; }
+.ctx-note { margin: 0; line-height: 1.5; color: var(--text-2); }
+.ctx-note.dim { color: var(--text-3); }
+.ctx-card .btn { justify-self: start; }
+.ctx-card .btn svg { margin-right: 4px; }
+.d-ctx { padding: 6px 12px 8px 38px; }
+
+/* ---- Jump to a time ---- */
+.jump-card { width: 19rem; }
+.jump-form { display: grid; gap: 6px; }
+.jump-label { color: var(--text-2); }
+.jump-row { display: flex; gap: 6px; }
+.jump-row .field { flex: 1; min-width: 0; height: 32px; padding: 0 8px; font: 13px var(--sans); color-scheme: light dark; }
+.jump-days { display: flex; flex-wrap: wrap; gap: 6px; }
+.jump-days .chip { font-family: var(--sans); }
+
+/* ---- Thinking switch ---- */
+.thinking-toggle svg.off { opacity: 0.45; }
+.thinking-toggle[aria-pressed="false"] { color: var(--text-3); }
+.thinking-toggle[aria-pressed="false"]::after { content: ""; position: absolute; width: 18px; height: 1.5px; background: currentColor; transform: rotate(-45deg); border-radius: 1px; }
+.thinking-toggle { position: relative; }
+
+/* On a phone the header keeps its room: jump and thinking live in the details card. */
+@media (max-width: 640px) {
+  .thinking-toggle, .jump-wrap > .btn { display: none; }
+  /* The gauge shows itself on a phone only when the window is nearly full, as a number;
+     the details card always has the full row. */
+  .ctx-chip:not(.warn):not(.full) { display: none; }
+  .ctx-chip .ctx-bar { display: none; }
+  .jump-wrap .jump-card { position: fixed; top: 64px; left: 16px; right: 16px; width: auto; max-width: none; }
+}

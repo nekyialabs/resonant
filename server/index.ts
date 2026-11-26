@@ -28,6 +28,7 @@ import { confirmSdkStart } from "./sdk.js";
 import { registerSettings, sessionDefaults } from "./clod-settings.js";
 import { peerOf } from "./peers.js";
 import { registerWorkbench } from "./workbench.js";
+import { registerChat } from "./chat-routes.js";
 import { registerPreview, startPreviewServer } from "./preview.js";
 import { registerFolders } from "./folders.js";
 import { registerExtensions } from "./extensions.js";
@@ -181,6 +182,7 @@ registerVersions(app, { busy: () => hub.registry.all().some((r) => r.status !== 
 startWatchers((machine, notice) => void sendPush({ ...notice, machine: machine.id, title: notice.title && `${notice.title} · ${machine.name}` }));
 registerRoutines(app, orchestrator);
 registerWorkbench(app);
+registerChat(app, hub);
 registerPreview(app);
 registerFolders(app);
 registerExtensions(app, { runners: () => hub.registry.all() });

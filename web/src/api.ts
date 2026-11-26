@@ -14,7 +14,8 @@ import type {
   VersionInfo,
 } from "../../server/protocol";
 export type { AvailablePlugin, ElicitationAsk, ExtensionsInfo, McpServerInfo, PluginInfo, SkillInfo, SkillState } from "../../server/protocol";
-export type { Attachment, PermissionMode, QueuedMessage } from "../../server/protocol";
+export type { Attachment, ContextInfo, MessageReactions, PermissionMode, QueuedMessage, ReplyTo } from "../../server/protocol";
+import type { ContextInfo, MessageReactions } from "../../server/protocol";
 
 export type { ClodSettings, ClaudeUpdateJob, ClientMessage, MachineInfo, ServerMessage, SessionSummary, VersionInfo };
 
@@ -95,6 +96,14 @@ export function apiFor(machine: string) {
       fetch(`${base}/extensions/marketplaces`, post(body)).then((r) => json<{ ok: true }>(r)),
     /** Reload plugins, skills and MCP config in every session open on that machine. */
     reloadOpen: () => fetch(`${base}/extensions/reload`, post({})).then((r) => json<{ done: number; later: number; failed: number }>(r)),
+    /** Every reaction in a session, by message uuid. */
+    reactions: (id: string) =>
+      fetch(`${base}/sessions/${encodeURIComponent(id)}/reactions`).then((r) => json<{ reactions: Record<string, MessageReactions> }>(r)),
+    /** React to one of Claude's messages; on false takes it back. text: the message, for the note to Claude. */
+    react: (id: string, uuid: string, emoji: string, on: boolean, text?: string) =>
+      fetch(`${base}/sessions/${encodeURIComponent(id)}/reactions`, post({ uuid, emoji, on, text })).then((r) => json<{ reactions: MessageReactions }>(r)),
+    /** How full the context window was after the session's last turn. */
+    context: (id: string) => fetch(`${base}/sessions/${encodeURIComponent(id)}/context`).then((r) => json<{ context: ContextInfo | null }>(r)),
     history: (id: string) =>
       fetch(`${base}/sessions/${encodeURIComponent(id)}/messages`).then((r) =>
         json<{ total: number; messages: HistoryMessage[]; subagents?: HistoryMessage[]; info: { cwd?: string } | null }>(r),

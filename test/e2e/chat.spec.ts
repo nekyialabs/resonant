@@ -1,0 +1,77 @@
+import { test, expect } from "@playwright/test";
+import { composer, signIn } from "./helpers";
+
+// The conversation's extras, in a session of their own so the saved one stays as flows.spec
+// expects: react to a reply, reply to it, the context gauge, Regenerate, the thinking switch,
+// and jump to a time.
+
+test.describe.configure({ mode: "serial" });
+
+test("react, reply, regenerate: the conversation's extras", async ({ page }) => {
+  await signIn(page);
+  await page.getByRole("button", { name: "New session" }).first().click();
+  const box = page.getByPlaceholder("Describe what you want Claude to do");
+  await box.fill("Name the beds");
+  await box.press("Enter");
+  await expect(page.getByText("You said: Name the beds")).toBeVisible();
+  await composer(page).fill("Second thoughts");
+  await composer(page).press("Enter");
+  const reply = page.locator(".a-msg").filter({ hasText: "You said: Second thoughts" });
+  await expect(reply).toBeVisible();
+
+  // The context gauge says how full the window is.
+  await expect(page.locator(".ctx-chip")).toHaveText(/\d+%/);
+
+  // React with a heart: it shows on the reply, and a click takes it back.
+  await reply.hover();
+  await reply.getByRole("button", { name: "React" }).click();
+  await page.getByRole("button", { name: "React ❤️" }).click();
+  const mine = reply.getByRole("button", { name: "You reacted ❤️. Take it back" });
+  await expect(mine).toBeVisible();
+  await mine.click();
+  await expect(mine).toHaveCount(0);
+  await reply.hover();
+  await reply.getByRole("button", { name: "React" }).click();
+  await page.getByRole("button", { name: "React 🎉" }).click();
+  await expect(reply.getByRole("button", { name: "You reacted 🎉. Take it back" })).toBeVisible();
+
+  // Reply to it: the composer says so, and the sent message carries the quote.
+  await reply.hover();
+  await reply.getByRole("button", { name: "Reply" }).click();
+  await expect(page.locator(".reply-strip")).toContainText("Replying to Claude");
+  await composer(page).fill("Why those names?");
+  await composer(page).press("Enter");
+  await expect(page.locator(".reply-strip")).toHaveCount(0);
+  const asked = page.locator(".u-msg").filter({ hasText: "Why those names?" });
+  await expect(asked.locator(".reply-quote")).toContainText("You said: Second thoughts");
+  await expect(page.locator(".a-msg").last()).toContainText("Why those names?");
+
+  // Regenerate the last reply: it comes again, once.
+  const last = page.locator(".a-msg").last();
+  await last.hover();
+  await last.getByRole("button", { name: "Regenerate" }).click();
+  await page.locator(".regen-pop").getByRole("button", { name: "Regenerate" }).click();
+  await expect(page.locator(".u-msg").filter({ hasText: "Why those names?" })).toHaveCount(1);
+  await expect(page.locator(".a-msg").last()).toContainText("Why those names?");
+  await expect(page.getByText("Working")).toHaveCount(0);
+  await expect(page.locator(".u-msg").filter({ hasText: "Why those names?" })).toHaveCount(1);
+  // The reaction on the earlier reply is still there.
+  await expect(reply.getByRole("button", { name: "You reacted 🎉. Take it back" })).toBeVisible();
+});
+
+test("thinking can be hidden per session, and the clock jumps to a time", async ({ page }) => {
+  await signIn(page);
+  await page.getByRole("navigation", { name: "Sessions" }).getByText("Plan the tomato beds").click();
+  await expect(page.getByText("Three beds, south facing.")).toBeVisible();
+  const eye = page.getByRole("button", { name: "Hide Claude's thinking" });
+  await eye.click();
+  await expect(page.getByRole("button", { name: "Show Claude's thinking" })).toHaveAttribute("aria-pressed", "false");
+  await page.getByRole("button", { name: "Show Claude's thinking" }).click();
+
+  await page.getByRole("button", { name: "Jump to a date or time" }).click();
+  const card = page.getByRole("dialog", { name: "Jump to a date or time" });
+  await expect(card).toBeVisible();
+  await card.getByRole("button", { name: "Go" }).click();
+  await expect(card).toHaveCount(0);
+  await expect(page.locator(".found")).toHaveCount(1);
+});

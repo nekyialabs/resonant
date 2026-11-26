@@ -1,19 +1,23 @@
 import crypto from "node:crypto";
 import type { ElicitationRequest, ElicitationResult, PermissionResult, Query, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { query } from "./sdk.js";
-import { ARTIFACT_SERVER, ARTIFACT_TOOL, PREVIEW_TOOL, artifactServer } from "./artifacts.js";
+import { ARTIFACT_SERVER, ARTIFACT_TOOL, PREVIEW_TOOL, REACT_TOOL, artifactServer, type ReactArgs } from "./artifacts.js";
+import { cleanEmoji, excerpt, findPrompt, promptText, savedPrompts, setReaction, type Prompt } from "./reactions.js";
+import { rememberContext, toContextInfo } from "./context.js";
 import { ROUTINE_SERVER, ROUTINE_TOOLS, routineServer } from "./routine-tools.js";
 import { config } from "./config.js";
 import { syncSession, takeNotes } from "./library.js";
 import { isMode, rememberModels, toModelOptions } from "./models.js";
-import { toContent, withNotes, type ContentBlock } from "./prompt.js";
+import { toContent, withNotes, withReply, type ContentBlock, type ReplyTo } from "./prompt.js";
 import { extraPlugins, noteTerminalCommands, readModStatus, rememberCommands, statusList, toCommandInfo } from "./mods.js";
 import { ModSurface } from "./surface.js";
 import { sameMcp, toMcpInfo } from "./mcp-info.js";
 import type {
   Attachment,
+  ContextInfo,
   ElicitationAsk,
   McpServerInfo,
+  MessageReactions,
   PermissionMode,
   PermissionRequest,
   QueuedMessage,
@@ -96,6 +100,16 @@ export interface SendOptions {
   /** While Claude works: in at the next step, or after the turn. */
   when?: "steer" | "queue";
   id?: string;
+  /** The message the person is answering. */
+  replyTo?: ReplyTo;
+}
+
+/** Start a resumed session at an earlier point, leaving out the turn after it (regenerate). */
+export interface RewindTo {
+  /** The last transcript entry to keep. */
+  at: string;
+  /** The prompt of the turn that goes. Claude Code refuses if anything else would go too. */
+  drops: string;
 }
 
 export interface RunnerEvents {
@@ -105,7 +119,11 @@ export interface RunnerEvents {
   onSessionSwitch(runner: Runner, from: string, to: string): void;
   emit(sessionId: string, message: ServerMessage): void;
   onExit(runner: Runner, error: Error | null): void;
+  /** Claude reacted to one of the person's messages. */
+  onReaction?(sessionId: string, uuid: string, reactions: MessageReactions): void;
 }
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * One Claude Code session running inside this server, via the Agent SDK.
@@ -132,6 +150,10 @@ export class Runner {
   private reloadAfterTurn = false;
   private mcpPoll: NodeJS.Timeout | null = null;
   private themeAsked = false;
+  /** The person's messages sent through this process, newest last: what Claude can react to. */
+  private readonly prompts: Prompt[] = [];
+  /** How full the context window is, after the last turn. */
+  context: ContextInfo | null = null;
 
   private readonly input = new InputQueue();
   private markClosed!: () => void;
@@ -154,6 +176,7 @@ export class Runner {
     resumeId: string | null,
     private readonly events: RunnerEvents,
     settings: SessionSettings = {},
+    rewind?: RewindTo,
   ) {
     this.sessionId = resumeId;
     this.applied = { ...settings };
@@ -164,6 +187,7 @@ export class Runner {
       options: {
         cwd,
         resume: resumeId ?? undefined,
+        ...(resumeId && rewind ? { resumeSessionAt: rewind.at, resumeDropsTurn: rewind.drops } : {}),
         includePartialMessages: true,
         // hook_started / hook_response messages, so a hook that fails or pushes back shows up.
         includeHookEvents: true,
@@ -180,10 +204,10 @@ export class Runner {
         // this computer, so neither needs asking about. The
         // routine tools are allowed too, so Claude can manage its own routines without asking.
         mcpServers: {
-          [ARTIFACT_SERVER]: artifactServer({ cwd }),
+          [ARTIFACT_SERVER]: artifactServer({ cwd, react: (args) => this.react(args) }),
           [ROUTINE_SERVER]: routineServer({ sessionId: () => this.sessionId, cwd }),
         },
-        allowedTools: [ARTIFACT_TOOL, PREVIEW_TOOL, ...ROUTINE_TOOLS],
+        allowedTools: [ARTIFACT_TOOL, PREVIEW_TOOL, REACT_TOOL, ...ROUTINE_TOOLS],
         canUseTool: (toolName, input, opts) => this.askPermission(toolName, input, opts),
         // An MCP server asking the person something: a sign-in page, or a short form.
         onElicitation: (request, opts) => this.askElicitation(request, opts.signal),
@@ -332,7 +356,7 @@ export class Runner {
    */
   async send(text: string, settings?: SessionSettings, opts: SendOptions = {}): Promise<void> {
     this.lastActivity = Date.now();
-    const content = toContent(text, opts.attachments ?? []);
+    const content = withReply(toContent(text, opts.attachments ?? []), opts.replyTo);
     if (this.status !== "idle") {
       const id = opts.id && /^[\w-]{8,64}$/.test(opts.id) ? opts.id : crypto.randomUUID();
       const when = opts.when === "queue" ? "queue" : "steer";
@@ -345,15 +369,19 @@ export class Runner {
     await this.begin(content, settings);
   }
 
-  /** Start a turn with this prompt, after anything the person did in the side panel since. */
-  private async begin(content: string | ContentBlock[], settings?: SessionSettings): Promise<void> {
+  /**
+   * Start a turn with this prompt, after anything the person did in the side panel since.
+   * The prompt gets its own uuid, which Claude Code saves it under, so the page can tell
+   * which message a reaction or a reply is about while the turn still runs.
+   */
+  async begin(content: string | ContentBlock[], settings?: SessionSettings, uuid: string = crypto.randomUUID()): Promise<void> {
     this.setStatus("running");
     const notes = await takeNotes(this.sessionId).catch(() => "");
     const prompt = withNotes(notes, content);
-    this.startTurn(prompt.content);
+    this.startTurn(prompt.content, uuid);
     if (settings) await this.applySettings(settings);
     if (prompt.before) this.input.push(prompt.before, { shouldQuery: false });
-    this.input.push(prompt.content);
+    this.input.push(prompt.content, { uuid });
   }
 
   /** Take back a queued message that hasn't gone in yet. */
@@ -363,6 +391,40 @@ export class Runner {
     this.waiting.splice(i, 1);
     this.emitQueue();
     return true;
+  }
+
+  // ---- Reactions ----
+
+  /** Claude's react tool: find the message, then add or take back the emoji. */
+  private async react(args: ReactArgs): Promise<string> {
+    const emoji = cleanEmoji(args.emoji);
+    if (!emoji) throw new Error("That isn't an emoji Clod can show. Send one emoji, like ❤️.");
+    if (!this.sessionId) throw new Error("The session hasn't started yet.");
+    const saved = await savedPrompts(this.sessionId, this.cwd);
+    const known = new Set(saved.map((p) => p.uuid));
+    const prompts = [...saved, ...this.prompts.filter((p) => !known.has(p.uuid))];
+    const target = findPrompt(prompts, args.message);
+    if (!target) throw new Error(`Couldn't find that message${args.message ? ` ("${excerpt(args.message, 60)}")` : ""}. Leave message out for their latest one.`);
+    const r = await setReaction(this.sessionId, target.uuid, "claude", emoji, !args.remove);
+    if (r.changed) this.events.onReaction?.(this.sessionId, target.uuid, r.reactions);
+    const what = `"${excerpt(target.text, 80)}" (id ${target.uuid})`;
+    return args.remove ? `Took back ${emoji} on ${what}.` : `Reacted ${emoji} to ${what}.`;
+  }
+
+  // ---- Context window ----
+
+  /** Ask Claude Code how full the context window is, and tell the pages. */
+  private async refreshContext(): Promise<void> {
+    if (this.exited) return;
+    try {
+      const info = toContextInfo(await this.q.getContextUsage({ detail: "summary" }));
+      if (!info || !this.sessionId) return;
+      this.context = info;
+      this.emit({ type: "context", sessionId: this.sessionId, context: info });
+      rememberContext(this.sessionId, info).catch(() => {});
+    } catch {
+      // An older Claude Code, or the process is going: the gauge keeps its last reading.
+    }
   }
 
   get queue(): QueuedMessage[] {
@@ -394,15 +456,18 @@ export class Runner {
   }
 
   /** A new turn: replay starts here, and pages see the prompt at once. */
-  private startTurn(content: string | ContentBlock[]): void {
+  private startTurn(content: string | ContentBlock[], uuid: string): void {
     this.turnMessages = [];
-    this.echo(content);
+    this.echo(content, uuid);
     this.setStatus("running");
   }
 
   /** Show the prompt to every page watching, marked so pages can tell it from SDK replays. */
-  private echo(content: string | ContentBlock[]): void {
-    const echo = { type: "user", local: true, message: { role: "user", content }, parent_tool_use_id: null };
+  private echo(content: string | ContentBlock[], uuid: string): void {
+    const text = promptText(content);
+    if (text) this.prompts.push({ uuid, text });
+    if (this.prompts.length > 50) this.prompts.splice(0, this.prompts.length - 50);
+    const echo = { type: "user", local: true, uuid, timestamp: new Date().toISOString(), message: { role: "user", content }, parent_tool_use_id: null };
     this.turnMessages.push(echo);
     this.emit({ type: "sdk", sessionId: this.sessionId!, message: echo });
   }
@@ -416,7 +481,8 @@ export class Runner {
     const next = this.waiting.shift();
     if (!next) return false;
     this.emitQueue();
-    void this.begin(next.content, next.settings);
+    // Its id names it in Claude Code's transcript too, when it is a proper uuid.
+    void this.begin(next.content, next.settings, UUID.test(next.id) ? next.id : undefined);
     return true;
   }
 
@@ -540,6 +606,7 @@ export class Runner {
         if (message.type === "result") {
           // Copy this turn's kept artifacts into the library, so it lists them across sessions.
           if (this.sessionId) syncSession(this.sessionId).catch(() => {});
+          void this.refreshContext();
           // A steered message that missed the turn runs as a turn of its own; queued ones wait for it.
           const more = (message as { queued_turn_count?: number }).queued_turn_count ?? 0;
           const steering = this.waiting.some((w) => w.when === "steer");
@@ -579,8 +646,8 @@ export class Runner {
     if (m.state === "started") {
       const [w] = this.waiting.splice(i, 1);
       this.emitQueue();
-      if (this.status === "idle") this.startTurn(w.content);
-      else this.echo(w.content);
+      if (this.status === "idle") this.startTurn(w.content, w.id);
+      else this.echo(w.content, w.id);
     } else if (m.state === "cancelled" || m.state === "completed") {
       this.waiting.splice(i, 1);
       this.emitQueue();
@@ -591,6 +658,8 @@ export class Runner {
   private onSystem(message: SDKMessage): void {
     const m = message as { subtype?: string; commands?: unknown; terminal_slash_commands?: unknown; permissionMode?: unknown };
     if ((m.subtype === "init" || m.subtype === "status") && isMode(m.permissionMode)) this.noteMode(m.permissionMode);
+    // The window just emptied out: the gauge shouldn't wait for the turn to end.
+    if (m.subtype === "compact_boundary") void this.refreshContext();
     if (m.subtype === "init") {
       // Each turn's init lists the servers and their state; ask for the details when it moved.
       const listed = (message as { mcp_servers?: { name: string; status: string }[] }).mcp_servers ?? [];
@@ -658,9 +727,10 @@ export class RunnerRegistry {
     return [...this.bySession.values()].filter((r) => r.alive);
   }
 
-  create(cwd: string, resumeId: string | null, settings?: SessionSettings): Runner {
+  create(cwd: string, resumeId: string | null, settings?: SessionSettings, rewind?: RewindTo): Runner {
     const runner = new Runner(cwd, resumeId, {
       emit: (id, msg) => this.events.emit(id, msg),
+      onReaction: (id, uuid, reactions) => this.events.onReaction?.(id, uuid, reactions),
       onSessionId: (r, id) => {
         this.bySession.set(id, r);
         this.events.onSessionId(r, id);
@@ -678,7 +748,7 @@ export class RunnerRegistry {
         }
         this.events.onExit(r, err);
       },
-    }, settings);
+    }, settings, rewind);
     if (resumeId) this.bySession.set(resumeId, runner);
     return runner;
   }

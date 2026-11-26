@@ -234,6 +234,31 @@ export interface QueuedMessage {
   files: number;
 }
 
+/** How full a session's context window is: tokens in use against the window Claude Code compacts at. */
+export interface ContextInfo {
+  used: number;
+  max: number;
+  /** 0 to 100, or more when over. */
+  percent: number;
+  model: string | null;
+  /** When it was read, ms. */
+  at: number;
+}
+
+/** Emoji on one message: the person's ("you") and Claude's. */
+export interface MessageReactions {
+  you?: string[];
+  claude?: string[];
+}
+
+/** The message a prompt answers, picked with Reply. */
+export interface ReplyTo {
+  uuid: string;
+  role: "user" | "assistant";
+  /** A short excerpt, quoted to Claude and shown above the prompt. */
+  text: string;
+}
+
 export type ClientMessage =
   | { type: "subscribe"; sessionId: string }
   | { type: "unsubscribe"; sessionId: string }
@@ -251,7 +276,13 @@ export type ClientMessage =
       attachments?: Attachment[];
       when?: "steer" | "queue";
       id?: string;
+      replyTo?: ReplyTo;
     }
+  /**
+   * Throw away Claude's last reply and run that prompt again: the session restarts at the
+   * point before it (Claude Code's resume-at), so the old reply leaves the conversation.
+   */
+  | { type: "regenerate"; sessionId: string; settings?: SessionSettings }
   /** Start a brand-new session in a folder. clientRef lets the page match the reply. */
   | { type: "start"; clientRef: string; cwd: string; text: string; settings?: SessionSettings; attachments?: Attachment[] }
   /** Switch a running session's permission mode now. */
@@ -348,7 +379,14 @@ export type ServerMessage =
       queue: QueuedMessage[];
       mcp?: McpServerInfo[];
       elicitations?: ElicitationAsk[];
+      context?: ContextInfo | null;
     }
+  /** The context window after a turn. */
+  | { type: "context"; sessionId: string; context: ContextInfo }
+  /** Reactions on one message changed (uuid is the message's id in the transcript). */
+  | { type: "reactions"; sessionId: string; uuid: string; reactions: MessageReactions }
+  /** Regenerate started: pages drop the last turn and show the new one as it comes. */
+  | { type: "rewound"; sessionId: string }
   | {
       type: "permission_request";
       sessionId: string;

@@ -22,6 +22,8 @@ Sessions are grouped by folder, newest first, with each folder's icon. Pin a ses
 
 Replies stream in as Claude writes them. Tool calls show as rows you can open: commands with their output, file edits as diffs, subagents nested under the call that started them. Finished steps fold into a "Worked for …" line. A reply written by a different model from the one the session uses now carries a small label with that model's name. Approvals sit inline, with Allow and Deny. When a settings hook, an SDK hook or a mod refuses a tool call, its row says who stopped it and why, and a hook that fails shows as a warning line. A plan from plan mode gets a banner with the choices to carry on.
 
+Each message shows when it was written. Hover a reply (or tap ⋯ on a phone) to react with an emoji, reply to it, pin it, keep it as a document in the side panel, or regenerate the last one (Claude Code rewinds the turn in place and answers again). Your reactions reach Claude as a short note with your next message, and Claude can react to yours by message id with its `react` tool (`mcp__clod__react`). A reply to a message carries a quote of it, for you and for Claude. When Claude Code compacts the conversation, a line marks the spot (with the tokens before and after, when Claude Code reports them). The header shows how full the context window is, as Claude Code counts it (amber from 80%, rose from 90%; on a phone only then), a clock to jump to a date or time, and a switch to hide Claude's thinking in this session.
+
 ### Composer
 
 - **Model, effort and mode** chips under the box. Modes are Ask before acting, Accept edits, Plan, and Full access (which asks you to confirm, and starts when the session reopens).
@@ -199,7 +201,11 @@ server/
   extras.ts          /api/usage and /api/search
   workbench.ts       side panel routes: changes, revert, files, open in editor
   changes.ts         what a session changed, file by file, read incrementally
-  artifacts.ts       the artifact and preview tools every session gets
+  artifacts.ts       the artifact, preview and react tools every session gets
+  reactions.ts       reactions to messages, both ways (data/reactions.json), and finding a prompt
+  regenerate.ts      the last turn, for Regenerate
+  context.ts         how full a session's context window is (data/context.json)
+  chat-routes.ts     /api routes for reactions, the context gauge and keeping a reply
   artifact-theme.ts  Clod's colours and fonts for artifacts rendered on the server
   preview.ts         the preview port: tickets, the dev server proxy, session folders
   preview-check.ts   Claude's preview check: screenshot and errors from a headless browser

@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent } from "react";
-import { ArrowUp, Clock3, CornerDownRight, FileText, LoaderCircle, Paperclip, Pencil, Square, X } from "lucide-react";
+import { ArrowUp, Clock3, CornerDownRight, FileText, LoaderCircle, Paperclip, Pencil, Reply, Square, X } from "lucide-react";
+import type { ReplyRef } from "../transcript";
 import type { Attachment, Effort, PermissionMode, QueuedMessage, SessionSettings, SlashCommandInfo } from "../../../server/protocol";
 import { LOCAL } from "../api";
 import { SlashMenu, useSlashMenu, type PickHandler } from "./SlashMenu";
@@ -18,6 +19,8 @@ export interface SendRequest {
   attachments: Attachment[];
   /** Only while Claude works. */
   when?: "steer" | "queue";
+  /** The message this answers, picked with Reply. */
+  replyTo?: ReplyRef;
 }
 
 interface Props {
@@ -56,6 +59,9 @@ interface Props {
   /** Text to put back in the box (queued messages, after Stop). */
   restore?: { text: string; at: number } | null;
   sendLabel?: string;
+  /** The message the next send answers (Reply on a message), shown above the box. */
+  replyTo?: ReplyRef | null;
+  onClearReply?: () => void;
 }
 
 interface Pending extends Attachment {
@@ -163,6 +169,11 @@ export function Composer(props: Props) {
     else setModeRequest((n) => n + 1);
   }, [props.openPicker]);
   const textarea = useRef<HTMLTextAreaElement>(null);
+  // Picking Reply on a message puts the caret here, ready to write.
+  const replyUuid = props.replyTo?.uuid;
+  useEffect(() => {
+    if (replyUuid) textarea.current?.focus();
+  }, [replyUuid]);
   const fileInput = useRef<HTMLInputElement>(null);
   const caretAfter = useRef<number | null>(null);
   const models = useModels(machine);
@@ -244,12 +255,15 @@ export function Composer(props: Props) {
       return;
     }
     if (!canSend) return;
+    const reply = line.trimStart().startsWith("/") ? undefined : (props.replyTo ?? undefined);
     const sent = props.onSend({
       text: line,
       attachments: files.map(({ kind, name, mediaType, data }) => ({ kind, name, mediaType, data })),
       when: working ? (when ?? "steer") : undefined,
+      replyTo: reply,
     });
     if (!sent) return;
+    if (reply) props.onClearReply?.();
     setNote("");
     if (line === text) setText("");
     for (const f of files) if (f.url) URL.revokeObjectURL(f.url);
@@ -387,6 +401,16 @@ export function Composer(props: Props) {
           ))}
         </ul>
       )}
+      {props.replyTo && (
+        <div className={`reply-strip ${props.replyTo.role === "user" ? "own" : ""}`}>
+          <Reply size={14} strokeWidth={1.75} aria-hidden="true" />
+          <span className="reply-who">{props.replyTo.role === "user" ? "Replying to yourself" : "Replying to Claude"}</span>
+          <span className="reply-text">{props.replyTo.text}</span>
+          <button type="button" className="btn icon xs muted" aria-label="Don't reply to this message" title="Don't reply (Esc)" onClick={() => props.onClearReply?.()}>
+            <X size={14} strokeWidth={1.75} aria-hidden="true" />
+          </button>
+        </div>
+      )}
       {note && (
         <p className="composer-note" role="status">
           {note}
@@ -412,6 +436,11 @@ export function Composer(props: Props) {
           onKeyDown={(e) => {
             if (mention.handleKey(e, pickFile)) return;
             if (slash.handleKey(e, pickCommand)) return;
+            if (e.key === "Escape" && props.replyTo) {
+              e.preventDefault();
+              props.onClearReply?.();
+              return;
+            }
             if (e.key === "Tab" && e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
               e.preventDefault();
               props.onMode(nextMode(mode));

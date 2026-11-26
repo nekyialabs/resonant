@@ -28,8 +28,8 @@ export interface StoredVersion {
   at: number;
   /** The tool call that made it, for Claude's versions. */
   toolId?: string;
-  /** Kept from a "show" call by the person. */
-  from?: "show" | "file";
+  /** Kept by the person: from a "show" call, a file, or one of Claude's replies. */
+  from?: "show" | "file" | "reply";
 }
 
 export interface StoredArtifact {
@@ -317,6 +317,39 @@ export function keepFile(sessionId: string, file: string, content: string, cwd: 
   });
 }
 
+/** A title for a reply kept as a document: its first heading, or its first line. */
+export function replyTitle(text: string): string {
+  const heading = /^\s{0,3}#{1,6}\s+(.+)$/m.exec(text)?.[1];
+  const first = (heading ?? text.split("\n").find((l) => l.trim()) ?? "Reply")
+    .replace(/[*_`#>[\]]+/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return first.length > 80 ? first.slice(0, 79) + "…" : first || "Reply";
+}
+
+/** Keeps one of Claude's replies as a markdown document. Keeping the same reply again returns it. */
+export function keepReply(sessionId: string, uuid: string, text: string, cwd: string | null): Promise<StoredArtifact> {
+  return serial(async () => {
+    const title = replyTitle(text);
+    const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 50);
+    const id = `reply-${slug ? slug + "-" : ""}${uuid.replace(/[^a-z0-9]/gi, "").slice(0, 6).toLowerCase()}`;
+    const data = await readSession(sessionId);
+    const existing = data.artifacts[id];
+    if (existing) return existing;
+    const now = Date.now();
+    data.artifacts[id] = {
+      id,
+      sessionId,
+      cwd: cwd ?? data.cwd,
+      createdAt: now,
+      updatedAt: now,
+      versions: [{ n: 1, by: "claude", from: "reply", title, type: "markdown", content: text.slice(0, MAX_CONTENT), at: now }],
+    };
+    await writeJson(sessionFile(sessionId), data);
+    return data.artifacts[id];
+  });
+}
+
 // ---- Pins ----
 
 const pinsFile = () => path.join(root(), "pins.json");
@@ -383,6 +416,19 @@ export function queueNote(sessionId: string, say: string, text: string, key?: st
     const list = (all[sessionId] ?? []).filter((n) => !key || n.key !== key);
     list.push({ id: randomUUID(), key, say: say.slice(0, 200), text: text.slice(0, MAX_NOTE), at: Date.now() });
     all[sessionId] = list.slice(-20);
+    await writeJson(notesFile(), all);
+  });
+}
+
+/** Take back a note that hasn't gone yet, such as a reaction the person removed. */
+export function dropNote(sessionId: string, key: string): Promise<void> {
+  if (!SESSION_ID.test(sessionId)) return Promise.resolve();
+  return serial(async () => {
+    const all = await readJson<Record<string, Note[]>>(notesFile(), {});
+    const list = all[sessionId];
+    if (!list?.some((n) => n.key === key)) return;
+    all[sessionId] = list.filter((n) => n.key !== key);
+    if (!all[sessionId].length) delete all[sessionId];
     await writeJson(notesFile(), all);
   });
 }

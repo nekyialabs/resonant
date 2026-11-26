@@ -67,6 +67,8 @@ test("a new session starts in a folder", async ({ page }) => {
 
 test("the command palette finds a session", async ({ page }) => {
   await signIn(page);
+  // The shortcut listens once the app has drawn; a key pressed before that is lost.
+  await expect(page.getByRole("navigation", { name: "Sessions" })).toBeVisible();
   await page.keyboard.press("Control+k");
   const dialog = page.getByRole("dialog");
   await expect(dialog).toBeVisible();

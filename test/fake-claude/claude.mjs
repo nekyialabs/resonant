@@ -5,8 +5,11 @@
 //
 // It answers each prompt from a script, decided by the prompt's words:
 //   contains "permission"  asks to run a Bash command, then says whether it ran
+//   contains "compact"     says the conversation was compacted, as /compact does
 //   anything else          replies "You said: <prompt>"
-// It writes the conversation to a transcript under CLAUDE_CONFIG_DIR, as Claude Code does.
+// It writes the conversation to a transcript under CLAUDE_CONFIG_DIR, as Claude Code does,
+// keeping a prompt's own uuid when the page gave one, and starting a resumed session at
+// --resume-session-at (dropping the turn after it from the chain) when asked.
 
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -59,8 +62,11 @@ if (fs.existsSync(file)) {
     }
   }
 }
-function record(entry) {
-  const uuid = crypto.randomUUID();
+const resumeAt = flag("--resume-session-at");
+if (resumeAt) lastUuid = resumeAt;
+let turns = 0;
+function record(entry, own) {
+  const uuid = own || crypto.randomUUID();
   const line = { parentUuid: lastUuid, isSidechain: false, cwd, sessionId, version: "2.1.0", timestamp: new Date().toISOString(), uuid, ...entry };
   lastUuid = uuid;
   fs.appendFileSync(file, JSON.stringify(line) + "\n");
@@ -105,9 +111,17 @@ function init() {
   });
 }
 
-async function turn(text) {
+async function turn(text, uuid) {
   init();
-  record({ type: "user", message: { role: "user", content: text } });
+  turns++;
+  record({ type: "user", message: { role: "user", content: text } }, uuid);
+  if (/compact/i.test(text)) {
+    out({ type: "system", subtype: "status", status: "compacting", session_id: sessionId, uuid: crypto.randomUUID() });
+    const boundary = { type: "system", subtype: "compact_boundary", compact_metadata: { trigger: "manual", pre_tokens: 182000, post_tokens: 14000 }, session_id: sessionId };
+    out({ ...boundary, uuid: record({ type: "system", subtype: "compact_boundary", compactMetadata: { trigger: "manual", preTokens: 182000 } }) });
+    record({ type: "user", isCompactSummary: true, isVisibleInTranscriptOnly: true, message: { role: "user", content: "This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.\n\nSummary: the person and Claude planned tomato beds." } });
+    out({ type: "system", subtype: "status", status: null, compact_result: "success", session_id: sessionId, uuid: crypto.randomUUID() });
+  }
   if (/permission/i.test(text)) {
     const id = `toolu_${crypto.randomUUID().slice(0, 8)}`;
     const input = { command: "echo hello from the fake", description: "Say hello" };
@@ -167,6 +181,11 @@ rl.on("line", (line) => {
         mode = r.mode;
         reply(msg.request_id, { mode });
         return;
+      case "get_context_usage": {
+        const used = 30000 + turns * 70000;
+        reply(msg.request_id, { categories: [], totalTokens: used, maxTokens: 200000, rawMaxTokens: 200000, percentage: Math.round((used / 200000) * 100), gridRows: [], model, memoryFiles: [], mcpTools: [], agents: [] });
+        return;
+      }
       case "set_model":
         model = r.model || "claude-fake-1";
         reply(msg.request_id);
@@ -189,7 +208,7 @@ rl.on("line", (line) => {
       return;
     }
     const text = promptText(msg.message?.content);
-    chain = chain.then(() => turn(text)).catch((err) => process.stderr.write(String(err?.stack || err) + "\n"));
+    chain = chain.then(() => turn(text, msg.uuid)).catch((err) => process.stderr.write(String(err?.stack || err) + "\n"));
   }
 });
 rl.on("close", () => chain.then(() => process.exit(0)));
