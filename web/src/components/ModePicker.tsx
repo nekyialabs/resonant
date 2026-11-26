@@ -36,8 +36,20 @@ export function nextMode(mode: PermissionMode): PermissionMode {
   return cycle[(i + 1) % cycle.length];
 }
 
-export function ModePicker({ mode, onChange }: { mode: PermissionMode; onChange: (mode: PermissionMode) => void }) {
+export function ModePicker({
+  mode,
+  onChange,
+  openRequest = 0,
+}: {
+  mode: PermissionMode;
+  onChange: (mode: PermissionMode) => void;
+  /** Opens the picker each time it changes (from the command palette). */
+  openRequest?: number;
+}) {
   const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (openRequest) setOpen(true);
+  }, [openRequest]);
   const [confirm, setConfirm] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);

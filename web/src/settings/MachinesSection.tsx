@@ -3,6 +3,7 @@ import { Check, Copy, Pencil, Trash2, TriangleAlert } from "lucide-react";
 import { api, LOCAL, type MachineInfo, type PeerInfo } from "../api";
 import { useSettings } from "./sections";
 import { mismatched } from "./versions";
+import { forgetCache } from "../machines";
 
 const PLATFORM: Record<string, string> = { win32: "Windows", darwin: "macOS", linux: "Linux" };
 
@@ -52,6 +53,8 @@ export function MachinesSection() {
     setError("");
     try {
       const r = await api.removeMachine(m.id);
+      // Its sessions shouldn't linger in the sidebar as "offline".
+      forgetCache(m.id);
       setNote(
         r.revoked
           ? `Forgot ${m.name}. Its key no longer works.`

@@ -1,0 +1,52 @@
+/* Everyday gaps batch: rename, machine tag in the header, offline machines' sessions,
+   queue-after-turn button, replies from another model, notification devices, passkeys. */
+
+/* Rename: the header title is a button; a pencil shows on hover or focus. */
+.heading-title .title-btn { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 6px; max-width: 100%; cursor: text; border-radius: var(--r-xs); padding: 0 4px; margin: 0 -4px; transition: background var(--t-1) var(--ease); }
+.heading-title .title-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.heading-title .title-pen { flex: none; color: var(--text-3); opacity: 0; transition: opacity var(--t-1) var(--ease); }
+.heading-title .title-btn:hover { background: var(--hover); }
+.heading-title .title-btn:hover .title-pen, .heading-title .title-btn:focus-visible .title-pen { opacity: 1; }
+.heading-title .title-btn:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.heading-title.editing { overflow: visible; }
+.title-input { box-sizing: border-box; width: 100%; font: inherit; color: var(--text); background: var(--input); border: 1px solid color-mix(in srgb, var(--amber) 70%, transparent); box-shadow: 0 0 0 3px var(--field-glow); border-radius: var(--r-sm); padding: 0 6px; margin: 0 -7px; outline: none; }
+@media (pointer: coarse) { .heading-title .title-pen { opacity: 0.7; } }
+
+/* Which machine a session runs on, in the header under the title. */
+.heading-machine { display: inline-flex; align-items: center; gap: 4px; flex: none; color: var(--text-2); }
+
+/* A paired machine that's offline: its sessions stay in the list, dimmed. */
+.row-wrap.is-offline .row { opacity: 0.5; }
+.row-wrap.is-offline .row:hover, .row-wrap.is-offline .row.active { opacity: 0.75; }
+.offline-tag { display: inline-flex; align-items: center; gap: 4px; font: 500 var(--fs-11)/1.4 var(--sans); color: var(--text-3); }
+.folder.is-offline .folder-toggle { opacity: 0.55; }
+
+/* Send after this turn: a second button beside Send while Claude works. */
+.btn.send.later { background: transparent; color: var(--text-2); --ic: currentColor; border: 1px solid var(--line-2); }
+.btn.send.later:hover:not(:disabled) { color: var(--text); background: var(--hover); }
+
+/* A reply written by a different model from the one the session uses now. */
+.model-flag { display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px; border-radius: var(--r-pill); font: 500 var(--fs-11)/1.5 var(--sans); color: var(--text-2); background: var(--soft-fill); border: 1px solid var(--line-2); white-space: nowrap; }
+.a-msg > .model-flag { align-self: flex-start; margin-bottom: 6px; }
+
+/* Settings › Notifications: every device that gets notifications. Passkeys share the list look. */
+.dev-list { list-style: none; margin: 0; padding: 0; }
+.dev-item { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 8px 8px 14px; }
+.dev-item .mv-rename { flex: 1; }
+.dev-ic { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: var(--r-control); background: var(--soft-fill); border: 1px solid var(--line-2); color: var(--text-2); }
+.dev-main { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.dev-name { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--fs-14); color: var(--text); }
+.dev-name > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dev-meta { font-size: var(--fs-12); color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dev-this { flex: none; padding: 0 6px; border-radius: var(--r-pill); font: 500 var(--fs-11)/1.6 var(--sans); color: var(--lavender-bright); background: var(--lavender-wash); border: 1px solid var(--lavender-line); }
+.dev-acts { flex: none; display: flex; gap: 4px; }
+.dev-empty { margin: 0; padding: 14px; font-size: var(--fs-13); color: var(--text-3); }
+
+/* Sign-in page: the passkey button under the password. */
+.login-or { display: flex; align-items: center; gap: 10px; font-size: var(--fs-12); color: var(--text-3); }
+.login-or::before, .login-or::after { content: ""; flex: 1; height: 1px; background: var(--line-2); }
+.login .btn.passkey { justify-content: center; }
+.st-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.dev-name .machine-tag { display: inline-flex; align-items: center; gap: 3px; }
+/* Phones: the header is tight, so the pencil goes; tapping the title still renames. */
+@media (max-width: 640px) { .heading-title .title-pen { display: none; } }

@@ -16,7 +16,8 @@ export interface ToolItem {
 
 export type Item =
   | { kind: "user"; key: string; text: string; images: string[]; files?: string[]; uuid?: string }
-  | { kind: "assistant"; key: string; text: string; uuid?: string }
+  /** `model`: the model that wrote it, as Claude Code saved it (claude-opus-5-5-…). */
+  | { kind: "assistant"; key: string; text: string; uuid?: string; model?: string }
   | { kind: "thinking"; key: string; text: string }
   | ToolItem
   | { kind: "result"; key: string; ok: boolean; text: string; durationMs: number | null }
@@ -56,7 +57,7 @@ interface RawMessage {
   uuid?: string;
   local?: boolean;
   parent_tool_use_id?: string | null;
-  message?: { content?: unknown };
+  message?: { content?: unknown; model?: string };
   subtype?: string;
   plugin?: string;
   plugins?: { name?: unknown }[];
@@ -80,6 +81,8 @@ export class Transcript {
   items: Item[] = [];
   /** The newest TodoWrite call; older ones collapse to one line. */
   latestTodoId: string | null = null;
+  /** The model of the newest reply: earlier replies from another model get a label. */
+  latestModel: string | null = null;
   private tools = new Map<string, ToolItem>();
   /** Plugin names seen in this session, to tell a mod's refusal from any other tool error. */
   private plugins = new Set<string>();
@@ -269,11 +272,14 @@ export class Transcript {
 
   private addAssistant(msg: RawMessage, target: Item[]): boolean {
     const content = msg.message?.content;
+    // "<synthetic>" marks Claude Code's own stand-in replies (an error, an interrupt).
+    const model = typeof msg.message?.model === "string" && !msg.message.model.startsWith("<") ? msg.message.model : undefined;
+    if (model && target === this.items) this.latestModel = model;
     let changed = false;
     for (const block of Array.isArray(content) ? (content as Block[]) : []) {
       if (block.type === "text" && block.text?.trim()) {
         // The saved line's uuid, so a search hit can scroll to this reply.
-        target.push({ kind: "assistant", key: this.key(), text: block.text, uuid: msg.uuid });
+        target.push({ kind: "assistant", key: this.key(), text: block.text, uuid: msg.uuid, model });
         changed = true;
       } else if (block.type === "thinking" && block.thinking?.trim()) {
         target.push({ kind: "thinking", key: this.key(), text: block.thinking });
@@ -492,4 +498,16 @@ export function toBlocks(items: Item[], busy: boolean): TimelineBlock[] {
     for (const n of notices) blocks.push({ kind: "item", item: n });
   });
   return blocks;
+}
+
+/** "Opus 5.5" from "claude-opus-5-5-20261001", "Haiku 3.5" from "claude-3-5-haiku-…". */
+export function modelName(id: string): string {
+  const family = /(opus|sonnet|haiku|fable)/i.exec(id)?.[1];
+  if (!family) return id;
+  const nums = id
+    .replace(/\[.*\]$/, "")
+    .split(/[-_]/)
+    .filter((p) => /^\d{1,2}$/.test(p));
+  const name = family[0].toUpperCase() + family.slice(1).toLowerCase();
+  return nums.length ? `${name} ${nums.slice(0, 2).join(".")}` : name;
 }

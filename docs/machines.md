@@ -89,11 +89,12 @@ The newest versions come from the npm registry, checked at most once an hour.
 
 ## When a machine is off
 
-Its sessions drop out of the list and the switcher marks it offline. Clod checks again every 30 seconds and brings it back when it answers. Everything else keeps working.
+Its sessions stay in the sidebar, dimmed and marked **Offline**, as they were the last time it answered (this browser remembers that list, so it survives a reload). Opening one says the machine isn't reachable; pinning, settling, renaming and new sessions in its folders wait until it's back. The switcher marks it offline too. Clod checks again every 30 seconds and brings it back to life when it answers. Everything else keeps working. Forgetting a machine in Settings › Machines also forgets its remembered list.
 
 ## Using it
 
 - **The switcher** at the top of the sidebar shows every machine, or one. It appears once a second machine is paired. With every machine shown, folders and search hits carry a small machine tag.
+- **The session header** names the machine a session runs on, under its title, once a second machine is paired.
 - **New session** asks which machine first, then offers that machine's folders.
 - **Usage** adds up the machines in view.
 - **Routines** belong to the machine they run on. With more than one machine, the Routines view has a machine picker at the top.

@@ -1,14 +1,45 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, apiFor, LOCAL, Socket, type MachineInfo, type SessionSummary } from "./api";
 
-/** A session and the machine it lives on. Session ids are unique across machines. */
-export type Row = SessionSummary & { machine: string };
+/**
+ * A session and the machine it lives on. Session ids are unique across machines. `offline`:
+ * the machine can't be reached right now, so this is the list it last sent, shown dimmed.
+ */
+export type Row = SessionSummary & { machine: string; offline?: boolean };
+
+// The last list each paired machine sent, so its sessions stay in the sidebar (dimmed)
+// while it's switched off, even after a reload.
+const CACHE = (machine: string) => `clod.sessions.${machine}`;
+const CACHE_ROWS = 300;
+function readCache(machine: string): SessionSummary[] {
+  try {
+    const list = JSON.parse(localStorage.getItem(CACHE(machine)) ?? "[]");
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+function writeCache(machine: string, list: SessionSummary[]) {
+  try {
+    localStorage.setItem(CACHE(machine), JSON.stringify(list.slice(0, CACHE_ROWS)));
+  } catch {
+    // private window or full storage: the list just won't survive a reload
+  }
+}
+export function forgetCache(machine: string) {
+  try {
+    localStorage.removeItem(CACHE(machine));
+  } catch {
+    // nothing to forget
+  }
+}
 
 const PLACEHOLDER: MachineInfo = { id: LOCAL, name: "", local: true, online: true };
 
 /**
  * Every machine this Clod reaches: one WebSocket and one session list each. The local
- * machine is always there; a paired one joins while it's online and drops out when not.
+ * machine is always there; a paired one gets a socket while it's online. While it's offline
+ * its last known sessions stay in the list, marked offline.
  */
 export function useMachines(onLogout: () => void) {
   const [machines, setMachines] = useState<MachineInfo[]>([PLACEHOLDER]);
@@ -26,6 +57,7 @@ export function useMachines(onLogout: () => void) {
         .sessions()
         .then((r) => {
           setLists((l) => ({ ...l, [machine]: r.sessions }));
+          if (machine !== LOCAL) writeCache(machine, r.sessions);
           setErrors(({ [machine]: _, ...rest }) => rest);
         })
         .catch((err: Error) => {
@@ -101,7 +133,14 @@ export function useMachines(onLogout: () => void) {
   }, [refreshAll]);
 
   const sessions = useMemo<Row[]>(
-    () => machines.filter((m) => sockets.has(m.id)).flatMap((m) => (lists[m.id] ?? []).map((s) => ({ ...s, machine: m.id }))),
+    () =>
+      machines.flatMap((m) =>
+        sockets.has(m.id)
+          ? (lists[m.id] ?? []).map((s) => ({ ...s, machine: m.id }))
+          : m.local
+            ? []
+            : (lists[m.id] ?? readCache(m.id)).map((s) => ({ ...s, machine: m.id, offline: true, live: false, status: null, maybeOpenElsewhere: false })),
+      ),
     [machines, sockets, lists],
   );
   const names = useMemo(() => new Map(machines.map((m) => [m.id, m.name])), [machines]);

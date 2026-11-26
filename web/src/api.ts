@@ -61,6 +61,9 @@ export function apiFor(machine: string) {
     usageOverview: (days: number) => fetch(`${base}/usage?days=${days}`).then((r) => json<UsageOverview>(r)),
     search: (q: string, limit = 20) =>
       fetch(`${base}/search?${new URLSearchParams({ q, limit: String(limit) })}`).then((r) => json<{ query: string; results: SearchResult[] }>(r)),
+    /** Give a session its own title (what /rename does in the terminal). */
+    rename: (id: string, title: string) =>
+      fetch(`${base}/sessions/${encodeURIComponent(id)}/title`, post({ title })).then((r) => json<{ title: string }>(r)),
     setPinned: (id: string, pinned: boolean) =>
       fetch(`${base}/sessions/${encodeURIComponent(id)}/pin`, post({ pinned })).then((r) => json<{ ok: true }>(r)),
     /** A folder's subfolders and git branch; home when no path is given. */
@@ -101,7 +104,8 @@ export type MachineApi = ReturnType<typeof apiFor>;
 
 export const api = {
   ...apiFor(LOCAL),
-  me: () => fetch("/api/me").then((r) => json<{ authenticated: boolean }>(r)),
+  /** passkeys: this address has at least one, so the sign-in page offers the button. */
+  me: () => fetch("/api/me").then((r) => json<{ authenticated: boolean; passkeys?: boolean }>(r)),
   login: (password: string) => fetch("/api/login", post({ password })).then((r) => json<{ ok: true }>(r)),
   logout: () => fetch("/api/logout", { method: "POST" }).then((r) => json<{ ok: true }>(r)),
   machines: () => fetch("/api/machines").then((r) => json<{ machines: MachineInfo[] }>(r)),

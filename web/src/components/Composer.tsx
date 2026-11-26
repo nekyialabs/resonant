@@ -7,6 +7,7 @@ import { MentionMenu, mentionText, useMentionMenu, type MentionPick } from "./Me
 import { ModelPicker, useModels } from "./ModelPicker";
 import { ModePicker, nextMode } from "./ModePicker";
 import { isPhone, isTouch } from "../mobile";
+import { isMac } from "../shortcuts";
 
 // The message box, shared by a session and the New session page: a draft kept per session,
 // "/" commands, "@" files, attached and pasted files, the model, effort and permission mode,
@@ -46,6 +47,8 @@ interface Props {
   mode: PermissionMode;
   onMode: (m: PermissionMode) => void;
   queue?: QueuedMessage[];
+  /** Open the model or mode picker (from the command palette). A new object each time. */
+  openPicker?: { which: "model" | "mode" } | null;
   onUnqueue?: (id: string) => void;
   /** Returns false when the message couldn't go, so the box keeps it. */
   onSend: (req: SendRequest) => boolean;
@@ -152,6 +155,13 @@ export function Composer(props: Props) {
   const [dragging, setDragging] = useState(false);
   const [caret, setCaret] = useState(0);
   const [pickerRequest, setPickerRequest] = useState(0);
+  const [modeRequest, setModeRequest] = useState(0);
+  // The command palette's "Choose model" and "Choose permission mode".
+  useEffect(() => {
+    if (!props.openPicker) return;
+    if (props.openPicker.which === "model") setPickerRequest((n) => n + 1);
+    else setModeRequest((n) => n + 1);
+  }, [props.openPicker]);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const caretAfter = useRef<number | null>(null);
@@ -291,7 +301,7 @@ export function Composer(props: Props) {
   const phone = isPhone() && isTouch();
   const placeholder = working
     ? phone
-      ? "Claude is working. Send, and it reads this at its next step."
+      ? "Claude is working. Send: it reads this at its next step. The clock: after this turn."
       : "Claude is working. Enter: it reads this at its next step. Ctrl+Enter: after this turn."
     : props.placeholder;
   const sendTitle = !connected
@@ -436,7 +446,7 @@ export function Composer(props: Props) {
           <Paperclip size={16} strokeWidth={1.75} aria-hidden="true" />
         </button>
         <ModelPicker settings={settings} onChange={props.onSettings} machine={machine} openRequest={pickerRequest} />
-        <ModePicker mode={mode} onChange={props.onMode} />
+        <ModePicker mode={mode} onChange={props.onMode} openRequest={modeRequest} />
         <span className="push">
           {!text && !files.length && !working && (
             <span className="composer-hint" aria-hidden="true">
@@ -446,6 +456,19 @@ export function Composer(props: Props) {
           {working && props.onStop && (
             <button type="button" className="btn stop" aria-label="Stop" title="Stop" onClick={props.onStop}>
               <Square size={12} strokeWidth={0} fill="currentColor" aria-hidden="true" />
+            </button>
+          )}
+          {working && props.onUnqueue && (text.trim() || files.length > 0) && (
+            // After this turn (Ctrl+Enter on a keyboard): the touch way to queue, and a visible one.
+            <button
+              type="button"
+              className="btn send later"
+              aria-label="Send after this turn"
+              title={phone ? "Send after this turn" : `Send after this turn (${isMac ? "⌘" : "Ctrl"}+Enter)`}
+              disabled={!canSend}
+              onClick={() => submit(text, "queue")}
+            >
+              <Clock3 size={15} strokeWidth={1.9} aria-hidden="true" />
             </button>
           )}
           {showSend && (

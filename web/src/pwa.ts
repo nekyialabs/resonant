@@ -266,3 +266,53 @@ export function setBadge(n: number) {
   if (!nb.setAppBadge) return;
   (n > 0 ? nb.setAppBadge(n) : nb.clearAppBadge!()).catch(() => {});
 }
+
+// --- Every device that gets notifications (Settings › Notifications) -------------------
+
+export interface PushDevice {
+  id: string;
+  name: string;
+  device: string;
+  browser: string | null;
+  addedAt: number;
+  lastSentAt: number | null;
+  prefs: PushPrefs;
+  /** This browser. */
+  current: boolean;
+}
+
+/** This browser's endpoint, if it's signed up, so the server can mark it. */
+async function myEndpoint(): Promise<string> {
+  try {
+    return (await (await registration())?.pushManager.getSubscription())?.endpoint ?? "";
+  } catch {
+    return "";
+  }
+}
+
+async function devicesFrom(res: Response): Promise<PushDevice[]> {
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error((data as { error?: string }).error || `Request failed (${res.status})`);
+  return (data as { devices: PushDevice[] }).devices;
+}
+
+export async function listPushDevices(): Promise<PushDevice[]> {
+  const mine = await myEndpoint();
+  return devicesFrom(await fetch(`/api/push/devices${mine ? `?${new URLSearchParams({ endpoint: mine })}` : ""}`));
+}
+
+export async function renamePushDevice(id: string, name: string): Promise<PushDevice[]> {
+  const data = await post(`/api/push/devices/${encodeURIComponent(id)}`, { name, endpoint: await myEndpoint() });
+  return (data as { devices: PushDevice[] }).devices;
+}
+
+export async function testPushDevice(id: string): Promise<void> {
+  await post(`/api/push/devices/${encodeURIComponent(id)}/test`, {});
+}
+
+/** Stop notifications to a device. For this browser, it also unsubscribes here. */
+export async function removePushDevice(device: PushDevice): Promise<PushDevice[]> {
+  if (device.current) await disablePush();
+  const mine = await myEndpoint();
+  return devicesFrom(await fetch(`/api/push/devices/${encodeURIComponent(device.id)}${mine ? `?${new URLSearchParams({ endpoint: mine })}` : ""}`, { method: "DELETE" }));
+}

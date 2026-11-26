@@ -188,3 +188,40 @@ test("turning notifications off removes the device", async () => {
   await flush();
   assert.equal(sent.length, 0);
 });
+
+test("Settings lists every device, marks this one, and can rename, test or remove one", async () => {
+  const iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
+  const edge = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36 Edg/140.0";
+  await call("/api/push/subscribe", { subscription: sub("https://push.example/phone") }, true, iphone);
+  await call("/api/push/subscribe", { subscription: sub("https://push.example/pc") }, true, edge);
+  const get = (q = "") => fetch(`${base}/api/push/devices${q}`, { headers: { cookie } });
+  assert.equal((await fetch(`${base}/api/push/devices`)).status, 401);
+  const { devices } = await (await get(`?endpoint=${encodeURIComponent("https://push.example/pc")}`)).json();
+  assert.deepEqual(
+    devices.map((d: { name: string; current: boolean }) => [d.name, d.current]).sort(),
+    [
+      ["Edge on Windows", true],
+      ["Safari on iPhone or iPad", false],
+    ],
+  );
+  // Endpoints stay on the server.
+  assert.ok(!JSON.stringify(devices).includes("push.example"));
+  const phone = devices.find((d: { browser: string }) => d.browser === "Safari");
+
+  const renamed = await (await call(`/api/push/devices/${phone.id}`, { name: "  Robin's   iPhone " })).json();
+  assert.ok(renamed.devices.some((d: { name: string }) => d.name === "Robin's iPhone"));
+  // Turning notifications on again keeps the name.
+  await call("/api/push/subscribe", { subscription: sub("https://push.example/phone") }, true, iphone);
+  assert.ok((await (await get()).json()).devices.some((d: { name: string }) => d.name === "Robin's iPhone"));
+
+  assert.equal((await call(`/api/push/devices/${phone.id}/test`, {})).status, 200);
+  assert.equal(sent.at(-1)!.endpoint, "https://push.example/phone");
+  assert.ok((await (await get()).json()).devices.find((d: { id: string }) => d.id === phone.id).lastSentAt > 0);
+
+  const left = await (await fetch(`${base}/api/push/devices/${phone.id}`, { method: "DELETE", headers: { cookie } })).json();
+  assert.deepEqual(
+    left.devices.map((d: { name: string }) => d.name),
+    ["Edge on Windows"],
+  );
+  assert.equal((await call(`/api/push/devices/${phone.id}/test`, {})).status, 404);
+});

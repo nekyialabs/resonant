@@ -33,7 +33,8 @@ import { Orchestrator } from "./orchestrator.js";
 import { registerRoutines } from "./routines-routes.js";
 import { setRoutineBackend } from "./routine-tools.js";
 import { registerPush, sendPush } from "./push.js";
-import { isSessionId, listAllSessions, sessionHistory, sessionInfo, setArchived } from "./sessions.js";
+import { hasPasskeys, registerPasskeys } from "./passkeys.js";
+import { isSessionId, listAllSessions, sessionHistory, sessionInfo, setArchived, setTitle } from "./sessions.js";
 
 const hub = new Hub();
 const orchestrator = new Orchestrator({
@@ -78,8 +79,10 @@ app.post("/api/logout", (_req, res) => {
 });
 
 app.get("/api/me", (req, res) => {
-  res.json({ authenticated: isAuthenticated(req) });
+  // passkeys: whether this address has any, so the sign-in page can offer the button.
+  res.json({ authenticated: isAuthenticated(req), passkeys: hasPasskeys(req.get("host")) });
 });
+registerPasskeys(app);
 
 app.get("/api/info", requireAuth, (_req, res) => {
   res.json({ hostname: os.hostname(), name: localName(), platform: process.platform, commit: clodCommit() });
@@ -119,6 +122,30 @@ app.post("/api/sessions/:id/archive", requireAuth, async (req, res, next) => {
     hub.notifySessionsChanged();
     res.json({ ok: true });
   } catch (err) {
+    next(err);
+  }
+});
+
+app.post("/api/sessions/:id/title", requireAuth, async (req, res, next) => {
+  try {
+    const id = String(req.params.id);
+    const title = req.body?.title;
+    if (!isSessionId(id)) {
+      res.status(404).json({ error: "Unknown session" });
+      return;
+    }
+    if (typeof title !== "string" || !title.trim()) {
+      res.status(400).json({ error: "A title can't be empty" });
+      return;
+    }
+    const saved = await setTitle(id, title);
+    hub.notifySessionsChanged();
+    res.json({ title: saved });
+  } catch (err) {
+    if ((err as Error).message === "Session not found") {
+      res.status(404).json({ error: "Unknown session" });
+      return;
+    }
     next(err);
   }
 });

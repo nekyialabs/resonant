@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useState, type ReactNode } from "react";
-import { Check, ChevronRight, Copy, FileDiff, FileText, Pin, ShieldAlert } from "lucide-react";
+import { Check, ChevronRight, Copy, FileDiff, FileText, Pin, ShieldAlert, Sparkles } from "lucide-react";
 import type { PermissionRequest } from "../../../server/protocol";
-import { formatDuration, isArtifact, toBlocks, toolSummary, type TimelineBlock as Block, type Item, type ToolItem } from "../transcript";
+import { formatDuration, isArtifact, modelName, toBlocks, toolSummary, type TimelineBlock as Block, type Item, type ToolItem } from "../transcript";
 import { ArtifactBlock } from "./Artifacts";
 import { diffForTool } from "./DiffView";
 import { Markdown } from "./Markdown";
@@ -21,11 +21,13 @@ interface Props {
   focusUuid?: string | null;
   /** Rows mods placed: each after the block holding its anchor item, or first when it has none. */
   placed?: { key: string; anchor: string | null; node: ReactNode }[];
+  /** The model the newest reply came from. Replies from another model say which. */
+  currentModel?: string | null;
 }
 
 /** The conversation: prompts, Claude's replies, and each turn's work folded into one line. */
 // Not memoised: the transcript updates items in place, so every render must look again.
-export function Timeline({ items, busy, cwd, latestTodoId, permissions, onPermission, onOpenDiff, focusUuid, placed = [] }: Props) {
+export function Timeline({ items, busy, cwd, latestTodoId, permissions, onPermission, onOpenDiff, focusUuid, placed = [], currentModel }: Props) {
   const blocks = toBlocks(items, busy);
   const after = placedAfter(blocks, placed);
   return (
@@ -35,7 +37,7 @@ export function Timeline({ items, busy, cwd, latestTodoId, permissions, onPermis
       ))}
       {blocks.map((b, i) => (
         <Fragment key={b.kind === "work" ? b.key : b.item.key}>
-          <BlockView block={b} cwd={cwd} latestTodoId={latestTodoId} onOpenDiff={onOpenDiff} focusUuid={focusUuid} />
+          <BlockView block={b} cwd={cwd} latestTodoId={latestTodoId} onOpenDiff={onOpenDiff} focusUuid={focusUuid} currentModel={currentModel} />
           {after.get(i)?.map((p) => <Fragment key={p.key}>{p.node}</Fragment>)}
         </Fragment>
       ))}
@@ -83,17 +85,26 @@ function BlockView({
   latestTodoId,
   onOpenDiff,
   focusUuid,
+  currentModel,
 }: {
   block: Block;
   cwd: string | null;
   latestTodoId: string | null;
   onOpenDiff: () => void;
   focusUuid?: string | null;
+  currentModel?: string | null;
 }) {
   if (block.kind === "work") return <WorkGroup block={block} cwd={cwd} latestTodoId={latestTodoId} focusUuid={focusUuid} />;
   if (block.kind === "answer") {
     return (
       <div className="a-msg" data-uuid={block.item.uuid}>
+        {block.item.model && currentModel && block.item.model !== currentModel && (
+          <span className="model-flag" title={`Written by ${block.item.model}. Newer replies use ${currentModel}.`}>
+            <Sparkles size={11} strokeWidth={1.75} aria-hidden="true" />
+            <span className="sr-only">Written by </span>
+            {modelName(block.item.model)}
+          </span>
+        )}
         <div className="a-prose">
           <Markdown text={block.item.text} />
         </div>

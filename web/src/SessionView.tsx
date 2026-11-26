@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
-import { ArrowDown, ClipboardList, FileDiff, GitBranch, Info, Palette, PanelRight, Puzzle, ShieldAlert } from "lucide-react";
+import { ArrowDown, ClipboardList, FileDiff, GitBranch, Info, Palette, PanelRight, Puzzle, Server, ShieldAlert, ShieldCheck, Sparkles } from "lucide-react";
+import { useSessionActions } from "./sessionActions";
+import { MODES } from "./components/ModePicker";
+import { SessionTitle } from "./components/SessionTitle";
 import { apiFor, newId, noteSessionMachine, type ServerMessage, type SessionSummary, type SessionUsage, Socket } from "./api";
 import type { ModStatus, PermissionMode, PermissionRequest, QueuedMessage, SessionStatus, SlashCommandInfo } from "../../server/protocol";
 import { Transcript, formatDuration, toolSummary } from "./transcript";
@@ -38,11 +41,17 @@ interface Props {
   /** A message to scroll to, from a search hit. `at` changes on every click, so the same hit can be opened twice. */
   focus?: { uuid: string; at: number } | null;
   onOpenUsage: () => void;
+  /** The machine's name, when more than one machine is paired. */
+  machineName?: string;
+  /** Bumped to start renaming from the palette, a row's sheet or F2. */
+  renameRequest?: number;
+  /** After a rename: refresh the session list. */
+  onRenamed?: () => void;
 }
 
 export { folderName };
 
-export function SessionView({ sessionId, summary, socket, connected, onForked, panel, onPanel, onMenu, focus, onOpenUsage }: Props) {
+export function SessionView({ sessionId, summary, socket, connected, onForked, panel, onPanel, onMenu, focus, onOpenUsage, machineName, renameRequest, onRenamed }: Props) {
   // Each machine answers for its own sessions; the socket says which one this is.
   const api = useMemo(() => apiFor(socket.machine), [socket]);
   noteSessionMachine(sessionId, socket.machine);
@@ -344,6 +353,39 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
   const answer = (requestId: string, allow: boolean, next?: PermissionMode) =>
     socket.send({ type: "permission", sessionId, requestId, allow, mode: next });
 
+  // The new title shows at once; the list catches up when it refreshes.
+  const [renamed, setRenamed] = useState<string | null>(null);
+  useEffect(() => setRenamed(null), [summary?.title]);
+  const rename = (title: string) =>
+    api.rename(sessionId, title).then(
+      (r) => {
+        setRenamed(r.title);
+        onRenamed?.();
+      },
+      (err: Error) => {
+        setError(`Couldn't rename: ${err.message}`);
+        throw err;
+      },
+    );
+
+  // The palette's session actions: pickers in the composer, the Mods section, permission modes.
+  const [openPicker, setOpenPicker] = useState<{ which: "model" | "mode" } | null>(null);
+  const later = (fn: () => void) => () => window.setTimeout(fn, 60);
+  useSessionActions([
+    { id: "pick-model", label: "Choose model and effort", keywords: "opus sonnet haiku thinking", Icon: Sparkles, run: later(() => setOpenPicker({ which: "model" })) },
+    { id: "pick-mode", label: "Choose permission mode", keywords: "ask accept edits plan full access bypass", Icon: ShieldCheck, run: later(() => setOpenPicker({ which: "mode" })) },
+    ...MODES.filter((x) => !x.risky && x.value !== mode).map((x) => ({
+      id: `mode-${x.value}`,
+      label: `Mode: ${x.label}`,
+      keywords: "permission",
+      Icon: x.icon,
+      run: () => changeMode(x.value),
+    })),
+    ...(mods.docked.length > 0
+      ? [{ id: "mods", label: modsShown ? "Hide the Mods section" : "Show the Mods section", keywords: "plugins panes", Icon: Puzzle, run: toggleMods }]
+      : []),
+  ]);
+
   const cwd = summary?.cwd ?? null;
   const t = transcript.current;
   const edits = t.edits();
@@ -365,10 +407,14 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
         <header className="topbar">
           <MenuButton onClick={onMenu} />
           <div className="heading">
-            <h1 className="heading-title" title={summary?.title}>
-              {summary?.title ?? "Session"}
-            </h1>
+            <SessionTitle title={renamed ?? summary?.title ?? "Session"} onRename={summary ? rename : undefined} editRequest={renameRequest} />
             <div className="heading-path" title={cwd ?? undefined}>
+              {machineName && (
+                <span className="heading-machine" title={`Runs on ${machineName}`}>
+                  <Server size={11} strokeWidth={1.75} aria-hidden="true" />
+                  {machineName}
+                </span>
+              )}
               {/* Long paths keep their end visible: the folder name matters more than the root. */}
               {cwd && <span className="heading-dir">{`\u200e${cwd}\u200e`}</span>}
               {branch && (
@@ -480,6 +526,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
               onPermission={answer}
               onOpenDiff={() => onPanel("diff")}
               focusUuid={jump.uuid}
+              currentModel={t.latestModel}
               placed={placedShown(modPlaced, (uuid) => t.anchors.get(uuid)).map((row) => ({
                 key: `placed:${row.requestId}`,
                 anchor: row.anchor,
@@ -599,6 +646,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
             mode={mode}
             onMode={changeMode}
             queue={queue}
+            openPicker={openPicker}
             onUnqueue={(id) => socket.send({ type: "unqueue", sessionId, id })}
             onSend={send}
             onStop={stop}

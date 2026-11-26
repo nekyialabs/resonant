@@ -3,8 +3,9 @@ import { api, LOCAL } from "../api";
 import { useSettings } from "./sections";
 import { MinutesField, SavedNote, SettingsGroup, SettingsRow } from "./ui";
 import { useMachineSettings } from "./useMachineSettings";
+import { PasskeysGroup } from "./Passkeys";
 
-/** How a machine's Clod behaves, and this machine's password. */
+/** How a machine's Clod behaves, and this machine's password and passkeys. */
 export function GeneralSection() {
   const { machine, machines } = useSettings();
   const { settings, error, saved, save } = useMachineSettings(machine);
@@ -38,7 +39,10 @@ export function GeneralSection() {
       </SettingsGroup>
       <SavedNote saved={saved} error={error} />
       {machine === LOCAL ? (
-        <PasswordForm />
+        <>
+          <PasswordForm />
+          <PasskeysGroup />
+        </>
       ) : (
         <p className="st-note">To change {name}'s password, open its own Clod. Paired machines can't change each other's.</p>
       )}

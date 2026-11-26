@@ -5,10 +5,13 @@ import {
   getSubagentMessages,
   listSessions,
   listSubagents,
+  renameSession,
   unarchiveSession,
   type SessionMessage,
 } from "@anthropic-ai/claude-agent-sdk";
+import fs from "node:fs";
 import { config } from "./config.js";
+import { listTranscripts } from "./transcripts.js";
 import { pins } from "./pins.js";
 import type { RunnerRegistry } from "./runner.js";
 import type { SessionSummary } from "./protocol.js";
@@ -144,4 +147,24 @@ export async function setArchived(sessionId: string, archived: boolean) {
   if (!info) throw new Error("Session not found");
   if (archived) await archiveSession(sessionId, { dir: info.cwd });
   else await unarchiveSession(sessionId, { dir: info.cwd });
+}
+
+/** Longest title kept; Claude Code's own titles are much shorter. */
+export const MAX_TITLE = 200;
+
+/**
+ * Give a session its own title, as /rename does in the terminal. Claude Code keeps the last
+ * custom title it finds in the transcript, so the terminal sees the new name too.
+ */
+export async function setTitle(sessionId: string, title: string) {
+  const clean = title.replace(/\s+/g, " ").trim().slice(0, MAX_TITLE);
+  if (!clean) throw new Error("A title can't be empty");
+  const info = await getSessionInfo(sessionId);
+  if (!info) throw new Error("Session not found");
+  // Renaming appends a line to the transcript. Put its modified time back, so a rename
+  // doesn't move the session to the top or make it look open in a terminal.
+  const file = (await listTranscripts()).find((t) => t.sessionId === sessionId);
+  await renameSession(sessionId, clean, { dir: info.cwd });
+  if (file) await fs.promises.utimes(file.file, new Date(), new Date(file.mtimeMs)).catch(() => {});
+  return clean;
 }

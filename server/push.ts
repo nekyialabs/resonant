@@ -3,7 +3,8 @@ import path from "node:path";
 import type { Express } from "express";
 import webpush, { type PushSubscription } from "web-push";
 import { config } from "./config.js";
-import { requireAuth } from "./auth.js";
+import crypto from "node:crypto";
+import { requireAuth, requireOwner } from "./auth.js";
 import { sessionInfo } from "./sessions.js";
 import type { ServerMessage } from "./protocol.js";
 
@@ -41,8 +42,30 @@ interface StoredSub extends PushSubscription {
   addedAt: number;
   /** "Android phone", "Windows PC": tells Apple devices apart, and helps when reading the file. */
   device: string;
+  /** "Safari", "Chrome", "Edge"…: with `device`, a label that tells two phones apart. */
+  browser?: string;
+  /** A name given in Settings › Notifications, such as "Robin's iPhone". */
+  name?: string;
+  /** The last notification the push service took for this device. */
+  lastSentAt?: number;
   prefs?: PushPrefs;
 }
+
+/** A device as Settings › Notifications lists it. The endpoint itself never leaves the server. */
+export interface PushDevice {
+  id: string;
+  name: string;
+  device: string;
+  browser: string | null;
+  addedAt: number;
+  lastSentAt: number | null;
+  prefs: PushPrefs;
+  /** The device that asked. */
+  current: boolean;
+}
+
+/** A short, stable id for a subscription, so pages can name one without its endpoint. */
+export const deviceId = (endpoint: string) => crypto.createHash("sha256").update(endpoint).digest("base64url").slice(0, 16);
 
 /** What the server around this module lets it do. index.ts passes the real ones. */
 export interface PushHooks {
@@ -110,6 +133,17 @@ function deviceLabel(ua: string | undefined): string {
   if (/Windows/.test(ua)) return "Windows PC";
   if (/Macintosh/.test(ua)) return "Mac";
   return "Browser";
+}
+
+function browserLabel(ua: string | undefined): string | undefined {
+  if (!ua) return undefined;
+  if (/Edg\//.test(ua)) return "Edge";
+  if (/OPR\//.test(ua)) return "Opera";
+  if (/Firefox\/|FxiOS/.test(ua)) return "Firefox";
+  if (/SamsungBrowser/.test(ua)) return "Samsung Internet";
+  if (/Chrome\/|CriOS/.test(ua)) return "Chrome";
+  if (/Safari\//.test(ua)) return "Safari";
+  return undefined;
 }
 
 export interface PushPayload {
@@ -184,6 +218,8 @@ export async function sendPush(payload: PushPayload, only?: StoredSub[]): Promis
           urgency: payload.kind === "approval" ? "high" : "normal",
           topic: payload.sessionId ? payload.sessionId.replace(/-/g, "").slice(0, 32) : undefined,
         });
+        s.lastSentAt = Date.now();
+        changed = true;
       } catch (err) {
         const code = (err as { statusCode?: number }).statusCode;
         // Gone: the device unsubscribed or the browser dropped it.
@@ -342,6 +378,9 @@ export function registerPush(app: Express, withHooks?: PushHooks): void {
       keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth },
       addedAt: Date.now(),
       device: deviceLabel(req.get("user-agent")),
+      browser: browserLabel(req.get("user-agent")),
+      name: before?.name,
+      lastSentAt: before?.lastSentAt,
       prefs: cleanPrefs(req.body?.prefs) ?? before?.prefs ?? DEFAULT_PREFS,
     });
     // A handful of devices is plenty; drop the oldest past that.
@@ -394,6 +433,58 @@ export function registerPush(app: Express, withHooks?: PushHooks): void {
       return;
     }
     res.json({ ok: true });
+  });
+
+  // Every device that gets notifications, for Settings › Notifications. The one asking
+  // passes its own endpoint (if it has one) so the list can say "This device".
+  const listDevices = (mine: unknown): PushDevice[] =>
+    [...subs]
+      .sort((a, b) => b.addedAt - a.addedAt)
+      .map((s) => ({
+        id: deviceId(s.endpoint),
+        name: s.name || (s.browser ? `${s.browser} on ${s.device.replace(/^(Android|Windows) .*/, "$1")}` : s.device),
+        device: s.device,
+        browser: s.browser ?? null,
+        addedAt: s.addedAt,
+        lastSentAt: s.lastSentAt ?? null,
+        prefs: s.prefs ?? DEFAULT_PREFS,
+        current: typeof mine === "string" && s.endpoint === mine,
+      }));
+  app.get("/api/push/devices", requireOwner, (req, res) => {
+    res.json({ devices: listDevices(req.query.endpoint) });
+  });
+  const byId = (id: unknown) => subs.find((s) => deviceId(s.endpoint) === id);
+  app.post("/api/push/devices/:id", requireOwner, (req, res) => {
+    const target = byId(req.params.id);
+    const name = req.body?.name;
+    if (!target || typeof name !== "string") {
+      res.status(target ? 400 : 404).json({ error: target ? "A name is needed." : "That device isn't signed up any more." });
+      return;
+    }
+    target.name = name.replace(/\s+/g, " ").trim().slice(0, 60) || undefined;
+    saveSubs();
+    res.json({ devices: listDevices(req.body?.endpoint) });
+  });
+  app.delete("/api/push/devices/:id", requireOwner, (req, res) => {
+    const before = subs.length;
+    subs = subs.filter((s) => deviceId(s.endpoint) !== req.params.id);
+    if (subs.length !== before) saveSubs();
+    res.json({ devices: listDevices(req.query.endpoint) });
+  });
+  app.post("/api/push/devices/:id/test", requireOwner, async (req, res) => {
+    const target = byId(req.params.id);
+    if (!target) {
+      res.status(404).json({ error: "That device isn't signed up any more." });
+      return;
+    }
+    try {
+      await webpush.sendNotification(target, JSON.stringify({ kind: "test", sessionId: "", title: "Clod", body: "A test from Settings › Notifications." } satisfies PushPayload), { TTL: 60 });
+      target.lastSentAt = Date.now();
+      saveSubs();
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(502).json({ error: `The push service refused it: ${(err as Error).message}` });
+    }
   });
 
   /** Sends a test notification to the device that asked, so it can be checked from a phone. */

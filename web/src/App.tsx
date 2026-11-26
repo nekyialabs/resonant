@@ -11,6 +11,7 @@ import {
   CalendarClock,
   ChartColumn,
   ChevronRight,
+  CloudOff,
   Download,
   Eye,
   EyeOff,
@@ -18,12 +19,14 @@ import {
   FolderPlus,
   GitBranch,
   Keyboard,
+  KeyRound,
   LogOut,
   Menu,
   MoreHorizontal,
   Monitor,
   Moon,
   PanelLeft,
+  Pencil,
   PanelRight,
   Pin,
   Plug,
@@ -40,9 +43,14 @@ import {
   Sparkles,
   SquarePen,
   Sun,
+  type LucideIcon,
 } from "lucide-react";
 import { readTheme, setTheme, type ThemePref } from "./theme";
+import { ago } from "./time";
+import { cancelled, passkeyAutofill, passkeysPossible, signInWithPasskey, stopPasskeyAutofill } from "./passkeys";
 import { SessionView, folderName } from "./SessionView";
+import { PANELS } from "./components/SidePanel";
+import { sessionActions } from "./sessionActions";
 import { MenuButton } from "./components/MenuButton";
 import { TooltipLayer } from "./components/ui/Tooltip";
 import { Toaster, toast } from "./components/ui/toast";
@@ -66,13 +74,25 @@ import { Offline } from "./components/Offline";
 import { ActionSheet } from "./components/ui/ActionSheet";
 import { isTouch, useDrawerSwipe, useInertBehind, useLongPress, watchKeyboard } from "./mobile";
 
+/** Extra words the palette matches for each side panel tab. */
+const PANEL_WORDS: Record<string, string> = {
+  terminal: "side panel shell console command",
+  files: "side panel tree browse explorer",
+  preview: "side panel browser localhost dev server",
+  library: "side panel artifacts pins kept",
+};
+
 export function App() {
   const [auth, setAuth] = useState<"checking" | "in" | "out" | "offline">("checking");
+  const [hasPasskey, setHasPasskey] = useState(false);
   const check = useCallback(
     () =>
       // No answer at all, or Tailscale saying the server behind it is down, is not a sign-out.
       api.me().then(
-        (r) => setAuth(r.authenticated ? "in" : "out"),
+        (r) => {
+          setHasPasskey(Boolean(r.passkeys));
+          setAuth(r.authenticated ? "in" : "out");
+        },
         (err: Error) => setAuth(err instanceof TypeError || /\((502|503|504)\)/.test(err.message) ? "offline" : "out"),
       ),
     [],
@@ -83,15 +103,39 @@ export function App() {
   useEffect(() => watchKeyboard(), []);
   if (auth === "checking") return <div className="splash"><span className="orb big live" /></div>;
   if (auth === "offline") return <Offline onRetry={check} />;
-  if (auth === "out") return <Login onDone={() => setAuth("in")} />;
+  if (auth === "out") return <Login passkey={hasPasskey} onDone={() => setAuth("in")} />;
   return <Shell onLogout={() => setAuth("out")} />;
 }
 
-function Login({ onDone }: { onDone: () => void }) {
+function Login({ onDone, passkey }: { onDone: () => void; passkey: boolean }) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [show, setShow] = useState(false);
+  // A passkey made at this address: a button, and the passkey offered in the field's suggestions.
+  const offerPasskey = passkey && passkeysPossible();
+  const [keyBusy, setKeyBusy] = useState(false);
+  useEffect(() => {
+    if (!offerPasskey) return;
+    // The quiet kind: if the browser can't do it, the button still works, so say nothing.
+    passkeyAutofill().then(
+      (used) => used && onDone(),
+      () => {},
+    );
+    return () => stopPasskeyAutofill();
+  }, [offerPasskey, onDone]);
+  const passkeySignIn = async () => {
+    setKeyBusy(true);
+    setError("");
+    try {
+      await signInWithPasskey();
+      onDone();
+    } catch (err) {
+      if (!cancelled(err)) setError((err as Error).message);
+    } finally {
+      setKeyBusy(false);
+    }
+  };
   // A prettier front door (polish, phase 3): a card on a warm glow, the orb, and a
   // password field you can reveal.
   return (
@@ -121,7 +165,7 @@ function Login({ onDone }: { onDone: () => void }) {
             className="field"
             type={show ? "text" : "password"}
             autoFocus
-            autoComplete="current-password"
+            autoComplete={offerPasskey ? "current-password webauthn" : "current-password"}
             placeholder="Password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
@@ -133,6 +177,15 @@ function Login({ onDone }: { onDone: () => void }) {
         <button className="btn primary" disabled={!password} data-busy={busy || undefined}>
           Sign in
         </button>
+        {offerPasskey && (
+          <>
+            <span className="login-or">or</span>
+            <button type="button" className="btn passkey" onClick={() => void passkeySignIn()} data-busy={keyBusy || undefined}>
+              <KeyRound size={16} strokeWidth={1.75} aria-hidden="true" />
+              Sign in with a passkey
+            </button>
+          </>
+        )}
         {error && (
           <p className="login-error" role="alert">
             {error}
@@ -143,14 +196,7 @@ function Login({ onDone }: { onDone: () => void }) {
   );
 }
 
-export function ago(ms: number) {
-  const s = Math.round((Date.now() - ms) / 1000);
-  if (s < 60) return "just now";
-  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
-  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
-  if (s < 7 * 86400) return `${Math.floor(s / 86400)}d ago`;
-  return new Date(ms).toLocaleDateString(undefined, { day: "numeric", month: "short" });
-}
+export { ago };
 
 function readPref(key: string, fallback: string) {
   try {
@@ -214,6 +260,12 @@ function Shell({ onLogout }: { onLogout: () => void }) {
   // Every machine's watchers want to know you're here, not just this one's.
   const everywhere = useMemo(() => ({ send: (msg: ClientMessage) => sockets.forEach((x) => x.send(msg)) }) as Socket, [sockets]);
   usePresence(everywhere);
+  // Rename from the palette, F2 or a row's sheet: the header title turns into a box.
+  const [renameAsk, setRenameAsk] = useState<{ id: string; at: number } | null>(null);
+  const askRename = (s: Row) => {
+    if (s.sessionId !== selected || newOpen || usageOpen || routinesOpen) open(s.sessionId, null, s.machine);
+    setRenameAsk({ id: s.sessionId, at: Date.now() });
+  };
   // A message to scroll to after opening a session from a search hit.
   const [focus, setFocus] = useState<{ uuid: string; at: number } | null>(null);
 
@@ -459,6 +511,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
     nextRegion: () => focusNextRegion(),
     prevRegion: () => focusNextRegion(true),
     settings: () => (settingsSection !== null ? closeSettings() : openSettings()),
+    rename: () => inSession && current && !current.offline && askRename(current),
   });
   const closePalette = useCallback(() => setPaletteOpen(false), []);
   const closeHelp = useCallback(() => setHelpOpen(false), []);
@@ -473,6 +526,14 @@ function Shell({ onLogout }: { onLogout: () => void }) {
       ? [
           { id: "panel", label: panel ? "Close the side panel" : "Open the side panel", Icon: PanelRight, keys: keys("togglePanel"), run: () => choosePanel(panel ? null : "diff") },
           { id: "diff", label: "Show changes", keywords: "diff edits files", Icon: FileDiff, run: () => choosePanel("diff") },
+          ...PANELS.filter((p) => p.id !== "diff").map((p) => ({
+            id: `panel-${p.id}`,
+            label: `Show ${p.label}`,
+            keywords: PANEL_WORDS[p.id] ?? "side panel",
+            Icon: p.icon as LucideIcon,
+            run: () => choosePanel(p.id),
+          })),
+          ...sessionActions(),
         ]
       : []),
     ...(inSession && current?.live && selected
@@ -509,6 +570,9 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           },
         ]
       : []),
+    ...(inSession && current && !current.offline
+      ? [{ id: "rename", label: "Rename this session", keywords: "title name", Icon: Pencil, keys: keys("rename"), run: () => askRename(current) }]
+      : []),
     ...(current && !current.archived
       ? [
           {
@@ -535,6 +599,8 @@ function Shell({ onLogout }: { onLogout: () => void }) {
     { id: "settings", label: "Settings", keywords: "preferences options", Icon: SettingsIcon, keys: keys("settings"), run: () => openSettings() },
     { id: "machines", label: "Machines", keywords: "pair vps computer remote rename settings", Icon: Server, run: () => openSettings("machines") },
     { id: "defaults", label: "Default model, effort and permission mode", keywords: "settings new session", Icon: Sparkles, run: () => openSettings("defaults") },
+    { id: "passkeys", label: "Passkeys and password", keywords: "sign in login face id touch id windows hello security", Icon: KeyRound, run: () => openSettings("general") },
+    { id: "notify-devices", label: "Devices that get notifications", keywords: "push phone alerts settings", Icon: Bell, run: () => openSettings("device") },
     { id: "claude-version", label: "Claude Code version and updates", keywords: "update upgrade settings", Icon: Bot, run: () => openSettings("claude") },
     { id: "mcp-servers", label: "MCP servers", keywords: "mcp tools connectors reconnect settings", Icon: Plug, run: () => openSettings("mcp") },
     { id: "skills", label: "Skills", keywords: "skills commands slash settings", Icon: WandSparkles, run: () => openSettings("skills") },
@@ -637,13 +703,14 @@ function Shell({ onLogout }: { onLogout: () => void }) {
             const extra = closed ? 0 : list.length - visible.length;
             const hiddenWorking = closed ? list.filter((s) => s.status === "running" && !pinned(s)).length : 0;
             return (
-              <section className="folder" key={key || "none"}>
+              <section className={`folder ${sockets.has(machine) ? "" : "is-offline"}`} key={key || "none"}>
                 <div className="folder-head">
                   <button className="folder-toggle" aria-expanded={!closed} title={tag ? `${cwd} on ${tag}` : cwd || undefined} onClick={() => toggleFolder(key)}>
                     <ChevronRight className="folder-chev" size={14} strokeWidth={1.75} aria-hidden="true" />
                     <FolderIcon cwd={cwd || null} machine={machine} />
                     <span className="folder-name">{folderName(cwd || null)}</span>
                     {tag && <span className="machine-tag">{tag}</span>}
+                    {!sockets.has(machine) && <span className="sr-only">(offline)</span>}
                     {hiddenWorking > 0 && (
                       <span className="status s-working pulse folder-busy" title={`${hiddenWorking} working`}>
                         <span className="dot" aria-hidden="true" />
@@ -652,7 +719,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
                     )}
                     <span className="folder-count">{list.length}</span>
                   </button>
-                  {cwd && (
+                  {cwd && sockets.has(machine) && (
                     <button
                       className="folder-new"
                       aria-label={`New session in ${folderName(cwd)}`}
@@ -856,6 +923,9 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           }}
           focus={focus}
           onOpenUsage={openUsage}
+          machineName={multi ? names.get(selectedMachine) : undefined}
+          renameRequest={renameAsk?.id === selected && Date.now() - renameAsk.at < 3000 ? renameAsk.at : 0}
+          onRenamed={() => refresh(selectedMachine)}
         />
       ) : (
         <section className="convo">
@@ -915,6 +985,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           subtitle={folderName(rowSheet.cwd)}
           onClose={closeRowSheet}
           actions={[
+            { label: "Rename", Icon: Pencil, run: () => askRename(rowSheet) },
             ...(!rowSheet.archived
               ? [{ label: rowSheet.pinnedAt ? "Unpin" : "Pin to the top", Icon: rowSheet.pinnedAt ? PinOff : Pin, run: () => pin(rowSheet) }]
               : []),
@@ -980,6 +1051,21 @@ function SessionRow({
 }) {
   const state: State | null = stateOf(s.status, s.live);
   const branch = s.gitBranch && s.gitBranch !== "HEAD" ? s.gitBranch : null;
+  // An offline machine's session: still listed, dimmed, with nothing to do but open it.
+  if (s.offline) {
+    onPin = undefined;
+    onMore = undefined;
+  }
+  const when = s.offline ? (
+    <span className="offline-tag" title={`Its machine is offline. Last active ${ago(s.lastModified)}.`}>
+      <CloudOff size={11} strokeWidth={1.75} aria-hidden="true" />
+      Offline
+    </span>
+  ) : state ? (
+    <StatusLabel state={state} />
+  ) : (
+    <span className="time">{ago(s.lastModified)}</span>
+  );
   const SettleIcon = s.archived ? ArchiveRestore : Archive;
   // The row slides away before it moves lists (polish #10); it comes back if that fails.
   const [leaving, setLeaving] = useState(false);
@@ -1002,11 +1088,11 @@ function SessionRow({
   );
   if (inFolder) {
     return (
-      <div className={`row-wrap in-folder ${s.status === "running" && !active ? "recede" : ""} ${leaving ? "leaving" : ""}`}>
+      <div className={`row-wrap in-folder ${s.status === "running" && !active ? "recede" : ""} ${leaving ? "leaving" : ""} ${s.offline ? "is-offline" : ""}`}>
         <button className={`row ${active ? "active" : ""}`} aria-current={active ? "page" : undefined} onClick={() => onOpen(s.sessionId)} {...(onMore ? hold : {})}>
           <span className="title">{s.title}</span>
           <span className="l3">
-            {state ? <StatusLabel state={state} /> : <span className="time">{ago(s.lastModified)}</span>}
+            {when}
             {branch && (
               <span className="branch">
                 <GitBranch size={11} strokeWidth={1.75} aria-hidden="true" />
@@ -1017,7 +1103,7 @@ function SessionRow({
         </button>
         <span className="row-acts">
           {pinButton}
-          {!state && (
+          {!state && !s.offline && (
             <button className="row-act" title="Settle: move to the Settled list" onClick={settleRow}>
               <SettleIcon size={13} strokeWidth={1.75} aria-hidden="true" />
               Settle
@@ -1029,7 +1115,7 @@ function SessionRow({
     );
   }
   return (
-    <div className={`row-wrap ${s.status === "running" && !active ? "recede" : ""} ${leaving ? "leaving" : ""}`}>
+    <div className={`row-wrap ${s.status === "running" && !active ? "recede" : ""} ${leaving ? "leaving" : ""} ${s.offline ? "is-offline" : ""}`}>
       <button className={`row ${active ? "active" : ""}`} aria-current={active ? "page" : undefined} onClick={() => onOpen(s.sessionId)} {...(onMore ? hold : {})}>
         <span className="l1">
           <FolderIcon cwd={s.cwd} machine={s.machine} size={14} />
@@ -1037,7 +1123,7 @@ function SessionRow({
             {folderName(s.cwd)}
           </span>
           {machineName && <span className="machine-tag">{machineName}</span>}
-          <span className="right">{state ? <StatusLabel state={state} /> : <span className="time">{ago(s.lastModified)}</span>}</span>
+          <span className="right">{when}</span>
         </span>
         <span className="title">{s.title}</span>
         {(branch || s.maybeOpenElsewhere) && (
@@ -1054,7 +1140,7 @@ function SessionRow({
       </button>
       <span className="row-acts">
         {pinButton}
-        {!state && !s.pinnedAt && (
+        {!state && !s.pinnedAt && !s.offline && (
           <button className="row-act" title={s.archived ? "Bring back" : "Settle: move to the Settled list"} onClick={settleRow}>
             <SettleIcon size={13} strokeWidth={1.75} aria-hidden="true" />
             {s.archived ? "Restore" : "Settle"}
