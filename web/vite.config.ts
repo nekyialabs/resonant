@@ -8,7 +8,19 @@ const target = `http://127.0.0.1:${process.env.PORT || 3199}`;
 export default defineConfig({
   root: import.meta.dirname,
   plugins: [react()],
-  build: { outDir: "../dist/web", emptyOutDir: true },
+  build: {
+    outDir: "../dist/web",
+    emptyOutDir: true,
+    rolldownOptions: {
+      output: {
+        // React changes rarely, so it gets its own file that a phone keeps between updates.
+        // Markdown and code colouring are split off by the lazy imports in Markdown.tsx.
+        codeSplitting: {
+          groups: [{ name: "react", test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/ }],
+        },
+      },
+    },
+  },
   server: {
     proxy: {
       "/api": target,
