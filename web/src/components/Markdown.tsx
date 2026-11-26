@@ -1,25 +1,19 @@
-import { memo } from "react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
-import rehypeHighlight from "rehype-highlight";
+import { lazy, memo, Suspense } from "react";
 
-// Raw HTML in a message is shown as text, never rendered (react-markdown's default).
+const load = () => import("./MarkdownRenderer");
+const Renderer = lazy(load);
+
+// Fetch the renderer as soon as the page is idle, so the first message rarely waits for it.
+const idle = window.requestIdleCallback ?? ((fn: () => void) => window.setTimeout(fn, 1200));
+idle(() => void load());
+
+// Until the renderer has loaded (a moment, on the first message only), show the text as it is.
 export const Markdown = memo(function Markdown({ text }: { text: string }) {
   return (
     <div className="md">
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        rehypePlugins={[[rehypeHighlight, { detect: true, ignoreMissing: true }]]}
-        components={{
-          a: ({ href, children }) => (
-            <a href={href} target="_blank" rel="noreferrer noopener">
-              {children}
-            </a>
-          ),
-        }}
-      >
-        {text}
-      </ReactMarkdown>
+      <Suspense fallback={<p className="md-plain">{text}</p>}>
+        <Renderer text={text} />
+      </Suspense>
     </div>
   );
 });
