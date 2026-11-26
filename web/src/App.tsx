@@ -89,6 +89,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
   const [newOpen, setNewOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [settledOpen, setSettledOpen] = useState(false);
+  const [newFolder, setNewFolder] = useState<string | null>(null);
   // The side panel starts closed on narrow screens, where it would cover the conversation.
   const [panel, setPanel] = useState<string | null>(() => (window.matchMedia("(max-width: 1100px)").matches ? null : readPref("clod.panel", "diff") || null));
   const refreshTimer = useRef<number | null>(null);
@@ -160,12 +161,27 @@ function Shell({ onLogout }: { onLogout: () => void }) {
       .filter((s) => !q || `${s.title} ${s.cwd ?? ""} ${s.gitBranch ?? ""}`.toLowerCase().includes(q))
       .sort((a, b) => b.lastModified - a.lastModified);
     const busy = (s: SessionSummary) => s.status === "running" || s.status === "waiting";
+    const open = shown.filter((s) => busy(s) || !s.archived);
+    const byFolder = new Map<string, SessionSummary[]>();
+    for (const s of open) {
+      const key = s.cwd ?? "";
+      if (!byFolder.has(key)) byFolder.set(key, []);
+      byFolder.get(key)!.push(s);
+    }
     return {
-      working: shown.filter(busy),
-      recent: shown.filter((s) => !busy(s) && !s.archived),
+      folders: [...byFolder.entries()].map(([cwd, list]) => ({ cwd, list })),
       settled: shown.filter((s) => !busy(s) && s.archived),
     };
   }, [sessions, filter]);
+  const [closedFolders, setClosedFolders] = useState<Set<string>>(() => new Set(readPref("clod.closedFolders", "").split("\n").filter(Boolean)));
+  const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set());
+  const toggleFolder = (cwd: string) => {
+    const next = new Set(closedFolders);
+    if (next.has(cwd)) next.delete(cwd);
+    else next.add(cwd);
+    setClosedFolders(next);
+    writePref("clod.closedFolders", [...next].join("\n"));
+  };
 
   // Full-text search through every message, once the query is long enough to be useful.
   const [found, setFound] = useState<SearchResult[]>([]);
@@ -223,6 +239,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
             aria-label="New session"
             title="New session"
             onClick={() => {
+              setNewFolder(null);
               setNewOpen(true);
               setUsageOpen(false);
               setMenuOpen(false);
@@ -238,14 +255,71 @@ function Shell({ onLogout }: { onLogout: () => void }) {
         </label>
         {listError && <p className="error small sb-error">{listError}</p>}
         <nav className="sessions" aria-label="Sessions">
-          {lists.working.length > 0 && <div className="sb-group">Working</div>}
-          {lists.working.map((s) => (
-            <SessionRow key={s.sessionId} s={s} active={s.sessionId === selected && !newOpen && !usageOpen} onOpen={open} onSettle={settle} />
-          ))}
-          {(lists.working.length > 0 || lists.settled.length > 0) && lists.recent.length > 0 && <div className="sb-group">Recent</div>}
-          {lists.recent.map((s) => (
-            <SessionRow key={s.sessionId} s={s} active={s.sessionId === selected && !newOpen && !usageOpen} onOpen={open} onSettle={settle} />
-          ))}
+          {lists.folders.map(({ cwd, list }) => {
+            const closed = closedFolders.has(cwd) && !filter;
+            const limit = expandedFolders.has(cwd) || filter ? list.length : 5;
+            const isActive = (s: SessionSummary) => s.sessionId === selected && !newOpen && !usageOpen;
+            // A closed or shortened folder still shows the open session and anything that needs you.
+            const pinned = (s: SessionSummary) => isActive(s) || s.status === "waiting";
+            const visible = closed ? list.filter(pinned) : list.filter((s, i) => i < limit || pinned(s));
+            const extra = closed ? 0 : list.length - visible.length;
+            const hiddenWorking = closed ? list.filter((s) => s.status === "running" && !pinned(s)).length : 0;
+            return (
+              <section className="folder" key={cwd || "none"}>
+                <div className="folder-head">
+                  <button className="folder-toggle" aria-expanded={!closed} title={cwd || undefined} onClick={() => toggleFolder(cwd)}>
+                    <ChevronRight className="folder-chev" size={14} strokeWidth={1.75} aria-hidden="true" />
+                    <span className="mono-badge" aria-hidden="true">
+                      {monogram(cwd || null)}
+                    </span>
+                    <span className="folder-name">{folderName(cwd || null)}</span>
+                    {hiddenWorking > 0 && (
+                      <span className="status s-working pulse folder-busy" title={`${hiddenWorking} working`}>
+                        <span className="dot" aria-hidden="true" />
+                        <span className="sr-only">{hiddenWorking} working</span>
+                      </span>
+                    )}
+                    <span className="folder-count">{list.length}</span>
+                  </button>
+                  {cwd && (
+                    <button
+                      className="folder-new"
+                      aria-label={`New session in ${folderName(cwd)}`}
+                      title={`New session in ${folderName(cwd)}`}
+                      onClick={() => {
+                        setNewFolder(cwd);
+                        setNewOpen(true);
+                        setUsageOpen(false);
+                        setMenuOpen(false);
+                      }}
+                    >
+                      <SquarePen size={14} strokeWidth={1.75} aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+                {visible.map((s) => (
+                  <SessionRow key={s.sessionId} s={s} active={isActive(s)} onOpen={open} onSettle={settle} inFolder />
+                ))}
+                {extra > 0 && (
+                  <button className="folder-more" onClick={() => setExpandedFolders(new Set(expandedFolders).add(cwd))}>
+                    Show {extra} more
+                  </button>
+                )}
+                {!closed && !filter && expandedFolders.has(cwd) && list.length > 5 && (
+                  <button
+                    className="folder-more"
+                    onClick={() => {
+                      const next = new Set(expandedFolders);
+                      next.delete(cwd);
+                      setExpandedFolders(next);
+                    }}
+                  >
+                    Show less
+                  </button>
+                )}
+              </section>
+            );
+          })}
           {lists.settled.length > 0 && (
             <button className="sb-group fold" aria-expanded={settledOpen || Boolean(filter)} onClick={() => setSettledOpen(!settledOpen)}>
               <span>Settled</span>
@@ -297,7 +371,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
             );
           })}
           {!sessions.length && !listError && <p className="muted small sb-empty">No Claude Code sessions found yet.</p>}
-          {sessions.length > 0 && filter && !searching && !found.length && !lists.working.length && !lists.recent.length && !lists.settled.length && (
+          {sessions.length > 0 && filter && !searching && !found.length && !lists.folders.length && !lists.settled.length && (
             <p className="muted small sb-empty">Nothing matches “{filter}”.</p>
           )}
         </nav>
@@ -324,7 +398,9 @@ function Shell({ onLogout }: { onLogout: () => void }) {
 
       {newOpen ? (
         <NewSession
+          key={newFolder ?? "any"}
           folders={knownFolders}
+          initialFolder={newFolder}
           socket={socket}
           onMenu={() => setMenuOpen(!menuOpen)}
           onStarted={(id) => {
@@ -377,10 +453,46 @@ function monogram(cwd: string | null) {
   return letters.toUpperCase() || "?";
 }
 
-function SessionRow({ s, active, onOpen, onSettle }: { s: SessionSummary; active: boolean; onOpen: (id: string) => void; onSettle: (s: SessionSummary) => void }) {
+function SessionRow({
+  s,
+  active,
+  onOpen,
+  onSettle,
+  inFolder,
+}: {
+  s: SessionSummary;
+  active: boolean;
+  onOpen: (id: string) => void;
+  onSettle: (s: SessionSummary) => void;
+  inFolder?: boolean;
+}) {
   const state: State | null = stateOf(s.status, s.live);
   const branch = s.gitBranch && s.gitBranch !== "HEAD" ? s.gitBranch : null;
   const SettleIcon = s.archived ? ArchiveRestore : Archive;
+  if (inFolder) {
+    return (
+      <div className={`row-wrap in-folder ${s.status === "running" && !active ? "recede" : ""}`}>
+        <button className={`row ${active ? "active" : ""}`} aria-current={active ? "page" : undefined} onClick={() => onOpen(s.sessionId)}>
+          <span className="title">{s.title}</span>
+          <span className="l3">
+            {state ? <StatusLabel state={state} /> : <span className="time">{ago(s.lastModified)}</span>}
+            {branch && (
+              <span className="branch">
+                <GitBranch size={11} strokeWidth={1.75} aria-hidden="true" />
+                {branch}
+              </span>
+            )}
+          </span>
+        </button>
+        {!state && (
+          <button className="row-act" title="Settle: move to the Settled list" onClick={() => onSettle(s)}>
+            <SettleIcon size={13} strokeWidth={1.75} aria-hidden="true" />
+            Settle
+          </button>
+        )}
+      </div>
+    );
+  }
   return (
     <div className={`row-wrap ${s.status === "running" && !active ? "recede" : ""}`}>
       <button className={`row ${active ? "active" : ""}`} aria-current={active ? "page" : undefined} onClick={() => onOpen(s.sessionId)}>
@@ -449,8 +561,8 @@ function ThemeSwitch() {
   );
 }
 
-function NewSession(props: { folders: string[]; socket: Socket; onStarted: (id: string) => void; onCancel: () => void; onMenu: () => void }) {
-  const [cwd, setCwd] = useState(props.folders[0] ?? "");
+function NewSession(props: { folders: string[]; initialFolder: string | null; socket: Socket; onStarted: (id: string) => void; onCancel: () => void; onMenu: () => void }) {
+  const [cwd, setCwd] = useState(props.initialFolder ?? props.folders[0] ?? "");
   const [text, setText] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);

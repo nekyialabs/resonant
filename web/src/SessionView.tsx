@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
-import { ArrowUp, ChevronRight, FileDiff, GitBranch, PanelRight, ShieldAlert, ShieldCheck, Square } from "lucide-react";
+import { ArrowUp, FileDiff, GitBranch, PanelRight, ShieldAlert, ShieldCheck, Square } from "lucide-react";
 import { api, type ServerMessage, type SessionSummary, type SessionUsage, Socket } from "./api";
 import type { ModStatus, PermissionRequest, SessionStatus, SlashCommandInfo } from "../../server/protocol";
 import { Transcript, formatDuration, toolSummary } from "./transcript";
@@ -231,20 +231,20 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
       <section className="convo">
         <header className="topbar">
           <MenuButton onClick={onMenu} />
-          <div className="crumb">
-            <span className="crumb-folder" title={cwd ?? undefined}>
-              {folderName(cwd)}
-            </span>
-            <ChevronRight className="crumb-sep" size={14} strokeWidth={1.75} aria-hidden="true" />
-            <h1 className="crumb-title" title={summary?.title}>
+          <div className="heading">
+            <h1 className="heading-title" title={summary?.title}>
               {summary?.title ?? "Session"}
             </h1>
-            {branch && (
-              <span className="crumb-branch" title={`Branch ${branch}`}>
-                <GitBranch size={12} strokeWidth={1.75} aria-hidden="true" />
-                {branch}
-              </span>
-            )}
+            <div className="heading-path" title={cwd ?? undefined}>
+              {/* Long paths keep their end visible: the folder name matters more than the root. */}
+              {cwd && <span className="heading-dir">{`\u200e${cwd}\u200e`}</span>}
+              {branch && (
+                <span className="heading-branch">
+                  <GitBranch size={11} strokeWidth={1.75} aria-hidden="true" />
+                  {branch}
+                </span>
+              )}
+            </div>
           </div>
           {state && <StatusLabel state={state} />}
           {usage && usage.messages > 0 && <UsageChip usage={usage} onOpenTotals={onOpenUsage} />}
