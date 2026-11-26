@@ -89,22 +89,48 @@ self.addEventListener("push", (event) => {
     data = { title: "Clod", body: event.data ? event.data.text() : "" };
   }
   const sessionId = data.sessionId || "";
+  const machine = data.machine || "";
   const tag = sessionId ? `clod-${sessionId}` : "clod";
+  // Sessions on a paired machine live at #<machine>/<sessionId>.
+  const hash = sessionId ? `#${machine ? `${machine}/` : ""}${sessionId}` : "";
   event.waitUntil(
     (async () => {
+      await badge(data.needsYou);
+
+      // An approval was answered somewhere else: take its notification down. The server only
+      // sends this to devices that are not Apple ones, and only for approvals it pushed.
+      if (data.kind === "resolved") {
+        for (const n of await self.registration.getNotifications({ tag })) {
+          if (n.data && n.data.requestId === data.requestId) n.close();
+        }
+        return;
+      }
+
       const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
       // This device already has the session on screen: the page shows it, so stay quiet.
-      const looking = Boolean(sessionId) && windows.some((w) => w.visibilityState === "visible" && w.focused && new URL(w.url).hash === `#${sessionId}`);
+      const looking = Boolean(sessionId) && windows.some((w) => w.visibilityState === "visible" && w.focused && new URL(w.url).hash === hash);
       if (looking && !appleWebKit) return;
+      const approval = data.kind === "approval" && Boolean(data.requestId);
+      const canAnswer = approval && !machine && !appleWebKit;
       await self.registration.showNotification(data.title || "Clod", {
         body: data.body || "",
         tag,
         // A new approval should buzz again even if an older one from the same session is showing.
-        renotify: data.kind === "approval",
-        silent: looking,
+        renotify: approval && !data.silent,
+        // Quiet hours, or already on screen: no sound or vibration.
+        silent: looking || Boolean(data.silent),
+        // An approval stays up until it is answered (on desktops that honour this).
+        requireInteraction: approval,
+        // Android and desktop browsers show these as buttons. iPhone ignores them; tapping opens Clod.
+        actions: canAnswer
+          ? [
+              { action: "allow", title: "Allow" },
+              { action: "deny", title: "Deny" },
+            ]
+          : [],
         icon: "/icons/icon-192.png",
         badge: "/icons/badge-96.png",
-        data: { sessionId },
+        data: { sessionId, machine, requestId: canAnswer ? data.requestId : null },
       });
       // Safari stops push for sites that receive one without showing anything, so on Apple
       // devices show it and take it straight down again.
@@ -113,23 +139,65 @@ self.addEventListener("push", (event) => {
   );
 });
 
+/** The number on the app icon: sessions waiting for an approval. */
+async function badge(n) {
+  if (typeof n !== "number" || !("setAppBadge" in self.navigator)) return;
+  try {
+    if (n > 0) await self.navigator.setAppBadge(n);
+    else await self.navigator.clearAppBadge();
+  } catch {
+    // not installed, or the platform has no badges
+  }
+}
+
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const sessionId = (event.notification.data && event.notification.data.sessionId) || "";
-  const target = sessionId ? `/#${sessionId}` : "/";
+  const { sessionId = "", machine = "", requestId = null } = event.notification.data || {};
+
+  // Allow or Deny, tapped on the notification itself.
+  if ((event.action === "allow" || event.action === "deny") && sessionId && requestId) {
+    event.waitUntil(answer(sessionId, requestId, event.action === "allow", event.notification));
+    return;
+  }
+
+  const target = sessionId ? `/#${machine ? `${machine}/` : ""}${sessionId}` : "/";
   event.waitUntil(
     (async () => {
       const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
       const win = windows[0];
       if (win) {
         await win.focus();
-        win.postMessage({ type: "open-session", sessionId });
+        win.postMessage({ type: "open-session", sessionId, machine: machine || undefined });
         return;
       }
       await self.clients.openWindow(target);
     })(),
   );
 });
+
+async function answer(sessionId, requestId, allow, notification) {
+  let problem = "";
+  try {
+    const res = await fetch("/api/push/answer", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sessionId, requestId, allow }),
+    });
+    if (res.status === 401) problem = "Clod signed you out on this device. Open it to sign in and answer.";
+    else if (!res.ok) problem = (await res.json().catch(() => ({}))).error || "Clod couldn't take the answer.";
+  } catch {
+    problem = "Couldn't reach Clod. Open it to answer when it's back.";
+  }
+  if (!problem) return;
+  // Say what went wrong where the notification was, so a tap still leads somewhere useful.
+  await self.registration.showNotification(notification.title, {
+    body: problem,
+    tag: notification.tag,
+    icon: "/icons/icon-192.png",
+    badge: "/icons/badge-96.png",
+    data: { sessionId, requestId: null },
+  });
+}
 
 // The browser replaced the subscription (keys expire on some platforms): sign the new one up.
 self.addEventListener("pushsubscriptionchange", (event) => {

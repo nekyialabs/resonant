@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Bell, BellOff, BellRing, Download, Share } from "lucide-react";
-import { PUSH_HINT, disablePush, enablePush, promptInstall, testPush, useInstallState, usePushState } from "../pwa";
+import { PUSH_HINT, disablePush, enablePush, getPushPrefs, isIOS, promptInstall, savePushPrefs, testPush, useInstallState, usePushState, type PushPrefs } from "../pwa";
 import "../palette.css";
 
 // A bell in the sidebar footer. It opens a small card for this device: notifications on or
@@ -97,6 +97,7 @@ export function DeviceCard() {
           </p>
         )}
       </section>
+      {push === "on" && <NotifyPrefs />}
       {install !== "installed" && install !== "unavailable" && (
         <section>
           <h3>Install as an app</h3>
@@ -118,5 +119,95 @@ export function DeviceCard() {
         </section>
       )}
     </div>
+  );
+}
+
+const EVENTS: { key: "approval" | "done" | "failed"; label: string; hint?: string }[] = [
+  { key: "approval", label: "Claude needs approval", hint: isIOS ? undefined : "Allow and Deny right on the notification" },
+  { key: "done", label: "Claude replied" },
+  { key: "failed", label: "A turn stopped or failed" },
+];
+
+/** Which events this device hears about, and its quiet hours. Saved on the server per device. */
+function NotifyPrefs() {
+  const [prefs, setPrefs] = useState<PushPrefs | null>(null);
+  const [note, setNote] = useState("");
+  const timer = useRef<number | null>(null);
+
+  useEffect(() => {
+    getPushPrefs()
+      .then(setPrefs)
+      .catch((err) => setNote((err as Error).message));
+  }, []);
+
+  const change = (next: PushPrefs, wait = 0) => {
+    setPrefs(next);
+    setNote("");
+    if (timer.current) window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => {
+      savePushPrefs(next)
+        .then(() => setNote("Saved"))
+        .catch((err) => setNote((err as Error).message));
+    }, wait);
+  };
+
+  if (!prefs) {
+    return note ? (
+      <section>
+        <p className="device-note">{note}</p>
+      </section>
+    ) : null;
+  }
+  return (
+    <>
+      <section className="device-prefs">
+        <h3>Tell me when</h3>
+        {EVENTS.map((e) => (
+          <label className="device-check" key={e.key}>
+            <input type="checkbox" checked={prefs[e.key]} onChange={(ev) => change({ ...prefs, [e.key]: ev.target.checked })} />
+            <span>
+              {e.label}
+              {e.hint && <small>{e.hint}</small>}
+            </span>
+          </label>
+        ))}
+      </section>
+      <section className="device-prefs">
+        <label className="device-check">
+          <input type="checkbox" checked={prefs.quiet.on} onChange={(ev) => change({ ...prefs, quiet: { ...prefs.quiet, on: ev.target.checked } })} />
+          <span>
+            Quiet hours
+            <small>Notifications still arrive, without sound or vibration.</small>
+          </span>
+        </label>
+        <div className="device-times" aria-disabled={!prefs.quiet.on}>
+          <label>
+            From
+            <input
+              className="field"
+              type="time"
+              value={prefs.quiet.from}
+              disabled={!prefs.quiet.on}
+              onChange={(ev) => ev.target.value && change({ ...prefs, quiet: { ...prefs.quiet, from: ev.target.value } }, 500)}
+            />
+          </label>
+          <label>
+            to
+            <input
+              className="field"
+              type="time"
+              value={prefs.quiet.to}
+              disabled={!prefs.quiet.on}
+              onChange={(ev) => ev.target.value && change({ ...prefs, quiet: { ...prefs.quiet, to: ev.target.value } }, 500)}
+            />
+          </label>
+        </div>
+        {note && (
+          <p className="device-note" role="status">
+            {note}
+          </p>
+        )}
+      </section>
+    </>
   );
 }

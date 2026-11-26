@@ -13,7 +13,7 @@ const push = await import("../server/push.ts");
 writeSession("C--work-push", SESSION_B, [user("Tidy the README"), assistant("p1", "claude-sonnet-5-5", { output_tokens: 10 }, "done")]);
 
 // Record pushes instead of sending them; an endpoint containing "gone" answers 410.
-const sent: { endpoint: string; payload: Record<string, string>; urgency?: string }[] = [];
+const sent: { endpoint: string; payload: Record<string, string | number | boolean>; urgency?: string }[] = [];
 webpush.sendNotification = (async (sub: { endpoint: string }, data: string, opts?: { urgency?: string }) => {
   if (sub.endpoint.includes("gone")) throw Object.assign(new Error("Gone"), { statusCode: 410 });
   sent.push({ endpoint: sub.endpoint, payload: JSON.parse(data), urgency: opts?.urgency });
@@ -26,17 +26,25 @@ app.post("/api/login", (req, res) => {
   auth.setSessionCookie(req, res);
   res.json({ ok: true });
 });
-push.registerPush(app);
+const answered: { sessionId: string; requestId: string; allow: boolean }[] = [];
+push.registerPush(app, {
+  resolvePermission: (sessionId, requestId, allow) => {
+    if (requestId === "stale") return false;
+    answered.push({ sessionId, requestId, allow });
+    return true;
+  },
+  needsYou: () => 2,
+});
 const server = app.listen(0, "127.0.0.1");
 await new Promise((resolve) => server.once("listening", resolve));
 const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 after(() => server.close());
 
 const cookie = (await fetch(`${base}/api/login`, { method: "POST" })).headers.get("set-cookie")!.split(";")[0];
-const call = (route: string, body: unknown, signedIn = true) =>
+const call = (route: string, body: unknown, signedIn = true, ua?: string) =>
   fetch(`${base}${route}`, {
     method: "POST",
-    headers: { "content-type": "application/json", ...(signedIn ? { cookie } : {}) },
+    headers: { "content-type": "application/json", ...(signedIn ? { cookie } : {}), ...(ua ? { "user-agent": ua } : {}) },
     body: JSON.stringify(body),
   });
 const sub = (endpoint: string) => ({ endpoint, keys: { p256dh: "BPk", auth: "au" } });
@@ -69,6 +77,85 @@ test("an approval request is pushed as urgent, with the session's title", async 
   assert.equal(sent[0].payload.title, "Needs approval · Tidy the README");
   assert.equal(sent[0].payload.body, "Claude wants to use Bash");
   assert.equal(sent[0].payload.sessionId, SESSION_B);
+  assert.equal(sent[0].payload.requestId, "r1");
+  assert.equal(sent[0].payload.needsYou, 2);
+});
+
+test("an approval shows the command, file or address it is about", () => {
+  assert.equal(push.describeTool("Bash", { command: "npm   test\n--watch" }), "$ npm test --watch");
+  assert.equal(push.describeTool("Edit", { file_path: "C:\\AI\\clod\\README.md" }), "Edit README.md");
+  assert.equal(push.describeTool("Write", { file_path: "/tmp/a.txt" }), "Write a.txt");
+  assert.equal(push.describeTool("WebFetch", { url: "https://example.com" }), "https://example.com");
+  assert.equal(push.describeTool("Task", {}), "");
+});
+
+test("an approval answered elsewhere is taken down, but not on Apple devices or after answering from it", async () => {
+  await call("/api/push/subscribe", { subscription: sub("https://push.example/iphone") }, true, "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)");
+  push.observeForPush(SESSION_B, { type: "permission_request", sessionId: SESSION_B, request: { requestId: "r2", toolName: "Bash", input: {}, title: null, reason: null } });
+  await flush();
+  sent.length = 0;
+  push.observeForPush(SESSION_B, { type: "permission_resolved", sessionId: SESSION_B, requestId: "r2" });
+  await flush();
+  assert.deepEqual(
+    sent.map((s) => [s.endpoint, s.payload.kind]),
+    [["https://push.example/a", "resolved"]],
+  );
+  // Never pushed: nothing to take down.
+  sent.length = 0;
+  push.observeForPush(SESSION_B, { type: "permission_resolved", sessionId: SESSION_B, requestId: "never-pushed" });
+  await flush();
+  assert.equal(sent.length, 0);
+  await call("/api/push/unsubscribe", { endpoint: "https://push.example/iphone" });
+});
+
+test("Allow on a notification answers the request; a stale one says so", async () => {
+  push.observeForPush(SESSION_B, { type: "permission_request", sessionId: SESSION_B, request: { requestId: "r3", toolName: "Bash", input: {}, title: null, reason: null } });
+  await flush();
+  const ok = await call("/api/push/answer", { sessionId: SESSION_B, requestId: "r3", allow: true });
+  assert.equal(ok.status, 200);
+  assert.deepEqual(answered.at(-1), { sessionId: SESSION_B, requestId: "r3", allow: true });
+  // Answered from the notification: no take-down push afterwards.
+  sent.length = 0;
+  push.observeForPush(SESSION_B, { type: "permission_resolved", sessionId: SESSION_B, requestId: "r3" });
+  await flush();
+  assert.equal(sent.length, 0);
+  assert.equal((await call("/api/push/answer", { sessionId: SESSION_B, requestId: "stale", allow: false })).status, 409);
+  assert.equal((await call("/api/push/answer", { sessionId: SESSION_B, requestId: "r3", allow: "yes" })).status, 400);
+  assert.equal((await call("/api/push/answer", { sessionId: SESSION_B, requestId: "r3", allow: true }, false)).status, 401);
+});
+
+test("a device can turn events off and set quiet hours", async () => {
+  const res = await call("/api/push/prefs", {
+    endpoint: "https://push.example/a",
+    prefs: { approval: true, done: false, failed: true, quiet: { on: true, from: "00:00", to: "23:59" }, timeZone: "Not/AZone" },
+  });
+  assert.equal(res.status, 200);
+  const { prefs } = await res.json();
+  assert.equal(prefs.timeZone, "UTC");
+  push.observeForPush(SESSION_B, { type: "sdk", sessionId: SESSION_B, message: { type: "result", subtype: "success", result: "ok" } });
+  push.observeForPush(SESSION_B, { type: "sdk", sessionId: SESSION_B, message: { type: "result", subtype: "error_during_execution", is_error: true } });
+  await flush();
+  assert.deepEqual(
+    sent.map((s) => s.payload.kind),
+    ["failed"],
+  );
+  assert.equal(sent[0].payload.silent, true);
+  const back = await fetch(`${base}/api/push/prefs?endpoint=${encodeURIComponent("https://push.example/a")}`, { headers: { cookie } }).then((r) => r.json());
+  assert.equal(back.prefs.done, false);
+  // Signing up again keeps the device's settings.
+  await call("/api/push/subscribe", { subscription: sub("https://push.example/a") });
+  const kept = await fetch(`${base}/api/push/prefs?endpoint=${encodeURIComponent("https://push.example/a")}`, { headers: { cookie } }).then((r) => r.json());
+  assert.equal(kept.prefs.done, false);
+  await call("/api/push/prefs", { endpoint: "https://push.example/a", prefs: {} });
+});
+
+test("quiet hours can run past midnight, in the device's time zone", () => {
+  const prefs = { ...push.DEFAULT_PREFS, quiet: { on: true, from: "22:00", to: "07:00" }, timeZone: "Asia/Tokyo" };
+  // 14:30 UTC is 23:30 in Tokyo.
+  assert.equal(push.inQuietHours(prefs, new Date("2026-11-26T14:30:00Z")), true);
+  // 03:00 UTC is 12:00 in Tokyo.
+  assert.equal(push.inQuietHours(prefs, new Date("2026-11-26T03:00:00Z")), false);
+  assert.equal(push.inQuietHours({ ...prefs, quiet: { ...prefs.quiet, on: false } }, new Date("2026-11-26T14:30:00Z")), false);
 });
 
 test("a finished turn sends the first line of the reply; a failed one says so", async () => {

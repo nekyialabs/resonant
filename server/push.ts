@@ -19,10 +19,47 @@ const subsFile = path.join(config.dataDir, "push-subscriptions.json");
 // Push services ask senders for a contact. A project URL keeps personal details out of it.
 const CONTACT = process.env.CLOD_PUSH_CONTACT || "https://github.com/codependentai/clod";
 
+/** What one device wants to hear about. Set from the bell card on that device. */
+export interface PushPrefs {
+  approval: boolean;
+  done: boolean;
+  failed: boolean;
+  /** Notifications in this window arrive without sound or vibration, in the device's own time zone. */
+  quiet: { on: boolean; from: string; to: string };
+  timeZone: string;
+}
+
+export const DEFAULT_PREFS: PushPrefs = {
+  approval: true,
+  done: true,
+  failed: true,
+  quiet: { on: false, from: "22:00", to: "07:00" },
+  timeZone: "UTC",
+};
+
 interface StoredSub extends PushSubscription {
   addedAt: number;
-  /** "Android phone", "Windows PC": shown nowhere yet, but helps when reading the file. */
+  /** "Android phone", "Windows PC": tells Apple devices apart, and helps when reading the file. */
   device: string;
+  prefs?: PushPrefs;
+}
+
+/** What the server around this module lets it do. index.ts passes the real ones. */
+export interface PushHooks {
+  /** Answer a waiting tool request. False when it is no longer waiting. */
+  resolvePermission: (sessionId: string, requestId: string, allow: boolean) => boolean;
+  /** Sessions waiting for an approval right now: the number on the app icon. */
+  needsYou: () => number;
+}
+let hooks: PushHooks = { resolvePermission: () => false, needsYou: () => 0 };
+
+// Approvals a notification went out for, and those answered from a notification. Only the
+// first kind needs taking down when answered elsewhere; the second is down already.
+const pushedApprovals = new Set<string>();
+const answeredFromPush = new Set<string>();
+function remember(set: Set<string>, id: string) {
+  set.add(id);
+  if (set.size > 200) set.delete(set.values().next().value!);
 }
 
 function loadKeys(): { publicKey: string; privateKey: string } {
@@ -76,22 +113,77 @@ function deviceLabel(ua: string | undefined): string {
 }
 
 export interface PushPayload {
-  /** What happened, for the icon and for skipping a device that is looking. */
-  kind: "approval" | "done" | "failed";
+  /**
+   * What happened. "resolved" takes down an approval notification that was answered
+   * somewhere else; it shows nothing, so it never goes to Apple devices, which stop push
+   * for sites that send pushes without showing anything.
+   */
+  kind: "approval" | "done" | "failed" | "resolved" | "test";
   title: string;
   body: string;
   sessionId: string;
+  /** For approvals: lets Allow and Deny on the notification answer it. */
+  requestId?: string;
+  /** Sessions waiting for approval right now, for the app icon badge. */
+  needsYou?: number;
+  /** Quiet hours: no sound or vibration. Set per device. */
+  silent?: boolean;
+  /**
+   * The paired machine the session runs on, for pushes a paired machine forwards. Such
+   * approvals get no Allow/Deny buttons, since the answer would have to reach that machine.
+   */
+  machine?: string;
 }
 
-export async function sendPush(payload: PushPayload): Promise<void> {
-  if (!subs.length) return;
-  const data = JSON.stringify(payload);
+const isApple = (s: StoredSub) => s.device === "iPhone or iPad" || s.device === "Mac";
+
+function minutes(hhmm: string): number {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm);
+  return m ? (Number(m[1]) % 24) * 60 + (Number(m[2]) % 60) : 0;
+}
+
+/** Whether `at` falls in the device's quiet hours, which may run past midnight. */
+export function inQuietHours(prefs: PushPrefs, at = new Date()): boolean {
+  if (!prefs.quiet.on) return false;
+  let hour = 0;
+  let minute = 0;
+  try {
+    const parts = new Intl.DateTimeFormat("en-GB", { timeZone: prefs.timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(at);
+    hour = Number(parts.find((p) => p.type === "hour")?.value ?? 0);
+    minute = Number(parts.find((p) => p.type === "minute")?.value ?? 0);
+  } catch {
+    hour = at.getUTCHours();
+    minute = at.getUTCMinutes();
+  }
+  const now = hour * 60 + minute;
+  const from = minutes(prefs.quiet.from);
+  const to = minutes(prefs.quiet.to);
+  if (from === to) return false;
+  return from < to ? now >= from && now < to : now >= from || now < to;
+}
+
+function wants(s: StoredSub, kind: PushPayload["kind"]): boolean {
+  const prefs = s.prefs ?? DEFAULT_PREFS;
+  if (kind === "resolved") return prefs.approval && !isApple(s);
+  if (kind === "test") return true;
+  return prefs[kind];
+}
+
+export async function sendPush(payload: PushPayload, only?: StoredSub[]): Promise<void> {
+  const targets = (only ?? subs).filter((s) => wants(s, payload.kind));
+  if (!targets.length) return;
   let changed = false;
   await Promise.all(
-    subs.map(async (s) => {
+    targets.map(async (s) => {
       try {
-        // Approvals are urgent; a finished turn can wait for the phone to wake.
-        await webpush.sendNotification(s, data, { TTL: 60 * 60, urgency: payload.kind === "approval" ? "high" : "normal", topic: payload.sessionId.replace(/-/g, "").slice(0, 32) });
+        const data = JSON.stringify({ ...payload, silent: inQuietHours(s.prefs ?? DEFAULT_PREFS) || undefined });
+        // Approvals are urgent; a finished turn can wait for the phone to wake. A newer push
+        // for the same session replaces one still waiting in the push service (topic).
+        await webpush.sendNotification(s, data, {
+          TTL: payload.kind === "resolved" ? 10 * 60 : 60 * 60,
+          urgency: payload.kind === "approval" ? "high" : "normal",
+          topic: payload.sessionId ? payload.sessionId.replace(/-/g, "").slice(0, 32) : undefined,
+        });
       } catch (err) {
         const code = (err as { statusCode?: number }).statusCode;
         // Gone: the device unsubscribed or the browser dropped it.
@@ -110,25 +202,71 @@ export async function sendPush(payload: PushPayload): Promise<void> {
 /** Turns what sessions emit into notifications. Hub calls this for every event. */
 export function observeForPush(sessionId: string, message: ServerMessage): void {
   if (!subs.length) return;
+  void payloadFor(sessionId, message).then((p) => p && sendPush(p));
+}
+
+/**
+ * The notification an event should become, or null for most events. Exported so a paired
+ * machine can work it out on its side and hand it to the main machine's sendPush.
+ */
+export async function payloadFor(sessionId: string, message: ServerMessage): Promise<PushPayload | null> {
   if (message.type === "permission_request") {
     const r = message.request;
-    void titleOf(sessionId).then((title) =>
-      sendPush({ kind: "approval", sessionId, title: `Needs approval · ${title}`, body: r.title ?? `Claude wants to use ${r.toolName}` }),
-    );
-    return;
+    const detail = describeTool(r.toolName, r.input);
+    const headline = r.title ?? `Claude wants to use ${r.toolName}`;
+    remember(pushedApprovals, r.requestId);
+    return {
+      kind: "approval",
+      sessionId,
+      requestId: r.requestId,
+      needsYou: hooks.needsYou(),
+      title: `Needs approval · ${await titleOf(sessionId)}`,
+      body: detail && !headline.includes(detail) ? `${headline}\n${detail}` : headline,
+    };
+  }
+  if (message.type === "permission_resolved") {
+    const id = message.requestId;
+    if (!pushedApprovals.delete(id) || answeredFromPush.delete(id)) return null;
+    return { kind: "resolved", sessionId, requestId: id, needsYou: hooks.needsYou(), title: "", body: "" };
   }
   if (message.type === "sdk") {
-    const m = message.message as { type?: string; subtype?: string; is_error?: boolean; result?: string; duration_ms?: number };
-    if (m?.type !== "result") return;
+    const m = message.message as { type?: string; subtype?: string; is_error?: boolean; result?: string };
+    if (m?.type !== "result") return null;
     const failed = Boolean(m.is_error) || (m.subtype !== undefined && m.subtype !== "success");
-    void titleOf(sessionId).then((title) =>
-      sendPush({
-        kind: failed ? "failed" : "done",
-        sessionId,
-        title: failed ? `Stopped · ${title}` : `Claude replied · ${title}`,
-        body: failed ? stoppedReason(m.subtype) : firstLine(m.result) || "Your turn.",
-      }),
-    );
+    const title = await titleOf(sessionId);
+    return {
+      kind: failed ? "failed" : "done",
+      sessionId,
+      needsYou: hooks.needsYou(),
+      title: failed ? `Stopped · ${title}` : `Claude replied · ${title}`,
+      body: failed ? stoppedReason(m.subtype) : firstLine(m.result) || "Your turn.",
+    };
+  }
+  return null;
+}
+
+/** The part of a tool request worth seeing before tapping Allow: the command, the file, the address. */
+export function describeTool(toolName: string, input: Record<string, unknown>): string {
+  const str = (v: unknown) => (typeof v === "string" ? v : "");
+  const short = (t: string, n = 140) => {
+    const one = t.replace(/\s+/g, " ").trim();
+    return one.length > n ? `${one.slice(0, n - 1)}…` : one;
+  };
+  const file = str(input.file_path) || str(input.notebook_path) || str(input.path);
+  switch (toolName) {
+    case "Bash":
+      return str(input.command) ? `$ ${short(str(input.command))}` : "";
+    case "Edit":
+    case "MultiEdit":
+    case "Write":
+    case "NotebookEdit":
+      return file ? `${toolName === "Write" ? "Write" : "Edit"} ${file.split(/[\\/]/).pop()}` : "";
+    case "WebFetch":
+      return short(str(input.url));
+    case "WebSearch":
+      return short(str(input.query));
+    default:
+      return "";
   }
 }
 
@@ -159,7 +297,27 @@ async function titleOf(sessionId: string): Promise<string> {
   }
 }
 
-export function registerPush(app: Express): void {
+function cleanPrefs(body: unknown): PushPrefs | null {
+  const p = body as Partial<PushPrefs> | null;
+  if (!p || typeof p !== "object") return null;
+  const time = (v: unknown, fallback: string) => (typeof v === "string" && /^\d{1,2}:\d{2}$/.test(v) ? v : fallback);
+  let timeZone = typeof p.timeZone === "string" ? p.timeZone.slice(0, 64) : "UTC";
+  try {
+    new Intl.DateTimeFormat("en-GB", { timeZone });
+  } catch {
+    timeZone = "UTC";
+  }
+  return {
+    approval: p.approval !== false,
+    done: p.done !== false,
+    failed: p.failed !== false,
+    quiet: { on: Boolean(p.quiet?.on), from: time(p.quiet?.from, "22:00"), to: time(p.quiet?.to, "07:00") },
+    timeZone,
+  };
+}
+
+export function registerPush(app: Express, withHooks?: PushHooks): void {
+  if (withHooks) hooks = withHooks;
   app.get("/api/push/key", requireAuth, (_req, res) => {
     res.json({ publicKey: keys.publicKey });
   });
@@ -170,8 +328,15 @@ export function registerPush(app: Express): void {
       res.status(400).json({ error: "That isn't a push subscription." });
       return;
     }
+    const before = subs.find((s) => s.endpoint === sub.endpoint);
     subs = subs.filter((s) => s.endpoint !== sub.endpoint);
-    subs.push({ endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth }, addedAt: Date.now(), device: deviceLabel(req.get("user-agent")) });
+    subs.push({
+      endpoint: sub.endpoint,
+      keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth },
+      addedAt: Date.now(),
+      device: deviceLabel(req.get("user-agent")),
+      prefs: cleanPrefs(req.body?.prefs) ?? before?.prefs ?? DEFAULT_PREFS,
+    });
     // A handful of devices is plenty; drop the oldest past that.
     if (subs.length > 20) subs = subs.slice(-20);
     saveSubs();
@@ -187,6 +352,43 @@ export function registerPush(app: Express): void {
     res.json({ ok: true });
   });
 
+  app.get("/api/push/prefs", requireAuth, (req, res) => {
+    const target = subs.find((s) => s.endpoint === req.query.endpoint);
+    if (!target) {
+      res.status(404).json({ error: "This device isn't signed up for notifications." });
+      return;
+    }
+    res.json({ prefs: target.prefs ?? DEFAULT_PREFS });
+  });
+
+  app.post("/api/push/prefs", requireAuth, (req, res) => {
+    const target = subs.find((s) => s.endpoint === req.body?.endpoint);
+    const prefs = cleanPrefs(req.body?.prefs);
+    if (!target || !prefs) {
+      res.status(target ? 400 : 404).json({ error: target ? "Those settings don't look right." : "This device isn't signed up for notifications." });
+      return;
+    }
+    target.prefs = prefs;
+    saveSubs();
+    res.json({ prefs });
+  });
+
+  /** Allow or Deny tapped on a notification. The service worker sends it with the login cookie. */
+  app.post("/api/push/answer", requireAuth, (req, res) => {
+    const { sessionId, requestId, allow } = req.body ?? {};
+    if (typeof sessionId !== "string" || typeof requestId !== "string" || typeof allow !== "boolean") {
+      res.status(400).json({ error: "Bad answer" });
+      return;
+    }
+    remember(answeredFromPush, requestId);
+    if (!hooks.resolvePermission(sessionId, requestId, allow)) {
+      answeredFromPush.delete(requestId);
+      res.status(409).json({ error: "That request is no longer waiting." });
+      return;
+    }
+    res.json({ ok: true });
+  });
+
   /** Sends a test notification to the device that asked, so it can be checked from a phone. */
   app.post("/api/push/test", requireAuth, async (req, res) => {
     const endpoint = req.body?.endpoint;
@@ -196,7 +398,7 @@ export function registerPush(app: Express): void {
       return;
     }
     try {
-      await webpush.sendNotification(target, JSON.stringify({ kind: "done", sessionId: "", title: "Clod", body: "Notifications work on this device." } satisfies PushPayload), { TTL: 60 });
+      await webpush.sendNotification(target, JSON.stringify({ kind: "test", sessionId: "", title: "Clod", body: "Notifications work on this device." } satisfies PushPayload), { TTL: 60 });
       res.json({ ok: true });
     } catch (err) {
       res.status(502).json({ error: `The push service refused it: ${(err as Error).message}` });

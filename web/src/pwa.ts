@@ -22,10 +22,11 @@ export function registerServiceWorker() {
 }
 
 /** A notification was tapped while Clod was already open: show that session. */
-export function onOpenSession(fn: (sessionId: string) => void) {
+export function onOpenSession(fn: (sessionId: string, machine?: string) => void) {
   if (!("serviceWorker" in navigator)) return () => {};
   const handler = (e: MessageEvent) => {
-    if (e.data?.type === "open-session" && typeof e.data.sessionId === "string" && e.data.sessionId) fn(e.data.sessionId);
+    if (e.data?.type !== "open-session" || typeof e.data.sessionId !== "string" || !e.data.sessionId) return;
+    fn(e.data.sessionId, typeof e.data.machine === "string" && e.data.machine ? e.data.machine : undefined);
   };
   navigator.serviceWorker.addEventListener("message", handler);
   return () => navigator.serviceWorker.removeEventListener("message", handler);
@@ -175,7 +176,10 @@ export async function enablePush(): Promise<PushState> {
     }
   }
   sub ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(publicKey) });
+  // Settings this device had before (kept by the server), or the defaults in this time zone.
   await post("/api/push/subscribe", { subscription: sub.toJSON() });
+  const prefs = await getPushPrefs().catch(() => null);
+  if (prefs && prefs.timeZone !== localZone()) await savePushPrefs({ ...prefs, timeZone: localZone() }).catch(() => {});
   return refreshPushState();
 }
 
@@ -222,3 +226,43 @@ export const PUSH_HINT: Record<PushState, string> = {
   insecure: "Browsers only allow notifications over https. Open Clod at its Tailscale https address.",
   unsupported: "This browser can't show notifications from Clod.",
 };
+
+// --- What this device is told about --------------------------------------------------
+
+export interface PushPrefs {
+  approval: boolean;
+  done: boolean;
+  failed: boolean;
+  quiet: { on: boolean; from: string; to: string };
+  timeZone: string;
+}
+
+const localZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+
+async function endpoint() {
+  const sub = await (await registration())?.pushManager.getSubscription();
+  if (!sub) throw new Error("Turn notifications on first.");
+  return sub.endpoint;
+}
+
+export async function getPushPrefs(): Promise<PushPrefs> {
+  const res = await fetch(`/api/push/prefs?${new URLSearchParams({ endpoint: await endpoint() })}`);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || "Couldn't load the settings.");
+  return data.prefs;
+}
+
+export async function savePushPrefs(prefs: PushPrefs): Promise<PushPrefs> {
+  const data = await post("/api/push/prefs", { endpoint: await endpoint(), prefs: { ...prefs, timeZone: localZone() } });
+  return (data as { prefs: PushPrefs }).prefs;
+}
+
+// --- App icon badge -------------------------------------------------------------------
+
+const nb = navigator as Navigator & { setAppBadge?: (n?: number) => Promise<void>; clearAppBadge?: () => Promise<void> };
+
+/** The number on the installed app's icon: sessions waiting for an approval. */
+export function setBadge(n: number) {
+  if (!nb.setAppBadge) return;
+  (n > 0 ? nb.setAppBadge(n) : nb.clearAppBadge!()).catch(() => {});
+}

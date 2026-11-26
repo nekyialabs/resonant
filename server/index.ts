@@ -128,7 +128,10 @@ registerExtras(app);
 registerMachines(app);
 registerRoutines(app, orchestrator);
 registerWorkbench(app);
-registerPush(app);
+registerPush(app, {
+  resolvePermission: (sessionId, requestId, allow) => hub.registry.get(sessionId)?.resolvePermission(requestId, allow) ?? false,
+  needsYou: () => hub.registry.all().filter((r) => r.permissions.size > 0).length,
+});
 
 app.use("/api", (_req, res) => {
   res.status(404).json({ error: "Not found" });
