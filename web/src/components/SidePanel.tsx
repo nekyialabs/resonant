@@ -26,13 +26,12 @@ export function SidePanel({ transcript, version, cwd, panel, onPanel }: Props) {
 
   return (
     <aside className="panel" aria-label="Session details">
-      <div className="rp-tabs" role="tablist">
+      <div className="rp-tabs" role="toolbar" aria-label="Side panel">
         {PANELS.map((p) => (
           <button
             key={p.id}
-            role="tab"
             className="rp-tab"
-            aria-selected={panel === p.id}
+            aria-pressed={panel === p.id}
             disabled={"soon" in p}
             title={"soon" in p ? "Coming soon" : undefined}
             onClick={() => onPanel(p.id)}
@@ -47,7 +46,7 @@ export function SidePanel({ transcript, version, cwd, panel, onPanel }: Props) {
           <X size={14} strokeWidth={1.75} aria-hidden="true" />
         </button>
       </div>
-      <div className="panel-body" role="tabpanel">
+      <div className="panel-body">
         {panel === "diff" && (files.length ? files.map((f) => <FileDiff key={f.path} file={f} />) : <p className="panel-empty">No file changes in this session yet.</p>)}
         {panel === "terminal" &&
           (commands.length ? (

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, Socket, type ServerMessage, type SessionSummary } from "./api";
-import { Archive, ArchiveRestore, ChevronRight, GitBranch, LogOut, Search, SquarePen } from "lucide-react";
+import { api, Socket, type SearchResult, type ServerMessage, type SessionSummary } from "./api";
+import { Archive, ArchiveRestore, ChevronRight, GitBranch, LogOut, Monitor, Moon, Search, SquarePen, Sun } from "lucide-react";
+import { readTheme, setTheme, type ThemePref } from "./theme";
 import { SessionView, folderName } from "./SessionView";
 import { MenuButton } from "./components/MenuButton";
 import { STATE_LABEL, StatusLabel, stateOf, type State } from "./components/Status";
@@ -149,6 +150,32 @@ function Shell({ onLogout }: { onLogout: () => void }) {
     };
   }, [sessions, filter]);
 
+  // Full-text search through every message, once the query is long enough to be useful.
+  const [found, setFound] = useState<SearchResult[]>([]);
+  const [searching, setSearching] = useState(false);
+  useEffect(() => {
+    const q = filter.trim();
+    if (q.length < 3) {
+      setFound([]);
+      setSearching(false);
+      return;
+    }
+    setSearching(true);
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      api
+        .search(q, 20)
+        .then((r) => !cancelled && setFound(r.results))
+        .catch(() => !cancelled && setFound([]))
+        .finally(() => !cancelled && setSearching(false));
+    }, 300);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [filter]);
+  const byId = useMemo(() => new Map(sessions.map((s) => [s.sessionId, s])), [sessions]);
+
   const settle = (s: SessionSummary) =>
     api
       .setArchived(s.sessionId, !s.archived)
@@ -214,16 +241,50 @@ function Shell({ onLogout }: { onLogout: () => void }) {
             lists.settled.map((s) => (
               <SessionRow key={s.sessionId} s={s} active={s.sessionId === selected && !newOpen} onOpen={open} onSettle={settle} />
             ))}
+          {filter.trim().length >= 3 && (found.length > 0 || searching) && (
+            <div className="sb-group">
+              <span>In messages</span>
+              <span>{searching ? "Searching…" : found.length}</span>
+            </div>
+          )}
+          {found.map((r) => {
+            const s = byId.get(r.sessionId);
+            const hit = r.hits[0];
+            return (
+              <div className="row-wrap" key={`found-${r.sessionId}`}>
+                <button className={`row ${r.sessionId === selected && !newOpen ? "active" : ""}`} onClick={() => open(r.sessionId)}>
+                  <span className="l1">
+                    <span className="mono-badge" aria-hidden="true">
+                      {monogram(r.cwd)}
+                    </span>
+                    <span className="folder">{folderName(r.cwd)}</span>
+                    <span className="right">
+                      <span className="time">
+                        {r.matchCount} {r.matchCount === 1 ? "match" : "matches"}
+                      </span>
+                    </span>
+                  </span>
+                  <span className="title">{s?.title ?? "Untitled session"}</span>
+                  {hit && (
+                    <span className="snippet">
+                      <span className="who">{hit.role === "user" ? "You" : "Claude"}:</span> {hit.snippet}
+                    </span>
+                  )}
+                </button>
+              </div>
+            );
+          })}
           {!sessions.length && !listError && <p className="muted small sb-empty">No Claude Code sessions found yet.</p>}
-          {sessions.length > 0 && filter && !lists.working.length && !lists.recent.length && !lists.settled.length && (
+          {sessions.length > 0 && filter && !searching && !found.length && !lists.working.length && !lists.recent.length && !lists.settled.length && (
             <p className="muted small sb-empty">Nothing matches “{filter}”.</p>
           )}
         </nav>
         <div className="sb-foot">
-          <span className="host" title={connected ? "Connected" : "Reconnecting"}>
-            <span className={`conn ${connected ? "on" : ""}`} />
-            {host || "…"}
+          <span className="host" role="status" title={connected ? `Connected to ${host}` : "Lost the connection. Trying again…"}>
+            <span className={`conn ${connected ? "on" : ""}`} aria-hidden="true" />
+            {connected ? host || "…" : <span className="conn-off">Reconnecting…</span>}
           </span>
+          <ThemeSwitch />
           <button className="btn icon sm muted" aria-label="Sign out" title="Sign out" onClick={() => api.logout().then(onLogout)}>
             <LogOut size={16} strokeWidth={1.75} aria-hidden="true" />
           </button>
@@ -313,6 +374,38 @@ function SessionRow({ s, active, onOpen, onSettle }: { s: SessionSummary; active
           {s.archived ? "Restore" : "Settle"}
         </button>
       )}
+    </div>
+  );
+}
+
+const THEMES: { id: ThemePref; label: string; Icon: typeof Sun }[] = [
+  { id: "system", label: "System", Icon: Monitor },
+  { id: "light", label: "Light", Icon: Sun },
+  { id: "dark", label: "Dark", Icon: Moon },
+];
+
+function ThemeSwitch() {
+  const [pref, setPref] = useState<ThemePref>(readTheme);
+  return (
+    <div className="theme-switch" role="radiogroup" aria-label="Theme">
+      {THEMES.map(({ id, label, Icon }) => (
+        <label key={id} title={`Theme: ${label}`}>
+          <input
+            type="radio"
+            name="clod-theme"
+            value={id}
+            checked={pref === id}
+            aria-label={label}
+            onChange={() => {
+              setPref(id);
+              setTheme(id);
+            }}
+          />
+          <span>
+            <Icon size={14} strokeWidth={1.75} aria-hidden="true" />
+          </span>
+        </label>
+      ))}
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
-import { ArrowUp, ChevronRight, FileDiff, GitBranch, PanelRight, ShieldAlert, ShieldCheck, Square } from "lucide-react";
-import { api, type ServerMessage, type SessionSummary, Socket } from "./api";
+import { ArrowUp, ChevronRight, Coins, FileDiff, GitBranch, PanelRight, ShieldAlert, ShieldCheck, Square } from "lucide-react";
+import { api, type ServerMessage, type SessionSummary, type SessionUsage, Socket } from "./api";
 import type { PermissionRequest, SessionStatus } from "../../server/protocol";
 import { Transcript, formatDuration, toolSummary } from "./transcript";
 import { Timeline } from "./components/Timeline";
@@ -124,6 +124,32 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
 
   const busy = status !== "idle";
   const elapsed = useElapsed(busy);
+
+  // Token use, refreshed when a turn ends.
+  const [usage, setUsage] = useState<SessionUsage | null>(null);
+  useEffect(() => {
+    if (busy) return;
+    let cancelled = false;
+    api
+      .usage(sessionId)
+      .then((r) => !cancelled && setUsage(r.usage))
+      .catch(() => !cancelled && setUsage(null));
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionId, busy]);
+
+  // One short line for screen readers per event, never the token stream.
+  const [announce, setAnnounce] = useState("");
+  const wasBusy = useRef(busy);
+  useEffect(() => {
+    if (wasBusy.current && !busy) setAnnounce("Claude replied");
+    wasBusy.current = busy;
+  }, [busy]);
+  const firstPermission = permissions[0];
+  useEffect(() => {
+    if (firstPermission) setAnnounce(`Needs approval: ${firstPermission.toolName}`);
+  }, [firstPermission]);
   const send = () => {
     if (!text.trim() || busy) return;
     setError("");
@@ -168,6 +194,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
             )}
           </div>
           {state && <StatusLabel state={state} />}
+          {usage && usage.messages > 0 && <UsageChip usage={usage} />}
           <div className="top-tools">
             {edits.length > 0 && (
               <button className="btn xs muted" aria-pressed={panel === "diff"} title="Changes in this session" onClick={() => onPanel(panel === "diff" ? null : "diff")}>
@@ -222,6 +249,10 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
           </div>
         </div>
 
+        <div className="sr-only" aria-live="polite">
+          {announce}
+        </div>
+
         <div className="composer-wrap">
           {error && <p className="banner error">{error}</p>}
 
@@ -236,7 +267,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
           )}
 
           {pending && (
-            <div className="banner approval-banner" role="alert">
+            <div className="banner approval-banner">
               <span className="what">
                 <ShieldAlert size={16} strokeWidth={1.75} aria-hidden="true" />
                 <span>{pending.title ?? `Claude wants to use ${pending.toolName}`}</span>
@@ -311,4 +342,28 @@ function useElapsed(on: boolean) {
     return () => clearInterval(id);
   }, [on]);
   return start ? Date.now() - start : 0;
+}
+
+function tokens(n: number) {
+  if (n >= 1e6) return `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)}M`;
+  if (n >= 1e3) return `${Math.round(n / 1e3)}k`;
+  return String(n);
+}
+
+/** What this session's tokens would cost on the API. On a subscription it's only a yardstick. */
+function UsageChip({ usage }: { usage: SessionUsage }) {
+  const read = usage.input + usage.cacheRead + usage.cacheWrite5m + usage.cacheWrite1h;
+  const cost = usage.costUsd < 0.01 ? "<$0.01" : `$${usage.costUsd.toFixed(usage.costUsd < 10 ? 2 : 0)}`;
+  const lines = [
+    `API-equivalent estimate: ${cost}`,
+    `${tokens(read)} tokens in (${tokens(usage.cacheRead)} from cache), ${tokens(usage.output)} out, ${usage.messages} replies`,
+    ...Object.entries(usage.byModel).map(([model, t]) => `${model}: $${t.costUsd.toFixed(2)}`),
+    usage.unpricedModels.length ? `No price known for ${usage.unpricedModels.join(", ")}` : "",
+    "A subscription is billed differently; this is what the same use would cost on the API.",
+  ].filter(Boolean);
+  return (
+    <span className="usage-chip" title={lines.join("\n")} aria-label={`API-equivalent estimate ${cost}, ${tokens(usage.output)} tokens out`}>
+      <Coins size={12} strokeWidth={1.75} aria-hidden="true" />~{cost}
+    </span>
+  );
 }

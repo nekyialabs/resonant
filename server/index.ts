@@ -18,6 +18,7 @@ import {
   setSessionCookie,
 } from "./auth.js";
 import { Hub } from "./hub.js";
+import { registerExtras } from "./extras.js";
 import { isSessionId, listAllSessions, sessionHistory, sessionInfo, setArchived } from "./sessions.js";
 
 const hub = new Hub();
@@ -100,6 +101,8 @@ app.post("/api/sessions/:id/archive", requireAuth, async (req, res, next) => {
     next(err);
   }
 });
+
+registerExtras(app);
 
 app.use("/api", (_req, res) => {
   res.status(404).json({ error: "Not found" });

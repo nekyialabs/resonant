@@ -4,7 +4,18 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#0c0b09" />
     <title>Clod</title>
+    <!-- Apply the saved theme before anything paints, so there is no flash. "system" follows the device. -->
+    <script>
+      (function () {
+        var pref = "system";
+        try { pref = localStorage.getItem("clod-theme") || "system"; } catch (e) {}
+        var dark = pref === "dark" || (pref !== "light" && !matchMedia("(prefers-color-scheme: light)").matches);
+        document.documentElement.dataset.theme = dark ? "dark" : "light";
+        document.querySelector('meta[name="theme-color"]').content = dark ? "#0c0b09" : "#f6f1e9";
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

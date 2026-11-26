@@ -26,7 +26,7 @@ export function Timeline({ items, busy, cwd, latestTodoId, permissions, onPermis
         <BlockView key={b.kind === "work" ? b.key : b.item.key} block={b} cwd={cwd} latestTodoId={latestTodoId} onOpenDiff={onOpenDiff} />
       ))}
       {permissions.map((p) => (
-        <div className="approval" key={p.requestId} role="alert">
+        <div className="approval" key={p.requestId}>
           <span className="wait">
             <ShieldAlert size={14} strokeWidth={1.75} aria-hidden="true" />
             Waiting for approval
