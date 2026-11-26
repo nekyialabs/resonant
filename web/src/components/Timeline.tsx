@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { Check, ChevronRight, Copy, FileDiff, FileText, Pin, ShieldAlert } from "lucide-react";
 import type { PermissionRequest } from "../../../server/protocol";
 import { formatDuration, isArtifact, toBlocks, toolSummary, type TimelineBlock as Block, type Item, type ToolItem } from "../transcript";
@@ -19,16 +19,25 @@ interface Props {
   onOpenDiff: () => void;
   /** A message to bring into view (from search): its work group opens if it's folded away. */
   focusUuid?: string | null;
+  /** Rows mods placed: each after the block holding its anchor item, or first when it has none. */
+  placed?: { key: string; anchor: string | null; node: ReactNode }[];
 }
 
 /** The conversation: prompts, Claude's replies, and each turn's work folded into one line. */
 // Not memoised: the transcript updates items in place, so every render must look again.
-export function Timeline({ items, busy, cwd, latestTodoId, permissions, onPermission, onOpenDiff, focusUuid }: Props) {
+export function Timeline({ items, busy, cwd, latestTodoId, permissions, onPermission, onOpenDiff, focusUuid, placed = [] }: Props) {
   const blocks = toBlocks(items, busy);
+  const after = placedAfter(blocks, placed);
   return (
     <>
-      {blocks.map((b) => (
-        <BlockView key={b.kind === "work" ? b.key : b.item.key} block={b} cwd={cwd} latestTodoId={latestTodoId} onOpenDiff={onOpenDiff} focusUuid={focusUuid} />
+      {placed.filter((p) => p.anchor === null).map((p) => (
+        <Fragment key={p.key}>{p.node}</Fragment>
+      ))}
+      {blocks.map((b, i) => (
+        <Fragment key={b.kind === "work" ? b.key : b.item.key}>
+          <BlockView block={b} cwd={cwd} latestTodoId={latestTodoId} onOpenDiff={onOpenDiff} focusUuid={focusUuid} />
+          {after.get(i)?.map((p) => <Fragment key={p.key}>{p.node}</Fragment>)}
+        </Fragment>
       ))}
       {permissions.map((p) => (
         <div className="approval" key={p.requestId}>
@@ -49,6 +58,23 @@ export function Timeline({ items, busy, cwd, latestTodoId, permissions, onPermis
       ))}
     </>
   );
+}
+
+/** Which block each placed row follows: the last block that holds its anchor item. */
+function placedAfter<T extends { anchor: string | null }>(blocks: Block[], placed: T[]): Map<number, T[]> {
+  const out = new Map<number, T[]>();
+  if (!placed.length) return out;
+  const at = new Map<string, number>();
+  blocks.forEach((b, i) => {
+    const keys = b.kind === "work" ? b.items.map((x) => x.key) : [b.item.key];
+    if (b.kind !== "item" && b.result) keys.push(b.result.key);
+    for (const k of keys) at.set(k, i);
+  });
+  for (const p of placed) {
+    const i = p.anchor === null ? undefined : at.get(p.anchor);
+    if (i !== undefined) out.set(i, [...(out.get(i) ?? []), p]);
+  }
+  return out;
 }
 
 function BlockView({

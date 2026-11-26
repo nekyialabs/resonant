@@ -85,9 +85,18 @@ export class Transcript {
   private plugins = new Set<string>();
   private seen = new Set<string>();
   private n = 0;
+  /** Each main-thread message's last item: where a row a mod placed after that message goes. */
+  readonly anchors = new Map<string, string>();
 
   /** Add one message. Returns true if anything visible changed. */
   add(raw: unknown, live: boolean): boolean {
+    const changed = this.take(raw, live);
+    const msg = raw as RawMessage;
+    if (msg?.uuid && !msg.parent_tool_use_id && !this.anchors.has(msg.uuid)) this.anchors.set(msg.uuid, this.items[this.items.length - 1]?.key ?? "");
+    return changed;
+  }
+
+  private take(raw: unknown, live: boolean): boolean {
     const msg = raw as RawMessage;
     if (!msg || typeof msg !== "object") return false;
     if (msg.uuid && this.seen.has(msg.uuid)) return false;

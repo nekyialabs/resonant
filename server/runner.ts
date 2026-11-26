@@ -183,6 +183,7 @@ export class Runner {
       config.modPanes,
       (panes) => this.emit({ type: "mod_panes", sessionId: this.sessionId!, panes }),
       (theme) => this.emit({ type: "mod_theme", sessionId: this.sessionId!, theme }),
+      (rows) => this.emit({ type: "mod_placed", sessionId: this.sessionId!, rows }),
     );
     void this.pump();
     this.q
@@ -425,6 +426,7 @@ export class Runner {
       // Mod panes go with the process that drew them.
       this.emit({ type: "mod_panes", sessionId: this.sessionId!, panes: { panes: [], shownId: null, unavailable: null } });
       if (this.surface.theme) this.emit({ type: "mod_theme", sessionId: this.sessionId!, theme: null });
+      if (this.surface.placed.length) this.emit({ type: "mod_placed", sessionId: this.sessionId!, rows: [] });
       if (this.sessionId) this.setStatus("idle");
       this.events.onExit(this, error);
       this.markClosed();
@@ -453,7 +455,7 @@ export class Runner {
     const m = message as { subtype?: string; commands?: unknown; terminal_slash_commands?: unknown; permissionMode?: unknown };
     if ((m.subtype === "init" || m.subtype === "status") && isMode(m.permissionMode)) this.noteMode(m.permissionMode);
     const mod = readModStatus(message);
-    if (this.surface.notePanes(message)) return;
+    if (this.surface.notePanes(message) || this.surface.notePlaced(message)) return;
     if (m.subtype === "init" && !this.themeAsked) {
       // A mod may have set a theme while the session started, before Clod was listening.
       this.themeAsked = true;

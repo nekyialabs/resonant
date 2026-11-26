@@ -4,15 +4,19 @@
 // carries but does not document (its schema is marked @internal and the calls go through the
 // Query object's untyped request()). Checked against SDK 0.3.332 / Claude Code 2.1.332:
 //
-//   push     system/ui_panes       { panes: [{ id, title, plugin }], shown_id, focus_requested_id, ... }
+//   push     system/ui_panes       { panes: [{ id, title, plugin, rows?, placement?, close_on_escape? }],
+//                                    shown_id, focus_requested_id, ... }
+//   push     system/ui_placed      { rows: [{ plugin, id, request_id, after_uuid? }] }  (all of them, in order)
 //   push     system/ui_invalidate  { event: "ui.render", instances?: [{ surface, component, instance_id }] }
 //   request  ui_attach             { surface, client_id, viewport }      -> { surfaces }
 //   request  ui_render             { surface, client_id, component, instance_id, props, viewport }
 //                                                                         -> { tree, props, hooked, client_modules }
 //            component "Pane" (instance: pane id), "AbovePrompt" (the band over the prompt),
-//            "ToolUse" (instance: tool_use_id), "Theme" (instance "theme": props.colors)
+//            "ToolUse" (instance: tool_use_id), "Placed" (instance: a placed row's request_id),
+//            "Theme" (instance "theme": props.colors)
 //   request  ui_press / ui_input / ui_select  { plugin, handle, key, ... } -> { handled }
 //   request  ui_pane_show / ui_close          { id, client_id }
+//   request  ui_pane_focus         { id | null, surface, client_id }     (keyboard in a pane, or back)
 //   request  ui_client_module      { plugin }                            -> runtime + module files
 //   request  ui_client_press       { plugin, component, instance_id, client, module, element, event }
 //                                                                         -> { handled, reached }
@@ -22,7 +26,7 @@
 // say they're unavailable and the rest of Clod carries on.
 
 import type { Query } from "@anthropic-ai/claude-agent-sdk";
-import type { ClientAddress, ClientEvent, ClientModule, ModNode, ModPane, ModPanes, ModSite, ModTheme, PaneAct } from "./protocol.js";
+import type { ClientAddress, ClientEvent, ClientModule, ModNode, ModPane, ModPanes, ModPlaced, ModSite, ModTheme, PaneAct } from "./protocol.js";
 
 /** The richest element table; Clod draws what it can and a quiet note for the rest. */
 const SURFACE = "desktop";
@@ -31,7 +35,7 @@ const CLIENT_ID = "clod";
 const TIMEOUT_MS = 10_000;
 /** A drawing bigger than this is not sent to the page. */
 const MAX_TREE_BYTES = 2_000_000;
-const SITES = new Set<string>(["Pane", "AbovePrompt", "ToolUse"]);
+const SITES = new Set<string>(["Pane", "AbovePrompt", "ToolUse", "Placed"]);
 
 type RequestFn = (request: Record<string, unknown>) => Promise<unknown>;
 
@@ -47,6 +51,8 @@ export class ModSurface {
   private focusId: string | null = null;
   private attached: Promise<void> | null = null;
   private unavailable: string | null;
+  /** Rows mods placed in the conversation, as last pushed. */
+  placed: ModPlaced[] = [];
   /** The theme a mod set, as last read. */
   theme: ModTheme | null = null;
   /** Kinds of site no mod draws, so nothing need be asked until something changes. */
@@ -62,6 +68,7 @@ export class ModSurface {
     private readonly enabled: boolean,
     private readonly onChange: (panes: ModPanes) => void,
     private readonly onTheme: (theme: ModTheme | null) => void = () => {},
+    private readonly onPlaced: (rows: ModPlaced[]) => void = () => {},
   ) {
     this.unavailable = enabled ? null : "Mod panes are turned off on this server (CLOD_MOD_PANES).";
   }
@@ -87,6 +94,19 @@ export class ModSurface {
       this.shownId = roster.shownId;
       this.focusId = roster.focusId;
       this.onChange(this.state);
+    }
+    return true;
+  }
+
+  /** Reads a ui_placed push. Returns false for any other message. */
+  notePlaced(message: unknown): boolean {
+    const m = message as { type?: string; subtype?: string };
+    if (m?.type !== "system" || m.subtype !== "ui_placed") return false;
+    if (!this.enabled) return true;
+    const rows = readPlaced(message);
+    if (rows && JSON.stringify(rows) !== JSON.stringify(this.placed)) {
+      this.placed = rows;
+      this.onPlaced(rows);
     }
     return true;
   }
@@ -180,6 +200,18 @@ export class ModSurface {
     await this.attach();
     await this.call({
       subtype: "ui_pane_show",
+      id: paneId,
+      surface: SURFACE,
+      client_id: CLIENT_ID,
+    });
+  }
+
+  /** The keyboard went into a pane, or back to the composer (null). */
+  async focus(paneId: string | null): Promise<void> {
+    if (this.unavailable) return;
+    await this.attach();
+    await this.call({
+      subtype: "ui_pane_focus",
       id: paneId,
       surface: SURFACE,
       client_id: CLIENT_ID,
@@ -332,13 +364,20 @@ export function readRoster(message: unknown): { panes: ModPane[]; shownId: strin
     id?: unknown;
     title?: unknown;
     plugin?: unknown;
+    rows?: unknown;
+    placement?: unknown;
+    close_on_escape?: unknown;
   }[]) {
     if (typeof p?.id !== "string" || !p.id) continue;
-    panes.push({
+    const pane: ModPane = {
       id: p.id.slice(0, 256),
       title: typeof p.title === "string" && p.title.trim() ? p.title.slice(0, 120) : p.id.slice(0, 120),
       plugin: typeof p.plugin === "string" ? p.plugin.slice(0, 120) : "",
-    });
+    };
+    if (typeof p.rows === "number" && Number.isInteger(p.rows) && p.rows > 0) pane.rows = Math.min(p.rows, 40);
+    if (p.placement === "widget") pane.widget = true;
+    if (p.close_on_escape === true) pane.closeOnEscape = true;
+    panes.push(pane);
   }
   const known = (v: unknown) => (typeof v === "string" && panes.some((p) => p.id === v) ? v : null);
   return {
@@ -346,6 +385,23 @@ export function readRoster(message: unknown): { panes: ModPane[]; shownId: strin
     shownId: known(m.shown_id),
     focusId: known(m.focus_requested_id),
   };
+}
+
+/** A ui_placed push's rows, checked field by field. */
+export function readPlaced(message: unknown): ModPlaced[] | null {
+  const list = (message as { rows?: unknown })?.rows;
+  if (!Array.isArray(list)) return null;
+  const rows: ModPlaced[] = [];
+  for (const r of list.slice(0, 500) as { plugin?: unknown; id?: unknown; request_id?: unknown; after_uuid?: unknown }[]) {
+    if (typeof r?.plugin !== "string" || typeof r.id !== "string" || typeof r.request_id !== "string" || !r.request_id) continue;
+    rows.push({
+      plugin: r.plugin.slice(0, 120),
+      id: r.id.slice(0, 256),
+      requestId: r.request_id.slice(0, 256),
+      afterUuid: typeof r.after_uuid === "string" && r.after_uuid ? r.after_uuid.slice(0, 64) : null,
+    });
+  }
+  return rows;
 }
 
 /** Checks a pane_act from a page before it reaches Claude Code. */

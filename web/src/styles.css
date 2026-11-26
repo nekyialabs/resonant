@@ -696,6 +696,62 @@ pre, code, .diff, .heading-path, .file-head, .term-cmd, .add-n, .del-n, .row .br
 .mt-client { min-width: 0; }
 .mt-client-frame { position: absolute; width: 0; height: 0; border: 0; visibility: hidden; }
 
+/* The side panel column: the Workbench, and the Mods section under it (or on its own). */
+.panel-col { display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; }
+.panel-col > .panel { flex: 1 1 0; height: auto; }
+.mod-dock { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; border-left: 1px solid var(--line); background: var(--bg-2); }
+.mod-dock.alone { flex: 1 1 0; }
+.mod-dock.split { flex: 0 0 42%; border-top: 1px solid var(--line); }
+.mod-dock-split { position: absolute; left: 0; right: 0; top: -5px; z-index: 5; height: 9px; cursor: row-resize; touch-action: none; outline: none; }
+.mod-dock-split::after { content: ""; position: absolute; left: 0; right: 0; top: 4px; height: 2px; background: transparent; transition: background 150ms var(--curve); }
+.mod-dock-split:hover::after, .mod-dock-split:focus-visible::after, .resizing-mods .mod-dock-split::after { background: var(--amber); }
+.resizing-mods, .resizing-mods * { cursor: row-resize !important; user-select: none !important; }
+.resizing-mods iframe { pointer-events: none; }
+.mod-dock-head { display: flex; align-items: center; gap: 4px; height: 40px; flex: none; padding: 0 6px 0 14px; border-bottom: 1px solid var(--line); }
+.mod-dock.alone .mod-dock-head { height: 52px; }
+.mod-dock-title { flex: none; margin-right: 6px; font: 600 10.5px var(--sans); letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-3); }
+.mod-dock-tabs { display: flex; align-items: center; gap: 2px; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.mod-dock-body { flex: 1; min-height: 0; overflow: auto; outline: none; }
+.mod-pane.widget, .mod-pane.inline { min-height: 0; padding: 0; gap: 8px; }
+
+/* Mod dialogs and widgets (after the polish proposal's #22). Every look is a Hearth variable. */
+.composer-wrap { position: relative; }
+.mod-dialogs { display: grid; gap: 8px; max-width: var(--column); margin: 0 auto 10px; }
+.md-dlg { position: relative; border-radius: 14px; border: 1px solid var(--line-2); background: var(--surface); box-shadow: var(--sh-2, 0 10px 30px rgba(0, 0, 0, 0.22)); overflow: hidden; transform-origin: bottom center; animation: md-in 260ms var(--ease, var(--curve)); outline: none; }
+@keyframes md-in { from { opacity: 0; transform: translateY(8px) scale(0.985); } }
+.md-head { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 10px 10px 0 14px; }
+.md-head .sp { flex: 1; }
+.md-src { display: inline-flex; flex: none; align-items: center; gap: 5px; height: 20px; padding: 0 7px 0 5px; border-radius: 99px; background: var(--lavender-wash); color: var(--lavender); font: 500 11px var(--sans); }
+.md-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 12.5px var(--sans); color: var(--text-2); }
+.md-x { width: 24px; height: 24px; flex: none; display: grid; place-items: center; border: 0; border-radius: 6px; background: none; color: var(--text-3); }
+.md-x:hover { background: var(--hover); color: var(--text); }
+.md-body { padding: 6px 14px 12px; max-height: 40vh; overflow: auto; font-size: 13px; line-height: 1.5; color: var(--text); }
+.md-dlg .md-body .mod-pane > .mt-box:last-child:has(> .mt-button), .md-dlg .md-body .mod-pane > .mt-box:last-child > .mt-box:last-child:has(> .mt-button) { justify-content: flex-end; align-items: center; margin: 4px -14px -12px; padding: 10px 10px 10px 14px; border-top: 1px solid var(--line); background: color-mix(in srgb, var(--bg-2) 60%, transparent); }
+.md-dlg .md-body .mt-box:has(> .mt-button + .mt-button) > .mt-button:first-child { margin-right: auto; }
+.md-dlg .md-body .btn.mt-button { height: 28px; padding: 0 8px; font-size: 12.5px; }
+.md-float .md-body .btn.mt-button { height: 26px; padding: 0 8px; font-size: 12px; }
+.md-esc { display: none; margin-right: 4px; font-size: 11px; color: var(--text-3); white-space: nowrap; }
+.md-dlg:focus-within .md-esc { display: inline; }
+.mod-widgets { position: absolute; right: max(24px, calc((100% - var(--column)) / 2)); bottom: calc(100% + 8px); z-index: 6; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; pointer-events: none; }
+.md-float { width: 280px; border-radius: 12px; border: 1px solid var(--line-2); background: color-mix(in srgb, var(--surface) 88%, transparent); backdrop-filter: blur(14px); box-shadow: var(--sh-2, 0 10px 30px rgba(0, 0, 0, 0.22)); pointer-events: auto; animation: md-in 220ms var(--ease, var(--curve)); outline: none; }
+.md-float .md-head { gap: 6px; padding: 6px 6px 0 10px; color: var(--text-2); }
+.md-float .md-title { font-size: 12px; }
+.md-float .md-body { padding: 4px 10px 10px; max-height: 12rem; font-size: 12.5px; }
+.mod-dialog:focus-within, .mod-widget:focus-within { border-color: color-mix(in srgb, var(--amber) 45%, var(--line-2)); }
+.mod-dock-body:focus-visible { outline: 2px solid var(--amber-line); outline-offset: -2px; }
+@media (max-width: 760px) { .mod-widgets { right: 10px; } .md-float { width: min(280px, 80vw); } }
+@media (prefers-reduced-motion: reduce) { .md-dlg, .md-float { animation: none; } }
+
+/* Rows mods placed in the conversation. */
+.mod-placed { margin: 6px 0; font-size: 13px; line-height: 1.5; color: var(--text); }
+.mod-placed.empty { margin: 0; }
+
+/* Narrow screens: the whole column is the drawer. */
+@media (max-width: 1100px) {
+  :root .shell.with-panel .panel-col { position: fixed; inset: 0 0 0 auto; width: min(var(--panel-w, 480px), 92vw); z-index: 20; box-shadow: var(--shadow-drawer); padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); background: var(--bg-2); }
+  :root .shell.with-panel .panel-col > .panel { position: relative; inset: auto; width: auto; z-index: auto; box-shadow: none; padding: 0; }
+}
+
 /* Mods: the band above the composer (an AbovePrompt hook), and drawings under tool rows */
 .mod-band { max-width: var(--column); margin: 0 auto 8px; padding: 8px 14px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--bg-2); font-size: 13px; line-height: 1.5; color: var(--text); }
 .mod-band.empty { height: 0; margin: 0 auto; padding: 0; border: 0; overflow: hidden; }

@@ -1,85 +1,93 @@
 import { createElement, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { LayoutPanelLeft } from "lucide-react";
 import type { Socket, ServerMessage } from "../api";
 import type { ModElement, ModNode, ModPane, ModPanes, PaneAct } from "../../../server/protocol";
 import { Markdown } from "./Markdown";
-import type { PanelTab } from "./SidePanel";
 import { ModClient } from "./ModClient";
 import { useCellSize, useModDrawing, type ModSiteRef } from "./modSites";
-import { broughtForward } from "./modRoster";
+import { broughtForward, type PaneShape } from "./modRoster";
 
 // Mod panes: a mod opens a pane with $.ui.open and draws it with a ui.render hook. Claude Code
 // sends the drawing as a small tree of Box / Text / Button... elements, which this file draws
 // with Hearth's own styles. Trees come from third-party plugin code, so everything is drawn as
 // React elements from an allowlist: no HTML, no styles passed through, https: links only.
-
-/** A mod pane as a side panel tab. onClose: the side panel shows a × for it. */
-export type ModTab = PanelTab & { onClose?: () => void };
-
-/** Tab ids are "mod:<pane id>", so they never clash with the side panel's own tabs. */
-export const modTabId = (paneId: string) => `mod:${paneId}`;
+// Where each pane stands (the Mods section, a dialog over the composer, a widget card) is
+// ModPlaces.tsx's part.
 
 const EMPTY: ModPanes = { panes: [], shownId: null, unavailable: null };
 
 /**
- * The session's mod panes as side panel tabs. Each tab asks the server to draw its pane when
- * shown, and again whenever Claude Code says something drawn changed. When a mod opens or
- * brings forward a pane while the person is here, the side panel opens on it (on wide screens,
- * where it doesn't cover the conversation).
+ * The session's mod panes while it runs here. onRaise hears of a pane a mod just opened or
+ * asked to bring forward.
  */
-export function useModPanes(socket: Socket, sessionId: string, live: boolean, onOpen?: (tabId: string) => void): { tabs: ModTab[]; state: ModPanes } {
+export function useModPanes(socket: Socket, sessionId: string, live: boolean, onRaise?: (paneId: string, focus: boolean) => void): { state: ModPanes; loaded: boolean } {
   const [state, setState] = useState<ModPanes>(EMPTY);
-  const opener = useRef(onOpen);
-  opener.current = onOpen;
+  const [loaded, setLoaded] = useState(false);
+  const raiser = useRef(onRaise);
+  raiser.current = onRaise;
 
   useEffect(() => {
     setState(EMPTY);
+    setLoaded(false);
     let seen: ModPanes | null = null;
     return socket.on((msg: ServerMessage) => {
       if (!("sessionId" in msg) || msg.sessionId !== sessionId) return;
       if (msg.type === "snapshot") {
         seen = msg.modPanes ?? EMPTY;
         setState(seen);
+        setLoaded(true);
+        if (seen.focusId) raiser.current?.(seen.focusId, true);
       } else if (msg.type === "mod_panes") {
         const next = msg.panes;
         const raised = seen ? broughtForward(seen, next) : null;
         seen = next;
         setState(next);
-        if (raised && opener.current && window.matchMedia("(min-width: 1101px)").matches) opener.current(modTabId(raised));
+        setLoaded(true);
+        if (raised) raiser.current?.(raised, raised === next.focusId);
       }
     });
   }, [socket, sessionId]);
 
-  const shown = live ? state : EMPTY;
-  const tabs = useMemo(
-    () =>
-      shown.panes.map(
-        (pane): ModTab => ({
-          id: modTabId(pane.id),
-          label: pane.title,
-          title: pane.plugin ? `${pane.title} · from ${pane.plugin}` : pane.title,
-          icon: LayoutPanelLeft,
-          onClose: () => socket.send({ type: "pane_close", sessionId, paneId: pane.id }),
-          render: () => <ModPaneView key={pane.id} socket={socket} sessionId={sessionId} pane={pane} />,
-        }),
-      ),
-    [shown.panes, socket, sessionId],
-  );
-  return { tabs, state: shown };
+  return { state: live ? state : EMPTY, loaded: live ? loaded : true };
 }
 
-/** One pane, drawn into the side panel body. */
-export function ModPaneView({ socket, sessionId, pane }: { socket: Socket; sessionId: string; pane: ModPane }) {
+/**
+ * One pane's drawing. placement and the rest reach the mod as the Pane's props, so it can
+ * draw a fuller body docked and a one-line one as a widget.
+ */
+export function ModPaneView({
+  socket,
+  sessionId,
+  pane,
+  placement,
+  focused = false,
+  anchoredEdges,
+  fixedRows,
+}: {
+  socket: Socket;
+  sessionId: string;
+  pane: ModPane;
+  placement: PaneShape;
+  focused?: boolean;
+  anchoredEdges?: string[];
+  fixedRows?: number;
+}) {
   const box = useRef<HTMLDivElement>(null);
-  const size = useCellSize(box);
+  const size = useCellSize(box, fixedRows);
   const site: ModSiteRef = useMemo(() => ({ component: "Pane", instanceId: pane.id }), [pane.id]);
-  const { tree, error, loaded, act } = useModDrawing(site, NO_PROPS, size, true);
+  const props = useMemo(
+    () => ({ placement, title: pane.title, isFocused: focused, ...(anchoredEdges ? { anchoredEdges } : {}) }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [placement, pane.title, focused, anchoredEdges?.join()],
+  );
+  const { tree, error, loaded, act } = useModDrawing(site, props, size, true);
 
-  // Tell Claude Code which pane is in front (mods may react to it).
-  useEffect(() => socket.send({ type: "pane_show", sessionId, paneId: pane.id }), [socket, sessionId, pane.id]);
+  // Tell Claude Code which docked pane is in front (mods may react to it).
+  useEffect(() => {
+    if (placement === "dock") socket.send({ type: "pane_show", sessionId, paneId: pane.id });
+  }, [socket, sessionId, pane.id, placement]);
 
   return (
-    <div className="mod-pane" ref={box} aria-label={`${pane.title}, a pane from ${pane.plugin || "a mod"}`} role="region">
+    <div className={`mod-pane ${placement}`} ref={box}>
       {error ? (
         <p className="panel-empty">This pane couldn't be drawn. {error}</p>
       ) : !loaded ? (
@@ -89,7 +97,6 @@ export function ModPaneView({ socket, sessionId, pane }: { socket: Socket; sessi
       ) : (
         <ModTree node={tree} act={act} site={site} />
       )}
-      {pane.plugin && <p className="mod-pane-from">from {pane.plugin}</p>}
     </div>
   );
 }

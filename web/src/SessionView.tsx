@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
-import { ClipboardList, FileDiff, GitBranch, Info, Palette, PanelRight, ShieldAlert } from "lucide-react";
+import { ClipboardList, FileDiff, GitBranch, Info, Palette, PanelRight, Puzzle, ShieldAlert } from "lucide-react";
 import { apiFor, newId, noteSessionMachine, type ServerMessage, type SessionSummary, type SessionUsage, Socket } from "./api";
 import type { ModStatus, PermissionMode, PermissionRequest, QueuedMessage, SessionStatus, SlashCommandInfo } from "../../server/protocol";
 import { Transcript, formatDuration, toolSummary } from "./transcript";
@@ -11,7 +11,8 @@ import { StatusLabel, stateOf } from "./components/Status";
 import { diffForTool } from "./components/DiffView";
 import { Composer, type SendRequest } from "./components/Composer";
 import { ModStatusStrip, Toasts, toastFrom, useToasts } from "./components/Mods";
-import { useModPanes } from "./components/ModPane";
+import { ModDialogs, ModDock, ModPlacedRow, ModWidgets, useModLayout, useModPlaced, useModsOpen } from "./components/ModPlaces";
+import { placedShown } from "./components/modRoster";
 import { ModBand, ModSites, useModSiteState } from "./components/modSites";
 import { useModTheme } from "./modTheme";
 import { UsageChip } from "./components/Usage";
@@ -62,9 +63,28 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
   const [commands, setCommands] = useState<SlashCommandInfo[] | null>(null);
   const commandsAsked = useRef(false);
   const toasts = useToasts();
-  // Panes mods opened, drawn as extra side panel tabs while the session runs here.
-  // A pane a mod opens or brings forward opens the side panel on it.
-  const modPanes = useModPanes(socket, sessionId, Boolean(summary?.live), onPanel);
+  // Panes mods opened: in the side panel's Mods section, as dialogs over the composer, or as
+  // widget cards. A docked pane a mod opens or brings forward shows the Mods section (on wide
+  // screens, where it doesn't cover the conversation). panel "mods": the Mods section alone.
+  const [modsOpen, setModsOpen] = useModsOpen();
+  const mods = useModLayout(socket, sessionId, Boolean(summary?.live), status === "idle" && !permissions.length, () => {
+    setModsOpen(true);
+    if (!panel && window.matchMedia("(min-width: 1101px)").matches) onPanel("mods");
+  });
+  const modsShown = mods.docked.length > 0 && (panel === "mods" || (panel !== null && modsOpen));
+  const hideMods = () => {
+    setModsOpen(false);
+    if (panel === "mods") onPanel(null);
+  };
+  const toggleMods = () => {
+    if (modsShown) return hideMods();
+    setModsOpen(true);
+    if (!panel) onPanel("mods");
+  };
+  useEffect(() => {
+    if (panel === "mods" && mods.loaded && !mods.docked.length) onPanel(null);
+  }, [panel, mods.loaded, mods.docked.length, onPanel]);
+  const modPlaced = useModPlaced(socket, sessionId, Boolean(summary?.live));
   // Where else mods draw (the band above the composer, under tool rows), and a theme a mod set.
   const modSites = useModSiteState(socket, sessionId, Boolean(summary?.live));
   const modTheme = useModTheme(socket, sessionId, Boolean(summary?.live));
@@ -351,6 +371,12 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
             >
               <Info size={16} strokeWidth={1.75} aria-hidden="true" />
             </button>
+            {mods.docked.length > 0 && (
+              <button className="btn xs muted" aria-pressed={modsShown} title={modsShown ? "Hide the Mods section" : "Show the Mods section"} onClick={toggleMods}>
+                <Puzzle size={14} strokeWidth={1.75} aria-hidden="true" />
+                Mods · {mods.docked.length}
+              </button>
+            )}
             {edits.length > 0 && (
               <button className="btn xs muted" aria-pressed={panel === "diff"} title="Changes in this session" onClick={() => onPanel(panel === "diff" ? null : "diff")}>
                 <FileDiff size={14} strokeWidth={1.75} aria-hidden="true" />
@@ -403,6 +429,11 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
               onPermission={answer}
               onOpenDiff={() => onPanel("diff")}
               focusUuid={jump.uuid}
+              placed={placedShown(modPlaced, (uuid) => t.anchors.get(uuid)).map((row) => ({
+                key: `placed:${row.requestId}`,
+                anchor: row.anchor,
+                node: <ModPlacedRow row={row} />,
+              }))}
             />
             {draft && (
               <div className="a-prose streaming">
@@ -424,6 +455,8 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
 
         <div className="composer-wrap">
           {summary?.live && <ModBand />}
+          {summary?.live && <ModDialogs layout={mods} />}
+          {summary?.live && <ModWidgets layout={mods} />}
           {error && <p className="banner error">{error}</p>}
 
           {summary?.maybeOpenElsewhere && !summary.live && (
@@ -504,18 +537,23 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
         </div>
         <Toasts toasts={toasts.toasts} onDismiss={toasts.dismiss} />
       </section>
-      {panel && (
-        <SidePanel
-          transcript={t}
-          version={version}
-          sessionId={sessionId}
-          cwd={cwd}
-          busy={busy}
-          panel={panel}
-          onPanel={onPanel}
-          onNotice={notice}
-          extraTabs={modPanes.tabs}
-        />
+      {panel && (panel !== "mods" || modsShown) && (
+        <div className={`panel-col ${modsShown ? "with-mods" : ""}`}>
+          {panel !== "mods" && (
+            <SidePanel
+              transcript={t}
+              version={version}
+              sessionId={sessionId}
+              cwd={cwd}
+              busy={busy}
+              panel={panel}
+              // Closing the Workbench leaves the Mods section showing on its own.
+              onPanel={(p) => onPanel(p === null && modsShown ? "mods" : p)}
+              onNotice={notice}
+            />
+          )}
+          {modsShown && <ModDock layout={mods} underWorkbench={panel !== "mods"} onHide={hideMods} />}
+        </div>
       )}
     </Providers>
   );

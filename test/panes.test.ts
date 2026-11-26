@@ -1,10 +1,10 @@
 import "./helpers.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ModSurface, isRedraw, readAct, readAddress, readClientEvent, readClientModule, readRoster, readTheme } from "../server/surface.ts";
+import { ModSurface, isRedraw, readAct, readAddress, readClientEvent, readClientModule, readPlaced, readRoster, readTheme } from "../server/surface.ts";
 import { Transcript, blockedBy } from "../web/src/transcript.ts";
 import type { ModPanes, ModTheme } from "../server/protocol.ts";
-import { broughtForward } from "../web/src/components/modRoster.ts";
+import { broughtForward, expandedShape, placedShown, shapeOf } from "../web/src/components/modRoster.ts";
 
 // The wording below is what Claude Code 2.1.332 sent in live probes.
 
@@ -269,4 +269,91 @@ test("a pane a mod opens or brings forward is the one the side panel opens on", 
   assert.equal(broughtForward(before, { ...before, focusId: "a" }), "a");
   assert.equal(broughtForward(before, { ...before, panes: [pane("a"), pane("b")] }), null);
   assert.equal(broughtForward(before, { ...before, panes: [], shownId: null }), null);
+});
+
+test("a pane's asked-for shape is read from the roster", () => {
+  const roster = readRoster({
+    panes: [
+      { id: "pick", title: "Deploy", plugin: "place-mod", close_on_escape: true, rows: 6 },
+      { id: "glance", title: "Glance", plugin: "place-mod", placement: "widget" },
+      { id: "odd", title: "Odd", plugin: "p", placement: "floating", rows: -2, close_on_escape: "yes" },
+    ],
+    shown_id: "glance",
+    focus_requested_id: "pick",
+  });
+  assert.deepEqual(roster?.panes, [
+    { id: "pick", title: "Deploy", plugin: "place-mod", rows: 6, closeOnEscape: true },
+    { id: "glance", title: "Glance", plugin: "place-mod", widget: true },
+    { id: "odd", title: "Odd", plugin: "p" },
+  ]);
+  assert.equal(roster?.focusId, "pick");
+});
+
+test("a pane stands where its open asked until the person moves it", () => {
+  const dialog = { id: "pick", title: "Deploy", plugin: "m", rows: 6 };
+  const widget = { id: "glance", title: "Glance", plugin: "m", widget: true };
+  const docked = { id: "notes", title: "Notes", plugin: "m" };
+  assert.equal(shapeOf(dialog, {}), "inline");
+  assert.equal(shapeOf(widget, {}), "widget");
+  assert.equal(shapeOf(docked, {}), "dock");
+  assert.equal(shapeOf(widget, { glance: "dock" }), "dock");
+  assert.equal(shapeOf(docked, { notes: "widget" }), "widget");
+  assert.equal(expandedShape(dialog), "inline");
+  assert.equal(expandedShape(widget), "dock");
+});
+
+test("placed rows are read from the push, and kept only where the page holds their message", () => {
+  const rows = readPlaced({
+    type: "system",
+    subtype: "ui_placed",
+    rows: [
+      { plugin: "place-mod", id: "build", request_id: "r1", after_uuid: "u1" },
+      { plugin: "place-mod", id: "intro", request_id: "r2" },
+      { plugin: "place-mod", id: "old", request_id: "r3", after_uuid: "u-gone" },
+      { plugin: "place-mod", id: "bad" },
+    ],
+  });
+  assert.deepEqual(rows, [
+    { plugin: "place-mod", id: "build", requestId: "r1", afterUuid: "u1" },
+    { plugin: "place-mod", id: "intro", requestId: "r2", afterUuid: null },
+    { plugin: "place-mod", id: "old", requestId: "r3", afterUuid: "u-gone" },
+  ]);
+  const anchors = new Map([["u1", "k4"]]);
+  assert.deepEqual(
+    placedShown(rows!, (u) => anchors.get(u)).map((r) => [r.id, r.anchor]),
+    [
+      ["build", "k4"],
+      ["intro", null],
+    ],
+  );
+  assert.equal(readPlaced({ rows: "no" }), null);
+});
+
+test("each message's last item is where a row placed after it goes", () => {
+  const t = new Transcript();
+  t.add({ type: "user", uuid: "u1", message: { role: "user", content: "hello" } }, false);
+  t.add({ type: "assistant", uuid: "a1", message: { role: "assistant", content: [{ type: "text", text: "Hi there." }] } }, false);
+  t.add({ type: "system", subtype: "status", uuid: "s1" }, false);
+  const [user, reply] = t.items;
+  assert.equal(t.anchors.get("u1"), user.key);
+  assert.equal(t.anchors.get("a1"), reply.key);
+  // A message that shows nothing follows the last thing on show.
+  assert.equal(t.anchors.get("s1"), reply.key);
+});
+
+test("the surface keeps the latest placed rows and passes on changes once", () => {
+  const seen: unknown[] = [];
+  const s = new ModSurface(
+    {} as never,
+    true,
+    () => {},
+    () => {},
+    (rows) => seen.push(rows),
+  );
+  const push = { type: "system", subtype: "ui_placed", rows: [{ plugin: "m", id: "a", request_id: "r1" }] };
+  assert.equal(s.notePlaced(push), true);
+  assert.equal(s.notePlaced(push), true);
+  assert.equal(s.notePlaced({ type: "system", subtype: "ui_panes", panes: [] }), false);
+  assert.equal(seen.length, 1);
+  assert.deepEqual(s.placed, [{ plugin: "m", id: "a", requestId: "r1", afterUuid: null }]);
 });

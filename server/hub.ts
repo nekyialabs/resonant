@@ -143,6 +143,7 @@ export class Hub {
             modStatus: [...runner.modStatus].map(([plugin, text]) => ({ plugin, text })),
             modPanes: runner.surface.state,
             modTheme: runner.surface.theme,
+            modPlaced: runner.surface.placed,
             mode: runner.mode,
             queue: runner.queue,
           });
@@ -293,6 +294,11 @@ export class Hub {
       case "pane_show": {
         // Only tells Claude Code which tab is in front; nothing to report if it fails.
         await this.registry.get(msg.sessionId)?.surface.show(String(msg.paneId ?? "")).catch(() => {});
+        return;
+      }
+      case "pane_focus": {
+        const id = typeof msg.paneId === "string" ? msg.paneId : null;
+        await this.registry.get(msg.sessionId)?.surface.focus(id).catch(() => {});
         return;
       }
       case "pane_close": {

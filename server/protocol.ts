@@ -59,11 +59,31 @@ export interface ModStatus {
   text: string;
 }
 
-/** A pane a mod opened with $.ui.open, drawn as a tab in the side panel. */
+/**
+ * A pane a mod opened with $.ui.open. Where it stands follows what its open asked for: rows
+ * (a size for its content) seats it as a dialog over the composer, widget starts it as a small
+ * card, and anything else docks it in the side panel's Mods section.
+ */
 export interface ModPane {
   id: string;
   title: string;
   plugin: string;
+  /** Body rows its content asked for while seated inline. */
+  rows?: number;
+  /** Its open asked to start as a widget, the small form of a pane. */
+  widget?: boolean;
+  /** Escape closes it, as its close control does. */
+  closeOnEscape?: boolean;
+}
+
+/** A row a mod put in the conversation with $.ui.place, drawn by its "Placed" hook. */
+export interface ModPlaced {
+  plugin: string;
+  id: string;
+  /** The instance its drawing is asked for under. */
+  requestId: string;
+  /** The conversation message the row follows; null at the conversation's start. */
+  afterUuid: string | null;
 }
 
 /**
@@ -86,7 +106,7 @@ export interface ModElement {
 }
 
 /** Where mods draw in Clod: a side panel pane, the band above the composer, or under a tool row. */
-export type ModSite = "Pane" | "AbovePrompt" | "ToolUse";
+export type ModSite = "Pane" | "AbovePrompt" | "ToolUse" | "Placed";
 
 /** Where a Client widget sits: what its presses, posts and faults name. */
 export interface ClientAddress {
@@ -221,6 +241,8 @@ export type ClientMessage =
   | { type: "pane_show"; sessionId: string; paneId: string }
   /** The person closed a pane (the mod may keep it open). */
   | { type: "pane_close"; sessionId: string; paneId: string }
+  /** The keyboard went into a pane (its id), or back to the composer (null). Settles a focus request. */
+  | { type: "pane_focus"; sessionId: string; paneId: string | null }
   /** A button press, a field edit or a pick in a mod pane. */
   | ({ type: "pane_act"; sessionId: string } & PaneAct)
   /** A Client widget's code: answered with client_module. */
@@ -267,6 +289,7 @@ export type ServerMessage =
       modStatus: ModStatus[];
       modPanes: ModPanes;
       modTheme: ModTheme | null;
+      modPlaced: ModPlaced[];
       mode: PermissionMode;
       queue: QueuedMessage[];
     }
@@ -327,6 +350,8 @@ export type ServerMessage =
     }
   /** The theme a mod set, or null for none. */
   | { type: "mod_theme"; sessionId: string; theme: ModTheme | null }
+  /** Every row mods have placed in the conversation, in order. */
+  | { type: "mod_placed"; sessionId: string; rows: ModPlaced[] }
   /** A plugin's Client widget code, as Claude Code serves it to a desktop frame. */
   | {
       type: "client_module";
