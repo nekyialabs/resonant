@@ -13,6 +13,7 @@ import { SlashMenu, useSlashMenu, type PickHandler } from "./components/SlashMen
 import { ModStatusStrip, Toasts, toastFrom, useToasts } from "./components/Mods";
 import { UsageChip } from "./components/Usage";
 import { useJumpTo } from "./jump";
+import { folderName } from "./folders";
 import { ModelPicker, useSessionSettings } from "./components/ModelPicker";
 
 interface Props {
@@ -29,11 +30,7 @@ interface Props {
   onOpenUsage: () => void;
 }
 
-export function folderName(cwd: string | null) {
-  if (!cwd) return "Unknown folder";
-  const parts = cwd.split(/[\\/]/).filter(Boolean);
-  return parts[parts.length - 1] || cwd;
-}
+export { folderName };
 
 export function SessionView({ sessionId, summary, socket, connected, onForked, panel, onPanel, onMenu, focus, onOpenUsage }: Props) {
   const transcript = useRef(new Transcript());

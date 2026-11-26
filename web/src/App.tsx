@@ -5,7 +5,8 @@ import { onThemeChange, readTheme, setTheme, type ThemePref } from "./theme";
 import { SessionView, folderName } from "./SessionView";
 import { MenuButton } from "./components/MenuButton";
 import { UsageView } from "./components/Usage";
-import { ModelPicker, saveSettings, useSessionSettings } from "./components/ModelPicker";
+import { NewSession } from "./components/NewSession";
+import { monogram } from "./folders";
 import { STATE_LABEL, StatusLabel, stateOf, type State } from "./components/Status";
 
 export function App() {
@@ -410,7 +411,6 @@ function Shell({ onLogout }: { onLogout: () => void }) {
             setSelected(id);
             refresh();
           }}
-          onCancel={() => setNewOpen(false)}
         />
       ) : usageOpen ? (
         <UsageView sessions={sessions} onOpen={(id) => open(id)} onMenu={() => setMenuOpen(!menuOpen)} />
@@ -448,13 +448,6 @@ function Shell({ onLogout }: { onLogout: () => void }) {
 }
 
 /** Two letters for a folder: "rose-notes" becomes "RN", "clod" becomes "CL". */
-function monogram(cwd: string | null) {
-  const name = folderName(cwd).replace(/[^\p{L}\p{N}\s._-]/gu, "");
-  const words = name.split(/[\s._-]+/).filter(Boolean);
-  const letters = words.length > 1 ? words[0][0] + words[1][0] : name.slice(0, 2);
-  return letters.toUpperCase() || "?";
-}
-
 function SessionRow({
   s,
   active,
@@ -560,81 +553,5 @@ function ThemeSwitch() {
         </label>
       ))}
     </div>
-  );
-}
-
-function NewSession(props: {
-  folders: string[];
-  initialFolder: string | null;
-  socket: Socket;
-  connected: boolean;
-  onStarted: (id: string) => void;
-  onCancel: () => void;
-  onMenu: () => void;
-}) {
-  const [cwd, setCwd] = useState(props.initialFolder ?? props.folders[0] ?? "");
-  const [text, setText] = useState("");
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const ref = useRef(`new-${Math.random().toString(36).slice(2)}`);
-  // The last pick for a new session, carried over to the session it starts.
-  const [settings, setSettings] = useSessionSettings("new");
-  const { socket, onStarted } = props;
-
-  useEffect(
-    () =>
-      socket.on((msg) => {
-        if (msg.type === "session_started" && msg.clientRef === ref.current) {
-          saveSettings(msg.sessionId, settings);
-          onStarted(msg.sessionId);
-        }
-        if (msg.type === "error" && msg.clientRef === ref.current) {
-          setError(msg.message);
-          setBusy(false);
-        }
-      }),
-    [socket, onStarted, settings],
-  );
-
-  return (
-    <section className="convo">
-      <MenuButton onClick={props.onMenu} floating />
-      <div className="scroll">
-        <form
-          className="new-session"
-          onSubmit={(e) => {
-            e.preventDefault();
-            setBusy(true);
-            setError("");
-            socket.send({ type: "start", clientRef: ref.current, cwd: cwd.trim(), text, settings });
-          }}
-        >
-          <h2>New session</h2>
-          <label>
-            Folder on this computer
-            <input className="field" list="folders" value={cwd} onChange={(e) => setCwd(e.target.value)} placeholder="C:\path\to\project" />
-            <datalist id="folders">
-              {props.folders.map((f) => (
-                <option key={f} value={f} />
-              ))}
-            </datalist>
-          </label>
-          <label>
-            First message
-            <textarea className="field" rows={6} value={text} onChange={(e) => setText(e.target.value)} />
-          </label>
-          <div className="actions">
-            <button className="btn primary" disabled={busy || !props.connected || !cwd.trim() || !text.trim()}>
-              {busy ? "Starting…" : props.connected ? "Start" : "Connecting…"}
-            </button>
-            <button type="button" className="btn" onClick={props.onCancel}>Cancel</button>
-            <span className="push">
-              <ModelPicker settings={settings} onChange={setSettings} />
-            </span>
-          </div>
-          {error && <p className="error">{error}</p>}
-        </form>
-      </div>
-    </section>
   );
 }
