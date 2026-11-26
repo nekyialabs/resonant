@@ -157,6 +157,8 @@ server.on("upgrade", (req, socket, head) => {
 
 server.listen(config.port, config.host, () => {
   console.log(`Clod is listening on http://${config.host}:${config.port}`);
+  // Warm the model list so the composer's picker is ready on the first page load.
+  listModels(sessionEnv()).catch(() => {});
   if (!config.password) console.warn("APP_PASSWORD is not set, so every request will be refused. Add it to .env.");
 });
 

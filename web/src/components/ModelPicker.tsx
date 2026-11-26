@@ -103,7 +103,17 @@ export function ModelPicker({ settings, onChange }: { settings: SessionSettings;
     return () => document.removeEventListener("pointerdown", away);
   }, [open]);
 
-  if (!list) return null;
+  if (!list) {
+    // Same size as the real chip, so the bar doesn't jump when the list arrives.
+    return (
+      <span className="picker">
+        <button type="button" className="chip-model picker-btn" disabled title="Loading the model list…">
+          <span className="picker-label">Model</span>
+          <ChevronDown size={13} strokeWidth={1.75} aria-hidden="true" />
+        </button>
+      </span>
+    );
+  }
   const label = now.model ? shortName(now.model) : now.value;
   const efforts = now.model?.efforts ?? [];
 

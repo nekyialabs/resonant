@@ -451,7 +451,8 @@ svg.lucide { flex-shrink: 0; }
 /* Model and effort picker: a quiet chip in the composer bar, a small card above it */
 .picker { position: relative; display: inline-flex; }
 .picker-btn { border: 0; background: none; cursor: pointer; }
-.picker-btn:hover, .picker-btn[aria-expanded="true"] { background: var(--hover); color: var(--text); }
+.picker-btn:disabled { cursor: default; opacity: 0.6; }
+.picker-btn:not(:disabled):hover, .picker-btn[aria-expanded="true"] { background: var(--hover); color: var(--text); }
 .picker-label { color: var(--text-2); }
 .picker-btn:hover .picker-label, .picker-btn[aria-expanded="true"] .picker-label { color: var(--text); }
 .picker-effort::before { content: "·"; margin-right: 6px; color: var(--text-3); }
