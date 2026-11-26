@@ -259,9 +259,11 @@ function Shell({ onLogout }: { onLogout: () => void }) {
             const closed = closedFolders.has(cwd) && !filter;
             const limit = expandedFolders.has(cwd) || filter ? list.length : 5;
             const isActive = (s: SessionSummary) => s.sessionId === selected && !newOpen && !usageOpen;
-            // A closed folder still shows its open session and anything that needs you.
-            const visible = closed ? list.filter((s) => isActive(s) || s.status === "waiting") : list.slice(0, limit);
+            // A closed or shortened folder still shows the open session and anything that needs you.
+            const pinned = (s: SessionSummary) => isActive(s) || s.status === "waiting";
+            const visible = closed ? list.filter(pinned) : list.filter((s, i) => i < limit || pinned(s));
             const extra = closed ? 0 : list.length - visible.length;
+            const hiddenWorking = closed ? list.filter((s) => s.status === "running" && !pinned(s)).length : 0;
             return (
               <section className="folder" key={cwd || "none"}>
                 <div className="folder-head">
@@ -271,6 +273,12 @@ function Shell({ onLogout }: { onLogout: () => void }) {
                       {monogram(cwd || null)}
                     </span>
                     <span className="folder-name">{folderName(cwd || null)}</span>
+                    {hiddenWorking > 0 && (
+                      <span className="status s-working pulse folder-busy" title={`${hiddenWorking} working`}>
+                        <span className="dot" aria-hidden="true" />
+                        <span className="sr-only">{hiddenWorking} working</span>
+                      </span>
+                    )}
                     <span className="folder-count">{list.length}</span>
                   </button>
                   {cwd && (
@@ -281,6 +289,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
                       onClick={() => {
                         setNewFolder(cwd);
                         setNewOpen(true);
+                        setUsageOpen(false);
                         setMenuOpen(false);
                       }}
                     >
@@ -293,7 +302,19 @@ function Shell({ onLogout }: { onLogout: () => void }) {
                 ))}
                 {extra > 0 && (
                   <button className="folder-more" onClick={() => setExpandedFolders(new Set(expandedFolders).add(cwd))}>
-                    {extra} more
+                    Show {extra} more
+                  </button>
+                )}
+                {!closed && !filter && expandedFolders.has(cwd) && list.length > 5 && (
+                  <button
+                    className="folder-more"
+                    onClick={() => {
+                      const next = new Set(expandedFolders);
+                      next.delete(cwd);
+                      setExpandedFolders(next);
+                    }}
+                  >
+                    Show less
                   </button>
                 )}
               </section>

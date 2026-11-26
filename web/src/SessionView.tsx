@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
-import { ArrowUp, ChevronRight, FileDiff, GitBranch, PanelRight, ShieldAlert, ShieldCheck, Square } from "lucide-react";
+import { ArrowUp, FileDiff, GitBranch, PanelRight, ShieldAlert, ShieldCheck, Square } from "lucide-react";
 import { api, type ServerMessage, type SessionSummary, type SessionUsage, Socket } from "./api";
 import type { PermissionRequest, SessionStatus } from "../../server/protocol";
 import { Transcript, formatDuration, toolSummary } from "./transcript";
@@ -194,7 +194,8 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
               {summary?.title ?? "Session"}
             </h1>
             <div className="heading-path" title={cwd ?? undefined}>
-              {cwd}
+              {/* Long paths keep their end visible: the folder name matters more than the root. */}
+              {cwd && <span className="heading-dir">{`\u200e${cwd}\u200e`}</span>}
               {branch && (
                 <span className="heading-branch">
                   <GitBranch size={11} strokeWidth={1.75} aria-hidden="true" />
