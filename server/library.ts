@@ -1,0 +1,368 @@
+import fs from "node:fs";
+import path from "node:path";
+import { randomUUID } from "node:crypto";
+import { config } from "./config.js";
+import { ARTIFACT_TOOL } from "./artifacts.js";
+import { findTranscript, readJsonl, subagentFiles } from "./transcripts.js";
+
+// The artifact library, pins and notes for Claude, saved on this computer.
+//
+//   data/library/artifacts/<session id>.json   each kept artifact in a session, all versions
+//   data/library/pins.json                     what's pinned: artifacts, files, replies
+//   data/library/notes.json                    things to tell Claude with the next message
+//
+// Claude's versions come from the session's transcript (the artifact tool call is the
+// artifact), copied here whenever the page asks or a turn ends, so the library can list
+// them across sessions. The person's own edits exist only here.
+
+export type ArtifactType = "html" | "svg" | "markdown" | "code";
+
+export interface StoredVersion {
+  /** 1-based, oldest first. */
+  n: number;
+  by: "claude" | "you";
+  title: string;
+  type: ArtifactType;
+  language?: string;
+  content: string;
+  at: number;
+  /** The tool call that made it, for Claude's versions. */
+  toolId?: string;
+  /** Kept from a "show" call by the person. */
+  from?: "show";
+}
+
+export interface StoredArtifact {
+  id: string;
+  sessionId: string;
+  cwd: string | null;
+  createdAt: number;
+  updatedAt: number;
+  versions: StoredVersion[];
+}
+
+export interface ArtifactSummary {
+  id: string;
+  sessionId: string;
+  cwd: string | null;
+  title: string;
+  type: ArtifactType;
+  versions: number;
+  lastBy: "claude" | "you";
+  updatedAt: number;
+}
+
+export type Pin =
+  | { kind: "artifact"; key: string; sessionId: string; id: string; title: string; at: number }
+  | { kind: "file"; key: string; path: string; title: string; at: number }
+  | { kind: "message"; key: string; sessionId: string; uuid: string; text: string; role: "user" | "assistant"; at: number };
+
+export interface Note {
+  id: string;
+  /** Notes with the same key replace each other, e.g. edits of one artifact. */
+  key?: string;
+  /** What the person sees in the conversation. */
+  say: string;
+  /** What Claude reads. */
+  text: string;
+  at: number;
+}
+
+const MAX_CONTENT = 500_000;
+const MAX_VERSIONS = 200;
+const MAX_PINS = 200;
+const MAX_NOTE = 60_000;
+const TYPES = new Set(["html", "svg", "markdown", "code"]);
+export const ARTIFACT_ID = /^[a-z0-9][a-z0-9-]{0,79}$/;
+const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const root = () => path.join(config.dataDir, "library");
+const artifactsDir = () => path.join(root(), "artifacts");
+const sessionFile = (sessionId: string) => {
+  if (!SESSION_ID.test(sessionId)) throw new Error("Bad session id");
+  return path.join(artifactsDir(), `${sessionId}.json`);
+};
+
+// ---- Small JSON files, written whole and atomically, one write at a time ----
+
+let chain: Promise<unknown> = Promise.resolve();
+/** Runs read-modify-write steps one after another, so two requests can't lose a write. */
+function serial<T>(fn: () => Promise<T>): Promise<T> {
+  const next = chain.then(fn, fn);
+  chain = next.catch(() => {});
+  return next;
+}
+
+async function readJson<T>(file: string, fallback: T): Promise<T> {
+  try {
+    return JSON.parse(await fs.promises.readFile(file, "utf8")) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+async function writeJson(file: string, value: unknown): Promise<void> {
+  await fs.promises.mkdir(path.dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.${randomUUID().slice(0, 8)}.tmp`;
+  await fs.promises.writeFile(tmp, JSON.stringify(value));
+  await fs.promises.rename(tmp, file);
+}
+
+interface SessionArtifacts {
+  sessionId: string;
+  cwd: string | null;
+  artifacts: Record<string, StoredArtifact>;
+}
+
+const readSession = (sessionId: string): Promise<SessionArtifacts> =>
+  readJson(sessionFile(sessionId), { sessionId, cwd: null, artifacts: {} } as SessionArtifacts);
+
+// ---- Claude's versions, from the transcript ----
+
+interface ArtifactCall {
+  toolId: string;
+  at: number;
+  order: number;
+  input: Record<string, unknown>;
+  ok: boolean;
+}
+
+/** Every artifact call in a session's transcript and its subagents', oldest first. */
+async function artifactCalls(sessionId: string): Promise<{ calls: ArtifactCall[]; cwd: string | null }> {
+  const transcript = await findTranscript(sessionId);
+  if (!transcript) return { calls: [], cwd: null };
+  const byId = new Map<string, ArtifactCall>();
+  let order = 0;
+  let cwd: string | null = null;
+  const read = async (file: string) => {
+    await readJsonl(file, (entry) => {
+      if (!cwd && typeof entry.cwd === "string") cwd = entry.cwd;
+      const content = entry.message?.content;
+      if (!Array.isArray(content)) return;
+      const at = Date.parse(entry.timestamp) || 0;
+      for (const block of content) {
+        if (block?.type === "tool_use" && block.name === ARTIFACT_TOOL && typeof block.id === "string") {
+          byId.set(block.id, { toolId: block.id, at, order: order++, input: block.input ?? {}, ok: true });
+        } else if (block?.type === "tool_result" && block.is_error) {
+          const call = byId.get(block.tool_use_id);
+          if (call) call.ok = false;
+        }
+      }
+    });
+  };
+  await read(transcript.file);
+  for (const file of await subagentFiles(transcript)) await read(file);
+  const calls = [...byId.values()].filter((c) => c.ok).sort((a, b) => a.at - b.at || a.order - b.order);
+  return { calls, cwd };
+}
+
+/** One artifact call from a session's transcript, if it's there and didn't fail. */
+export async function findArtifactCall(sessionId: string, toolId: string): Promise<{ input: Record<string, unknown>; cwd: string | null } | null> {
+  const { calls, cwd } = await artifactCalls(sessionId);
+  const call = calls.find((c) => c.toolId === toolId);
+  return call ? { input: call.input, cwd } : null;
+}
+
+function versionFrom(input: Record<string, unknown>): Omit<StoredVersion, "n" | "by" | "at"> | null {
+  if (typeof input.content !== "string" || typeof input.id !== "string") return null;
+  const type = TYPES.has(String(input.type)) ? (input.type as ArtifactType) : "code";
+  return {
+    title: typeof input.title === "string" && input.title.trim() ? input.title.slice(0, 120) : input.id,
+    type,
+    language: typeof input.language === "string" ? input.language.slice(0, 40) : undefined,
+    content: input.content.slice(0, MAX_CONTENT),
+  };
+}
+
+function renumber(a: StoredArtifact) {
+  a.versions.sort((x, y) => x.at - y.at);
+  if (a.versions.length > MAX_VERSIONS) a.versions = a.versions.slice(-MAX_VERSIONS);
+  a.versions.forEach((v, i) => (v.n = i + 1));
+  a.updatedAt = a.versions[a.versions.length - 1]?.at ?? a.updatedAt;
+}
+
+/** Copies the session's kept artifacts from its transcript into the library. */
+export function syncSession(sessionId: string): Promise<StoredArtifact[]> {
+  return serial(async () => {
+    const { calls, cwd } = await artifactCalls(sessionId);
+    const data = await readSession(sessionId);
+    const known = new Set<string>();
+    for (const a of Object.values(data.artifacts)) for (const v of a.versions) if (v.toolId) known.add(v.toolId);
+    let changed = false;
+    for (const call of calls) {
+      if (call.input.mode !== "keep" || known.has(call.toolId)) continue;
+      const v = versionFrom(call.input);
+      const id = String(call.input.id);
+      if (!v || !ARTIFACT_ID.test(id)) continue;
+      const a = (data.artifacts[id] ??= { id, sessionId, cwd, createdAt: call.at, updatedAt: call.at, versions: [] });
+      a.versions.push({ ...v, n: 0, by: "claude", at: call.at, toolId: call.toolId });
+      renumber(a);
+      changed = true;
+    }
+    if (cwd && data.cwd !== cwd) {
+      data.cwd = cwd;
+      for (const a of Object.values(data.artifacts)) a.cwd ??= cwd;
+      changed = true;
+    }
+    if (changed) await writeJson(sessionFile(sessionId), data);
+    return Object.values(data.artifacts);
+  });
+}
+
+export async function sessionArtifacts(sessionId: string): Promise<StoredArtifact[]> {
+  return Object.values((await readSession(sessionId)).artifacts);
+}
+
+export async function getArtifact(sessionId: string, id: string): Promise<StoredArtifact | null> {
+  return (await readSession(sessionId)).artifacts[id] ?? null;
+}
+
+/** Every kept artifact on this computer, newest first, without content. */
+export async function listLibrary(): Promise<ArtifactSummary[]> {
+  let names: string[] = [];
+  try {
+    names = (await fs.promises.readdir(artifactsDir())).filter((n) => n.endsWith(".json"));
+  } catch {
+    return [];
+  }
+  const out: ArtifactSummary[] = [];
+  for (const name of names) {
+    const data = await readJson<SessionArtifacts | null>(path.join(artifactsDir(), name), null);
+    for (const a of Object.values(data?.artifacts ?? {})) {
+      const last = a.versions[a.versions.length - 1];
+      if (!last) continue;
+      out.push({ id: a.id, sessionId: a.sessionId, cwd: a.cwd, title: last.title, type: last.type, versions: a.versions.length, lastBy: last.by, updatedAt: a.updatedAt });
+    }
+  }
+  return out.sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+/** A new version the person wrote. */
+export function saveEdit(sessionId: string, id: string, content: string, title?: string): Promise<StoredArtifact | null> {
+  return serial(async () => {
+    const data = await readSession(sessionId);
+    const a = data.artifacts[id];
+    if (!a) return null;
+    const last = a.versions[a.versions.length - 1];
+    a.versions.push({
+      n: 0,
+      by: "you",
+      title: title?.trim() ? title.trim().slice(0, 120) : last.title,
+      type: last.type,
+      language: last.language,
+      content: content.slice(0, MAX_CONTENT),
+      at: Math.max(Date.now(), last.at + 1),
+    });
+    renumber(a);
+    await writeJson(sessionFile(sessionId), data);
+    return a;
+  });
+}
+
+/** Keeps something Claude only showed: a new kept artifact, or a new version of one with its id. */
+export function promote(sessionId: string, toolId: string, input: Record<string, unknown>, cwd: string | null): Promise<StoredArtifact | null> {
+  return serial(async () => {
+    const v = versionFrom(input);
+    const id = String(input.id ?? "");
+    if (!v || !ARTIFACT_ID.test(id)) return null;
+    const data = await readSession(sessionId);
+    const now = Date.now();
+    const a = (data.artifacts[id] ??= { id, sessionId, cwd: cwd ?? data.cwd, createdAt: now, updatedAt: now, versions: [] });
+    const existing = a.versions.find((x) => x.toolId === toolId);
+    if (existing) return a;
+    const last = a.versions[a.versions.length - 1];
+    a.versions.push({ ...v, n: 0, by: "claude", from: "show", toolId, at: Math.max(now, (last?.at ?? 0) + 1) });
+    renumber(a);
+    await writeJson(sessionFile(sessionId), data);
+    return a;
+  });
+}
+
+// ---- Pins ----
+
+const pinsFile = () => path.join(root(), "pins.json");
+
+export const listPins = (): Promise<Pin[]> => readJson<Pin[]>(pinsFile(), []);
+
+export function pinKey(p: { kind: string; sessionId?: string; id?: string; path?: string; uuid?: string }): string {
+  if (p.kind === "artifact") return `artifact:${p.sessionId}/${p.id}`;
+  if (p.kind === "file") return `file:${p.path}`;
+  return `message:${p.sessionId}/${p.uuid}`;
+}
+
+/** Checks a pin the page sent and fills in its key and time. Null when it isn't usable. */
+export function cleanPin(body: any): Pin | null {
+  const at = Date.now();
+  if (body?.kind === "artifact" && SESSION_ID.test(body.sessionId) && ARTIFACT_ID.test(body.id)) {
+    const title = String(body.title ?? body.id).slice(0, 120);
+    return { kind: "artifact", sessionId: body.sessionId, id: body.id, title, at, key: pinKey(body) };
+  }
+  if (body?.kind === "file" && typeof body.path === "string" && path.isAbsolute(body.path) && body.path.length < 1000) {
+    const title = String(body.title ?? path.basename(body.path)).slice(0, 120);
+    return { kind: "file", path: body.path, title, at, key: pinKey(body) };
+  }
+  if (body?.kind === "message" && SESSION_ID.test(body.sessionId) && typeof body.uuid === "string" && /^[\w-]{1,80}$/.test(body.uuid)) {
+    const role = body.role === "user" ? "user" : "assistant";
+    return { kind: "message", sessionId: body.sessionId, uuid: body.uuid, text: String(body.text ?? "").slice(0, 600), role, at, key: pinKey(body) };
+  }
+  return null;
+}
+
+export function addPin(pin: Pin): Promise<Pin[]> {
+  return serial(async () => {
+    const pins = (await listPins()).filter((p) => p.key !== pin.key);
+    pins.push(pin);
+    const next = pins.slice(-MAX_PINS);
+    await writeJson(pinsFile(), next);
+    return next;
+  });
+}
+
+export function removePin(key: string): Promise<Pin[]> {
+  return serial(async () => {
+    const pins = await listPins();
+    const next = pins.filter((p) => p.key !== key);
+    if (next.length !== pins.length) await writeJson(pinsFile(), next);
+    return next;
+  });
+}
+
+// ---- Notes for Claude ----
+//
+// Things the person did in the side panel that Claude should know (a revert, an edited
+// artifact). They wait here and go in front of the person's next message in that session,
+// as <clod-note say="what the person sees">what Claude reads</clod-note>. The page shows
+// the "say" part as a dim line and hides the rest.
+
+const notesFile = () => path.join(root(), "notes.json");
+
+export function queueNote(sessionId: string, say: string, text: string, key?: string): Promise<void> {
+  if (!SESSION_ID.test(sessionId)) return Promise.resolve();
+  return serial(async () => {
+    const all = await readJson<Record<string, Note[]>>(notesFile(), {});
+    // A later edit of the same artifact replaces the earlier note about it.
+    const list = (all[sessionId] ?? []).filter((n) => !key || n.key !== key);
+    list.push({ id: randomUUID(), key, say: say.slice(0, 200), text: text.slice(0, MAX_NOTE), at: Date.now() });
+    all[sessionId] = list.slice(-20);
+    await writeJson(notesFile(), all);
+  });
+}
+
+export async function pendingNotes(sessionId: string): Promise<Note[]> {
+  return (await readJson<Record<string, Note[]>>(notesFile(), {}))[sessionId] ?? [];
+}
+
+/** Takes the session's waiting notes, as text to put in front of the next message. */
+export function takeNotes(sessionId: string | null | undefined): Promise<string> {
+  if (!sessionId || !SESSION_ID.test(sessionId)) return Promise.resolve("");
+  return serial(async () => {
+    const all = await readJson<Record<string, Note[]>>(notesFile(), {});
+    const list = all[sessionId];
+    if (!list?.length) return "";
+    delete all[sessionId];
+    await writeJson(notesFile(), all);
+    return list.map((n) => `<clod-note say="${attr(n.say)}">${n.text}</clod-note>\n\n`).join("");
+  });
+}
+
+const attr = (s: string) => s.replace(/[&"<>\r\n]/g, (c) => ({ "&": "&amp;", '"': "&quot;", "<": "&lt;", ">": "&gt;" })[c] ?? " ");

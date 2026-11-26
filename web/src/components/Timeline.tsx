@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
-import { Check, ChevronRight, Copy, FileDiff, ShieldAlert } from "lucide-react";
+import { Check, ChevronRight, Copy, FileDiff, Pin, ShieldAlert } from "lucide-react";
 import type { PermissionRequest } from "../../../server/protocol";
 import { formatDuration, isArtifact, toBlocks, toolSummary, type TimelineBlock as Block, type Item, type ToolItem } from "../transcript";
 import { ArtifactBlock } from "./Artifacts";
 import { diffForTool } from "./DiffView";
 import { Markdown } from "./Markdown";
 import { WorkList } from "./ToolRow";
+import { useWorkbench } from "../workbench";
+import { pinKey } from "../workbenchApi";
 
 interface Props {
   items: Item[];
@@ -72,6 +74,7 @@ function BlockView({
         {block.edits.length > 0 && <ChangedFiles edits={block.edits} onOpen={onOpenDiff} />}
         <div className="msg-tools">
           <CopyButton text={block.item.text} />
+          <PinButton uuid={block.item.uuid} text={block.item.text} role="assistant" />
         </div>
       </div>
     );
@@ -89,6 +92,7 @@ function BlockView({
           {item.text && (
             <div className="msg-tools">
               <CopyButton text={item.text} />
+              <PinButton uuid={item.uuid} text={item.text} role="user" />
             </div>
           )}
         </div>
@@ -167,6 +171,33 @@ function ChangedFiles({ edits, onOpen }: { edits: ToolItem[]; onOpen: () => void
       <span className="changed-view">View</span>
     </button>
   );
+}
+
+/** Pins a message to this conversation's list in the side panel's Library tab. */
+function PinButton({ uuid, text, role }: { uuid?: string; text: string; role: "user" | "assistant" }) {
+  const wb = useWorkbench();
+  if (!wb || !uuid) return null;
+  const pin = { kind: "message", sessionId: wb.sessionId, uuid, text: excerpt(text), role } as const;
+  const on = wb.isPinned(pinKey(pin));
+  return (
+    <button
+      className={`btn icon xs muted msg-pin ${on ? "on" : ""}`}
+      aria-pressed={on}
+      aria-label={on ? "Unpin" : "Pin to this conversation's Library"}
+      title={on ? "Pinned. Click to unpin" : "Pin. It's listed in the side panel's Library"}
+      onClick={() => {
+        wb.togglePin(pin);
+        if (!on) wb.openPanel("library");
+      }}
+    >
+      <Pin size={14} strokeWidth={1.75} fill={on ? "currentColor" : "none"} />
+    </button>
+  );
+}
+
+function excerpt(text: string) {
+  const plain = text.replace(/```[\s\S]*?```/g, " [code] ").replace(/[#*_`>]+/g, "").replace(/\s+/g, " ").trim();
+  return plain.length > 280 ? plain.slice(0, 279) + "…" : plain;
 }
 
 function CopyButton({ text }: { text: string }) {

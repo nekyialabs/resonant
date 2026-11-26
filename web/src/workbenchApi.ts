@@ -29,6 +29,54 @@ export interface FileContent {
   text?: string;
 }
 
+export type ArtifactType = "html" | "svg" | "markdown" | "code";
+
+export interface LibVersion {
+  n: number;
+  by: "claude" | "you";
+  title: string;
+  type: ArtifactType;
+  language?: string;
+  content: string;
+  at: number;
+  toolId?: string;
+  from?: "show";
+}
+
+export interface LibArtifact {
+  id: string;
+  sessionId: string;
+  cwd: string | null;
+  createdAt: number;
+  updatedAt: number;
+  versions: LibVersion[];
+}
+
+export interface LibSummary {
+  id: string;
+  sessionId: string;
+  cwd: string | null;
+  title: string;
+  type: ArtifactType;
+  versions: number;
+  lastBy: "claude" | "you";
+  updatedAt: number;
+}
+
+export type Pin =
+  | { kind: "artifact"; key: string; sessionId: string; id: string; title: string; at: number }
+  | { kind: "file"; key: string; path: string; title: string; at: number }
+  | { kind: "message"; key: string; sessionId: string; uuid: string; text: string; role: "user" | "assistant"; at: number };
+
+/** A pin as the page asks for it; the server adds the key and time. */
+export type NewPin = Pin extends infer P ? (P extends Pin ? Omit<P, "key" | "at"> : never) : never;
+
+export function pinKey(p: NewPin | Pin): string {
+  if (p.kind === "artifact") return `artifact:${p.sessionId}/${p.id}`;
+  if (p.kind === "file") return `file:${p.path}`;
+  return `message:${p.sessionId}/${p.uuid}`;
+}
+
 async function json<T>(res: Response): Promise<T> {
   const body = await res.json().catch(() => ({}));
   if (!res.ok) {
@@ -50,5 +98,22 @@ export const workbenchApi = {
   list: (id: string, path: string) => fetch(`${s(id)}/files?${new URLSearchParams({ path })}`).then((r) => json<DirListing>(r)),
   file: (id: string, path: string) => fetch(`${s(id)}/file?${new URLSearchParams({ path })}`).then((r) => json<FileContent>(r)),
   rawUrl: (id: string, path: string, v?: number) => `${s(id)}/raw?${new URLSearchParams({ path, ...(v ? { v: String(v) } : {}) })}`,
+  /** The session's kept artifacts, as the library has them (Claude's versions and yours). */
+  artifacts: (id: string) => fetch(`${s(id)}/artifacts`).then((r) => json<{ artifacts: LibArtifact[] }>(r)),
+  promote: (id: string, toolId: string) => post(`${s(id)}/artifacts/promote`, { toolId }).then((r) => json<{ artifact: LibArtifact }>(r)),
+  // The library, pins and pinned files live on the computer the current session runs on.
+  library: (via: string) => fetch(`${sessionApiBase(via)}/artifacts`).then((r) => json<{ artifacts: LibSummary[] }>(r)),
+  artifact: (via: string, sessionId: string, id: string) =>
+    fetch(`${sessionApiBase(via)}/artifacts/${encodeURIComponent(sessionId)}/${encodeURIComponent(id)}`).then((r) => json<{ artifact: LibArtifact }>(r)),
+  saveVersion: (via: string, sessionId: string, id: string, content: string, title?: string) =>
+    post(`${sessionApiBase(via)}/artifacts/${encodeURIComponent(sessionId)}/${encodeURIComponent(id)}/versions`, { content, title }).then((r) =>
+      json<{ artifact: LibArtifact }>(r),
+    ),
+  pins: (via: string) => fetch(`${sessionApiBase(via)}/pins`).then((r) => json<{ pins: Pin[] }>(r)),
+  pin: (via: string, pin: NewPin) => post(`${sessionApiBase(via)}/pins`, pin).then((r) => json<{ pins: Pin[] }>(r)),
+  unpin: (via: string, key: string) =>
+    fetch(`${sessionApiBase(via)}/pins?${new URLSearchParams({ key })}`, { method: "DELETE" }).then((r) => json<{ pins: Pin[] }>(r)),
+  pinnedFile: (via: string, path: string) => fetch(`${sessionApiBase(via)}/pinned/file?${new URLSearchParams({ path })}`).then((r) => json<FileContent>(r)),
+  pinnedRawUrl: (via: string, path: string, v?: number) => `${sessionApiBase(via)}/pinned/raw?${new URLSearchParams({ path, ...(v ? { v: String(v) } : {}) })}`,
   open: (sessionId: string, path: string, line?: number) => post(`${sessionApiBase(sessionId)}/open`, { sessionId, path, line }).then((r) => json<{ ok: true }>(r)),
 };

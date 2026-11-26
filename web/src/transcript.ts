@@ -191,6 +191,20 @@ export class Transcript {
     return out;
   }
 
+  /** How many artifact calls have finished, kept or shown. */
+  artifactCalls(): number {
+    let n = 0;
+    const walk = (items: Item[]) => {
+      for (const item of items) {
+        if (item.kind !== "tool") continue;
+        if (isArtifact(item) && item.result) n++;
+        walk(item.children);
+      }
+    };
+    walk(this.items);
+    return n;
+  }
+
   /** Every file edit in the main thread and its subagents, oldest first. */
   edits(): ToolItem[] {
     const out: ToolItem[] = [];
@@ -270,13 +284,17 @@ export class Transcript {
     return changed;
   }
 
-  private pushUser(target: Item[], text: string, images: string[], uuid?: string): boolean {
+  private pushUser(target: Item[], raw: string, images: string[], uuid?: string): boolean {
+    // Notes Clod put in front of the prompt (a revert, an edited artifact) show as dim lines.
+    const { notes, text } = splitNotes(raw);
     const trimmed = text.trim();
     // Claude Code stores some internal notes as user messages; hide them.
     if (!images.length && /^<(command-|local-command|system-reminder|bash-|task-notification)/.test(trimmed)) return false;
     if (!trimmed && !images.length) return false;
     // Opening a session mid-turn: the saved history may already hold this prompt.
     if (target.slice(-8).some((i) => i.kind === "user" && i.text === text)) return false;
+    // Before the prompt, so they close the turn the person did them after.
+    for (const say of notes) target.push({ kind: "notice", key: this.key(), text: say });
     target.push({ kind: "user", key: this.key(), text, images, uuid });
     return true;
   }
@@ -317,6 +335,19 @@ function clipLine(s: string, n: number) {
   return s.length > n ? s.slice(0, n) + "…" : s;
 }
 
+const NOTE = /^\s*<clod-note say="([^"]*)">[\s\S]*?<\/clod-note>\s*/;
+
+/** Takes Clod's notes for Claude (server/library.ts) off the front of a prompt. */
+export function splitNotes(text: string): { notes: string[]; text: string } {
+  const notes: string[] = [];
+  let m: RegExpExecArray | null;
+  while ((m = NOTE.exec(text))) {
+    notes.push(m[1].replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&"));
+    text = text.slice(m[0].length);
+  }
+  return { notes, text };
+}
+
 /** Clod's own artifact tool (server/artifacts.ts). */
 export const ARTIFACT_TOOL = "mcp__clod__artifact";
 export const isArtifact = (item: Item): item is ToolItem => item.kind === "tool" && item.name === ARTIFACT_TOOL;
@@ -328,10 +359,14 @@ export interface ArtifactVersion {
   type: "html" | "svg" | "markdown" | "code";
   content: string;
   language?: string;
-  /** The tool call that made this version. */
+  /** The tool call that made this version; for the person's own versions, a stand-in key. */
   toolId: string;
   /** 1-based. */
   version: number;
+  /** Who wrote it. Absent means Claude. */
+  by?: "claude" | "you";
+  /** Kept by the person from something Claude only showed. */
+  from?: "show";
 }
 
 /** Reads one artifact call. Null when its input isn't usable. */

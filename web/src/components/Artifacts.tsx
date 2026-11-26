@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CircleAlert, Code, Copy, FileCode, FileText, History, Image, Layers, Maximize2, PanelRightOpen, X } from "lucide-react";
+import { BookmarkPlus, CircleAlert, Code, Copy, FileCode, FileText, History, Image, Layers, Maximize2, PanelRightOpen, Pencil, Pin, PinOff, X } from "lucide-react";
 import { artifactOf, type ArtifactVersion, type ToolItem } from "../transcript";
 import { useWorkbench } from "../workbench";
+import { pinKey } from "../workbenchApi";
 import { Markdown } from "./Markdown";
 import { PatchView, patchRows } from "./PatchView";
 
@@ -47,6 +48,7 @@ function ShowArtifact({ artifact }: { artifact: Omit<ArtifactVersion, "version">
         )}
       </div>
       <div className="art-hover">
+        <KeepButton toolId={artifact.toolId} />
         <CopyIcon text={artifact.content} label="Copy source" />
         {framed && (
           <button className="btn glass icon xs" aria-label="Open full screen" title="Open full screen" onClick={() => setFull(true)}>
@@ -66,6 +68,35 @@ function ShowArtifact({ artifact }: { artifact: Omit<ArtifactVersion, "version">
       )}
       {full && <FullScreen artifact={artifact} onClose={() => setFull(false)} />}
     </figure>
+  );
+}
+
+/** Keeps something Claude only showed, so it opens beside the chat with versions. */
+function KeepButton({ toolId }: { toolId: string }) {
+  const wb = useWorkbench();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  if (!wb) return null;
+  const kept = wb.keptFrom(toolId);
+  const label = error || (kept ? "Kept. Open beside the chat" : "Keep: open beside the chat, with versions");
+  return (
+    <button
+      className={`btn glass xs art-keep ${error ? "err" : ""}`}
+      aria-label={label}
+      title={label}
+      disabled={busy}
+      onClick={() => {
+        if (kept) return wb.openArtifact(kept);
+        setBusy(true);
+        setError("");
+        wb.keepShown(toolId)
+          .catch((err) => setError(err.message))
+          .finally(() => setBusy(false));
+      }}
+    >
+      {kept ? <PanelRightOpen size={13} strokeWidth={1.75} aria-hidden="true" /> : <BookmarkPlus size={13} strokeWidth={1.75} aria-hidden="true" />}
+      {kept ? "Kept" : "Keep"}
+    </button>
   );
 }
 
@@ -90,24 +121,47 @@ function ArtifactCard({ artifact }: { artifact: Omit<ArtifactVersion, "version">
   );
 }
 
-/** A kept artifact as a side panel tab. */
-export function ArtifactPanel({ id }: { id: string }) {
+/** A kept artifact as a side panel tab: this session's (ref = id) or another's (ref = session/id). */
+export function ArtifactPanel({ refId }: { refId: string }) {
   const wb = useWorkbench();
-  const versions = wb?.artifacts.get(id) ?? [];
+  const versions = wb?.versionsOf(refId) ?? [];
   const latest = versions.length;
-  const shown = Math.min(wb?.pinned[id] ?? latest, latest);
+  const shown = Math.min(wb?.pinned[refId] ?? latest, latest);
   const a = versions[shown - 1];
   const [mode, setMode] = useState<"read" | "source">("read");
   const [compare, setCompare] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [draft, setDraft] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
   useEffect(() => {
     setCompare(false);
     setError(null);
-  }, [id, shown]);
-  if (!a) return <p className="panel-empty">This artifact isn't in the loaded part of the conversation.</p>;
+  }, [refId, shown]);
+  if (!wb) return null;
+  if (!a) return <p className="panel-empty">{wb.versionsOf(refId) ? "This artifact isn't in the library any more." : "Opening…"}</p>;
+  const { sessionId: owner, id } = wb.refParts(refId);
+  const elsewhere = owner !== wb.sessionId;
   const prev = versions[shown - 2];
   const readable = a.type !== "code";
   const changed = prev ? describeChange(prev.content, a.content) : null;
+  const pin = { kind: "artifact", sessionId: owner, id, title: versions[latest - 1].title } as const;
+  const isPinned = wb.isPinned(pinKey(pin));
+  const editing = draft !== null;
+  const save = async () => {
+    if (draft === null) return;
+    setSaving(true);
+    setSaveError("");
+    try {
+      const n = await wb.saveVersion(refId, draft);
+      setDraft(null);
+      if (!elsewhere) wb.notice(`Saved your edit of "${a.title}" as v${n}. Claude gets it with your next message.`);
+    } catch (err) {
+      setSaveError((err as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
   return (
     <div className="ap">
       <div className="ap-head">
@@ -120,7 +174,7 @@ export function ArtifactPanel({ id }: { id: string }) {
           {latest > 1 ? (
             <label className="ver">
               <span className="sr-only">Version</span>
-              <select value={shown} onChange={(e) => wb?.pinVersion(id, Number(e.target.value) === latest ? null : Number(e.target.value))}>
+              <select value={shown} disabled={editing} onChange={(e) => wb.pinVersion(refId, Number(e.target.value) === latest ? null : Number(e.target.value))}>
                 {versions.map((v) => (
                   <option key={v.version} value={v.version}>
                     v{v.version} of {latest}
@@ -131,7 +185,7 @@ export function ArtifactPanel({ id }: { id: string }) {
           ) : (
             <span className="ver static">v1</span>
           )}
-          {readable && (
+          {readable && !editing && (
             <span className="seg" role="group" aria-label="View">
               <button aria-pressed={mode === "read"} onClick={() => setMode("read")}>
                 Read
@@ -141,11 +195,50 @@ export function ArtifactPanel({ id }: { id: string }) {
               </button>
             </span>
           )}
+          {!editing && (
+            <button
+              className="btn icon xs muted"
+              aria-label={shown < latest ? `Edit, starting from v${shown}` : "Edit"}
+              title={shown < latest ? `Edit, starting from v${shown}` : "Edit"}
+              onClick={() => {
+                setDraft(a.content);
+                setSaveError("");
+              }}
+            >
+              <Pencil size={13} strokeWidth={1.75} aria-hidden="true" />
+            </button>
+          )}
+          <button
+            className={`btn icon xs muted ${isPinned ? "pin-on" : ""}`}
+            aria-pressed={isPinned}
+            aria-label={isPinned ? "Unpin" : "Pin to every session's panel"}
+            title={isPinned ? "Unpin" : "Pin to every session's panel"}
+            onClick={() => wb.togglePin(pin)}
+          >
+            {isPinned ? <PinOff size={13} strokeWidth={1.75} aria-hidden="true" /> : <Pin size={13} strokeWidth={1.75} aria-hidden="true" />}
+          </button>
           <CopyIcon text={a.content} label="Copy" plain />
         </span>
       </div>
+      {elsewhere && !editing && <p className="wb-note ap-from">From another conversation. Edits go to that conversation's Claude.</p>}
       <div className="ap-body">
-        {compare && prev ? (
+        {editing ? (
+          <label className="ap-edit">
+            <span className="sr-only">Edit {a.title}</span>
+            <textarea
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              spellCheck={a.type === "markdown"}
+              autoFocus
+              onKeyDown={(e) => {
+                if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+                  e.preventDefault();
+                  void save();
+                } else if (e.key === "Escape") setDraft(null);
+              }}
+            />
+          </label>
+        ) : compare && prev ? (
           <PatchView before={prev.content} after={a.content} label={`Changes from v${prev.version}`} />
         ) : mode === "source" || !readable ? (
           <CodeBlock text={a.content} numbered />
@@ -158,7 +251,7 @@ export function ArtifactPanel({ id }: { id: string }) {
             <ArtifactFrame key={a.toolId} artifact={a} onError={setError} />
           </div>
         )}
-        {error && mode === "read" && !compare && (
+        {error && mode === "read" && !compare && !editing && (
           <div className="mini-card fail ap-error">
             <CircleAlert size={14} strokeWidth={1.75} aria-hidden="true" />
             <span className="n">The page reported an error</span>
@@ -166,17 +259,38 @@ export function ArtifactPanel({ id }: { id: string }) {
           </div>
         )}
       </div>
-      <div className="ap-foot">
-        <History size={12} strokeWidth={1.75} aria-hidden="true" />
-        <span>{prev ? `Claude ${changed} in v${shown}` : "First version"}</span>
-        {prev && (
-          <button className="inline-btn muted push" aria-pressed={compare} onClick={() => setCompare(!compare)}>
-            {compare ? "Back to the artifact" : `Compare with v${prev.version}`}
-          </button>
-        )}
-      </div>
+      {editing ? (
+        <div className="ap-foot editing">
+          <Pencil size={12} strokeWidth={1.75} aria-hidden="true" />
+          <span>{saveError || `Saves as v${latest + 1}${elsewhere ? "" : ". Claude gets it with your next message"}`}</span>
+          <span className="push acts">
+            <button className="btn xs" onClick={() => setDraft(null)} disabled={saving}>
+              Cancel
+            </button>
+            <button className="btn xs primary" onClick={() => void save()} disabled={saving || draft === a.content || !draft.trim()}>
+              Save v{latest + 1}
+            </button>
+          </span>
+        </div>
+      ) : (
+        <div className="ap-foot">
+          <History size={12} strokeWidth={1.75} aria-hidden="true" />
+          <span>{footLine(a, prev, changed, shown)}</span>
+          {prev && (
+            <button className="inline-btn muted push" aria-pressed={compare} onClick={() => setCompare(!compare)}>
+              {compare ? "Back to the artifact" : `Compare with v${prev.version}`}
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
+}
+
+function footLine(a: ArtifactVersion, prev: ArtifactVersion | undefined, changed: string | null, shown: number) {
+  if (a.from === "show") return prev ? `You kept what Claude showed as v${shown}` : "Kept from the conversation";
+  if (!prev) return a.by === "you" ? "First version, yours" : "First version";
+  return `${a.by === "you" ? "You" : "Claude"} ${changed} in v${shown}`;
 }
 
 function describeChange(before: string, after: string) {
