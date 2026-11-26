@@ -8,7 +8,7 @@ import type { ModStatus, PermissionMode, PermissionRequest, QueuedMessage, Sessi
 import { Transcript, formatDuration, toolSummary } from "./transcript";
 import { Timeline } from "./components/Timeline";
 import { Markdown } from "./components/Markdown";
-import { SidePanel } from "./components/SidePanel";
+import { PanelRail, SidePanel } from "./components/SidePanel";
 import { MenuButton } from "./components/MenuButton";
 import { StatusLabel, stateOf } from "./components/Status";
 import { diffForTool } from "./components/DiffView";
@@ -655,6 +655,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
           {summary?.live && <ModStatusStrip items={modStatus} />}
         </div>
         <Toasts toasts={toasts.toasts} onDismiss={toasts.dismiss} />
+        {!panel && <PanelRail transcript={t} version={version} onPanel={onPanel} />}
       </section>
       {panel && (panel !== "mods" || modsShown) && (
         <div className={`panel-col ${modsShown ? "with-mods" : ""}`}>

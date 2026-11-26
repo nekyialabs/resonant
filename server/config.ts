@@ -37,6 +37,23 @@ export const config = {
   // Draw mods' panes in the side panel. This uses an internal part of the Agent SDK (Claude
   // Code's remote-surface protocol), so it can be switched off: CLOD_MOD_PANES=off.
   modPanes: !/^(0|off|false|no)$/i.test(process.env.CLOD_MOD_PANES?.trim() ?? ""),
+  // The Preview tab's own address: a second port that serves dev servers and session folders,
+  // kept apart from Clod's so a previewed page can't reach Clod's page. See server/preview.ts.
+  preview: {
+    enabled: !/^(0|off|false|no)$/i.test(process.env.CLOD_PREVIEW?.trim() ?? ""),
+    port: num(process.env.CLOD_PREVIEW_PORT, 3198),
+    // The https port tailscale serve gives the preview port.
+    httpsPort: num(process.env.CLOD_PREVIEW_HTTPS_PORT, 8443),
+    // Optional: the preview address in full, when it isn't this host on one of those ports.
+    publicUrl: (process.env.CLOD_PREVIEW_URL || "").trim().replace(/\/+$/, ""),
+    // Hosts besides this computer that Preview may show, like a LAN address.
+    hosts: (process.env.CLOD_PREVIEW_HOSTS || "")
+      .split(/[,\s]+/)
+      .map((h) => h.trim().toLowerCase())
+      .filter(Boolean),
+    // Ports Preview may show: "1024-65535" by default, or a list like "3000-3999,5173,8080".
+    ports: process.env.CLOD_PREVIEW_PORTS || "1024-65535",
+  },
 };
 
 fs.mkdirSync(config.dataDir, { recursive: true });

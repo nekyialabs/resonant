@@ -290,6 +290,7 @@ export function ArtifactPanel({ refId }: { refId: string }) {
 
 function footLine(a: ArtifactVersion, prev: ArtifactVersion | undefined, changed: string | null, shown: number) {
   if (a.from === "show") return prev ? `You kept what Claude showed as v${shown}` : "Kept from the conversation";
+  if (a.from === "file") return prev ? `You kept the file again as v${shown}` : "Kept from a file Claude wrote";
   if (!prev) return a.by === "you" ? "First version, yours" : "First version";
   return `${a.by === "you" ? "You" : "Claude"} ${changed} in v${shown}`;
 }
@@ -385,10 +386,40 @@ function themeCss(): { css: string; mode: string } {
   return { css: `:root{${vars.join(";")};color-scheme:${mode}}`, mode };
 }
 
-// Network stays shut except https libraries, styles, images and fonts; the frame has no
-// same-origin access, so it can't read this page, its cookie or its storage either way.
-const CSP =
-  "default-src 'none'; script-src 'unsafe-inline' https:; style-src 'unsafe-inline' https:; img-src data: blob: https:; font-src data: https:; media-src data: blob: https:";
+// Network stays shut except https libraries, styles, images and fonts, plus Clod's own
+// font files; the frame has no same-origin access, so it can't read this page, its cookie
+// or its storage either way.
+const csp = () =>
+  `default-src 'none'; script-src 'unsafe-inline' https:; style-src 'unsafe-inline' https:; img-src data: blob: https:; font-src data: https: ${location.origin}; media-src data: blob: https:`;
+
+const CLOD_FONTS = /^["']?(Lora|Inter Variable|JetBrains Mono Variable)["']?$/i;
+let fontCss: string | null = null;
+
+/**
+ * Clod's own @font-face rules (Lora, Inter, JetBrains Mono), with absolute addresses, so
+ * the sandboxed frame can use the same fonts. The server lets any origin load them.
+ */
+export function clodFontFaces(): string {
+  if (fontCss) return fontCss;
+  const out: string[] = [];
+  for (const sheet of Array.from(document.styleSheets)) {
+    let rules: CSSRuleList;
+    try {
+      rules = sheet.cssRules;
+    } catch {
+      continue; // another origin's sheet
+    }
+    for (const rule of Array.from(rules)) {
+      if (!(rule instanceof CSSFontFaceRule)) continue;
+      if (!CLOD_FONTS.test(rule.style.getPropertyValue("font-family").trim())) continue;
+      const base = sheet.href ?? location.href;
+      out.push(rule.cssText.replace(/url\((['"]?)([^)'"]+)\1\)/g, (_m, _q, u: string) => `url("${new URL(u, base).href}")`));
+    }
+  }
+  // Fonts come in with the page's CSS; only cache once they're there.
+  if (out.length) fontCss = out.join("\n");
+  return out.join("\n");
+}
 
 const BRIDGE = `(function(){
 var post=function(m){m.clodArtifact=1;parent.postMessage(m,"*")};var last=-1;
@@ -401,8 +432,9 @@ addEventListener("message",function(e){if(e.source!==parent)return;var d=e.data;
 
 function buildDoc(type: ArtifactVersion["type"], content: string, theme: { css: string; mode: string }) {
   const head =
-    `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CSP}">` +
+    `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp()}">` +
     `<meta name="viewport" content="width=device-width,initial-scale=1">` +
+    `<style>${clodFontFaces()}</style>` +
     `<style id="clod-theme">${theme.css}</style>` +
     `<style>html,body{margin:0;background:transparent;color:var(--text);font:15px/1.6 var(--font-sans)}*{box-sizing:border-box}svg{max-width:100%;height:auto}</style>` +
     `<script>${BRIDGE}</script>`;

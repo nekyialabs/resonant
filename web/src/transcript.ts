@@ -27,6 +27,8 @@ export type Item =
 export interface ToolResult {
   text: string;
   isError: boolean;
+  /** Images the tool returned (the preview check's screenshot), as data: URLs. */
+  images?: string[];
   /** Set when a hook or a mod stopped the call before it ran. */
   blocked?: Blocked;
 }
@@ -252,6 +254,8 @@ export class Transcript {
           const text = flatten(block.content);
           const isError = Boolean(block.is_error);
           tool.result = { text, isError };
+          const shots = resultImages(block.content);
+          if (shots.length) tool.result.images = shots;
           const blocked = isError ? blockedBy(text, this.plugins) : null;
           if (blocked) tool.result.blocked = blocked;
           changed = true;
@@ -370,6 +374,7 @@ export function splitNotes(text: string): { notes: string[]; text: string } {
 
 /** Clod's own artifact tool (server/artifacts.ts). */
 export const ARTIFACT_TOOL = "mcp__clod__artifact";
+export const PREVIEW_TOOL = "mcp__clod__preview";
 export const isArtifact = (item: Item): item is ToolItem => item.kind === "tool" && item.name === ARTIFACT_TOOL;
 
 export interface ArtifactVersion {
@@ -386,7 +391,7 @@ export interface ArtifactVersion {
   /** Who wrote it. Absent means Claude. */
   by?: "claude" | "you";
   /** Kept by the person from something Claude only showed. */
-  from?: "show";
+  from?: "show" | "file";
 }
 
 /** Reads one artifact call. Null when its input isn't usable. */
@@ -403,6 +408,15 @@ export function artifactOf(tool: ToolItem): Omit<ArtifactVersion, "version"> | n
     language: typeof i.language === "string" ? i.language : undefined,
     toolId: tool.id,
   };
+}
+
+function resultImages(content: unknown): string[] {
+  if (!Array.isArray(content)) return [];
+  const out: string[] = [];
+  for (const c of content as Block[]) {
+    if (c?.type === "image" && c.source?.type === "base64" && c.source.data) out.push(`data:${c.source.media_type ?? "image/png"};base64,${c.source.data}`);
+  }
+  return out;
 }
 
 function flatten(content: unknown): string {

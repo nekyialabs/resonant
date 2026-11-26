@@ -29,7 +29,7 @@ export interface StoredVersion {
   /** The tool call that made it, for Claude's versions. */
   toolId?: string;
   /** Kept from a "show" call by the person. */
-  from?: "show";
+  from?: "show" | "file";
 }
 
 export interface StoredArtifact {
@@ -272,6 +272,45 @@ export function promote(sessionId: string, toolId: string, input: Record<string,
     if (existing) return a;
     const last = a.versions[a.versions.length - 1];
     a.versions.push({ ...v, n: 0, by: "claude", from: "show", toolId, at: Math.max(now, (last?.at ?? 0) + 1) });
+    renumber(a);
+    await writeJson(sessionFile(sessionId), data);
+    return a;
+  });
+}
+
+/** What a file is as an artifact, from its name; null for files that don't render. */
+export function fileArtifactType(file: string): ArtifactType | null {
+  const ext = path.extname(file).toLowerCase();
+  if (ext === ".html" || ext === ".htm") return "html";
+  if (ext === ".svg") return "svg";
+  if (ext === ".md" || ext === ".markdown" || ext === ".mdx") return "markdown";
+  return null;
+}
+
+/** An artifact id for a file: "file-" and its name, like file-index-html. */
+export function fileArtifactId(file: string): string {
+  const slug = path
+    .basename(file)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 70);
+  return `file-${slug || "page"}`;
+}
+
+/** Keeps a page, drawing or document Claude wrote as a file: a new kept artifact, or a new version if it changed. */
+export function keepFile(sessionId: string, file: string, content: string, cwd: string | null): Promise<StoredArtifact | null> {
+  return serial(async () => {
+    const type = fileArtifactType(file);
+    if (!type) return null;
+    const id = fileArtifactId(file);
+    const data = await readSession(sessionId);
+    const now = Date.now();
+    const a = (data.artifacts[id] ??= { id, sessionId, cwd: cwd ?? data.cwd, createdAt: now, updatedAt: now, versions: [] });
+    const last = a.versions[a.versions.length - 1];
+    const text = content.slice(0, MAX_CONTENT);
+    if (last && last.content === text) return a;
+    a.versions.push({ n: 0, by: "claude", from: "file", title: path.basename(file), type, content: text, at: Math.max(now, (last?.at ?? 0) + 1) });
     renumber(a);
     await writeJson(sessionFile(sessionId), data);
     return a;

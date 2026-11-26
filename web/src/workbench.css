@@ -298,6 +298,45 @@ button.d-row:hover { background: var(--hover); }
 .ap-body:has(> .ap-edit) { display: flex; flex-direction: column; }
 .ap-edit { flex: 1; }
 
+/* ---- Preview: the preview port, errors, phone width ---- */
+.preview-found .chip { display: inline-flex; align-items: center; gap: 5px; }
+.preview-found .chip svg.lucide { color: var(--text-3); }
+.preview-found .chip[aria-pressed="true"] svg.lucide { color: var(--amber); }
+.preview-errors { gap: 4px; color: var(--st-failed); font-variant-numeric: tabular-nums; }
+.preview-errors svg.lucide { color: var(--st-failed); }
+.preview-note { margin: 0; padding: 8px 12px; border-bottom: 1px solid var(--line); font-size: 12px; overflow-wrap: anywhere; }
+.preview-errlist { display: flex; flex-direction: column; gap: 4px; max-height: 30%; overflow: auto; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--st-failed-wash); }
+.preview-errlist code { font-size: 11.5px; color: var(--text-2); white-space: pre-wrap; word-break: break-word; }
+.preview-errlist .inline-btn { align-self: flex-start; font-size: 12px; }
+.preview-body.phone { justify-content: center; padding: 12px; background: var(--bg-3); }
+.preview-body.phone .preview-frame { flex: none; width: 390px; max-width: 100%; border-radius: var(--r-card); box-shadow: var(--sh-2); }
+
+/* ---- The preview check's screenshot, under its row ---- */
+.w-shot { display: block; margin: 2px 0 8px 30px; padding: 0; border: 1px solid var(--line-2); border-radius: var(--r-control); background: var(--bg-2); overflow: hidden; max-width: min(320px, calc(100% - 30px)); cursor: zoom-in; }
+.w-shot img { display: block; width: 100%; max-height: 200px; object-fit: cover; object-position: top; }
+.w-shot.big { max-width: calc(100% - 30px); cursor: zoom-out; }
+.w-shot.big img { max-height: none; object-fit: contain; }
+.w-shot:hover { border-color: var(--amber-line); }
+
+/* ---- Files Claude wrote, shown as pages (a Write or Edit row, the Files viewer) ---- */
+.w-file-bar { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+.w-file-bar .push { margin-left: auto; display: flex; gap: 4px; }
+.w-file-render { padding: 8px; }
+.w-file-render .ap-prose { padding: 8px 12px; }
+.viewer-bar .btn.xs:not(.icon) { flex: none; }
+
+/* ---- The launcher: the panel's tabs at the conversation's edge while it's closed ---- */
+.rp-rail { position: absolute; right: 10px; top: 50%; z-index: 4; display: none; flex-direction: column; gap: 2px; padding: 4px; transform: translateY(-50%); border: 1px solid var(--line); border-radius: var(--r-card); background: color-mix(in srgb, var(--bg-2) 88%, transparent); backdrop-filter: blur(8px); box-shadow: var(--sh-1); opacity: 0.7; transition: opacity var(--t-2) var(--ease); }
+.rp-rail:hover, .rp-rail:focus-within { opacity: 1; }
+.rp-rail .btn { position: relative; }
+.rp-rail-dot { position: absolute; top: 5px; right: 5px; width: 5px; height: 5px; border-radius: 50%; background: var(--amber); }
+@media (min-width: 1101px) and (pointer: fine) { .rp-rail { display: flex; } }
+
+/* ---- Diff on a big session: files off screen skip layout and paint until scrolled to ---- */
+.changes .cf { content-visibility: auto; contain-intrinsic-size: auto 320px; }
+.w-file-render .wb-note { margin: 0 4px 8px; }
+@media (max-width: 560px) { .preview-phone { display: none; } }
+
 /* The session's MCP servers in the details card (SessionTools.tsx). The card widens a little to fit them. */
 .details:has(.d-mcp) { width: 19.5rem; }
 .details .cap-end { font: 11px var(--mono); }

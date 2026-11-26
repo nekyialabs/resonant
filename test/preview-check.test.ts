@@ -1,0 +1,76 @@
+import { test, after } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import http from "node:http";
+import path from "node:path";
+import type { AddressInfo } from "node:net";
+import { tmp } from "./helpers.ts";
+
+const { runPreviewCheck } = await import("../server/preview-check.ts");
+const { closeBrowser, withBrowser } = await import("../server/browser.ts");
+
+// These need a Chromium: CLOD_BROWSER, Playwright's own, Chrome or Edge. Without one they skip.
+const browser = await withBrowser(async () => true).catch((err: Error) => err.message);
+const skip = browser === true ? false : `no browser here (${String(browser).slice(0, 120)})`;
+after(() => closeBrowser());
+
+const dev = http.createServer((req, res) => {
+  if (req.url === "/") {
+    res.writeHead(200, { "Content-Type": "text/html" });
+    res.end(`<h1>Dev page</h1><img src="/missing.png"><script>console.warn("careful");console.error("boom");throw new Error("kaput")</script>`);
+  } else res.writeHead(404).end();
+});
+dev.listen(0, "127.0.0.1");
+await new Promise((r) => dev.once("listening", r));
+after(() => dev.close());
+const devPort = (dev.address() as AddressInfo).port;
+
+test("a preview check of a dev server returns a screenshot and what went wrong", { skip }, async () => {
+  const r = await runPreviewCheck({ url: `localhost:${devPort}` }, { cwd: null });
+  assert.equal(r.isError, undefined);
+  assert.equal(r.image?.mimeType, "image/jpeg");
+  assert.ok(Buffer.from(r.image!.data, "base64").length > 1000);
+  assert.match(r.text, /Errors \(2\):/);
+  assert.match(r.text, /console\.error: boom/);
+  assert.match(r.text, /Uncaught Error: kaput/);
+  assert.match(r.text, /Failed requests \(1\):\n- GET localhost:\d+\/missing\.png: 404/);
+  assert.match(r.text, /Warnings \(1\):\n- careful/);
+});
+
+test("a preview check renders an artifact with Clod's theme, on a phone", { skip }, async () => {
+  const r = await runPreviewCheck(
+    { html: `<div id="x" style="color:var(--amber);font-family:var(--font-serif)">hi</div><script>document.title=getComputedStyle(document.getElementById("x")).color</script>`, artifact: true, device: "phone" },
+    { cwd: null },
+  );
+  assert.match(r.text, /390×844 phone/);
+  assert.match(r.text, /title "rgb\(201, 168, 124\)"/, "the --amber variable resolves");
+  assert.match(r.text, /No errors\./);
+  assert.ok(r.image);
+});
+
+test("a preview check of a file stays inside the session's folder", { skip }, async () => {
+  const folder = path.join(tmp, "checkproj");
+  fs.mkdirSync(folder, { recursive: true });
+  fs.writeFileSync(path.join(folder, "index.html"), "<title>Local page</title><p>ok</p>");
+  const r = await runPreviewCheck({ file: "index.html", full_page: true }, { cwd: folder });
+  assert.match(r.text, /title "Local page"/);
+  const out = await runPreviewCheck({ file: "../secret.html" }, { cwd: folder });
+  assert.equal(out.isError, true);
+});
+
+test("a preview check refuses addresses Preview wouldn't show, before starting a browser", async () => {
+  assert.equal((await runPreviewCheck({ url: "example.com:3000" }, { cwd: null })).isError, true);
+  assert.equal((await runPreviewCheck({ url: "localhost:3000", html: "<p>" }, { cwd: null })).isError, true);
+  assert.equal((await runPreviewCheck({}, { cwd: null })).isError, true);
+});
+
+test("a stopped dev server reads as such", { skip }, async () => {
+  // A port nothing listens on: open one, note it, close it.
+  const probe = http.createServer().listen(0, "127.0.0.1");
+  await new Promise((r) => probe.once("listening", r));
+  const free = (probe.address() as AddressInfo).port;
+  await new Promise((r) => probe.close(r));
+  const r = await runPreviewCheck({ url: `localhost:${free}` }, { cwd: null });
+  assert.equal(r.isError, true);
+  assert.match(r.text, /Nothing is answering/);
+});

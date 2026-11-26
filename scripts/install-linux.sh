@@ -103,6 +103,15 @@ if command -v tailscale >/dev/null 2>&1; then
     fi
     URL="https://$NAME${HTTPS_PORT:+:$HTTPS_PORT}"
     set_env CLOD_PUBLIC_URL "$URL"
+    # The Preview tab's own port (dev servers and session pages) gets an https port too.
+    PREVIEW_PORT=3198
+    PREVIEW_HTTPS=8443
+    [ "$HTTPS_PORT" = "8443" ] && PREVIEW_HTTPS=10000
+    if ! printf '%s' "$SERVING" | grep -q "127.0.0.1:$PREVIEW_PORT"; then
+      say "Giving the Preview tab https port $PREVIEW_HTTPS…"
+      sudo tailscale serve --bg --https="$PREVIEW_HTTPS" "http://127.0.0.1:$PREVIEW_PORT" || warn "tailscale serve for Preview didn't work; Preview still works on this machine."
+    fi
+    [ "$PREVIEW_HTTPS" != "8443" ] && set_env CLOD_PREVIEW_HTTPS_PORT "$PREVIEW_HTTPS"
     pm2 restart clod --update-env >/dev/null
   fi
 fi

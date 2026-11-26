@@ -1,12 +1,18 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { ExternalLink, Globe, RefreshCw } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { CircleAlert, ExternalLink, FileCode, Globe, RefreshCw, Smartphone } from "lucide-react";
+import { LOCAL, apiBase, sessionApiBase } from "../api";
 import type { Item } from "../transcript";
 import { Empty } from "./ui/Empty";
 
-// The Preview tab: a small browser for the dev server a session started. The page loads
-// in your own browser, so "localhost" means the device you're reading this on.
+// The Preview tab: a small browser for the dev server a session started, or for a page
+// Claude wrote in the session's folder. Pages load through Clod's preview port
+// (server/preview.ts), which runs on the computer the session runs on, so "localhost"
+// means that computer, over https and from a phone too. Without the preview port (an
+// older server, or a session on another machine) it falls back to loading the address
+// straight in this browser.
 
 const LOCAL_URL = /\bhttps?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?::\d{2,5})?(?:\/[^\s"'`<>)\]]*)?/gi;
+const PAGE_FILE = /\.html?$/i;
 
 /** Local addresses the session's commands printed, newest first. */
 export function localUrls(items: Item[]): string[] {
@@ -15,7 +21,9 @@ export function localUrls(items: Item[]): string[] {
     for (const i of list) {
       if (i.kind !== "tool") continue;
       if (i.result?.text && (i.name === "Bash" || i.name === "PowerShell" || i.name === "BashOutput" || i.name === "Monitor")) {
-        for (const m of i.result.text.matchAll(LOCAL_URL)) found.push(m[0].replace("0.0.0.0", "localhost").replace(/[.,;:]+$/, ""));
+        // Terminal colours would otherwise end up in the address.
+        const text = i.result.text.replace(/\x1b\[[0-9;]*m/g, "");
+        for (const m of text.matchAll(LOCAL_URL)) found.push(m[0].replace("0.0.0.0", "localhost").replace(/[.,;:]+$/, ""));
       }
       walk(i.children);
     }
@@ -24,84 +32,390 @@ export function localUrls(items: Item[]): string[] {
   return [...new Set(found.reverse())].slice(0, 6);
 }
 
-export function PreviewPanel({ items, version }: { items: Item[]; version: number }) {
-  const urls = useMemo(() => localUrls(items), [items, version]);
-  const [url, setUrl] = useState("");
-  const [draft, setDraft] = useState("");
-  const [nonce, setNonce] = useState(0);
-  const frame = useRef<HTMLIFrameElement>(null);
-  useEffect(() => {
-    if (!url && urls[0]) {
-      setUrl(urls[0]);
-      setDraft(urls[0]);
+/** HTML pages Claude wrote in the session's folder, newest first, relative to it. */
+export function pageFiles(items: Item[], cwd: string | null): string[] {
+  const found: string[] = [];
+  const root = cwd ? cwd.replace(/\\/g, "/").replace(/\/+$/, "") + "/" : null;
+  const walk = (list: Item[]) => {
+    for (const i of list) {
+      if (i.kind !== "tool") continue;
+      if ((i.name === "Write" || i.name === "Edit" || i.name === "MultiEdit") && !i.result?.isError) {
+        const p = String(i.input.file_path ?? "").replace(/\\/g, "/");
+        if (PAGE_FILE.test(p) && root && p.toLowerCase().startsWith(root.toLowerCase())) found.push(p.slice(root.length));
+      }
+      walk(i.children);
     }
-  }, [url, urls]);
-  const go = (u: string) => {
-    let next = u.trim();
-    if (!next) return;
-    if (!/^https?:\/\//i.test(next)) next = `http://${next}`;
-    setUrl(next);
-    setDraft(next);
-    setNonce((n) => n + 1);
   };
-  const sameOrigin = useMemo(() => {
-    try {
-      return Boolean(url) && new URL(url).origin === location.origin;
-    } catch {
-      return false;
+  walk(items);
+  return [...new Set(found.reverse())].slice(0, 6);
+}
+
+/** True for what the address bar should treat as a server address rather than a file. */
+export function isAddress(text: string): boolean {
+  const t = text.trim();
+  return /^(https?:\/\/|localhost\b|127\.|\[::1\]|0\.0\.0\.0|:\d)/i.test(t) || /^[\w.-]+:\d{2,5}(\/|$)/.test(t);
+}
+
+// ---- Asking another part of the panel to open something here ----
+
+type Request = { kind: "address" | "file"; value: string; at: number };
+const pending = new Map<string, Request>();
+const EVENT = "clod:preview";
+
+/** Opens the Preview tab at an address or a file in the session's folder (the caller switches tabs). */
+export function requestPreview(sessionId: string, kind: Request["kind"], value: string) {
+  pending.set(sessionId, { kind, value, at: Date.now() });
+  window.dispatchEvent(new CustomEvent(EVENT, { detail: sessionId }));
+}
+
+// ---- The preview port ----
+
+interface PreviewConfig {
+  enabled: boolean;
+  listening: boolean;
+  port: number;
+  httpsPort: number;
+  publicUrl: string | null;
+}
+
+let configPromise: Promise<PreviewConfig | null> | null = null;
+const reachable = new Map<string, Promise<boolean>>();
+
+function loadConfig(): Promise<PreviewConfig | null> {
+  configPromise ??= fetch(`${apiBase(LOCAL)}/preview`)
+    .then((r) => (r.ok ? (r.json() as Promise<PreviewConfig>) : null))
+    .catch(() => null);
+  return configPromise;
+}
+
+/** Where this browser reaches the preview port. */
+export function previewOrigin(c: PreviewConfig, loc: Pick<Location, "protocol" | "hostname"> = location): string {
+  if (c.publicUrl) return c.publicUrl.replace(/\/+$/, "");
+  const host = loc.hostname.includes(":") && !loc.hostname.startsWith("[") ? `[${loc.hostname}]` : loc.hostname;
+  return loc.protocol === "https:" ? `https://${host}:${c.httpsPort}` : `http://${host}:${c.port}`;
+}
+
+function ping(origin: string, again = false): Promise<boolean> {
+  if (again) reachable.delete(origin);
+  let p = reachable.get(origin);
+  if (!p) {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 4000);
+    p = fetch(`${origin}/__clod/ping`, { signal: ctl.signal, credentials: "omit" })
+      .then((r) => r.ok)
+      .catch(() => false)
+      .finally(() => clearTimeout(timer));
+    reachable.set(origin, p);
+  }
+  return p;
+}
+
+async function openTicket(body: unknown): Promise<{ enter: string; url: string }> {
+  const r = await fetch(`${apiBase(LOCAL)}/preview/open`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error((j as { error?: string }).error || `Preview failed (${r.status})`);
+  return j as { enter: string; url: string };
+}
+
+type Shown =
+  | { via: "proxy"; kind: "address" | "file"; label: string; src: string }
+  | { via: "direct"; kind: "address"; label: string; src: string }
+  | { via: "none"; why: string };
+
+const onThisDevice = () => ["localhost", "127.0.0.1", "[::1]", "::1"].includes(location.hostname);
+
+export function PreviewPanel({ items, version, sessionId, cwd }: { items: Item[]; version: number; sessionId: string; cwd: string | null }) {
+  const urls = useMemo(() => localUrls(items), [items, version]);
+  const pages = useMemo(() => pageFiles(items, cwd), [items, version, cwd]);
+  const local = sessionApiBase(sessionId) === apiBase(LOCAL);
+  const [config, setConfig] = useState<PreviewConfig | null | undefined>(undefined);
+  const [origin, setOrigin] = useState<string | null>(null);
+  const [up, setUp] = useState<boolean | null>(null);
+  // What's asked for: an address or a file path; then what the frame shows.
+  const [want, setWant] = useState<{ kind: "address" | "file"; value: string; n: number } | null>(null);
+  const [shown, setShown] = useState<Shown | null>(null);
+  const [draft, setDraft] = useState("");
+  const [errors, setErrors] = useState<string[]>([]);
+  const [showErrors, setShowErrors] = useState(false);
+  const [phone, setPhone] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const frame = useRef<HTMLIFrameElement>(null);
+  // The path the page is on now, from the page itself, so Reload keeps it.
+  const at = useRef<string | null>(null);
+
+  useEffect(() => {
+    let off = false;
+    void loadConfig().then(async (c) => {
+      if (off) return;
+      setConfig(c);
+      if (c?.enabled && c.listening) {
+        const o = previewOrigin(c);
+        setOrigin(o);
+        const ok = await ping(o);
+        if (!off) setUp(ok);
+      } else setUp(false);
+    });
+    return () => {
+      off = true;
+    };
+  }, []);
+
+  const go = useCallback((kind: "address" | "file", value: string) => {
+    const v = value.trim();
+    if (!v) return;
+    at.current = null;
+    setWant((w) => ({ kind, value: v, n: (w?.n ?? 0) + 1 }));
+  }, []);
+
+  // Something else in the panel asked for a page (a file's Preview button).
+  useEffect(() => {
+    const take = () => {
+      const r = pending.get(sessionId);
+      if (!r) return;
+      pending.delete(sessionId);
+      go(r.kind, r.value);
+    };
+    take();
+    const on = (e: Event) => (e as CustomEvent<string>).detail === sessionId && take();
+    window.addEventListener(EVENT, on);
+    return () => window.removeEventListener(EVENT, on);
+  }, [sessionId, go]);
+
+  // Start on the newest address the session printed, or the newest page it wrote.
+  useEffect(() => {
+    if (want || pending.has(sessionId)) return;
+    if (urls[0]) go("address", urls[0]);
+    else if (pages[0] && local) go("file", pages[0]);
+  }, [want, urls, pages, go, sessionId, local]);
+
+  // Turn what's asked for into a frame.
+  useEffect(() => {
+    if (!want || up === null) return;
+    let off = false;
+    setErrors([]);
+    setShowErrors(false);
+    const proxied = local && up && origin;
+    if (want.kind === "file") {
+      setDraft(want.value);
+      if (!proxied) {
+        setShown({ via: "none", why: local ? "Pages from the session's folder need Clod's preview port." : "Pages from another machine's folder can't be shown here yet." });
+        return;
+      }
+    } else setDraft(want.value.replace(/^http:\/\//, ""));
+    if (!proxied) {
+      let url = want.value;
+      if (!/^https?:\/\//i.test(url)) url = `http://${url}`;
+      const blocked = location.protocol === "https:" && /^http:/i.test(url);
+      setShown(
+        blocked
+          ? { via: "none", why: "Your browser won't show an http page inside Clod over https, and Clod's preview port isn't reachable from here." }
+          : { via: "direct", kind: "address", label: url, src: url },
+      );
+      return;
     }
-  }, [url]);
-  const blocked = location.protocol === "https:" && /^http:/i.test(url) && !/^http:\/\/(localhost|127\.0\.0\.1|\[::1\])/i.test(url);
+    setBusy(true);
+    const body = want.kind === "file" ? { sessionId, file: want.value } : { address: want.value };
+    openTicket(at.current && want.kind === "address" ? { address: joinPath(want.value, at.current) } : at.current ? { sessionId, file: filePath(at.current) } : body)
+      .then((t) => !off && setShown({ via: "proxy", kind: want.kind, label: t.url, src: origin + t.enter }))
+      .catch((err) => !off && setShown({ via: "none", why: err.message }))
+      .finally(() => !off && setBusy(false));
+    return () => {
+      off = true;
+    };
+  }, [want, up, origin, local, sessionId]);
+
+  // The page reports where it is and what went wrong (server/preview.ts adds the script).
+  useEffect(() => {
+    const on = (e: MessageEvent) => {
+      if (!frame.current || e.source !== frame.current.contentWindow) return;
+      const d = e.data as { clodPreview?: number; type?: string; path?: string; message?: string };
+      if (!d?.clodPreview) return;
+      if (d.type === "nav" && typeof d.path === "string") {
+        at.current = d.path;
+        if (want?.kind === "address") setDraft(joinPath(want.value, d.path).replace(/^http:\/\//, ""));
+        else setDraft(filePath(d.path));
+      } else if (d.type === "error" && typeof d.message === "string") {
+        const msg = d.message.slice(0, 500);
+        setErrors((list) => (list.length >= 50 || list[list.length - 1] === msg ? list : [...list, msg]));
+      }
+    };
+    window.addEventListener("message", on);
+    return () => window.removeEventListener("message", on);
+  }, [want]);
+
+  const reload = () => {
+    if (origin && up === false) void ping(origin, true).then(setUp);
+    if (want) setWant({ ...want, n: want.n + 1 });
+  };
+
+  const openNewTab = () => {
+    if (!shown || shown.via === "none") return;
+    if (shown.via === "direct") {
+      window.open(shown.src, "_blank", "noopener");
+      return;
+    }
+    // A fresh ticket: the one in the frame has been used.
+    const w = window.open("about:blank", "_blank");
+    const body = want?.kind === "file" ? { sessionId, file: at.current ? filePath(at.current) : want.value } : { address: at.current && want ? joinPath(want.value, at.current) : want?.value };
+    openTicket(body)
+      .then((t) => {
+        if (w) {
+          w.opener = null;
+          w.location.href = origin + t.enter;
+        }
+      })
+      .catch(() => w?.close());
+  };
+
+  const submit = (text: string) => {
+    if (!text.trim()) return;
+    go(isAddress(text) || !local ? "address" : "file", text);
+  };
+
+  const note =
+    config === undefined || up === null
+      ? null
+      : !local
+        ? "This session runs on another machine, so localhost here means the device you're reading this on."
+        : config && config.enabled && config.listening && !up && !onThisDevice()
+          ? setupNote(config)
+          : null;
+
   return (
     <div className="preview">
       <form
         className="preview-bar"
         onSubmit={(e) => {
           e.preventDefault();
-          go(draft);
+          submit(draft);
         }}
       >
-        <Globe size={14} strokeWidth={1.75} aria-hidden="true" className="preview-globe" />
+        {want?.kind === "file" ? (
+          <FileCode size={14} strokeWidth={1.75} aria-hidden="true" className="preview-globe" />
+        ) : (
+          <Globe size={14} strokeWidth={1.75} aria-hidden="true" className="preview-globe" />
+        )}
         <label className="preview-url">
-          <span className="sr-only">Address</span>
-          <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="localhost:5173" spellCheck={false} autoCapitalize="off" />
+          <span className="sr-only">Address, or a file in this session's folder</span>
+          <input
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            placeholder={local ? "localhost:5173 or index.html" : "localhost:5173"}
+            spellCheck={false}
+            autoCapitalize="off"
+            enterKeyHint="go"
+          />
         </label>
-        <button type="button" className="btn icon xs muted" aria-label="Reload" title="Reload" disabled={!url} onClick={() => setNonce((n) => n + 1)}>
+        {errors.length > 0 && (
+          <button
+            type="button"
+            className="btn xs preview-errors"
+            aria-expanded={showErrors}
+            title="Errors the page reported"
+            onClick={() => setShowErrors(!showErrors)}
+          >
+            <CircleAlert size={12} strokeWidth={1.75} aria-hidden="true" />
+            {errors.length}
+            <span className="sr-only">{errors.length === 1 ? " error" : " errors"}</span>
+          </button>
+        )}
+        <button
+          type="button"
+          className="btn icon xs muted preview-phone"
+          aria-pressed={phone}
+          aria-label="Phone width"
+          title="Phone width"
+          onClick={() => setPhone(!phone)}
+        >
+          <Smartphone size={13} strokeWidth={1.75} aria-hidden="true" />
+        </button>
+        <button type="button" className="btn icon xs muted" aria-label="Reload" title="Reload" disabled={!want} onClick={reload}>
           <RefreshCw size={13} strokeWidth={1.75} aria-hidden="true" />
         </button>
-        <a className={`btn icon xs muted ${url ? "" : "disabled"}`} aria-label="Open in a new tab" title="Open in a new tab" href={url || undefined} target="_blank" rel="noreferrer noopener">
+        <button type="button" className="btn icon xs muted" aria-label="Open in a new tab" title="Open in a new tab" disabled={!shown || shown.via === "none"} onClick={openNewTab}>
           <ExternalLink size={13} strokeWidth={1.75} aria-hidden="true" />
-        </a>
+        </button>
       </form>
-      {urls.length > 0 && (
-        <div className="preview-found" aria-label="Addresses this session printed">
+      {(urls.length > 0 || pages.length > 0) && (
+        <div className="preview-found" aria-label="Addresses and pages from this session">
           {urls.map((u) => (
-            <button key={u} className="chip" aria-pressed={u === url} onClick={() => go(u)}>
+            <button key={u} className="chip" aria-pressed={want?.kind === "address" && want.value === u} onClick={() => go("address", u)}>
+              <Globe size={11} strokeWidth={1.75} aria-hidden="true" />
               {u.replace(/^https?:\/\//, "")}
             </button>
           ))}
+          {local &&
+            pages.map((p) => (
+              <button key={p} className="chip" aria-pressed={want?.kind === "file" && want.value === p} onClick={() => go("file", p)} title={p}>
+                <FileCode size={11} strokeWidth={1.75} aria-hidden="true" />
+                {p.split("/").pop()}
+              </button>
+            ))}
         </div>
       )}
-      <div className="preview-body">
-        {!url ? (
+      {note && <p className="wb-note preview-note">{note}</p>}
+      {showErrors && errors.length > 0 && (
+        <div className="preview-errlist" role="log" aria-label="Errors the page reported">
+          {errors.map((e, i) => (
+            <code key={i}>{e}</code>
+          ))}
+          <button className="inline-btn muted" onClick={() => (setErrors([]), setShowErrors(false))}>
+            Clear
+          </button>
+        </div>
+      )}
+      <div className={`preview-body ${phone ? "phone" : ""}`}>
+        {!want ? (
           <Empty compact Icon={Globe} title="Nothing to preview yet">
-            Start a dev server in this session, or type an address above. The page loads in your browser, so localhost means this device.
+            {local
+              ? "Start a dev server in this session, or type an address or an .html file from the session's folder above. Pages load from the computer the session runs on."
+              : "Start a dev server in this session, or type an address above."}
           </Empty>
-        ) : sameOrigin ? (
-          <p className="panel-empty">That's Clod itself. Open it in a new tab instead.</p>
-        ) : blocked ? (
-          <p className="panel-empty">Your browser won't show an http page inside Clod over https. Open it in a new tab instead.</p>
+        ) : !shown || (busy && shown.via !== "proxy") ? (
+          <p className="panel-empty">Opening…</p>
+        ) : shown.via === "none" ? (
+          <p className="panel-empty">{shown.why}</p>
         ) : (
           <iframe
-            key={`${url}#${nonce}`}
+            key={shown.src}
             ref={frame}
             className="preview-frame"
-            title="Preview"
-            src={url}
-            sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals"
+            title={`Preview of ${shown.label}`}
+            src={shown.src}
+            // The preview port is its own origin, so the page keeps its storage without reaching Clod's.
+            sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads"
+            allow="clipboard-write"
           />
         )}
       </div>
     </div>
   );
+}
+
+/** A path the page reported, as a file in the session's folder. */
+function filePath(p: string): string {
+  const bare = p.replace(/[?#].*$/, "").replace(/^\/+/, "");
+  try {
+    return decodeURIComponent(bare);
+  } catch {
+    return bare;
+  }
+}
+
+/** The address with a new path on it. */
+function joinPath(address: string, pathAndQuery: string): string {
+  const withScheme = /^https?:\/\//i.test(address) ? address : `http://${address}`;
+  try {
+    const u = new URL(withScheme);
+    return `${u.protocol}//${u.host}${pathAndQuery.startsWith("/") ? pathAndQuery : `/${pathAndQuery}`}`;
+  } catch {
+    return address;
+  }
+}
+
+function setupNote(c: PreviewConfig): string {
+  if (location.protocol === "https:" && !c.publicUrl) {
+    return `To preview over this https address, run this once on the computer: tailscale serve --bg --https=${c.httpsPort} http://127.0.0.1:${c.port}`;
+  }
+  return `Clod's preview port isn't reachable from this device (${previewOrigin(c)}).`;
 }

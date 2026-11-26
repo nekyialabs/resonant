@@ -10,6 +10,7 @@ import {
   Globe,
   Hammer,
   ListTodo,
+  MonitorCheck,
   Search,
   Sparkles,
   ShieldX,
@@ -19,9 +20,10 @@ import {
   X,
   type LucideProps,
 } from "lucide-react";
-import { ARTIFACT_TOOL, EDIT_TOOLS, toolSummary, type Blocked, type Item, type ToolItem } from "../transcript";
+import { ARTIFACT_TOOL, EDIT_TOOLS, PREVIEW_TOOL, toolSummary, type Blocked, type Item, type ToolItem } from "../transcript";
 import { ArtifactBlock } from "./Artifacts";
 import { DiffView, diffForTool } from "./DiffView";
+import { FileShowToggle, fileKind } from "./FileShow";
 import { Markdown } from "./Markdown";
 import { ModToolSite } from "./modSites";
 
@@ -44,6 +46,7 @@ const ICONS: Record<string, Icon> = {
   Agent: Bot,
   Task: Bot,
   Skill: Sparkles,
+  [PREVIEW_TOOL]: MonitorCheck,
 };
 
 export function toolIcon(name: string): Icon {
@@ -66,6 +69,7 @@ const VERBS: Record<string, [done: string, running: string]> = {
   Agent: ["Agent", "Agent"],
   Task: ["Agent", "Agent"],
   Skill: ["Used skill", "Using skill"],
+  [PREVIEW_TOOL]: ["Checked", "Checking"],
 };
 
 function verbFor(name: string, running: boolean) {
@@ -89,6 +93,10 @@ function outcome(tool: ToolItem): { text: string; tone?: "add" | "fail" } | null
     return n ? { text: `${n} steps` } : null;
   }
   if (tool.name === "Read") return { text: `${r.text.split("\n").length} lines` };
+  if (tool.name === PREVIEW_TOOL) {
+    const n = previewProblems(r.text);
+    return n ? { text: `${n} ${n === 1 ? "problem" : "problems"}`, tone: "fail" } : { text: "no errors" };
+  }
   if (tool.name === "Grep" || tool.name === "Glob") {
     const n = r.text.trim() ? r.text.trim().split("\n").length : 0;
     return { text: n === 0 ? "nothing found" : `${n} found` };
@@ -133,7 +141,12 @@ function ToolRow({ tool, cwd }: { tool: ToolItem; cwd: string | null }) {
   const running = !tool.result;
   const failed = Boolean(tool.result?.isError);
   const Icon = toolIcon(tool.name);
-  const summary = tool.name === "Agent" || tool.name === "Task" ? String(tool.input.description ?? "") || toolSummary(tool.name, tool.input, cwd) : toolSummary(tool.name, tool.input, cwd);
+  const summary =
+    tool.name === "Agent" || tool.name === "Task"
+      ? String(tool.input.description ?? "") || toolSummary(tool.name, tool.input, cwd)
+      : tool.name === PREVIEW_TOOL
+        ? previewSummary(tool.input)
+        : toolSummary(tool.name, tool.input, cwd);
   const out = outcome(tool);
   const blocked = tool.result?.blocked;
   return (
@@ -156,9 +169,33 @@ function ToolRow({ tool, cwd }: { tool: ToolItem; cwd: string | null }) {
           <ChevronRight className="chev" size={14} strokeWidth={1.75} aria-hidden="true" />
         </button>
         {blocked && <BlockedLine blocked={blocked} />}
+        {tool.name === PREVIEW_TOOL && tool.result?.images?.[0] && <PreviewShot src={tool.result.images[0]} label={summary} />}
         {open && <ToolBody tool={tool} cwd={cwd} />}
       </div>
     </ModToolSite>
+  );
+}
+
+/** What a preview check looked at, for its row. */
+function previewSummary(input: Record<string, unknown>): string {
+  const what = typeof input.url === "string" ? input.url.replace(/^https?:\/\//, "") : typeof input.file === "string" ? input.file : input.artifact ? "an artifact" : "a page";
+  return input.device === "phone" ? `${what} on a phone` : what;
+}
+
+/** Errors plus failed requests in a preview check's report. */
+export function previewProblems(text: string): number {
+  let n = 0;
+  for (const m of text.matchAll(/^(Errors|Failed requests) \((\d+)\):/gm)) n += Number(m[2]);
+  return n;
+}
+
+/** The screenshot Claude got from a preview check: small under the row, bigger on a click. */
+function PreviewShot({ src, label }: { src: string; label: string }) {
+  const [big, setBig] = useState(false);
+  return (
+    <button className={`w-shot ${big ? "big" : ""}`} aria-expanded={big} title={big ? "Smaller" : "Larger"} onClick={() => setBig(!big)}>
+      <img src={src} alt={`What Claude saw: ${label}`} loading="lazy" />
+    </button>
   );
 }
 
@@ -216,9 +253,15 @@ function ToolBody({ tool, cwd }: { tool: ToolItem; cwd: string | null }) {
     );
   }
   if (EDIT_TOOLS.has(tool.name)) {
+    const file = String(tool.input.file_path ?? "");
+    const diff = <DiffView name={tool.name} input={tool.input} />;
     return (
       <div className="w-body flush">
-        <DiffView name={tool.name} input={tool.input} />
+        {fileKind(file) && r && !r.isError && tool.name !== "NotebookEdit" ? (
+          <FileShowToggle path={file} written={tool.name === "Write" && typeof tool.input.content === "string" ? tool.input.content : undefined} changes={diff} />
+        ) : (
+          diff
+        )}
         {r?.isError && <pre className="w-out-text error">{r.text}</pre>}
       </div>
     );
@@ -239,6 +282,9 @@ function ToolBody({ tool, cwd }: { tool: ToolItem; cwd: string | null }) {
         {r && <pre className={`w-out-text ${r.isError ? "error" : ""}`}>{tail(r.text, 200) || "(no output)"}</pre>}
       </div>
     );
+  }
+  if (tool.name === PREVIEW_TOOL) {
+    return <div className="w-body">{r ? <pre className={`w-out-text ${r.isError ? "error" : ""}`}>{r.text.replace(/\n?\[image\]/g, "")}</pre> : <p className="muted small">Rendering…</p>}</div>;
   }
   if (tool.name === "Read") {
     return <div className="w-body">{r ? <pre className="w-out-text">{clip(r.text, 6000)}</pre> : <p className="muted small">Reading…</p>}</div>;

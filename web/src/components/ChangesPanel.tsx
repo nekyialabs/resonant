@@ -83,6 +83,25 @@ export function ChangesPanel({ sessionId, cwd, edits, refreshKey, onNotice }: Pr
   }, [sessionId, refreshKey, tick]);
 
   const toolsById = useMemo(() => new Map(edits.map((e) => [e.id, e])), [edits]);
+  // Diffs are worked out once per version of a file, not on every render (typing a comment
+  // re-renders the panel), and kept between refreshes for files that didn't change.
+  const diffs = useMemo(() => {
+    let added = 0;
+    let removed = 0;
+    const shown = (files ?? []).map((f) => {
+      const d = fileDiff(f);
+      if (d) {
+        added += d.added;
+        removed += d.removed;
+      }
+      return { f, d };
+    });
+    return { shown, added, removed };
+  }, [files]);
+  const treeFiles = useMemo(
+    () => diffs.shown.map(({ f, d }) => ({ path: f.path, name: shortPath(f.path, cwd), d, created: f.known && f.original === null, deleted: f.current === null })),
+    [diffs, cwd],
+  );
 
   if (error && !files) return <p className="panel-empty">Couldn't read the changes: {error}</p>;
   const none = (
@@ -93,16 +112,7 @@ export function ChangesPanel({ sessionId, cwd, edits, refreshKey, onNotice }: Pr
   if (!files) return edits.length ? <ListSkeleton label="Reading the changes" rows={4} /> : none;
   if (!files.length) return none;
 
-  let added = 0;
-  let removed = 0;
-  const shown = files.map((f) => {
-    const d = f.known && f.current !== null ? patchRows(f.original ?? "", f.current) : f.known && f.current === null ? patchRows(f.original ?? "", "") : null;
-    if (d) {
-      added += d.added;
-      removed += d.removed;
-    }
-    return { f, d };
-  });
+  const { shown, added, removed } = diffs;
 
   const toggleTree = () => {
     setTree(!tree);
@@ -139,7 +149,7 @@ export function ChangesPanel({ sessionId, cwd, edits, refreshKey, onNotice }: Pr
       </div>
       {tree && (
         <FileTree
-          files={shown.map(({ f, d }) => ({ path: f.path, name: shortPath(f.path, cwd), d, created: f.known && f.original === null, deleted: f.current === null }))}
+          files={treeFiles}
           comments={comments}
           onPick={(path) => setJump({ path, at: Date.now() })}
         />
@@ -213,6 +223,25 @@ export function ChangesPanel({ sessionId, cwd, edits, refreshKey, onNotice }: Pr
     </div>
   );
 }
+
+type Diff = ReturnType<typeof patchRows>;
+const diffCache = new Map<string, { original: string | null; current: string | null; d: Diff }>();
+
+/** A file's diff from before the session to now, reusing the last one if neither side changed. */
+function fileDiff(f: FileChange): Diff | null {
+  if (!f.known) return null;
+  const hit = diffCache.get(f.path);
+  if (hit && hit.original === f.original && hit.current === f.current) return hit.d;
+  const d = patchRows(f.original ?? "", f.current ?? "");
+  diffCache.delete(f.path);
+  diffCache.set(f.path, { original: f.original, current: f.current, d });
+  // Keep the cache to the files of a big session or two.
+  if (diffCache.size > 400) diffCache.delete(diffCache.keys().next().value!);
+  return d;
+}
+
+/** Diffs longer than this start folded, so a big session's panel opens quickly. */
+const FOLD_ROWS = 400;
 
 /** The comments as one message to Claude. */
 export function commentsPrompt(comments: { name: string; side: "new" | "old"; line: number; code: string; text: string }[]): string {
@@ -362,7 +391,8 @@ function FileBlock({
   onComment?: (row: Row) => void;
   after: (row: Row) => ReactNode;
 }) {
-  const [open, setOpen] = useState(true);
+  const big = (diff?.rows.length ?? 0) > FOLD_ROWS;
+  const [open, setOpen] = useState(!big);
   const section = useRef<HTMLElement>(null);
   useEffect(() => {
     if (!jump) return;
@@ -405,6 +435,7 @@ function FileBlock({
           <span className="cf-path">{name}</span>
           {created && <span className="cf-tag">new</span>}
           {deleted && <span className="cf-tag">deleted</span>}
+          {big && !open && <span className="cf-tag">{diff!.rows.length.toLocaleString()} lines</span>}
         </button>
         {diff && (
           <span className="cf-stat">

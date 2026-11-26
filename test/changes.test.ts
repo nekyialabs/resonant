@@ -73,3 +73,23 @@ test("files the session didn't change can't be reverted", async () => {
   const r = await revertFile(SESSION, f("other.txt"), true);
   assert.equal(r.ok, false);
 });
+
+test("a growing transcript is read from where it left off, and a rewritten one from the top", async () => {
+  setup();
+  const file = path.join(process.env.CLAUDE_CONFIG_DIR!, "projects", "C--work-changes", `${SESSION}.jsonl`);
+  assert.equal((await sessionChanges(SESSION)).length, 3);
+  // Claude writes another file: half a line first, then the rest.
+  fs.writeFileSync(f("more.txt"), "x\n");
+  const use = JSON.stringify({ type: "assistant", uuid: "a9", timestamp: "2026-11-26T10:01:00Z", message: { role: "assistant", content: [{ type: "tool_use", id: "e9", name: "Write", input: { file_path: f("more.txt"), content: "x\n" } }] } });
+  const res = JSON.stringify({ type: "user", uuid: "r9", timestamp: "2026-11-26T10:01:01Z", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "e9", content: "File created successfully" }] } });
+  fs.appendFileSync(file, use + "\n" + res.slice(0, 40));
+  const mid = await sessionChanges(SESSION);
+  assert.equal(mid.length, 4, "the new call counts before its result arrives");
+  fs.appendFileSync(file, res.slice(40) + "\n");
+  const after = await sessionChanges(SESSION);
+  assert.equal(after.length, 4);
+  assert.equal(after.find((x) => x.path.endsWith("more.txt"))!.original, null, "its result was read once complete");
+  // A different, shorter transcript under the same name starts over.
+  setup();
+  assert.equal((await sessionChanges(SESSION)).length, 3);
+});

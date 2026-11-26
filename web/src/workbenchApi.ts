@@ -40,7 +40,7 @@ export interface LibVersion {
   content: string;
   at: number;
   toolId?: string;
-  from?: "show";
+  from?: "show" | "file";
 }
 
 export interface LibArtifact {
@@ -100,6 +100,7 @@ export const workbenchApi = {
   rawUrl: (id: string, path: string, v?: number) => `${s(id)}/raw?${new URLSearchParams({ path, ...(v ? { v: String(v) } : {}) })}`,
   /** The session's kept artifacts, as the library has them (Claude's versions and yours). */
   artifacts: (id: string) => fetch(`${s(id)}/artifacts`).then((r) => json<{ artifacts: LibArtifact[] }>(r)),
+  keepFile: (id: string, path: string) => post(`${s(id)}/artifacts/from-file`, { path }).then((r) => json<{ artifact: LibArtifact }>(r)),
   promote: (id: string, toolId: string) => post(`${s(id)}/artifacts/promote`, { toolId }).then((r) => json<{ artifact: LibArtifact }>(r)),
   // The library, pins and pinned files live on the computer the current session runs on.
   library: (via: string) => fetch(`${sessionApiBase(via)}/artifacts`).then((r) => json<{ artifacts: LibSummary[] }>(r)),

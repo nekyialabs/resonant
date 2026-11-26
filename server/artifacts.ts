@@ -1,5 +1,6 @@
 import { createSdkMcpServer, tool } from "./sdk.js";
 import { z } from "zod";
+import { runPreviewCheck } from "./preview-check.js";
 
 // The artifact tool Clod gives every session it runs. Claude calls it to put something in
 // front of the person: "show" draws it inline in the conversation once (a chart, a
@@ -12,6 +13,7 @@ import { z } from "zod";
 
 export const ARTIFACT_SERVER = "clod";
 export const ARTIFACT_TOOL = `mcp__${ARTIFACT_SERVER}__artifact`;
+export const PREVIEW_TOOL = `mcp__${ARTIFACT_SERVER}__preview`;
 
 const DESCRIPTION = `Show the person something in Clod, the web page they're using to talk to you.
 
@@ -23,9 +25,20 @@ type "svg": one <svg> element; the same variables apply.
 type "markdown": rendered in Clod's own typography.
 type "code": shown as source; set language.
 
-The person sees errors your page throws, so check it works.`;
+The person sees errors your page throws, so check it works: the preview tool renders it (html plus artifact: true) and shows you a screenshot and its errors.`;
 
-export function artifactServer() {
+const PREVIEW_DESCRIPTION = `Look at a web page the way the person would: Clod renders it in a headless browser on this computer and gives you a screenshot plus its console errors, warnings, uncaught exceptions and failed requests. Use it to check your work after changing a page, instead of guessing.
+
+Give exactly one of:
+- url: a dev server on this computer, like "localhost:5173" or "http://localhost:3000/settings". Start the server first (in the background).
+- file: an HTML file in this session's folder, like "site/index.html". Its CSS, scripts and images load from the folder.
+- html: an HTML document or fragment. With artifact: true it gets Clod's artifact theme and fonts, so you can check an artifact before showing it.
+
+device "phone" checks a 390px-wide phone view. full_page captures the whole page, not just the first screen. selector screenshots one element. color_scheme sets prefers-color-scheme (default dark, like Clod). wait_ms waits longer for slow pages.
+
+The person sees each check, with its screenshot, in the conversation.`;
+
+export function artifactServer(ctx: { cwd: string | null } = { cwd: null }) {
   return createSdkMcpServer({
     name: ARTIFACT_SERVER,
     version: "1.0.0",
@@ -58,6 +71,33 @@ export function artifactServer() {
             },
           ],
         }),
+      ),
+      tool(
+        "preview",
+        PREVIEW_DESCRIPTION,
+        {
+          url: z.string().max(2000).optional().describe('A dev server on this computer, like "localhost:5173/about".'),
+          file: z.string().max(1000).optional().describe("An HTML file in this session's folder, relative to it."),
+          html: z.string().max(500_000).optional().describe("An HTML document or fragment to render."),
+          artifact: z.boolean().optional().describe("With html: frame it like Clod's artifact tool does (theme variables, fonts, background)."),
+          device: z.enum(["desktop", "phone"]).optional().describe("desktop is 1280×800 (default), phone is 390×844."),
+          width: z.number().int().min(240).max(2560).optional(),
+          height: z.number().int().min(240).max(4000).optional(),
+          full_page: z.boolean().optional(),
+          selector: z.string().max(300).optional().describe("A CSS selector: screenshot only the first match."),
+          color_scheme: z.enum(["dark", "light"]).optional(),
+          wait_ms: z.number().int().min(0).max(15000).optional().describe("Extra time to wait after the page loads."),
+        },
+        async (args) => {
+          try {
+            const r = await runPreviewCheck(args, { cwd: ctx.cwd });
+            const content: ({ type: "text"; text: string } | { type: "image"; data: string; mimeType: string })[] = [{ type: "text", text: r.text }];
+            if (r.image) content.push({ type: "image", data: r.image.data, mimeType: r.image.mimeType });
+            return { content, isError: r.isError };
+          } catch (err) {
+            return { content: [{ type: "text", text: (err as Error).message || String(err) }], isError: true };
+          }
+        },
       ),
     ],
   });

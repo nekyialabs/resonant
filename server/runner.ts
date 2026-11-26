@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import type { ElicitationRequest, ElicitationResult, PermissionResult, Query, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { query } from "./sdk.js";
-import { ARTIFACT_SERVER, ARTIFACT_TOOL, artifactServer } from "./artifacts.js";
+import { ARTIFACT_SERVER, ARTIFACT_TOOL, PREVIEW_TOOL, artifactServer } from "./artifacts.js";
 import { ROUTINE_SERVER, ROUTINE_TOOLS, routineServer } from "./routine-tools.js";
 import { config } from "./config.js";
 import { syncSession, takeNotes } from "./library.js";
@@ -176,13 +176,14 @@ export class Runner {
         allowDangerouslySkipPermissions: this.mode === "bypassPermissions" ? true : undefined,
         model: settings.model,
         effort: settings.effort,
-        // The artifact tool only draws in this page, so it never needs asking about. The
+        // The artifact tool only draws in this page and the preview tool only looks at pages on
+        // this computer, so neither needs asking about. The
         // routine tools are allowed too, so Claude can manage its own routines without asking.
         mcpServers: {
-          [ARTIFACT_SERVER]: artifactServer(),
+          [ARTIFACT_SERVER]: artifactServer({ cwd }),
           [ROUTINE_SERVER]: routineServer({ sessionId: () => this.sessionId, cwd }),
         },
-        allowedTools: [ARTIFACT_TOOL, ...ROUTINE_TOOLS],
+        allowedTools: [ARTIFACT_TOOL, PREVIEW_TOOL, ...ROUTINE_TOOLS],
         canUseTool: (toolName, input, opts) => this.askPermission(toolName, input, opts),
         // An MCP server asking the person something: a sign-in page, or a short form.
         onElicitation: (request, opts) => this.askElicitation(request, opts.signal),

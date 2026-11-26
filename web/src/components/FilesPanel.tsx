@@ -4,6 +4,7 @@ import { pinKey, workbenchApi, type FileContent } from "../workbenchApi";
 import { useWorkbench } from "../workbench";
 import { Markdown } from "./Markdown";
 import { ArtifactFrame } from "./Artifacts";
+import { FileActions, fileKind } from "./FileShow";
 import { CodeSkeleton, ListSkeleton, Skeleton } from "./ui/Skeleton";
 import { Empty } from "./ui/Empty";
 
@@ -170,6 +171,7 @@ export function FileViewer({ sessionId, path, onBack, pinned }: { sessionId: str
     };
   }, [sessionId, path, pinned, tick]);
   const canRender = RENDERED.test(path);
+  const kind = fileKind(path);
   const ext = path.split(".").pop()?.toLowerCase() ?? "";
   const full = pinned ? path : file?.full;
   const pin = full ? ({ kind: "file", path: full, title: full.split(/[\\/]/).pop() || full } as const) : null;
@@ -196,6 +198,7 @@ export function FileViewer({ sessionId, path, onBack, pinned }: { sessionId: str
             {isPinned ? <PinOff size={13} strokeWidth={1.75} aria-hidden="true" /> : <Pin size={13} strokeWidth={1.75} aria-hidden="true" />}
           </button>
         )}
+        {kind && file?.kind === "text" && full && <FileActions path={full} kind={kind} compact />}
         {canRender && file?.kind === "text" && (
           <button className="btn icon xs muted" aria-pressed={source} aria-label="Show source" title="Show source" onClick={() => setSource(!source)}>
             <Code size={13} strokeWidth={1.75} aria-hidden="true" />

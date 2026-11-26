@@ -6,7 +6,7 @@ import { ArtifactPanel } from "./Artifacts";
 import { ChangesPanel } from "./ChangesPanel";
 import { FileViewer, FilesPanel } from "./FilesPanel";
 import { LibraryPanel } from "./LibraryPanel";
-import { PreviewPanel } from "./PreviewPanel";
+import { PreviewPanel, localUrls } from "./PreviewPanel";
 import { attachThumb } from "./ui/thumb";
 import "../workbench.css";
 import { Empty } from "./ui/Empty";
@@ -195,13 +195,35 @@ export function SidePanel({ transcript, version, sessionId, cwd, busy, panel, on
         {active === "files" && (cwd ? <FilesPanel sessionId={sessionId} changed={changed} /> : <Empty compact Icon={FolderTree} title="No folder">
               This session didn't start in a folder, so there are no files to show.
             </Empty>)}
-        {active === "preview" && <PreviewPanel items={transcript.items} version={version} />}
+        {active === "preview" && <PreviewPanel items={transcript.items} version={version} sessionId={sessionId} cwd={cwd} />}
         {active === "library" && <LibraryPanel />}
         {active.startsWith(ARTIFACT_TAB) && <ArtifactPanel key={active} refId={active.slice(ARTIFACT_TAB.length)} />}
         {active.startsWith(FILE_TAB) && <FileViewer key={active} sessionId={sessionId} path={active.slice(FILE_TAB.length)} pinned />}
         {extra?.render()}
       </div>
     </aside>
+  );
+}
+
+/**
+ * With the panel closed, a slim column of its tabs at the conversation's right edge, so
+ * any tab is one click away (wide screens; phones use the header's panel button). A dot
+ * marks Diff when there are changes and Preview when a dev server printed an address.
+ */
+export function PanelRail({ transcript, version, onPanel }: { transcript: Transcript; version: number; onPanel: (p: string) => void }) {
+  const marks = useMemo(
+    () => ({ diff: transcript.edits().length > 0, terminal: false, files: false, preview: localUrls(transcript.items).length > 0, library: false }) as Record<string, boolean>,
+    [transcript, version],
+  );
+  return (
+    <nav className="rp-rail" aria-label="Open the side panel">
+      {PANELS.map((p) => (
+        <button key={p.id} className="btn icon sm muted" aria-label={`Open ${p.label}`} title={p.label} onClick={() => onPanel(p.id)}>
+          <p.icon size={15} strokeWidth={1.75} aria-hidden="true" />
+          {marks[p.id] && <span className="rp-rail-dot" aria-hidden="true" />}
+        </button>
+      ))}
+    </nav>
   );
 }
 

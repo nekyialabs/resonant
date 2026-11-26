@@ -9,7 +9,9 @@ import {
   addPin,
   cleanPin,
   findArtifactCall,
+  fileArtifactType,
   getArtifact,
+  keepFile,
   listLibrary,
   listPins,
   pendingNotes,
@@ -19,12 +21,15 @@ import {
   saveEdit,
   syncSession,
 } from "./library.js";
-import { readForPanel, sendImage } from "./workbench.js";
+import { isInside, readForPanel, sendImage } from "./workbench.js";
+import { sessionChanges } from "./changes.js";
+import { sessionInfo } from "./sessions.js";
 
 // Routes for the artifact library, pins and notes (library.ts). registerWorkbench calls this.
 //
 //   GET    /api/sessions/:id/artifacts             the session's kept artifacts, all versions
 //   POST   /api/sessions/:id/artifacts/promote     {toolId} keep something Claude only showed
+//   POST   /api/sessions/:id/artifacts/from-file   {path} keep an .html, .svg or .md file as an artifact
 //   GET    /api/artifacts                          every kept artifact on this computer (no content)
 //   GET    /api/artifacts/:sessionId/:id           one kept artifact, all versions
 //   POST   /api/artifacts/:sessionId/:id/versions  {content, title?} save the person's own version
@@ -65,6 +70,43 @@ export function registerLibrary(app: Express): void {
         id,
         `Told Claude you kept "${last.title}"`,
         `The person kept "${last.title}", which you showed, so it's now a kept artifact (id ${artifact.id}, v${last.n}) beside the chat in Clod. To make a new version, call the artifact tool with mode "keep" and id "${artifact.id}".`,
+        `artifact:${artifact.id}`,
+      );
+      res.json({ artifact });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post("/api/sessions/:id/artifacts/from-file", requireAuth, async (req, res, next) => {
+    try {
+      const id = String(req.params.id);
+      const file = req.body?.path;
+      if (!isSessionId(id) || typeof file !== "string" || !path.isAbsolute(file)) return void res.status(400).json({ error: "Which file?" });
+      if (!fileArtifactType(file)) return void res.status(400).json({ error: "Only .html, .svg and .md files can be kept as artifacts." });
+      // Files in the session's folder, or ones the session changed.
+      const info = await sessionInfo(id).catch(() => undefined);
+      const cwd = info?.cwd ?? null;
+      const inside = cwd && isInside(path.resolve(cwd), path.resolve(file));
+      if (!inside && !(await sessionChanges(id)).some((c) => fileKey(c.path) === fileKey(file))) {
+        return void res.status(403).json({ error: "That file isn't part of this session." });
+      }
+      let content: string;
+      try {
+        const stat = await fs.promises.stat(file);
+        if (stat.size > 500_000) return void res.status(413).json({ error: "That file is too big to keep (500 KB at most)." });
+        content = await fs.promises.readFile(file, "utf8");
+      } catch {
+        return void res.status(404).json({ error: "That file isn't there any more." });
+      }
+      await syncSession(id);
+      const artifact = await keepFile(id, file, content, cwd);
+      if (!artifact) return void res.status(400).json({ error: "That file can't be kept." });
+      const last = artifact.versions[artifact.versions.length - 1];
+      await queueNote(
+        id,
+        `Told Claude you kept ${last.title}`,
+        `The person kept ${file} as an artifact in Clod (id ${artifact.id}, v${last.n}), so it opens beside the chat with versions. It's a copy: later changes to the file don't update it. To publish a new version, call the artifact tool with mode "keep" and id "${artifact.id}".`,
         `artifact:${artifact.id}`,
       );
       res.json({ artifact });

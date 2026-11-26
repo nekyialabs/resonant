@@ -13,6 +13,7 @@ import {
   passwordMatches,
   recordFailure,
   requireAuth,
+  refuseOtherOrigins,
   requirePassword,
   sameOrigin,
   setSessionCookie,
@@ -27,6 +28,7 @@ import { confirmSdkStart } from "./sdk.js";
 import { registerSettings, sessionDefaults } from "./clod-settings.js";
 import { peerOf } from "./peers.js";
 import { registerWorkbench } from "./workbench.js";
+import { registerPreview, startPreviewServer } from "./preview.js";
 import { registerFolders } from "./folders.js";
 import { registerExtensions } from "./extensions.js";
 import { setPinned } from "./pins.js";
@@ -56,6 +58,7 @@ app.use((_req, res, next) => {
   next();
 });
 app.use(requirePassword);
+app.use("/api", refuseOtherOrigins);
 app.use(express.json({ limit: "1mb" }));
 
 app.post("/api/login", (req, res) => {
@@ -178,6 +181,7 @@ registerVersions(app, { busy: () => hub.registry.all().some((r) => r.status !== 
 startWatchers((machine, notice) => void sendPush({ ...notice, machine: machine.id, title: notice.title && `${notice.title} · ${machine.name}` }));
 registerRoutines(app, orchestrator);
 registerWorkbench(app);
+registerPreview(app);
 registerFolders(app);
 registerExtensions(app, { runners: () => hub.registry.all() });
 registerPush(app, {
@@ -196,6 +200,8 @@ if (fs.existsSync(path.join(config.webDir, "index.html"))) {
       // Built files have a content hash in their name, so a phone can keep them for good.
       setHeaders: (res, file) => {
         if (file.includes(`${path.sep}assets${path.sep}`)) res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+        // Artifacts run in sandboxed frames with no origin of their own, and load Clod's fonts.
+        if (/\.(woff2?|ttf|otf)$/i.test(file)) res.setHeader("Access-Control-Allow-Origin", "*");
       },
     }),
   );
@@ -245,11 +251,13 @@ server.listen(config.port, config.host, () => {
   if (!config.password) console.warn("APP_PASSWORD is not set, so every request will be refused. Add it to .env.");
   orchestrator.start();
 });
+const previewServer = startPreviewServer();
 
 function shutdown(signal: string) {
   console.log(`${signal}: closing sessions`);
   orchestrator.stop();
   hub.shutdown();
+  void previewServer.then((p) => p?.close());
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 3000).unref();
 }

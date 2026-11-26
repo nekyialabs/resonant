@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { findTranscript, readJsonl, subagentFiles } from "./transcripts.js";
+import { findTranscript, subagentFiles } from "./transcripts.js";
 
 // What a session changed on disk, file by file, for the side panel's Diff tab and its
 // Revert button. It reads the session's own transcript (and its subagents'), where
@@ -95,34 +95,122 @@ async function editCalls(sessionId: string): Promise<EditCall[]> {
   const calls = new Map<string, EditCall>();
   let order = 0;
   for (const file of files) {
-    await readJsonl(file, (entry) => {
-      const content = entry?.message?.content;
-      if (!Array.isArray(content)) return;
-      const at = Date.parse(entry.timestamp ?? "") || 0;
-      if (entry.type === "assistant") {
-        for (const block of content) {
-          if (block?.type === "tool_use" && EDIT_TOOLS.has(block.name) && block.id && !calls.has(block.id)) {
-            calls.set(block.id, { id: block.id, name: block.name, input: block.input ?? {}, at, order: order++ });
-          }
-        }
-      } else if (entry.type === "user") {
-        for (const block of content) {
-          if (block?.type !== "tool_result") continue;
-          const call = calls.get(block.tool_use_id);
-          if (!call) continue;
-          call.ok = !block.is_error;
-          const text = flatten(block.content);
-          const result = entry.toolUseResult;
-          if (call.name === "Write") call.created = result?.type === "create" || /created successfully/i.test(text);
-          if (result && typeof result === "object" && "originalFile" in result) {
-            call.before = typeof result.originalFile === "string" ? result.originalFile : call.created ? null : undefined;
-          } else if (call.created) call.before = null;
-        }
+    for (const ev of await editEvents(file)) {
+      if (ev.kind === "use") {
+        if (!calls.has(ev.id)) calls.set(ev.id, { id: ev.id, name: ev.name, input: ev.input, at: ev.at, order: order++ });
+        continue;
       }
-    });
+      const call = calls.get(ev.toolUseId);
+      if (!call) continue;
+      call.ok = !ev.isError;
+      if (call.name === "Write") call.created = ev.created;
+      if (ev.hasOriginal) call.before = ev.original !== undefined ? ev.original : call.created ? null : undefined;
+      else if (call.created) call.before = null;
+    }
   }
   // Subagent files are read after the main one, so order by time; ties keep file order.
   return [...calls.values()].sort((a, b) => a.at - b.at || a.order - b.order).map((c, i) => ({ ...c, order: i }));
+}
+
+// ---- Reading transcripts a bit at a time ----
+//
+// A long session's transcript runs to tens of megabytes, and the Diff tab asks again after
+// every edit. Transcripts only grow, so each file's edit calls and results are kept here
+// with how far it has been read, and the next ask reads only what was added.
+
+type EditEvent =
+  | { kind: "use"; id: string; name: string; input: Record<string, any>; at: number }
+  | { kind: "result"; toolUseId: string; isError: boolean; created: boolean; hasOriginal: boolean; original?: string };
+
+interface FileProgress {
+  offset: number;
+  /** A line not finished yet when it was last read. */
+  partial: string;
+  events: EditEvent[];
+  /** The file's first bytes, to notice a file replaced by a different one. */
+  head: string;
+}
+
+const progress = new Map<string, FileProgress>();
+const MAX_CACHED_FILES = 200;
+
+async function editEvents(file: string): Promise<EditEvent[]> {
+  let handle: fs.promises.FileHandle;
+  try {
+    handle = await fs.promises.open(file, "r");
+  } catch {
+    progress.delete(file);
+    return [];
+  }
+  try {
+    const { size } = await handle.stat();
+    let p = progress.get(file);
+    if (p) {
+      // Shorter than before, or different from the start: read it again from the top.
+      const head = p.head ? (await handle.read(Buffer.alloc(p.head.length), 0, p.head.length, 0)).buffer.toString("latin1") : "";
+      if (size < p.offset || head !== p.head) p = undefined;
+    }
+    if (!p) {
+      p = { offset: 0, partial: "", events: [], head: "" };
+      if (progress.size >= MAX_CACHED_FILES) progress.delete(progress.keys().next().value!);
+    }
+    progress.delete(file);
+    progress.set(file, p);
+    if (size > p.offset) {
+      const chunk = Buffer.alloc(size - p.offset);
+      await handle.read(chunk, 0, chunk.length, p.offset);
+      if (p.offset === 0) p.head = chunk.subarray(0, 64).toString("latin1");
+      p.offset = size;
+      const text = p.partial + chunk.toString("utf8");
+      const lines = text.split("\n");
+      p.partial = lines.pop() ?? "";
+      for (const line of lines) parseLine(line, p.events);
+    }
+    // A last line that is complete JSON but has no newline yet still counts; it stays
+    // pending so it isn't counted twice once the newline arrives.
+    if (p.partial) {
+      const tail: EditEvent[] = [];
+      parseLine(p.partial, tail);
+      return tail.length ? [...p.events, ...tail] : p.events;
+    }
+    return p.events;
+  } finally {
+    await handle.close();
+  }
+}
+
+function parseLine(line: string, out: EditEvent[]) {
+  // Most lines have nothing to do with edits; skip them before parsing.
+  if (!line || (!line.includes('"tool_use"') && !line.includes('"tool_result"'))) return;
+  let entry: any;
+  try {
+    entry = JSON.parse(line);
+  } catch {
+    return;
+  }
+  const content = entry?.message?.content;
+  if (!Array.isArray(content)) return;
+  const at = Date.parse(entry.timestamp ?? "") || 0;
+  if (entry.type === "assistant") {
+    for (const block of content) {
+      if (block?.type === "tool_use" && EDIT_TOOLS.has(block.name) && block.id) out.push({ kind: "use", id: block.id, name: block.name, input: block.input ?? {}, at });
+    }
+  } else if (entry.type === "user") {
+    for (const block of content) {
+      if (block?.type !== "tool_result" || typeof block.tool_use_id !== "string") continue;
+      const text = flatten(block.content);
+      const result = entry.toolUseResult;
+      const hasOriginal = Boolean(result && typeof result === "object" && "originalFile" in result);
+      out.push({
+        kind: "result",
+        toolUseId: block.tool_use_id,
+        isError: Boolean(block.is_error),
+        created: result?.type === "create" || /created successfully/i.test(text),
+        hasOriginal,
+        original: hasOriginal && typeof result.originalFile === "string" ? result.originalFile : undefined,
+      });
+    }
+  }
 }
 
 async function describe(list: EditCall[]): Promise<FileChange> {

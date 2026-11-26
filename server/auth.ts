@@ -29,6 +29,19 @@ function sign(value: string): string {
   return crypto.createHmac("sha256", secret).update(value).digest("base64url");
 }
 
+/** "<value>.<hmac>", for other cookies Clod signs (the Preview port's). */
+export function sealValue(value: string): string {
+  return `${value}.${sign(value)}`;
+}
+
+/** The value inside a sealValue() string, or null if it was tampered with. */
+export function openSealed(sealed: string): string | null {
+  const cut = sealed.lastIndexOf(".");
+  if (cut <= 0) return null;
+  const value = sealed.slice(0, cut);
+  return safeEqual(sign(value), sealed.slice(cut + 1)) ? value : null;
+}
+
 function safeEqual(a: string, b: string): boolean {
   const ab = Buffer.from(a);
   const bb = Buffer.from(b);
@@ -43,14 +56,22 @@ export function passwordMatches(candidate: unknown): boolean {
   return crypto.timingSafeEqual(a, b);
 }
 
-function readCookie(header: string | undefined): string | null {
+export function readCookie(header: string | undefined, name = COOKIE): string | null {
   if (!header) return null;
   for (const part of header.split(";")) {
     const [k, ...rest] = part.trim().split("=");
-    if (k === COOKIE) return decodeURIComponent(rest.join("="));
+    if (k === name) {
+      try {
+        return decodeURIComponent(rest.join("="));
+      } catch {
+        return null;
+      }
+    }
   }
   return null;
 }
+
+export const SESSION_COOKIE = COOKIE;
 
 export function isAuthenticated(req: IncomingMessage): boolean {
   if (!config.password) return false;
@@ -88,6 +109,20 @@ export function sameOrigin(req: IncomingMessage): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * A page on another origin can't change anything here. Same-site pages, like the Preview
+ * port's, would otherwise send Clod's cookie with a plain form post. Browsers send Origin
+ * on every such request; another machine signing in with its peer key has none to check.
+ */
+export function refuseOtherOrigins(req: Request, res: Response, next: NextFunction): void {
+  if (req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS" || peerOf(req)) return next();
+  if (req.headers.origin && !sameOrigin(req)) {
+    res.status(403).json({ error: "Refused a request from another page." });
+    return;
+  }
+  next();
 }
 
 export function requirePassword(_req: Request, res: Response, next: NextFunction): void {

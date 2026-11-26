@@ -141,6 +141,16 @@ if (Have 'tailscale') {
       $url = "https://$name"
       if ($httpsPort) { $url = "$url`:$httpsPort" }
       Set-EnvValue 'CLOD_PUBLIC_URL' $url
+      # The Preview tab's own port (dev servers and session pages) gets an https port too.
+      $previewPort = '3198'
+      $previewHttps = '8443'
+      if ($httpsPort -eq '8443') { $previewHttps = '10000' }
+      if ($serving -notmatch "127\.0\.0\.1:$previewPort") {
+        Say "Giving the Preview tab https port $previewHttps..."
+        try { Run tailscale serve --bg "--https=$previewHttps" "http://127.0.0.1:$previewPort" }
+        catch { Warn "tailscale serve for Preview didn't work; Preview still works on this computer." }
+      }
+      if ($previewHttps -ne '8443') { Set-EnvValue 'CLOD_PREVIEW_HTTPS_PORT' $previewHttps }
       & pm2 restart clod --update-env *> $null
     } catch {
       Warn "tailscale serve didn't work: $($_.Exception.Message)"

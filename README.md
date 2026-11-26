@@ -33,15 +33,19 @@ Replies stream in as Claude writes them. Tool calls show as rows you can open: c
 
 ### Workbench side panel
 
-The panel beside the conversation (toggle it from the session header) has tabs:
+The panel beside the conversation (toggle it from the session header, or, on a wide screen, from the slim column of icons at the conversation's edge while it's closed) has tabs:
 
-- **Diff**: every file the session changed, as a file tree and diffs. Comment on lines and send the comments to Claude as one message, **Revert** a file, or **Open in editor** (VS Code, or `CLOD_EDITOR`).
+- **Diff**: every file the session changed, as a file tree and diffs. Comment on lines and send the comments to Claude as one message, **Revert** a file, or **Open in editor** (VS Code, or `CLOD_EDITOR`). Big sessions stay quick: long diffs start folded.
 - **Terminal**: the commands Claude ran and what they printed.
 - **Files**: browse and read the session's folder.
-- **Preview**: a web page, such as a dev server, beside the chat.
+- **Preview**: the session's dev server, or an HTML page in its folder, beside the chat. It goes through Clod's own preview port, so it works over Tailscale https and on a phone, shows the page's errors, and has a phone-width view.
 - **Library**: artifacts and pinned messages from every session on this machine.
 
-**Artifacts.** Every session gets an `artifact` tool. Claude calls it to show something once in the conversation (a chart, a diagram, a mockup) or to keep it, which adds a card and a panel tab with its versions. You can **Keep** a shown one, edit a kept one, and pin artifacts and files so they stay as tabs in every session. A revert, an edit or a keep is passed to Claude as a short note with your next message, so Claude knows what you did. Drag the panel's edge to resize it.
+**Artifacts.** Every session gets an `artifact` tool. Claude calls it to show something once in the conversation (a chart, a diagram, a mockup) or to keep it, which adds a card and a panel tab with its versions. Artifacts use Clod's colours and fonts. You can **Keep** a shown one, edit a kept one, and pin artifacts and files so they stay as tabs in every session. `.html`, `.svg` and `.md` files Claude writes can be seen as they render, opened in Preview, or kept as artifacts too. A revert, an edit or a keep is passed to Claude as a short note with your next message, so Claude knows what you did. Drag the panel's edge to resize it.
+
+**Claude's preview check.** Every session also gets a `preview` tool: Claude renders a page in a headless browser on this computer and gets a screenshot plus its console errors and failed requests, so it can check its own work. You see the screenshot in the conversation.
+
+More in [docs/workbench.md](docs/workbench.md), including the preview port's safety rules and its Tailscale setup.
 
 The panel's **Mods** section sits under the Workbench (see Mods, below).
 
@@ -194,8 +198,12 @@ server/
   search.ts          full-text search across transcripts
   extras.ts          /api/usage and /api/search
   workbench.ts       side panel routes: changes, revert, files, open in editor
-  changes.ts         what a session changed, file by file
-  artifacts.ts       the artifact tool every session gets
+  changes.ts         what a session changed, file by file, read incrementally
+  artifacts.ts       the artifact and preview tools every session gets
+  artifact-theme.ts  Clod's colours and fonts for artifacts rendered on the server
+  preview.ts         the preview port: tickets, the dev server proxy, session folders
+  preview-check.ts   Claude's preview check: screenshot and errors from a headless browser
+  browser.ts         the shared headless browser (Playwright's, Chrome or Edge)
   library.ts         artifact library, pins and notes for Claude (data/library)
   library-routes.ts  /api routes for the library
   mods.ts            mod status lines and "/" command lists
@@ -238,6 +246,7 @@ test/
   fake-claude/       the stand-in Claude Code
 scripts/             installers for Linux and Windows, and the Windows logon task
 docs/machines.md     more than one machine
+docs/workbench.md    the side panel, Preview and the preview check
 ```
 
 ## Credits
