@@ -11,6 +11,7 @@ import { StatusLabel, stateOf } from "./components/Status";
 import { diffForTool } from "./components/DiffView";
 import { SlashMenu, useSlashMenu, type PickHandler } from "./components/SlashMenu";
 import { ModStatusStrip, Toasts, toastFrom, useToasts } from "./components/Mods";
+import { useModPanes } from "./components/ModPane";
 import { UsageChip } from "./components/Usage";
 import { useJumpTo } from "./jump";
 
@@ -53,6 +54,8 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
   const [commands, setCommands] = useState<SlashCommandInfo[] | null>(null);
   const commandsAsked = useRef(false);
   const toasts = useToasts();
+  // Panes mods opened, drawn as extra side panel tabs while the session runs here.
+  const modPanes = useModPanes(socket, sessionId, Boolean(summary?.live));
   const jump = useJumpTo(scroller, stick, focus ?? null, loading, olderCount);
 
   // Default to forking when the session looks like it's still open in a terminal.
@@ -387,7 +390,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
         </div>
         <Toasts toasts={toasts.toasts} onDismiss={toasts.dismiss} />
       </section>
-      {panel && <SidePanel transcript={t} version={version} cwd={cwd} panel={panel} onPanel={onPanel} />}
+      {panel && <SidePanel transcript={t} version={version} cwd={cwd} panel={panel} onPanel={onPanel} extraTabs={modPanes.tabs} />}
     </>
   );
 }

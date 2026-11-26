@@ -26,6 +26,15 @@ export type Item =
 export interface ToolResult {
   text: string;
   isError: boolean;
+  /** Set when a hook or a mod stopped the call before it ran. */
+  blocked?: Blocked;
+}
+
+/** Who stopped a tool call, and the reason they gave. */
+export interface Blocked {
+  /** A mod's plugin name, or null for a settings or SDK hook. */
+  plugin: string | null;
+  reason: string;
 }
 
 interface Block {
@@ -49,7 +58,14 @@ interface RawMessage {
   message?: { content?: unknown };
   subtype?: string;
   plugin?: string;
+  plugins?: { name?: unknown }[];
   text?: string;
+  hook_name?: string;
+  hook_event?: string;
+  outcome?: string;
+  exit_code?: number;
+  stdout?: string;
+  stderr?: string;
   content?: string;
   level?: string;
   is_error?: boolean;
@@ -64,6 +80,8 @@ export class Transcript {
   /** The newest TodoWrite call; older ones collapse to one line. */
   latestTodoId: string | null = null;
   private tools = new Map<string, ToolItem>();
+  /** Plugin names seen in this session, to tell a mod's refusal from any other tool error. */
+  private plugins = new Set<string>();
   private seen = new Set<string>();
   private n = 0;
 
@@ -81,7 +99,10 @@ export class Transcript {
 
     if (msg.type === "user") return this.addUser(msg, target, live, Boolean(parent));
     if (msg.type === "assistant") return this.addAssistant(msg, target);
-    if (msg.type === "system" && !parent) return this.addSystem(msg);
+    if (msg.type === "system" && !parent) {
+      const relabelled = this.notePlugins(msg);
+      return this.addSystem(msg) || relabelled;
+    }
     if (msg.type === "result" && !parent) {
       const ok = !msg.is_error && msg.subtype === "success";
       const parts: string[] = [];
@@ -100,12 +121,40 @@ export class Transcript {
       this.items.push({ kind: "notice", key: this.key(), text: msg.text, source: msg.plugin });
       return true;
     }
+    // A settings hook that failed or pushed back, other than on a tool call (those show on the
+    // tool's row). Only sent while the server asks for hook events.
+    if (msg.subtype === "hook_response" && msg.outcome === "error" && !TOOL_HOOK_EVENTS.has(msg.hook_event ?? "")) {
+      const said = (msg.stderr || msg.stdout || "").trim();
+      const name = msg.hook_name || msg.hook_event || "A";
+      const text = said ? `${name} hook: ${said}` : `${name} hook failed${msg.exit_code != null ? ` (exit ${msg.exit_code})` : ""}`;
+      this.items.push({ kind: "notice", key: this.key(), text: clipLine(text, 600), warning: true });
+      return true;
+    }
     // "info" is transcript-mode detail in the terminal; the other levels are shown there too.
     if (msg.subtype === "informational" && typeof msg.content === "string" && msg.content.trim() && msg.level !== "info") {
       this.items.push({ kind: "notice", key: this.key(), text: msg.content, warning: msg.level === "warning" });
       return true;
     }
     return false;
+  }
+
+  /** Returns true when a newly learned plugin explains an earlier refusal. */
+  private notePlugins(msg: RawMessage): boolean {
+    const before = this.plugins.size;
+    if (typeof msg.plugin === "string" && msg.plugin) this.plugins.add(msg.plugin);
+    if (msg.subtype === "init" && Array.isArray(msg.plugins)) {
+      for (const p of msg.plugins) if (typeof p?.name === "string" && p.name) this.plugins.add(p.name);
+    }
+    if (this.plugins.size === before) return false;
+    // Saved history arrives before the live session names its plugins: look again at its errors.
+    let changed = false;
+    for (const tool of this.tools.values()) {
+      const r = tool.result;
+      if (!r?.isError || r.blocked) continue;
+      const blocked = blockedBy(r.text, this.plugins);
+      if (blocked) (r.blocked = blocked), (changed = true);
+    }
+    return changed;
   }
 
   notice(text: string): void {
@@ -153,7 +202,11 @@ export class Transcript {
       if (block.type === "tool_result" && block.tool_use_id) {
         const tool = this.tools.get(block.tool_use_id);
         if (tool) {
-          tool.result = { text: flatten(block.content), isError: Boolean(block.is_error) };
+          const text = flatten(block.content);
+          const isError = Boolean(block.is_error);
+          tool.result = { text, isError };
+          const blocked = isError ? blockedBy(text, this.plugins) : null;
+          if (blocked) tool.result.blocked = blocked;
           changed = true;
         }
       } else if (block.type === "text" && block.text) {
@@ -215,6 +268,35 @@ export class Transcript {
 }
 
 export const EDIT_TOOLS = new Set(["Edit", "MultiEdit", "Write", "NotebookEdit"]);
+
+/** Hook events whose refusals land on a tool call's own result. */
+const TOOL_HOOK_EVENTS = new Set(["PreToolUse", "PermissionRequest"]);
+
+// How Claude Code words a tool call a hook refused (checked against Claude Code 2.1.332):
+//   settings command hook  "PreToolUse:Bash hook error: [command hook 1]: <stderr>"
+//   JSON deny / SDK hook   "PreToolUse:Write hook error: <permissionDecisionReason>"
+//   mod tool.call deny     "<tool_use_error><reason></tool_use_error>", the reason usually
+//                          starting "<plugin>: " by convention
+const HOOK_REFUSAL = /^(?:PreToolUse|PermissionRequest):\S+ hook (?:error|blocking error[^:]*): (?:\[(?:[^[\]]|\[[^[\]]*\])*\]: )?/;
+const TOOL_USE_ERROR = /^<tool_use_error>([\s\S]*)<\/tool_use_error>$/;
+
+/** Who refused a tool call and why, from its error result; null for an ordinary failure. */
+export function blockedBy(text: string, plugins: ReadonlySet<string> = new Set()): Blocked | null {
+  const trimmed = text.trim();
+  const hook = HOOK_REFUSAL.exec(trimmed);
+  if (hook) return { plugin: null, reason: trimmed.slice(hook[0].length).trim() || "No reason given." };
+  const inner = TOOL_USE_ERROR.exec(trimmed)?.[1].trim();
+  if (inner) {
+    for (const plugin of plugins) {
+      if (inner.startsWith(`${plugin}: `)) return { plugin, reason: inner.slice(plugin.length + 2).trim() || "No reason given." };
+    }
+  }
+  return null;
+}
+
+function clipLine(s: string, n: number) {
+  return s.length > n ? s.slice(0, n) + "…" : s;
+}
 
 function flatten(content: unknown): string {
   if (typeof content === "string") return content;

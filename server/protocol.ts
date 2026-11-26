@@ -44,6 +44,34 @@ export interface ModStatus {
   text: string;
 }
 
+/** A pane a mod opened with $.ui.open, drawn as a tab in the side panel. */
+export interface ModPane {
+  id: string;
+  title: string;
+  plugin: string;
+}
+
+/**
+ * A mod's drawing, as Claude Code's surface protocol sends it: plain data, never HTML.
+ * Strings and numbers are text; elements are { type, props, children, press }.
+ */
+export type ModNode = string | number | null | ModElement;
+export interface ModElement {
+  type: string;
+  props?: Record<string, unknown>;
+  children?: ModNode[];
+  /** For Button, Input and Select: what to send back when it is used. */
+  press?: { plugin: string; handle: number };
+  /** An engine-drawn part (the mod's own tree was refused, or none was given). */
+  ref?: number;
+}
+
+/** Something done to an element in a mod pane. */
+export type PaneAct =
+  | { act: "press"; plugin: string; handle: number; key?: string }
+  | { act: "input"; plugin: string; handle: number; key?: string; kind: "change" | "submit"; value: string }
+  | { act: "select"; plugin: string; handle: number; key?: string; value: string };
+
 export type ClientMessage =
   | { type: "subscribe"; sessionId: string }
   | { type: "unsubscribe"; sessionId: string }
@@ -54,7 +82,15 @@ export type ClientMessage =
   | { type: "interrupt"; sessionId: string }
   | { type: "permission"; sessionId: string; requestId: string; allow: boolean }
   /** Ask for the session's "/" commands. Answered with a "commands" message. */
-  | { type: "commands"; sessionId: string };
+  | { type: "commands"; sessionId: string }
+  /** Draw a mod pane. seq comes back on the answer so a page can drop stale ones. */
+  | { type: "pane_render"; sessionId: string; paneId: string; columns: number; rows: number; seq: number }
+  /** The person picked a pane's tab. */
+  | { type: "pane_show"; sessionId: string; paneId: string }
+  /** The person closed a pane (the mod may keep it open). */
+  | { type: "pane_close"; sessionId: string; paneId: string }
+  /** A button press, a field edit or a pick in a mod pane. */
+  | ({ type: "pane_act"; sessionId: string } & PaneAct);
 
 export type ServerMessage =
   | { type: "hello" }
@@ -69,6 +105,7 @@ export type ServerMessage =
       messages: unknown[];
       permissions: PermissionRequest[];
       modStatus: ModStatus[];
+      modPanes: ModPanes;
     }
   | { type: "permission_request"; sessionId: string; request: PermissionRequest }
   | { type: "permission_resolved"; sessionId: string; requestId: string }
@@ -82,4 +119,20 @@ export type ServerMessage =
   | { type: "commands"; sessionId: string; commands: SlashCommandInfo[]; live: boolean }
   /** Every mod status line the session shows now (a mod clears its own by sending none). */
   | { type: "mod_status"; sessionId: string; status: ModStatus[] }
+  /** The mod panes open in the session now. */
+  | { type: "mod_panes"; sessionId: string; panes: ModPanes }
+  /** Something a mod draws changed: ask again for the panes on screen. */
+  | { type: "mod_redraw"; sessionId: string }
+  /** A pane's drawing, or why it couldn't be drawn. */
+  | { type: "pane_tree"; sessionId: string; paneId: string; seq: number; tree: ModNode | null; error?: string }
   | { type: "error"; sessionId?: string; clientRef?: string; message: string };
+
+/**
+ * The session's mod panes. unavailable says why panes can't be drawn in this session
+ * (the feature is off, or this Claude Code version doesn't speak the surface protocol).
+ */
+export interface ModPanes {
+  panes: ModPane[];
+  shownId: string | null;
+  unavailable: string | null;
+}

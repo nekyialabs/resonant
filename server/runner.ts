@@ -8,6 +8,7 @@ import {
 } from "@anthropic-ai/claude-agent-sdk";
 import { config } from "./config.js";
 import { extraPlugins, noteTerminalCommands, readModStatus, rememberCommands, statusList, toCommandInfo } from "./mods.js";
+import { ModSurface, isRedraw } from "./surface.js";
 import type { PermissionRequest, ServerMessage, SessionStatus, SlashCommandInfo } from "./protocol.js";
 
 /** A push-based prompt stream: the session stays open between turns. */
@@ -81,6 +82,8 @@ export class Runner {
   readonly modStatus = new Map<string, string>();
   /** The session's "/" commands, once Claude Code has listed them. */
   commands: SlashCommandInfo[] | null = null;
+  /** Mod panes: Clod drawing as one of Claude Code's display surfaces. */
+  readonly surface: ModSurface;
 
   private readonly input = new InputQueue();
   private readonly q: Query;
@@ -98,6 +101,8 @@ export class Runner {
         cwd,
         resume: resumeId ?? undefined,
         includePartialMessages: true,
+        // hook_started / hook_response messages, so a hook that fails or pushes back shows up.
+        includeHookEvents: true,
         // Behave like the Claude Code CLI: its system prompt, settings, and CLAUDE.md files.
         systemPrompt: { type: "preset", preset: "claude_code" },
         settingSources: ["user", "project", "local"],
@@ -108,6 +113,9 @@ export class Runner {
         env: sessionEnv(),
       },
     });
+    this.surface = new ModSurface(this.q, config.modPanes, (panes) =>
+      this.emit({ type: "mod_panes", sessionId: this.sessionId!, panes }),
+    );
     void this.pump();
     this.q
       .supportedCommands()
@@ -209,6 +217,8 @@ export class Runner {
         pending.resolve({ behavior: "deny", message: "Session closed" });
       }
       this.permissions.clear();
+      // Mod panes go with the process that drew them.
+      this.emit({ type: "mod_panes", sessionId: this.sessionId!, panes: { panes: [], shownId: null, unavailable: null } });
       if (this.sessionId) this.setStatus("idle");
       this.events.onExit(this, error);
     }
@@ -217,6 +227,11 @@ export class Runner {
   private onSystem(message: SDKMessage): void {
     const m = message as { subtype?: string; commands?: unknown; terminal_slash_commands?: unknown };
     const mod = readModStatus(message);
+    if (this.surface.notePanes(message)) return;
+    if (isRedraw(message)) {
+      this.emit({ type: "mod_redraw", sessionId: this.sessionId! });
+      return;
+    }
     if (mod) {
       if (mod.text === null) this.modStatus.delete(mod.plugin);
       else this.modStatus.set(mod.plugin, mod.text);
