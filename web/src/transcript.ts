@@ -89,12 +89,10 @@ export class Transcript {
   add(raw: unknown, live: boolean): boolean {
     const msg = raw as RawMessage;
     if (!msg || typeof msg !== "object") return false;
-    if (msg.uuid) {
-      if (this.seen.has(msg.uuid)) return false;
-      this.seen.add(msg.uuid);
-    }
+    if (msg.uuid && this.seen.has(msg.uuid)) return false;
     const parent = msg.parent_tool_use_id ? this.tools.get(msg.parent_tool_use_id) : undefined;
     if (msg.parent_tool_use_id && !parent) return false; // its Agent call isn't loaded
+    if (msg.uuid) this.seen.add(msg.uuid);
     const target = parent ? parent.children : this.items;
 
     if (msg.type === "user") return this.addUser(msg, target, live, Boolean(parent));
@@ -170,6 +168,27 @@ export class Transcript {
       }
     }
     return null;
+  }
+
+  /** Every kept artifact's versions, by id, oldest first. Failed calls don't count. */
+  artifacts(): Map<string, ArtifactVersion[]> {
+    const out = new Map<string, ArtifactVersion[]>();
+    const walk = (items: Item[]) => {
+      for (const item of items) {
+        if (item.kind !== "tool") continue;
+        if (isArtifact(item) && !item.result?.isError) {
+          const a = artifactOf(item);
+          if (a && a.mode === "keep") {
+            const list = out.get(a.id) ?? [];
+            list.push({ ...a, version: list.length + 1 });
+            out.set(a.id, list);
+          }
+        }
+        walk(item.children);
+      }
+    };
+    walk(this.items);
+    return out;
   }
 
   /** Every file edit in the main thread and its subagents, oldest first. */
@@ -298,6 +317,39 @@ function clipLine(s: string, n: number) {
   return s.length > n ? s.slice(0, n) + "…" : s;
 }
 
+/** Clod's own artifact tool (server/artifacts.ts). */
+export const ARTIFACT_TOOL = "mcp__clod__artifact";
+export const isArtifact = (item: Item): item is ToolItem => item.kind === "tool" && item.name === ARTIFACT_TOOL;
+
+export interface ArtifactVersion {
+  id: string;
+  title: string;
+  mode: "show" | "keep";
+  type: "html" | "svg" | "markdown" | "code";
+  content: string;
+  language?: string;
+  /** The tool call that made this version. */
+  toolId: string;
+  /** 1-based. */
+  version: number;
+}
+
+/** Reads one artifact call. Null when its input isn't usable. */
+export function artifactOf(tool: ToolItem): Omit<ArtifactVersion, "version"> | null {
+  const i = tool.input as Record<string, unknown>;
+  if (typeof i.content !== "string" || typeof i.id !== "string") return null;
+  const type = ["html", "svg", "markdown", "code"].includes(String(i.type)) ? (i.type as ArtifactVersion["type"]) : "code";
+  return {
+    id: i.id,
+    title: typeof i.title === "string" && i.title.trim() ? i.title : i.id,
+    mode: i.mode === "keep" ? "keep" : "show",
+    type,
+    content: i.content,
+    language: typeof i.language === "string" ? i.language : undefined,
+    toolId: tool.id,
+  };
+}
+
 function flatten(content: unknown): string {
   if (typeof content === "string") return content;
   if (Array.isArray(content)) {
@@ -373,8 +425,12 @@ export function toBlocks(items: Item[], busy: boolean): TimelineBlock[] {
     const body = rest.filter((i) => i.kind !== "notice" && i.kind !== "result");
     const last = body[body.length - 1];
     const answer = !live && last?.kind === "assistant" ? last : null;
-    const work = answer ? body.slice(0, -1) : body;
+    let work = answer ? body.slice(0, -1) : body;
+    // A finished turn's artifacts stay on show above the reply, not folded into the work.
+    const shown = live ? [] : work.filter(isArtifact);
+    if (shown.length) work = work.filter((i) => !isArtifact(i));
     if (work.length) blocks.push({ kind: "work", key: `w-${work[0].key}`, items: work, result, live });
+    for (const a of shown) blocks.push({ kind: "item", item: a });
     if (answer) {
       const edits: ToolItem[] = [];
       const walk = (list: Item[]) => {

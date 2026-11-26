@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { Check, ChevronRight, Copy, FileDiff, ShieldAlert } from "lucide-react";
 import type { PermissionRequest } from "../../../server/protocol";
-import { formatDuration, toBlocks, toolSummary, type TimelineBlock as Block, type Item, type ToolItem } from "../transcript";
+import { formatDuration, isArtifact, toBlocks, toolSummary, type TimelineBlock as Block, type Item, type ToolItem } from "../transcript";
+import { ArtifactBlock } from "./Artifacts";
 import { diffForTool } from "./DiffView";
 import { Markdown } from "./Markdown";
 import { WorkList } from "./ToolRow";
@@ -76,6 +77,7 @@ function BlockView({
     );
   }
   const item = block.item;
+  if (isArtifact(item)) return <ArtifactBlock tool={item} />;
   switch (item.kind) {
     case "user":
       return (

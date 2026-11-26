@@ -31,7 +31,7 @@ export const api = {
     fetch(`/api/search?${new URLSearchParams({ q, limit: String(limit) })}`).then((r) => json<{ query: string; results: SearchResult[] }>(r)),
   history: (id: string) =>
     fetch(`/api/sessions/${encodeURIComponent(id)}/messages`).then((r) =>
-      json<{ total: number; messages: HistoryMessage[]; info: { cwd?: string } | null }>(r),
+      json<{ total: number; messages: HistoryMessage[]; subagents?: HistoryMessage[]; info: { cwd?: string } | null }>(r),
     ),
 };
 

@@ -1,23 +1,17 @@
 import { createElement, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { LayoutPanelLeft, type LucideIcon } from "lucide-react";
+import { LayoutPanelLeft } from "lucide-react";
 import type { Socket, ServerMessage } from "../api";
 import type { ModElement, ModNode, ModPane, ModPanes, PaneAct } from "../../../server/protocol";
 import { Markdown } from "./Markdown";
+import type { PanelTab } from "./SidePanel";
 
 // Mod panes: a mod opens a pane with $.ui.open and draws it with a ui.render hook. Claude Code
 // sends the drawing as a small tree of Box / Text / Button... elements, which this file draws
 // with Hearth's own styles. Trees come from third-party plugin code, so everything is drawn as
 // React elements from an allowlist: no HTML, no styles passed through, https: links only.
 
-/** The side panel's tab shape (see SidePanel's extraTabs). */
-export interface ModTab {
-  id: string;
-  label: string;
-  title?: string;
-  icon?: LucideIcon;
-  count?: number;
-  render: () => ReactNode;
-}
+/** A mod pane as a side panel tab. */
+export type ModTab = PanelTab;
 
 /** Tab ids are "mod:<pane id>", so they never clash with the side panel's own tabs. */
 export const modTabId = (paneId: string) => `mod:${paneId}`;

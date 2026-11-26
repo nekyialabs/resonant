@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
-import { ArrowUp, FileDiff, GitBranch, PanelRight, ShieldAlert, ShieldCheck, Square } from "lucide-react";
+import { ArrowUp, FileDiff, GitBranch, Info, PanelRight, ShieldAlert, ShieldCheck, Square } from "lucide-react";
 import { api, type ServerMessage, type SessionSummary, type SessionUsage, Socket } from "./api";
 import type { ModStatus, PermissionRequest, SessionStatus, SlashCommandInfo } from "../../server/protocol";
 import { Transcript, formatDuration, toolSummary } from "./transcript";
@@ -14,6 +14,8 @@ import { ModStatusStrip, Toasts, toastFrom, useToasts } from "./components/Mods"
 import { useModPanes } from "./components/ModPane";
 import { UsageChip } from "./components/Usage";
 import { useJumpTo } from "./jump";
+import { DetailsCard } from "./components/DetailsCard";
+import { WorkbenchProvider, useWorkbenchState } from "./workbench";
 
 interface Props {
   sessionId: string;
@@ -75,6 +77,8 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
       .then((h) => {
         if (cancelled) return;
         for (const m of h.messages) t.add(m, false);
+        // Subagent work, from its own files: nests under the Agent call that started it.
+        for (const m of h.subagents ?? []) t.add(m, false);
         setOlderCount(h.total - h.messages.length);
         setLoading(false);
         rerender();
@@ -154,6 +158,9 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
 
   const busy = status !== "idle";
   const elapsed = useElapsed(busy);
+  const workbench = useWorkbenchState(sessionId, summary?.cwd ?? null, transcript.current, version, panel, onPanel);
+  const [details, setDetails] = useState(false);
+  const closeDetails = useCallback(() => setDetails(false), []);
 
   // Token use, refreshed when a turn ends.
   const [usage, setUsage] = useState<SessionUsage | null>(null);
@@ -226,11 +233,12 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
     removed += d.removed;
   }
   const state = stateOf(status === "idle" ? null : status, Boolean(summary?.live));
+  const fileCount = new Set(edits.map((e) => String(e.input.file_path ?? e.input.notebook_path ?? ""))).size;
   const branch = summary?.gitBranch && summary.gitBranch !== "HEAD" ? summary.gitBranch : null;
   const pending = permissions[0];
 
   return (
-    <>
+    <WorkbenchProvider value={workbench}>
       <section className="convo">
         <header className="topbar">
           <MenuButton onClick={onMenu} />
@@ -252,6 +260,16 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
           {state && <StatusLabel state={state} />}
           {usage && usage.messages > 0 && <UsageChip usage={usage} onOpenTotals={onOpenUsage} />}
           <div className="top-tools">
+            <button
+              className="btn icon sm muted"
+              data-details-toggle
+              aria-pressed={details}
+              aria-label="Session details"
+              title="Session details"
+              onClick={() => setDetails(!details)}
+            >
+              <Info size={16} strokeWidth={1.75} aria-hidden="true" />
+            </button>
             {edits.length > 0 && (
               <button className="btn xs muted" aria-pressed={panel === "diff"} title="Changes in this session" onClick={() => onPanel(panel === "diff" ? null : "diff")}>
                 <FileDiff size={14} strokeWidth={1.75} aria-hidden="true" />
@@ -270,6 +288,18 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
             </button>
           </div>
         </header>
+        {details && (
+          <DetailsCard
+            sessionId={sessionId}
+            cwd={cwd}
+            branch={branch}
+            added={added}
+            removed={removed}
+            files={fileCount}
+            items={t.items}
+            onClose={closeDetails}
+          />
+        )}
 
         <div
           className="scroll"
@@ -390,8 +420,23 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
         </div>
         <Toasts toasts={toasts.toasts} onDismiss={toasts.dismiss} />
       </section>
-      {panel && <SidePanel transcript={t} version={version} cwd={cwd} panel={panel} onPanel={onPanel} extraTabs={modPanes.tabs} />}
-    </>
+      {panel && (
+        <SidePanel
+          transcript={t}
+          version={version}
+          sessionId={sessionId}
+          cwd={cwd}
+          busy={busy}
+          panel={panel}
+          onPanel={onPanel}
+          onNotice={(note) => {
+            t.notice(note);
+            rerender();
+          }}
+          extraTabs={modPanes.tabs}
+        />
+      )}
+    </WorkbenchProvider>
   );
 }
 

@@ -19,7 +19,8 @@ import {
   X,
   type LucideProps,
 } from "lucide-react";
-import { EDIT_TOOLS, toolSummary, type Blocked, type Item, type ToolItem } from "../transcript";
+import { ARTIFACT_TOOL, EDIT_TOOLS, toolSummary, type Blocked, type Item, type ToolItem } from "../transcript";
+import { ArtifactBlock } from "./Artifacts";
 import { DiffView, diffForTool } from "./DiffView";
 import { Markdown } from "./Markdown";
 
@@ -102,6 +103,7 @@ export function WorkList({ items, cwd, latestTodoId, live }: { items: Item[]; cw
         switch (item.kind) {
           case "tool":
             if (item.name === "TodoWrite" && item.id === latestTodoId) return <PlanCard key={item.key} todos={item.input.todos} />;
+            if (item.name === ARTIFACT_TOOL) return <ArtifactBlock key={item.key} tool={item} />;
             return <ToolRow key={item.key} tool={item} cwd={cwd} />;
           case "thinking":
             return <ThoughtRow key={item.key} text={item.text} />;
