@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { ArrowUp, FileDiff, GitBranch, Info, LoaderCircle, PanelRight, ShieldAlert, ShieldCheck, Square } from "lucide-react";
-import { api, type ServerMessage, type SessionSummary, type SessionUsage, Socket } from "./api";
+import { apiFor, noteSessionMachine, type ServerMessage, type SessionSummary, type SessionUsage, Socket } from "./api";
 import type { ModStatus, PermissionRequest, SessionStatus, SlashCommandInfo } from "../../server/protocol";
 import { Transcript, formatDuration, toolSummary } from "./transcript";
 import { Timeline } from "./components/Timeline";
@@ -35,6 +35,9 @@ interface Props {
 export { folderName };
 
 export function SessionView({ sessionId, summary, socket, connected, onForked, panel, onPanel, onMenu, focus, onOpenUsage }: Props) {
+  // Each machine answers for its own sessions; the socket says which one this is.
+  const api = useMemo(() => apiFor(socket.machine), [socket]);
+  noteSessionMachine(sessionId, socket.machine);
   const transcript = useRef(new Transcript());
   const [version, rerender] = useReducer((n: number) => n + 1, 0);
   const [loading, setLoading] = useState(true);
@@ -170,7 +173,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
     return () => {
       cancelled = true;
     };
-  }, [sessionId, busy]);
+  }, [api, sessionId, busy]);
 
   // One short line for screen readers per event, never the token stream.
   const [announce, setAnnounceText] = useState("");
@@ -395,7 +398,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
               />
             </label>
             <div className="bar">
-              <ModelPicker settings={settings} onChange={setSettings} />
+              <ModelPicker settings={settings} onChange={setSettings} machine={socket.machine} />
               <span className="chip-model" title="Claude asks before editing files or running commands">
                 <ShieldCheck size={14} strokeWidth={1.75} aria-hidden="true" />
                 Asks before acting

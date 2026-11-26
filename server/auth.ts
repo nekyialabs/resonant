@@ -4,6 +4,7 @@ import path from "node:path";
 import type { IncomingMessage } from "node:http";
 import type { Request, Response, NextFunction } from "express";
 import { config } from "./config.js";
+import { peerOf } from "./peers.js";
 
 // Fail closed: with no APP_PASSWORD the server refuses to serve anything.
 // A login sets a signed cookie "<expiry>.<hmac>", so restarts don't log you out.
@@ -53,6 +54,8 @@ function readCookie(header: string | undefined): string | null {
 
 export function isAuthenticated(req: IncomingMessage): boolean {
   if (!config.password) return false;
+  // Another Clod that paired with this machine signs in with its peer key instead.
+  if (peerOf(req)) return true;
   const token = readCookie(req.headers.cookie);
   if (!token) return false;
   const [expiry, mac] = token.split(".");
@@ -101,6 +104,15 @@ export function requirePassword(_req: Request, res: Response, next: NextFunction
 export function requireAuth(req: Request, res: Response, next: NextFunction): void {
   if (isAuthenticated(req)) return next();
   res.status(401).json({ error: "Not signed in" });
+}
+
+/** For machine management and the relay: a person signed in here, not another machine. */
+export function requireOwner(req: Request, res: Response, next: NextFunction): void {
+  if (peerOf(req)) {
+    res.status(403).json({ error: "Another machine can't manage or relay through this one." });
+    return;
+  }
+  requireAuth(req, res, next);
 }
 
 // Slow down password guessing: at most 10 failed attempts per address per 15 minutes.

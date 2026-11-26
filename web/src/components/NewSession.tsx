@@ -1,16 +1,20 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { ArrowUp, FolderPlus, LoaderCircle, ShieldCheck } from "lucide-react";
-import type { Socket } from "../api";
+import { ArrowUp, FolderPlus, LoaderCircle, Monitor, ShieldCheck } from "lucide-react";
+import { LOCAL, type MachineInfo, type Socket } from "../api";
+import type { Row } from "../machines";
 import { folderName, monogram } from "../folders";
 import { MenuButton } from "./MenuButton";
 import { ModelPicker, saveSettings, useSessionSettings } from "./ModelPicker";
 
 interface Props {
-  folders: string[];
+  /** The machines a session can start on: this one and the paired ones that are online. */
+  machines: MachineInfo[];
+  sessions: Row[];
+  initialMachine: string | null;
   initialFolder: string | null;
-  socket: Socket;
-  connected: boolean;
-  onStarted: (id: string) => void;
+  sockets: ReadonlyMap<string, Socket>;
+  connected: Record<string, boolean>;
+  onStarted: (id: string, machine: string) => void;
   onMenu: () => void;
 }
 
@@ -18,7 +22,15 @@ interface Props {
  * A blank conversation: the question and the composer sit in the middle of the pane, and the
  * folder is picked inside the question. Sending starts the session and opens it.
  */
-export function NewSession({ folders, initialFolder, socket, connected, onStarted, onMenu }: Props) {
+export function NewSession({ machines, sessions, initialMachine, initialFolder, sockets, connected: online, onStarted, onMenu }: Props) {
+  const [machine, setMachine] = useState(() => machines.find((x) => x.id === initialMachine)?.id ?? LOCAL);
+  // Folders already used on that machine, newest first.
+  const folders = useMemo(
+    () => [...new Set(sessions.filter((s) => s.machine === machine && s.cwd).sort((a, b) => b.lastModified - a.lastModified).map((s) => s.cwd!))],
+    [sessions, machine],
+  );
+  const socket = sockets.get(machine);
+  const connected = Boolean(socket && online[machine]);
   const [cwd, setCwd] = useState(initialFolder ?? folders[0] ?? "");
   const [text, setText] = useState("");
   const [error, setError] = useState("");
@@ -30,17 +42,17 @@ export function NewSession({ folders, initialFolder, socket, connected, onStarte
 
   useEffect(
     () =>
-      socket.on((msg) => {
+      socket?.on((msg) => {
         if (msg.type === "session_started" && msg.clientRef === ref.current) {
           saveSettings(msg.sessionId, settings);
-          onStarted(msg.sessionId);
+          onStarted(msg.sessionId, machine);
         }
         if (msg.type === "error" && msg.clientRef === ref.current) {
           setError(msg.message);
           setBusy(false);
         }
       }),
-    [socket, onStarted, settings],
+    [socket, onStarted, settings, machine],
   );
 
   const ready = Boolean(cwd.trim() && text.trim() && connected && !busy);
@@ -48,7 +60,7 @@ export function NewSession({ folders, initialFolder, socket, connected, onStarte
     if (!ready) return;
     setBusy(true);
     setError("");
-    socket.send({ type: "start", clientRef: ref.current, cwd: cwd.trim(), text, settings });
+    socket?.send({ type: "start", clientRef: ref.current, cwd: cwd.trim(), text, settings });
   };
 
   return (
@@ -93,7 +105,7 @@ export function NewSession({ folders, initialFolder, socket, connected, onStarte
               />
             </label>
             <div className="bar">
-              <ModelPicker settings={settings} onChange={setSettings} />
+              <ModelPicker settings={settings} onChange={setSettings} machine={machine} />
               <span className="chip-model" title="Claude asks before editing files or running commands">
                 <ShieldCheck size={14} strokeWidth={1.75} aria-hidden="true" />
                 Asks before acting
@@ -114,9 +126,34 @@ export function NewSession({ folders, initialFolder, socket, connected, onStarte
               </span>
             </div>
           </form>
-          {cwd && (
-            <p className="hero-path" title={cwd}>
-              <span className="heading-dir">{`‎${cwd}‎`}</span>
+          {(cwd || machines.length > 1) && (
+            <p className="hero-path">
+              {machines.length > 1 && (
+                <label className="hero-machine">
+                  <span className="sr-only">Machine</span>
+                  <Monitor size={12} strokeWidth={1.75} aria-hidden="true" />
+                  <select
+                    value={machine}
+                    disabled={busy}
+                    onChange={(e) => {
+                      setMachine(e.target.value);
+                      setCwd("");
+                    }}
+                  >
+                    {machines.map((x) => (
+                      <option key={x.id} value={x.id}>
+                        {x.name || "This computer"}
+                        {x.local ? " (this one)" : ""}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {cwd && (
+                <span className="heading-dir" title={cwd}>
+                  {`\u200e${cwd}\u200e`}
+                </span>
+              )}
             </p>
           )}
           {error && <p className="banner error hero-error">{error}</p>}

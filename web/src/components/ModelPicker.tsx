@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Check, ChevronDown } from "lucide-react";
-import { api } from "../api";
+import { LOCAL, apiFor } from "../api";
 import type { Effort, ModelOption, SessionSettings } from "../../../server/protocol";
 
 const EFFORT_LABEL: Record<Effort, string> = {
@@ -16,24 +16,31 @@ interface ModelList {
   defaults: SessionSettings;
 }
 
-// One list for the whole page: it only changes when Claude Code does.
-let loading: Promise<ModelList> | null = null;
-function loadModels(): Promise<ModelList> {
-  if (!loading) loading = api.models().catch((err) => ((loading = null), Promise.reject(err)));
-  return loading;
+// One list per machine for the whole page: it only changes when that machine's Claude Code does.
+const loading = new Map<string, Promise<ModelList>>();
+function loadModels(machine: string): Promise<ModelList> {
+  let pending = loading.get(machine);
+  if (!pending) {
+    pending = apiFor(machine)
+      .models()
+      .catch((err) => (loading.delete(machine), Promise.reject(err)));
+    loading.set(machine, pending);
+  }
+  return pending;
 }
 
-export function useModels(): ModelList | null {
+export function useModels(machine: string = LOCAL): ModelList | null {
   const [list, setList] = useState<ModelList | null>(null);
   useEffect(() => {
     let cancelled = false;
-    loadModels()
+    setList(null);
+    loadModels(machine)
       .then((l) => !cancelled && setList(l))
       .catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [machine]);
   return list;
 }
 
@@ -85,8 +92,17 @@ export function effective(settings: SessionSettings, list: ModelList | null) {
   return { value, model, effort: model && effort && !model.efforts.includes(effort) ? null : effort };
 }
 
-export function ModelPicker({ settings, onChange }: { settings: SessionSettings; onChange: (s: SessionSettings) => void }) {
-  const list = useModels();
+export function ModelPicker({
+  settings,
+  onChange,
+  machine = LOCAL,
+}: {
+  settings: SessionSettings;
+  onChange: (s: SessionSettings) => void;
+  /** Whose Claude Code to ask for models: this machine or a paired one. */
+  machine?: string;
+}) {
+  const list = useModels(machine);
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);

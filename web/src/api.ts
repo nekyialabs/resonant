@@ -1,6 +1,9 @@
-import type { ClientMessage, ModelOption, ServerMessage, SessionSettings, SessionSummary } from "../../server/protocol";
+import type { ClientMessage, MachineInfo, ModelOption, ServerMessage, SessionSettings, SessionSummary } from "../../server/protocol";
 
-export type { ClientMessage, ServerMessage, SessionSummary };
+export type { ClientMessage, MachineInfo, ServerMessage, SessionSummary };
+
+/** This machine. Other machines are reached through it, under /api/m/<id>/. */
+export const LOCAL = "local";
 
 async function json<T>(res: Response): Promise<T> {
   const body = await res.json().catch(() => ({}));
@@ -8,33 +11,65 @@ async function json<T>(res: Response): Promise<T> {
   return body as T;
 }
 
+const post = (body: unknown): RequestInit => ({
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+/** Where one machine's API is: "/api" here, "/api/m/<id>" for a paired machine. */
+export const apiBase = (machine: string) => (machine === LOCAL ? "/api" : `/api/m/${encodeURIComponent(machine)}`);
+
+// Session ids are unique across machines, so code that only has an id (the side panel's
+// files and changes) can look up which machine to ask. SessionView notes it on open.
+const sessionMachines = new Map<string, string>();
+export const noteSessionMachine = (sessionId: string, machine: string) => void sessionMachines.set(sessionId, machine);
+export const sessionApiBase = (sessionId: string) => apiBase(sessionMachines.get(sessionId) ?? LOCAL);
+
+/** The calls that answer for one machine's sessions. */
+export function apiFor(machine: string) {
+  const base = apiBase(machine);
+  return {
+    info: () => fetch(`${base}/info`).then((r) => json<{ hostname: string; platform: string }>(r)),
+    sessions: () => fetch(`${base}/sessions`).then((r) => json<{ sessions: SessionSummary[] }>(r)),
+    setArchived: (id: string, archived: boolean) =>
+      fetch(`${base}/sessions/${encodeURIComponent(id)}/archive`, post({ archived })).then((r) => json<{ ok: true }>(r)),
+    usage: (id: string) => fetch(`${base}/sessions/${encodeURIComponent(id)}/usage`).then((r) => json<{ usage: SessionUsage }>(r)),
+    usageOverview: (days: number) => fetch(`${base}/usage?days=${days}`).then((r) => json<UsageOverview>(r)),
+    search: (q: string, limit = 20) =>
+      fetch(`${base}/search?${new URLSearchParams({ q, limit: String(limit) })}`).then((r) => json<{ query: string; results: SearchResult[] }>(r)),
+    /** The models that machine's Claude Code offers, and its default model and effort. */
+    models: () => fetch(`${base}/models`).then((r) => json<{ models: ModelOption[]; defaults: SessionSettings }>(r)),
+    history: (id: string) =>
+      fetch(`${base}/sessions/${encodeURIComponent(id)}/messages`).then((r) =>
+        json<{ total: number; messages: HistoryMessage[]; subagents?: HistoryMessage[]; info: { cwd?: string } | null }>(r),
+      ),
+  };
+}
+export type MachineApi = ReturnType<typeof apiFor>;
+
 export const api = {
+  ...apiFor(LOCAL),
   me: () => fetch("/api/me").then((r) => json<{ authenticated: boolean }>(r)),
-  login: (password: string) =>
-    fetch("/api/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ password }),
-    }).then((r) => json<{ ok: true }>(r)),
+  login: (password: string) => fetch("/api/login", post({ password })).then((r) => json<{ ok: true }>(r)),
   logout: () => fetch("/api/logout", { method: "POST" }).then((r) => json<{ ok: true }>(r)),
-  info: () => fetch("/api/info").then((r) => json<{ hostname: string; platform: string }>(r)),
-  sessions: () => fetch("/api/sessions").then((r) => json<{ sessions: SessionSummary[] }>(r)),
-  setArchived: (id: string, archived: boolean) =>
-    fetch(`/api/sessions/${encodeURIComponent(id)}/archive`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ archived }),
-    }).then((r) => json<{ ok: true }>(r)),
-  usage: (id: string) => fetch(`/api/sessions/${encodeURIComponent(id)}/usage`).then((r) => json<{ usage: SessionUsage }>(r)),
-  usageOverview: (days: number) => fetch(`/api/usage?days=${days}`).then((r) => json<UsageOverview>(r)),
-  search: (q: string, limit = 20) =>
-    fetch(`/api/search?${new URLSearchParams({ q, limit: String(limit) })}`).then((r) => json<{ query: string; results: SearchResult[] }>(r)),
-  models: () => fetch("/api/models").then((r) => json<{ models: ModelOption[]; defaults: SessionSettings }>(r)),
-  history: (id: string) =>
-    fetch(`/api/sessions/${encodeURIComponent(id)}/messages`).then((r) =>
-      json<{ total: number; messages: HistoryMessage[]; subagents?: HistoryMessage[]; info: { cwd?: string } | null }>(r),
-    ),
+  machines: () => fetch("/api/machines").then((r) => json<{ machines: MachineInfo[] }>(r)),
+  addMachine: (link: string) => fetch("/api/machines", post({ link })).then((r) => json<{ machine: MachineInfo }>(r)),
+  renameMachine: (id: string, name: string) =>
+    fetch(`/api/machines/${encodeURIComponent(id)}`, { ...post({ name }), method: "PATCH" }).then((r) => json<{ ok: true }>(r)),
+  removeMachine: (id: string) =>
+    fetch(`/api/machines/${encodeURIComponent(id)}`, { method: "DELETE" }).then((r) => json<{ ok: true; revoked: boolean }>(r)),
+  /** Other machines holding a key to this one. */
+  peers: () => fetch("/api/peers").then((r) => json<{ peers: PeerInfo[] }>(r)),
+  revokePeer: (id: string) => fetch(`/api/peers/${encodeURIComponent(id)}`, { method: "DELETE" }).then((r) => json<{ ok: true }>(r)),
 };
+
+export interface PeerInfo {
+  id: string;
+  name: string;
+  createdAt: number;
+  lastUsedAt: number | null;
+}
 
 export interface UsageTotals {
   input: number;
@@ -77,8 +112,10 @@ export interface HistoryMessage {
 
 type Listener = (msg: ServerMessage) => void;
 
-/** One WebSocket for the whole page, reconnecting with backoff. */
+/** One WebSocket per machine, reconnecting with backoff. */
 export class Socket {
+  constructor(readonly machine: string = LOCAL) {}
+
   private ws: WebSocket | null = null;
   private listeners = new Set<Listener>();
   private retry = 0;
@@ -88,7 +125,8 @@ export class Socket {
   onConnectionChange: (connected: boolean) => void = () => {};
 
   connect(): void {
-    const url = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`;
+    const query = this.machine === LOCAL ? "" : `?machine=${encodeURIComponent(this.machine)}`;
+    const url = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws${query}`;
     const ws = new WebSocket(url);
     this.ws = ws;
     ws.onopen = () => {
