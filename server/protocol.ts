@@ -44,13 +44,32 @@ export interface ModStatus {
   text: string;
 }
 
+export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
+
+/** A model the account can pick, as Claude Code lists it. */
+export interface ModelOption {
+  /** What to pass back: an alias such as "default" or a full model name. */
+  value: string;
+  displayName: string;
+  description: string;
+  resolvedModel?: string;
+  /** Effort levels this model takes; empty when it has none. */
+  efforts: Effort[];
+}
+
+/** The model and effort for the next message. A missing key means Claude Code's own default. */
+export interface SessionSettings {
+  model?: string;
+  effort?: Effort;
+}
+
 export type ClientMessage =
   | { type: "subscribe"; sessionId: string }
   | { type: "unsubscribe"; sessionId: string }
   /** Send a prompt to an existing session. fork: copy it first and continue the copy. */
-  | { type: "send"; sessionId: string; text: string; fork?: boolean }
+  | { type: "send"; sessionId: string; text: string; fork?: boolean; settings?: SessionSettings }
   /** Start a brand-new session in a folder. clientRef lets the page match the reply. */
-  | { type: "start"; clientRef: string; cwd: string; text: string }
+  | { type: "start"; clientRef: string; cwd: string; text: string; settings?: SessionSettings }
   | { type: "interrupt"; sessionId: string }
   | { type: "permission"; sessionId: string; requestId: string; allow: boolean }
   /** Ask for the session's "/" commands. Answered with a "commands" message. */

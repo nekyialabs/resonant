@@ -19,6 +19,8 @@ import {
 } from "./auth.js";
 import { Hub } from "./hub.js";
 import { registerExtras } from "./extras.js";
+import { defaultSettings, listModels } from "./models.js";
+import { sessionEnv } from "./runner.js";
 import { isSessionId, listAllSessions, sessionHistory, sessionInfo, setArchived } from "./sessions.js";
 
 const hub = new Hub();
@@ -97,6 +99,14 @@ app.post("/api/sessions/:id/archive", requireAuth, async (req, res, next) => {
     await setArchived(id, req.body?.archived !== false);
     hub.notifySessionsChanged();
     res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.get("/api/models", requireAuth, async (_req, res, next) => {
+  try {
+    res.json({ models: await listModels(sessionEnv()), defaults: defaultSettings() });
   } catch (err) {
     next(err);
   }

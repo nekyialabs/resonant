@@ -1,4 +1,4 @@
-import type { ClientMessage, ServerMessage, SessionSummary } from "../../server/protocol";
+import type { ClientMessage, ModelOption, ServerMessage, SessionSettings, SessionSummary } from "../../server/protocol";
 
 export type { ClientMessage, ServerMessage, SessionSummary };
 
@@ -29,6 +29,7 @@ export const api = {
   usageOverview: (days: number) => fetch(`/api/usage?days=${days}`).then((r) => json<UsageOverview>(r)),
   search: (q: string, limit = 20) =>
     fetch(`/api/search?${new URLSearchParams({ q, limit: String(limit) })}`).then((r) => json<{ query: string; results: SearchResult[] }>(r)),
+  models: () => fetch("/api/models").then((r) => json<{ models: ModelOption[]; defaults: SessionSettings }>(r)),
   history: (id: string) =>
     fetch(`/api/sessions/${encodeURIComponent(id)}/messages`).then((r) =>
       json<{ total: number; messages: HistoryMessage[]; info: { cwd?: string } | null }>(r),

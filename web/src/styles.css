@@ -396,7 +396,7 @@ svg.lucide { flex-shrink: 0; }
 .approval-banner .acts { display: flex; gap: 6px; }
 
 /* Composer */
-.composer { max-width: var(--column); margin: 0 auto; border: 1px solid var(--field-border); background: var(--composer); border-radius: var(--r-bubble); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25); display: flex; flex-direction: column; transition: border-color 150ms var(--curve), box-shadow 150ms var(--curve); }
+.composer { max-width: var(--column); margin: 0 auto; border: 1px solid var(--field-border); background: var(--composer); border-radius: var(--r-bubble); box-shadow: var(--shadow-sm); display: flex; flex-direction: column; transition: border-color 150ms var(--curve), box-shadow 150ms var(--curve); }
 .composer:focus-within { border-color: var(--amber); box-shadow: 0 0 0 1px var(--amber); }
 .composer.attached { border-top-left-radius: 0; border-top-right-radius: 0; }
 .composer textarea { display: block; width: 100%; border: 0; resize: none; background: transparent; outline: none; font: 15px/1.55 var(--sans); padding: 14px 16px 4px; min-height: 3.2rem; max-height: 240px; }
@@ -445,6 +445,38 @@ svg.lucide { flex-shrink: 0; }
   .slash-desc { grid-row: 2; grid-column: 2 / -1; }
 }
 
+/* Model and effort picker: a quiet chip in the composer bar, a small card above it */
+.picker { position: relative; display: inline-flex; }
+.picker-btn { border: 0; background: none; cursor: pointer; }
+.picker-btn:hover, .picker-btn[aria-expanded="true"] { background: var(--hover); color: var(--text); }
+.picker-label { color: var(--text-2); }
+.picker-btn:hover .picker-label, .picker-btn[aria-expanded="true"] .picker-label { color: var(--text); }
+.picker-effort::before { content: "·"; margin-right: 6px; color: var(--text-3); }
+.picker-pop { position: absolute; left: 0; bottom: calc(100% + 8px); z-index: 12; width: min(320px, calc(100vw - 32px)); padding: 6px; border: 1px solid var(--line-2); border-radius: var(--r-card); background: color-mix(in srgb, var(--surface) 96%, transparent); backdrop-filter: blur(14px) saturate(1.08); box-shadow: var(--shadow-drawer); }
+.new-session .picker-pop { bottom: auto; top: calc(100% + 8px); left: auto; right: 0; }
+.picker-pop fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+.picker-pop legend { padding: 8px 8px 4px; font: 500 11px var(--sans); letter-spacing: 0.02em; color: var(--text-3); }
+.picker-row { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 16px; column-gap: 10px; padding: 6px 8px; border-radius: var(--r-control); cursor: pointer; }
+.picker-row:hover { background: var(--hover); }
+.picker-row input, .seg input { position: absolute; opacity: 0; pointer-events: none; }
+.picker-row:has(input:focus-visible), .seg label:has(input:focus-visible) { outline: 2px solid var(--amber); outline-offset: -2px; }
+.picker-name { font-size: 13px; color: var(--text); }
+.picker-desc { grid-column: 1; font-size: 12px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.picker-check { grid-column: 2; grid-row: 1 / span 2; align-self: center; color: var(--amber-text); visibility: hidden; }
+.picker-row.on .picker-check { visibility: visible; }
+.picker-pop .picker-efforts { display: block; width: 100%; padding: 2px 0 4px; }
+.picker-sep { height: 1px; margin: 4px 0 0; background: var(--line); }
+.seg { display: flex; width: calc(100% - 12px); gap: 2px; margin: 0 6px; padding: 2px; border-radius: var(--r-control); background: var(--soft-fill); }
+.seg label { position: relative; flex: 1; display: grid; place-items: center; height: 26px; padding: 0 4px; border-radius: 6px; font-size: 12px; color: var(--text-2); cursor: pointer; white-space: nowrap; }
+.seg label:hover { color: var(--text); }
+.seg label.on { background: var(--active); color: var(--text); box-shadow: var(--shadow-sm); }
+.picker-reset { margin: 6px 6px 0; padding: 2px 4px; border: 0; background: none; font-size: 12px; color: var(--amber-text); cursor: pointer; }
+.picker-reset:hover { text-decoration: underline; }
+.picker-hint, .picker-note { margin: 6px 8px 0; font-size: 11.5px; color: var(--text-3); }
+.picker-note { padding-top: 6px; border-top: 1px solid var(--line); margin-top: 6px; }
+.new-session .actions .push { margin-left: auto; }
+.spin { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
 .chip-model { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border-radius: var(--r-control); color: var(--text-3); font-size: 12.5px; }
 
 /* Side panel (Workbench) */

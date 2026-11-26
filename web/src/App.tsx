@@ -5,6 +5,7 @@ import { onThemeChange, readTheme, setTheme, type ThemePref } from "./theme";
 import { SessionView, folderName } from "./SessionView";
 import { MenuButton } from "./components/MenuButton";
 import { UsageView } from "./components/Usage";
+import { ModelPicker, saveSettings, useSessionSettings } from "./components/ModelPicker";
 import { STATE_LABEL, StatusLabel, stateOf, type State } from "./components/Status";
 
 export function App() {
@@ -400,6 +401,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
         <NewSession
           key={newFolder ?? "any"}
           folders={knownFolders}
+          connected={connected}
           initialFolder={newFolder}
           socket={socket}
           onMenu={() => setMenuOpen(!menuOpen)}
@@ -561,24 +563,37 @@ function ThemeSwitch() {
   );
 }
 
-function NewSession(props: { folders: string[]; initialFolder: string | null; socket: Socket; onStarted: (id: string) => void; onCancel: () => void; onMenu: () => void }) {
+function NewSession(props: {
+  folders: string[];
+  initialFolder: string | null;
+  socket: Socket;
+  connected: boolean;
+  onStarted: (id: string) => void;
+  onCancel: () => void;
+  onMenu: () => void;
+}) {
   const [cwd, setCwd] = useState(props.initialFolder ?? props.folders[0] ?? "");
   const [text, setText] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const ref = useRef(`new-${Math.random().toString(36).slice(2)}`);
+  // The last pick for a new session, carried over to the session it starts.
+  const [settings, setSettings] = useSessionSettings("new");
   const { socket, onStarted } = props;
 
   useEffect(
     () =>
       socket.on((msg) => {
-        if (msg.type === "session_started" && msg.clientRef === ref.current) onStarted(msg.sessionId);
+        if (msg.type === "session_started" && msg.clientRef === ref.current) {
+          saveSettings(msg.sessionId, settings);
+          onStarted(msg.sessionId);
+        }
         if (msg.type === "error" && msg.clientRef === ref.current) {
           setError(msg.message);
           setBusy(false);
         }
       }),
-    [socket, onStarted],
+    [socket, onStarted, settings],
   );
 
   return (
@@ -591,7 +606,7 @@ function NewSession(props: { folders: string[]; initialFolder: string | null; so
             e.preventDefault();
             setBusy(true);
             setError("");
-            socket.send({ type: "start", clientRef: ref.current, cwd: cwd.trim(), text });
+            socket.send({ type: "start", clientRef: ref.current, cwd: cwd.trim(), text, settings });
           }}
         >
           <h2>New session</h2>
@@ -609,8 +624,13 @@ function NewSession(props: { folders: string[]; initialFolder: string | null; so
             <textarea className="field" rows={6} value={text} onChange={(e) => setText(e.target.value)} />
           </label>
           <div className="actions">
-            <button className="btn primary" disabled={busy || !cwd.trim() || !text.trim()}>{busy ? "Starting…" : "Start"}</button>
+            <button className="btn primary" disabled={busy || !props.connected || !cwd.trim() || !text.trim()}>
+              {busy ? "Starting…" : props.connected ? "Start" : "Connecting…"}
+            </button>
             <button type="button" className="btn" onClick={props.onCancel}>Cancel</button>
+            <span className="push">
+              <ModelPicker settings={settings} onChange={setSettings} />
+            </span>
           </div>
           {error && <p className="error">{error}</p>}
         </form>

@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import type { WebSocket } from "ws";
 import { forkSession } from "@anthropic-ai/claude-agent-sdk";
+import { cleanSettings } from "./models.js";
 import { commandsForFolder } from "./mods.js";
 import { RunnerRegistry, sessionEnv, type Runner } from "./runner.js";
 import { isSessionId, sessionInfo } from "./sessions.js";
@@ -91,6 +92,7 @@ export class Hub {
       case "send": {
         if (!isSessionId(msg.sessionId)) throw new Error("Unknown session");
         const text = cleanText(msg.text);
+        const settings = cleanSettings(msg.settings);
         let runner = this.registry.get(msg.sessionId);
         if (runner && msg.fork) throw new Error("This session is already open here, so there is nothing to fork from.");
         if (!runner) {
@@ -99,24 +101,25 @@ export class Hub {
           const cwd = checkDir(info.cwd);
           if (msg.fork) {
             const forked = await forkSession(msg.sessionId, { dir: cwd });
-            runner = this.registry.create(cwd, forked.sessionId);
+            runner = this.registry.create(cwd, forked.sessionId, settings);
             this.subscribe(socket, forked.sessionId);
             this.send(socket, { type: "session_started", sessionId: forked.sessionId, forkedFrom: msg.sessionId });
           } else {
-            runner = this.registry.create(cwd, msg.sessionId);
+            runner = this.registry.create(cwd, msg.sessionId, settings);
           }
           this.broadcast({ type: "sessions_changed" });
         }
         if (runner.status !== "idle") throw new Error("Claude is still working. Stop it first, or wait for the turn to finish.");
-        runner.send(text);
+        await runner.send(text, settings);
         return;
       }
       case "start": {
         const cwd = checkDir(msg.cwd);
         const text = cleanText(msg.text);
-        const runner = this.registry.create(cwd, null);
+        const settings = cleanSettings(msg.settings);
+        const runner = this.registry.create(cwd, null, settings);
         this.starters.set(runner, { socket, clientRef: String(msg.clientRef) });
-        runner.send(text);
+        await runner.send(text, settings);
         return;
       }
       case "interrupt": {
