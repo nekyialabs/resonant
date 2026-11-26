@@ -243,7 +243,22 @@ svg.lucide { flex-shrink: 0; }
 .crumb-sep { color: var(--text-3); }
 .crumb-title { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 13.5px var(--sans); color: var(--text); }
 .crumb-branch { flex: none; display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; max-width: 12rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 11px var(--mono); color: var(--text-3); }
-.usage-chip { flex: none; display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 7px; border-radius: 99px; font: 11.5px var(--mono); color: var(--text-3); background: var(--hover); cursor: default; font-variant-numeric: tabular-nums; }
+.usage-wrap { position: relative; flex: none; display: inline-flex; }
+.usage-chip { flex: none; display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 7px; border: 0; border-radius: 99px; font: 11.5px var(--mono); color: var(--text-3); background: var(--hover); font-variant-numeric: tabular-nums; transition: background 150ms var(--curve), color 150ms var(--curve); }
+.usage-chip:hover, .usage-chip[aria-expanded="true"] { color: var(--text); background: var(--active); }
+.usage-card { position: absolute; top: calc(100% + 6px); right: 0; z-index: 20; width: 17rem; max-width: calc(100vw - 32px); padding: 14px; display: grid; gap: 10px; border-radius: var(--r-card); background: var(--surface); border: 1px solid var(--line-2); box-shadow: var(--shadow-drawer); font-size: 12.5px; color: var(--text-2); }
+.uc-head { display: grid; gap: 2px; }
+.uc-cost { font: 500 22px var(--serif); color: var(--text); font-variant-numeric: tabular-nums; }
+.uc-note { font-size: 12px; color: var(--text-3); }
+.uc-grid { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; margin: 0; }
+.uc-grid dt { color: var(--text-2); }
+.uc-grid dd { margin: 0; text-align: right; font: 12px var(--mono); color: var(--text); font-variant-numeric: tabular-nums; }
+.uc-models { list-style: none; margin: 0; padding: 8px 0 0; border-top: 1px solid var(--line); display: grid; gap: 3px; }
+.uc-models li { display: flex; justify-content: space-between; gap: 10px; font: 11.5px var(--mono); }
+.uc-models li span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.uc-small { margin: 0; font-size: 11.5px; line-height: 1.5; color: var(--text-3); }
+.uc-more { display: inline-flex; align-items: center; gap: 5px; justify-self: start; color: var(--amber-text); }
+.uc-more:hover { text-decoration: underline; }
 .top-tools { display: flex; align-items: center; gap: 2px; margin-left: 6px; }
 .menu-btn { display: none; }
 .menu-btn.floating { position: absolute; top: 12px; left: 12px; z-index: 5; }
@@ -457,3 +472,43 @@ svg.lucide { flex-shrink: 0; }
 /* Code shows the characters typed: no "=>" turning into an arrow. Last in the file,
    because the font shorthand above resets these. */
 pre, code, .diff, .crumb-branch, .file-head, .term-cmd, .add-n, .del-n, .row .branch, .usage-chip { font-variant-ligatures: none; font-feature-settings: "calt" 0, "liga" 0; }
+
+/* Usage across sessions */
+.seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: var(--r-control); background: var(--input); border: 1px solid var(--line); }
+.seg button { height: 24px; padding: 0 9px; border: 0; border-radius: 6px; background: transparent; color: var(--text-3); font: 500 12px var(--sans); transition: background 150ms, color 150ms; }
+.seg button:hover { color: var(--text); }
+.seg button[aria-checked="true"] { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25), inset 0 0 0 1px var(--line-2); }
+.usage-view { gap: 20px; padding-top: 28px; }
+.uv-total { display: grid; gap: 6px; }
+.uv-cost { font: 500 40px/1.1 var(--serif); color: var(--text); font-variant-numeric: tabular-nums; }
+.uv-note { max-width: 34rem; font-size: 13px; line-height: 1.55; color: var(--text-2); }
+.uv-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr)); gap: 12px 8px; margin: 0; padding: 14px 16px; border-radius: var(--r-card); border: 1px solid var(--line); background: var(--bg-2); }
+.uv-stats div { display: grid; gap: 2px; }
+.uv-stats dt { font-size: 12px; color: var(--text-3); }
+.uv-stats dd { margin: 0; font: 500 16px var(--mono); color: var(--text); font-variant-numeric: tabular-nums; }
+.uv-h { margin: 4px 0 -8px; font: 500 12.5px var(--sans); color: var(--text-2); }
+.uv-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.uv-row { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "title num" "folder num" "bar bar" "sub sub"; gap: 2px 12px; padding: 10px 12px; border: 0; border-radius: var(--r-control); background: transparent; text-align: left; transition: background 150ms var(--curve); }
+.uv-row:hover { background: var(--hover); }
+.uv-title { grid-area: title; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; color: var(--text); }
+.uv-folder { grid-area: folder; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--text-3); }
+.uv-num { grid-area: num; align-self: center; font: 13px var(--mono); color: var(--text); font-variant-numeric: tabular-nums; }
+.uv-bar { grid-area: bar; height: 3px; margin-top: 6px; border-radius: 99px; background: var(--hover); overflow: hidden; }
+.uv-bar span { display: block; height: 100%; border-radius: inherit; background: var(--amber); opacity: 0.7; }
+.uv-sub { grid-area: sub; font: 11px var(--mono); color: var(--text-3); }
+.uv-more { justify-self: center; }
+.uv-row, .uv-num, .uv-sub, .uv-stats dd, .uc-grid dd, .uc-models li { font-variant-ligatures: none; }
+
+/* A message opened from search */
+.found { border-radius: var(--r-card); animation: found 2.4s var(--curve); }
+@keyframes found {
+  0%, 35% { background: var(--amber-wash); box-shadow: 0 0 0 6px var(--amber-wash), 0 0 0 7px var(--amber-line); }
+  100% { background: transparent; box-shadow: 0 0 0 6px transparent, 0 0 0 7px transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .found { animation: none; background: var(--amber-wash); box-shadow: 0 0 0 6px var(--amber-wash), 0 0 0 7px var(--amber-line); }
+}
+@media (max-width: 760px) {
+  .usage-view { padding-top: 16px; }
+  .uv-cost { font-size: 32px; }
+}

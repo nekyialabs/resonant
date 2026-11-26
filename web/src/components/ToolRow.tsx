@@ -105,7 +105,7 @@ export function WorkList({ items, cwd, latestTodoId, live }: { items: Item[]; cw
             return <ThoughtRow key={item.key} text={item.text} />;
           case "assistant":
             return (
-              <div key={item.key} className={live ? "a-prose" : "w-prose"}>
+              <div key={item.key} className={live ? "a-prose" : "w-prose"} data-uuid={item.uuid}>
                 <Markdown text={item.text} />
               </div>
             );

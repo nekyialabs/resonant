@@ -26,6 +26,7 @@ export const api = {
       body: JSON.stringify({ archived }),
     }).then((r) => json<{ ok: true }>(r)),
   usage: (id: string) => fetch(`/api/sessions/${encodeURIComponent(id)}/usage`).then((r) => json<{ usage: SessionUsage }>(r)),
+  usageOverview: (days: number) => fetch(`/api/usage?days=${days}`).then((r) => json<UsageOverview>(r)),
   search: (q: string, limit = 20) =>
     fetch(`/api/search?${new URLSearchParams({ q, limit: String(limit) })}`).then((r) => json<{ query: string; results: SearchResult[] }>(r)),
   history: (id: string) =>
@@ -49,6 +50,12 @@ export interface SessionUsage extends UsageTotals {
   unpricedModels: string[];
   subagents: UsageTotals | null;
   lastAt: number | null;
+}
+export interface UsageOverview {
+  since: number;
+  total: UsageTotals;
+  /** Biggest cost first. */
+  sessions: { sessionId: string; project: string; usage: UsageTotals }[];
 }
 export interface SearchResult {
   sessionId: string;

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Check, ChevronRight, Copy, FileDiff, ShieldAlert } from "lucide-react";
 import type { PermissionRequest } from "../../../server/protocol";
 import { formatDuration, toBlocks, toolSummary, type TimelineBlock as Block, type Item, type ToolItem } from "../transcript";
@@ -14,16 +14,18 @@ interface Props {
   permissions: PermissionRequest[];
   onPermission: (requestId: string, allow: boolean) => void;
   onOpenDiff: () => void;
+  /** A message to bring into view (from search): its work group opens if it's folded away. */
+  focusUuid?: string | null;
 }
 
 /** The conversation: prompts, Claude's replies, and each turn's work folded into one line. */
 // Not memoised: the transcript updates items in place, so every render must look again.
-export function Timeline({ items, busy, cwd, latestTodoId, permissions, onPermission, onOpenDiff }: Props) {
+export function Timeline({ items, busy, cwd, latestTodoId, permissions, onPermission, onOpenDiff, focusUuid }: Props) {
   const blocks = toBlocks(items, busy);
   return (
     <>
       {blocks.map((b) => (
-        <BlockView key={b.kind === "work" ? b.key : b.item.key} block={b} cwd={cwd} latestTodoId={latestTodoId} onOpenDiff={onOpenDiff} />
+        <BlockView key={b.kind === "work" ? b.key : b.item.key} block={b} cwd={cwd} latestTodoId={latestTodoId} onOpenDiff={onOpenDiff} focusUuid={focusUuid} />
       ))}
       {permissions.map((p) => (
         <div className="approval" key={p.requestId}>
@@ -46,11 +48,23 @@ export function Timeline({ items, busy, cwd, latestTodoId, permissions, onPermis
   );
 }
 
-function BlockView({ block, cwd, latestTodoId, onOpenDiff }: { block: Block; cwd: string | null; latestTodoId: string | null; onOpenDiff: () => void }) {
-  if (block.kind === "work") return <WorkGroup block={block} cwd={cwd} latestTodoId={latestTodoId} />;
+function BlockView({
+  block,
+  cwd,
+  latestTodoId,
+  onOpenDiff,
+  focusUuid,
+}: {
+  block: Block;
+  cwd: string | null;
+  latestTodoId: string | null;
+  onOpenDiff: () => void;
+  focusUuid?: string | null;
+}) {
+  if (block.kind === "work") return <WorkGroup block={block} cwd={cwd} latestTodoId={latestTodoId} focusUuid={focusUuid} />;
   if (block.kind === "answer") {
     return (
-      <div className="a-msg">
+      <div className="a-msg" data-uuid={block.item.uuid}>
         <div className="a-prose">
           <Markdown text={block.item.text} />
         </div>
@@ -65,7 +79,7 @@ function BlockView({ block, cwd, latestTodoId, onOpenDiff }: { block: Block; cwd
   switch (item.kind) {
     case "user":
       return (
-        <div className="u-msg">
+        <div className="u-msg" data-uuid={item.uuid}>
           {item.images.map((src, i) => (
             <img key={i} src={src} alt="Attached image" className="msg-image" />
           ))}
@@ -83,7 +97,7 @@ function BlockView({ block, cwd, latestTodoId, onOpenDiff }: { block: Block; cwd
       return <p className="notice">{item.text}</p>;
     case "assistant":
       return (
-        <div className="a-prose">
+        <div className="a-prose" data-uuid={item.uuid}>
           <Markdown text={item.text} />
         </div>
       );
@@ -92,8 +106,22 @@ function BlockView({ block, cwd, latestTodoId, onOpenDiff }: { block: Block; cwd
   }
 }
 
-function WorkGroup({ block, cwd, latestTodoId }: { block: Extract<Block, { kind: "work" }>; cwd: string | null; latestTodoId: string | null }) {
-  const [open, setOpen] = useState(false);
+function WorkGroup({
+  block,
+  cwd,
+  latestTodoId,
+  focusUuid,
+}: {
+  block: Extract<Block, { kind: "work" }>;
+  cwd: string | null;
+  latestTodoId: string | null;
+  focusUuid?: string | null;
+}) {
+  const holdsFocus = Boolean(focusUuid) && block.items.some((i) => i.kind === "assistant" && i.uuid === focusUuid);
+  const [open, setOpen] = useState(holdsFocus);
+  useEffect(() => {
+    if (holdsFocus) setOpen(true);
+  }, [holdsFocus, focusUuid]);
   if (block.live) return <WorkList items={block.items} cwd={cwd} latestTodoId={latestTodoId} live />;
   const steps = block.items.filter((i) => i.kind === "tool").length;
   const label = block.result?.durationMs

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, Socket, type SearchResult, type ServerMessage, type SessionSummary } from "./api";
-import { Archive, ArchiveRestore, ChevronRight, GitBranch, LogOut, Monitor, Moon, Search, SquarePen, Sun } from "lucide-react";
+import { Archive, ArchiveRestore, ChartColumn, ChevronRight, GitBranch, LogOut, Monitor, Moon, Search, SquarePen, Sun } from "lucide-react";
 import { onThemeChange, readTheme, setTheme, type ThemePref } from "./theme";
 import { SessionView, folderName } from "./SessionView";
 import { MenuButton } from "./components/MenuButton";
+import { UsageView } from "./components/Usage";
 import { STATE_LABEL, StatusLabel, stateOf, type State } from "./components/Status";
 
 export function App() {
@@ -131,8 +132,19 @@ function Shell({ onLogout }: { onLogout: () => void }) {
     if (selected) history.replaceState(null, "", `#${selected}`);
   }, [selected]);
 
-  const open = (id: string) => {
+  const [usageOpen, setUsageOpen] = useState(false);
+  // A message to scroll to after opening a session from a search hit.
+  const [focus, setFocus] = useState<{ uuid: string; at: number } | null>(null);
+
+  const open = (id: string, uuid?: string | null) => {
     setSelected(id);
+    setFocus(uuid ? { uuid, at: Date.now() } : null);
+    setNewOpen(false);
+    setUsageOpen(false);
+    setMenuOpen(false);
+  };
+  const openUsage = () => {
+    setUsageOpen(true);
     setNewOpen(false);
     setMenuOpen(false);
   };
@@ -198,7 +210,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
     const n = top ? states.filter((st) => st === top).length : 0;
     document.title = top ? `${n > 1 ? `${n} · ` : ""}${STATE_LABEL[top]} · Clod` : "Clod";
   }, [sessions]);
-  const showPanel = Boolean(panel && selected && !newOpen);
+  const showPanel = Boolean(panel && selected && !newOpen && !usageOpen);
 
   return (
     <div className={`shell ${showPanel ? "with-panel" : ""} ${menuOpen ? "menu-open" : ""}`}>
@@ -212,6 +224,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
             title="New session"
             onClick={() => {
               setNewOpen(true);
+              setUsageOpen(false);
               setMenuOpen(false);
             }}
           >
@@ -227,11 +240,11 @@ function Shell({ onLogout }: { onLogout: () => void }) {
         <nav className="sessions" aria-label="Sessions">
           {lists.working.length > 0 && <div className="sb-group">Working</div>}
           {lists.working.map((s) => (
-            <SessionRow key={s.sessionId} s={s} active={s.sessionId === selected && !newOpen} onOpen={open} onSettle={settle} />
+            <SessionRow key={s.sessionId} s={s} active={s.sessionId === selected && !newOpen && !usageOpen} onOpen={open} onSettle={settle} />
           ))}
           {(lists.working.length > 0 || lists.settled.length > 0) && lists.recent.length > 0 && <div className="sb-group">Recent</div>}
           {lists.recent.map((s) => (
-            <SessionRow key={s.sessionId} s={s} active={s.sessionId === selected && !newOpen} onOpen={open} onSettle={settle} />
+            <SessionRow key={s.sessionId} s={s} active={s.sessionId === selected && !newOpen && !usageOpen} onOpen={open} onSettle={settle} />
           ))}
           {lists.settled.length > 0 && (
             <button className="sb-group fold" aria-expanded={settledOpen || Boolean(filter)} onClick={() => setSettledOpen(!settledOpen)}>
@@ -244,7 +257,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           )}
           {(settledOpen || filter) &&
             lists.settled.map((s) => (
-              <SessionRow key={s.sessionId} s={s} active={s.sessionId === selected && !newOpen} onOpen={open} onSettle={settle} />
+              <SessionRow key={s.sessionId} s={s} active={s.sessionId === selected && !newOpen && !usageOpen} onOpen={open} onSettle={settle} />
             ))}
           {filter.trim().length >= 3 && (found.length > 0 || searching) && (
             <div className="sb-group">
@@ -257,7 +270,11 @@ function Shell({ onLogout }: { onLogout: () => void }) {
             const hit = r.hits[0];
             return (
               <div className="row-wrap" key={`found-${r.sessionId}`}>
-                <button className={`row ${r.sessionId === selected && !newOpen ? "active" : ""}`} onClick={() => open(r.sessionId)}>
+                <button
+                  className={`row ${r.sessionId === selected && !newOpen && !usageOpen ? "active" : ""}`}
+                  title={hit?.uuid ? "Open at this message" : undefined}
+                  onClick={() => open(r.sessionId, hit?.uuid)}
+                >
                   <span className="l1">
                     <span className="mono-badge" aria-hidden="true">
                       {monogram(r.cwd)}
@@ -289,6 +306,15 @@ function Shell({ onLogout }: { onLogout: () => void }) {
             <span className={`conn ${connected ? "on" : ""}`} aria-hidden="true" />
             {connected ? host || "Connected" : <span className="conn-off">{everConnected ? "Reconnecting…" : "Connecting…"}</span>}
           </span>
+          <button
+            className="btn icon sm muted"
+            aria-label="Usage"
+            aria-pressed={usageOpen}
+            title="Usage across sessions"
+            onClick={() => (usageOpen ? setUsageOpen(false) : openUsage())}
+          >
+            <ChartColumn size={16} strokeWidth={1.75} aria-hidden="true" />
+          </button>
           <ThemeSwitch />
           <button className="btn icon sm muted" aria-label="Sign out" title="Sign out" onClick={() => api.logout().then(onLogout)}>
             <LogOut size={16} strokeWidth={1.75} aria-hidden="true" />
@@ -308,6 +334,8 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           }}
           onCancel={() => setNewOpen(false)}
         />
+      ) : usageOpen ? (
+        <UsageView sessions={sessions} onOpen={(id) => open(id)} onMenu={() => setMenuOpen(!menuOpen)} />
       ) : selected ? (
         <SessionView
           key={selected}
@@ -318,7 +346,12 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           panel={panel}
           onPanel={choosePanel}
           onMenu={() => setMenuOpen(!menuOpen)}
-          onForked={(id) => setSelected(id)}
+          onForked={(id) => {
+            setSelected(id);
+            setFocus(null);
+          }}
+          focus={focus}
+          onOpenUsage={openUsage}
         />
       ) : (
         <section className="convo">
