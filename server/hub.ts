@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import type { WebSocket } from "ws";
 import { forkSession } from "@anthropic-ai/claude-agent-sdk";
+import { config } from "./config.js";
 import { commandsForFolder } from "./mods.js";
 import { RunnerRegistry, sessionEnv, type Runner } from "./runner.js";
 import { isSessionId, sessionInfo } from "./sessions.js";
@@ -12,10 +13,16 @@ export class Hub {
   private readonly subscriptions = new Map<string, Set<WebSocket>>();
   /** Who started a new session, so they can be told its id or its failure. */
   private readonly starters = new Map<Runner, { socket: WebSocket; clientRef: string }>();
+  /** New sessions started by the server itself (routines), waiting for their id. */
+  private readonly serverStarts = new Map<Runner, { resolve: (id: string) => void; reject: (err: Error) => void }>();
+  /** Called when a page says you're there. */
+  onPresence: () => void = () => {};
 
   readonly registry = new RunnerRegistry({
     emit: (sessionId, message) => this.publish(sessionId, message),
     onSessionId: (runner, sessionId) => {
+      this.serverStarts.get(runner)?.resolve(sessionId);
+      this.serverStarts.delete(runner);
       const starter = this.starters.get(runner);
       if (starter) {
         this.starters.delete(runner);
@@ -25,6 +32,8 @@ export class Hub {
       this.broadcast({ type: "sessions_changed" });
     },
     onExit: (runner, error) => {
+      this.serverStarts.get(runner)?.reject(error ?? new Error("Claude Code stopped before the session started."));
+      this.serverStarts.delete(runner);
       const starter = this.starters.get(runner);
       this.starters.delete(runner);
       if (error) {
@@ -61,6 +70,41 @@ export class Hub {
 
   notifySessionsChanged(): void {
     this.broadcast({ type: "sessions_changed" });
+  }
+
+  notifyRoutinesChanged(): void {
+    this.broadcast({ type: "routines_changed" });
+  }
+
+  /** Start a new session in a folder from the server side. Resolves with its id. */
+  startFromServer(cwd: string, text: string): Promise<string> {
+    const runner = this.registry.create(checkDir(cwd), null);
+    const started = new Promise<string>((resolve, reject) => this.serverStarts.set(runner, { resolve, reject }));
+    runner.send(text);
+    return started;
+  }
+
+  /**
+   * Send a prompt to a session from the server side, resuming it here if needed.
+   * Resolves with a reason to wait when it can't take a prompt now.
+   */
+  async sendFromServer(sessionId: string, text: string): Promise<{ wait: string } | null> {
+    let runner = this.registry.get(sessionId);
+    if (!runner) {
+      const info = await sessionInfo(sessionId);
+      if (!info) throw new Error("That session no longer exists.");
+      const closedHere = this.registry.closedAt.get(sessionId) ?? 0;
+      const recent = Date.now() - config.liveWindowMinutes * 60_000;
+      // Written to lately by something else: maybe open in a terminal, and two writers would clash.
+      if (info.lastModified > recent && info.lastModified > closedHere + 5_000) {
+        return { wait: "The session may be open in a terminal." };
+      }
+      runner = this.registry.create(checkDir(info.cwd), sessionId);
+      this.broadcast({ type: "sessions_changed" });
+    }
+    if (runner.status !== "idle") return { wait: "Claude is busy in that session." };
+    runner.send(text);
+    return null;
   }
 
   shutdown(): void {
@@ -130,6 +174,9 @@ export class Hub {
         }
         return;
       }
+      case "presence":
+        this.onPresence();
+        return;
       case "commands": {
         if (!isSessionId(msg.sessionId)) throw new Error("Unknown session");
         const runner = this.registry.get(msg.sessionId);

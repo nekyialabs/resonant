@@ -12,6 +12,7 @@ This is step 1 of the plan: the server, session discovery, resume and fork, and 
 - **Fork.** If a session changed in the last few minutes, it may still be open in a terminal. Resuming it in two places at once would make the two copies overwrite each other, so the page offers to continue in a fork (a copy) instead, which is ticked by default.
 - **Permissions.** Tools ask before they run, like the CLI's default mode. The request shows up in the page with Allow and Deny.
 - **Mods and commands.** Plugins and mods installed in Claude Code load in every session. A mod's status line shows under the composer, its toasts float at the top right, and its log lines appear as dim rows in the transcript. Typing `/` opens a menu of the session's commands: mod and plugin commands first, then skills and your own, then Claude Code's. For a session that isn't open here yet, Clod starts Claude Code briefly in its folder (no prompt, nothing saved) to read the list, then keeps it for 10 minutes. `CLOD_PLUGIN_DIRS` in `.env` loads extra plugin or mod folders, which helps while writing one. Mod panes aren't drawn yet.
+- **Routines, timers and watchers.** The clock button in the sidebar opens Resonant's orchestrator, rebuilt for Claude Code. A routine sends a prompt on a schedule (weekdays at 9:00, every 4 hours, or any cron), a timer sends one once at a set time, and a watcher sends one when something is true (you've been away for 2 hours, or you've just come back) and then rests for a while. Each one goes to a new session in a folder or continues a session you pick. If that session is busy or may be open in a terminal, the run waits and tries again every minute for up to 6 hours. Runs ask before using tools like any session, so one may wait for you in the sidebar. "Away" means no Clod page has seen a key, click or tap from you. Times follow this computer's time zone, or `CLOD_TIMEZONE` in `.env`. Everything is kept in `data/routines.json`.
 - **Login.** Clod refuses to serve anything until `APP_PASSWORD` is set. Signing in sets a cookie that lasts 7 days. By default it only listens on `127.0.0.1`, so only this computer can open it.
 
 ## Requirements
@@ -68,11 +69,15 @@ server/
   runner.ts     one live Claude Code session: prompt queue, streaming, permission requests
   hub.ts        WebSocket routing between pages and live sessions
   mods.ts       mod status lines and "/" command lists
+  orchestrator.ts  routines, timers and watchers: scheduling, waiting, run log
+  conditions.ts    what a watcher waits for (away, back, time window, days)
+  routines-routes.ts  /api/routines
   protocol.ts   message types shared with the page
 web/src/
   App.tsx           login, sidebar, new session
   SessionView.tsx   transcript, streaming, permissions, composer
   transcript.ts     turns saved and live messages into things to show
+  components/Routines.tsx  the Routines view and its form
 ```
 
 ## Credits

@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, Socket, type SearchResult, type ServerMessage, type SessionSummary } from "./api";
-import { Archive, ArchiveRestore, ChartColumn, ChevronRight, GitBranch, LogOut, Monitor, Moon, Search, SquarePen, Sun } from "lucide-react";
+import { Archive, ArchiveRestore, CalendarClock, ChartColumn, ChevronRight, GitBranch, LogOut, Monitor, Moon, Search, SquarePen, Sun } from "lucide-react";
 import { onThemeChange, readTheme, setTheme, type ThemePref } from "./theme";
 import { SessionView, folderName } from "./SessionView";
 import { MenuButton } from "./components/MenuButton";
 import { UsageView } from "./components/Usage";
+import { RoutinesView } from "./components/Routines";
+import { usePresence } from "./presence";
 import { STATE_LABEL, StatusLabel, stateOf, type State } from "./components/Status";
 
 export function App() {
@@ -134,6 +136,8 @@ function Shell({ onLogout }: { onLogout: () => void }) {
   }, [selected]);
 
   const [usageOpen, setUsageOpen] = useState(false);
+  const [routinesOpen, setRoutinesOpen] = useState(false);
+  usePresence(socket);
   // A message to scroll to after opening a session from a search hit.
   const [focus, setFocus] = useState<{ uuid: string; at: number } | null>(null);
 
@@ -142,10 +146,18 @@ function Shell({ onLogout }: { onLogout: () => void }) {
     setFocus(uuid ? { uuid, at: Date.now() } : null);
     setNewOpen(false);
     setUsageOpen(false);
+    setRoutinesOpen(false);
     setMenuOpen(false);
   };
   const openUsage = () => {
     setUsageOpen(true);
+    setRoutinesOpen(false);
+    setNewOpen(false);
+    setMenuOpen(false);
+  };
+  const openRoutines = () => {
+    setRoutinesOpen(true);
+    setUsageOpen(false);
     setNewOpen(false);
     setMenuOpen(false);
   };
@@ -226,7 +238,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
     const n = top ? states.filter((st) => st === top).length : 0;
     document.title = top ? `${n > 1 ? `${n} · ` : ""}${STATE_LABEL[top]} · Clod` : "Clod";
   }, [sessions]);
-  const showPanel = Boolean(panel && selected && !newOpen && !usageOpen);
+  const showPanel = Boolean(panel && selected && !newOpen && !usageOpen && !routinesOpen);
 
   return (
     <div className={`shell ${showPanel ? "with-panel" : ""} ${menuOpen ? "menu-open" : ""}`}>
@@ -242,6 +254,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
               setNewFolder(null);
               setNewOpen(true);
               setUsageOpen(false);
+              setRoutinesOpen(false);
               setMenuOpen(false);
             }}
           >
@@ -258,7 +271,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           {lists.folders.map(({ cwd, list }) => {
             const closed = closedFolders.has(cwd) && !filter;
             const limit = expandedFolders.has(cwd) || filter ? list.length : 5;
-            const isActive = (s: SessionSummary) => s.sessionId === selected && !newOpen && !usageOpen;
+            const isActive = (s: SessionSummary) => s.sessionId === selected && !newOpen && !usageOpen && !routinesOpen;
             // A closed or shortened folder still shows the open session and anything that needs you.
             const pinned = (s: SessionSummary) => isActive(s) || s.status === "waiting";
             const visible = closed ? list.filter(pinned) : list.filter((s, i) => i < limit || pinned(s));
@@ -290,6 +303,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
                         setNewFolder(cwd);
                         setNewOpen(true);
                         setUsageOpen(false);
+                        setRoutinesOpen(false);
                         setMenuOpen(false);
                       }}
                     >
@@ -331,7 +345,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           )}
           {(settledOpen || filter) &&
             lists.settled.map((s) => (
-              <SessionRow key={s.sessionId} s={s} active={s.sessionId === selected && !newOpen && !usageOpen} onOpen={open} onSettle={settle} />
+              <SessionRow key={s.sessionId} s={s} active={s.sessionId === selected && !newOpen && !usageOpen && !routinesOpen} onOpen={open} onSettle={settle} />
             ))}
           {filter.trim().length >= 3 && (found.length > 0 || searching) && (
             <div className="sb-group">
@@ -345,7 +359,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
             return (
               <div className="row-wrap" key={`found-${r.sessionId}`}>
                 <button
-                  className={`row ${r.sessionId === selected && !newOpen && !usageOpen ? "active" : ""}`}
+                  className={`row ${r.sessionId === selected && !newOpen && !usageOpen && !routinesOpen ? "active" : ""}`}
                   title={hit?.uuid ? "Open at this message" : undefined}
                   onClick={() => open(r.sessionId, hit?.uuid)}
                 >
@@ -389,6 +403,15 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           >
             <ChartColumn size={16} strokeWidth={1.75} aria-hidden="true" />
           </button>
+          <button
+            className="btn icon sm muted"
+            aria-label="Routines"
+            aria-pressed={routinesOpen}
+            title="Routines, timers and watchers"
+            onClick={() => (routinesOpen ? setRoutinesOpen(false) : openRoutines())}
+          >
+            <CalendarClock size={16} strokeWidth={1.75} aria-hidden="true" />
+          </button>
           <ThemeSwitch />
           <button className="btn icon sm muted" aria-label="Sign out" title="Sign out" onClick={() => api.logout().then(onLogout)}>
             <LogOut size={16} strokeWidth={1.75} aria-hidden="true" />
@@ -410,6 +433,8 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           }}
           onCancel={() => setNewOpen(false)}
         />
+      ) : routinesOpen ? (
+        <RoutinesView socket={socket} sessions={sessions} folders={knownFolders} onOpen={(id) => open(id)} onMenu={() => setMenuOpen(!menuOpen)} />
       ) : usageOpen ? (
         <UsageView sessions={sessions} onOpen={(id) => open(id)} onMenu={() => setMenuOpen(!menuOpen)} />
       ) : selected ? (
