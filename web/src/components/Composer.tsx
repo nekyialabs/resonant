@@ -6,6 +6,7 @@ import { SlashMenu, useSlashMenu, type PickHandler } from "./SlashMenu";
 import { MentionMenu, mentionText, useMentionMenu, type MentionPick } from "./MentionMenu";
 import { ModelPicker, useModels } from "./ModelPicker";
 import { ModePicker, nextMode } from "./ModePicker";
+import { isPhone, isTouch } from "../mobile";
 
 // The message box, shared by a session and the New session page: a draft kept per session,
 // "/" commands, "@" files, attached and pasted files, the model, effort and permission mode,
@@ -285,7 +286,14 @@ export function Composer(props: Props) {
   const hasFiles = (e: DragEvent) => [...e.dataTransfer.types].includes("Files");
 
   const showSend = !working || Boolean(text.trim() || files.length);
-  const placeholder = working ? "Claude is working. Enter: it reads this at its next step. Ctrl+Enter: after this turn." : props.placeholder;
+  // A phone's Return key makes a new line (the send button sends), so the working hint
+  // doesn't talk about Enter there (mobile pass).
+  const phone = isPhone() && isTouch();
+  const placeholder = working
+    ? phone
+      ? "Claude is working. Send, and it reads this at its next step."
+      : "Claude is working. Enter: it reads this at its next step. Ctrl+Enter: after this turn."
+    : props.placeholder;
   const sendTitle = !connected
     ? "Connecting…"
     : blocked
@@ -381,6 +389,7 @@ export function Composer(props: Props) {
           {...slash.inputProps}
           {...comboProps}
           rows={props.rows ?? 2}
+          enterKeyHint={phone ? "enter" : "send"}
           autoFocus={props.autoFocus}
           value={text}
           placeholder={placeholder}
@@ -398,7 +407,7 @@ export function Composer(props: Props) {
               props.onMode(nextMode(mode));
               return;
             }
-            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !phone) {
               e.preventDefault();
               submit(text, working && (e.ctrlKey || e.metaKey) ? "queue" : "steer");
             }

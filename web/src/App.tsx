@@ -19,6 +19,8 @@ import {
   GitBranch,
   Keyboard,
   LogOut,
+  Menu,
+  MoreHorizontal,
   Monitor,
   Moon,
   PanelLeft,
@@ -56,6 +58,8 @@ import { CommandPalette, ShortcutsDialog, type PaletteAction } from "./component
 import { SHORTCUTS, comboKeys, focusNextRegion, useShortcuts } from "./shortcuts";
 import { disablePush, enablePush, onOpenSession, promptInstall, setBadge, testPush, useInstallState, usePushState } from "./pwa";
 import { Offline } from "./components/Offline";
+import { ActionSheet } from "./components/ui/ActionSheet";
+import { isTouch, useDrawerSwipe, useInertBehind, useLongPress, watchKeyboard } from "./mobile";
 
 export function App() {
   const [auth, setAuth] = useState<"checking" | "in" | "out" | "offline">("checking");
@@ -71,6 +75,7 @@ export function App() {
   useEffect(() => {
     void check();
   }, [check]);
+  useEffect(() => watchKeyboard(), []);
   if (auth === "checking") return <div className="splash"><span className="orb big live" /></div>;
   if (auth === "offline") return <Offline onRetry={check} />;
   if (auth === "out") return <Login onDone={() => setAuth("in")} />;
@@ -183,8 +188,12 @@ function Shell({ onLogout }: { onLogout: () => void }) {
   const [newOpen, setNewOpen] = useState(() => location.hash === "#new");
   const [menuOpen, setMenuOpen] = useState(false);
   useFocusTrap();
-  // Phone drawer: swipe it left to close (polish #18).
-  const swipe = useRef<{ x: number; y: number } | null>(null);
+  // Phone drawer: it follows your finger, shut from anywhere on it, open from the left edge.
+  const sidebarRef = useRef<HTMLElement>(null);
+  const scrimRef = useRef<HTMLDivElement>(null);
+  // A session row's actions, as a sheet on touch screens (long press or its ⋯ button).
+  const [rowSheet, setRowSheet] = useState<Row | null>(null);
+  const closeRowSheet = useCallback(() => setRowSheet(null), []);
   const [settledOpen, setSettledOpen] = useState(false);
   const [newFolder, setNewFolder] = useState<string | null>(null);
   const [newMachine, setNewMachine] = useState<string | null>(null);
@@ -224,7 +233,8 @@ function Shell({ onLogout }: { onLogout: () => void }) {
     setNewOpen(false);
     setMenuOpen(false);
   };
-  const openSettings = useCallback((section = "appearance") => {
+  // No section: the menu of sections on a phone, the first section on a wider screen.
+  const openSettings = useCallback((section = "") => {
     setSettingsSection(section);
     setMenuOpen(false);
   }, []);
@@ -432,7 +442,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
     },
     nextRegion: () => focusNextRegion(),
     prevRegion: () => focusNextRegion(true),
-    settings: () => (settingsSection ? closeSettings() : openSettings()),
+    settings: () => (settingsSection !== null ? closeSettings() : openSettings()),
   });
   const closePalette = useCallback(() => setPaletteOpen(false), []);
   const closeHelp = useCallback(() => setHelpOpen(false), []);
@@ -515,21 +525,12 @@ function Shell({ onLogout }: { onLogout: () => void }) {
     setBadge(states.filter((st) => st === "approval").length);
   }, [m.sessions]);
   const showPanel = Boolean(panel && selected && !newOpen && !usageOpen && !routinesOpen);
+  useDrawerSwipe({ sidebar: sidebarRef, scrim: scrimRef, open: menuOpen, onChange: setMenuOpen, blocked: showPanel || settingsSection !== null || paletteOpen || helpOpen });
+  useInertBehind(menuOpen, [selected, newOpen, usageOpen, routinesOpen, showPanel]);
 
   return (
     <div className={`shell ${showPanel ? "with-panel" : ""} ${menuOpen ? "menu-open" : ""} ${sidebarHidden ? "sb-hidden" : ""}`}>
-      <aside
-        className="sidebar"
-        onTouchStart={(e) => (swipe.current = { x: e.touches[0].clientX, y: e.touches[0].clientY })}
-        onTouchEnd={(e) => {
-          const from = swipe.current;
-          swipe.current = null;
-          if (!from || !menuOpen) return;
-          const dx = e.changedTouches[0].clientX - from.x;
-          const dy = e.changedTouches[0].clientY - from.y;
-          if (dx < -60 && Math.abs(dy) < Math.abs(dx)) setMenuOpen(false);
-        }}
-      >
+      <aside className="sidebar" ref={sidebarRef}>
         <div className="brand">
           <span className={`orb ${anyLive ? "live" : ""}`} aria-hidden="true" />
           <span className="brand-name">Clod</span>
@@ -572,6 +573,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
                   onOpen={open}
                   onSettle={settle}
                   onPin={pin}
+                  onMore={setRowSheet}
                   machineName={tagFor(s)}
                 />
               ))}
@@ -620,7 +622,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
                   )}
                 </div>
                 {visible.map((s) => (
-                  <SessionRow key={s.sessionId} s={s} active={isActive(s)} onOpen={open} onSettle={settle} onPin={pin} inFolder />
+                  <SessionRow key={s.sessionId} s={s} active={isActive(s)} onOpen={open} onSettle={settle} onPin={pin} onMore={setRowSheet} inFolder />
                 ))}
                 {extra > 0 && (
                   <button className="folder-more" onClick={() => setExpandedFolders(new Set(expandedFolders).add(key))}>
@@ -653,7 +655,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           )}
           {(settledOpen || filter) &&
             lists.settled.map((s) => (
-              <SessionRow key={s.sessionId} s={s} active={s.sessionId === selected && !newOpen && !usageOpen && !routinesOpen} onOpen={open} onSettle={settle} machineName={tagFor(s)} />
+              <SessionRow key={s.sessionId} s={s} active={s.sessionId === selected && !newOpen && !usageOpen && !routinesOpen} onOpen={open} onSettle={settle} onMore={setRowSheet} machineName={tagFor(s)} />
             ))}
           {filter.trim().length >= 3 && (found.length > 0 || searching) && (
             <div className="sb-group">
@@ -745,7 +747,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           </button>
         </div>
       </aside>
-      <div className={`scrim ${menuOpen ? "on" : ""}`} aria-hidden="true" onClick={() => setMenuOpen(false)} />
+      <div ref={scrimRef} className={`scrim ${menuOpen ? "on" : ""}`} aria-hidden="true" onClick={() => setMenuOpen(false)} />
 
       {newOpen ? (
         <NewSession
@@ -820,7 +822,18 @@ function Shell({ onLogout }: { onLogout: () => void }) {
             <div>
               <span className="orb big" aria-hidden="true" style={{ display: "inline-block" }} />
               <h2>Pick up where you left off</h2>
-              <p>Choose a session on the left, or start a new one.</p>
+              <p className="home-wide">Choose a session on the left, or start a new one.</p>
+              <p className="home-phone">Open one of your sessions, or start a new one.</p>
+              <div className="home-acts">
+                <button className="btn" onClick={() => setMenuOpen(true)}>
+                  <Menu size={16} strokeWidth={1.75} aria-hidden="true" />
+                  Sessions
+                </button>
+                <button className="btn primary" onClick={() => startNew(null, shownMachine === "all" ? null : shownMachine)}>
+                  <SquarePen size={16} strokeWidth={1.75} aria-hidden="true" />
+                  New session
+                </button>
+              </div>
               <dl className="home-keys">
                 <div>
                   <dt>New session</dt>
@@ -854,7 +867,23 @@ function Shell({ onLogout }: { onLogout: () => void }) {
         />
       )}
       {helpOpen && <ShortcutsDialog onClose={closeHelp} />}
-      {settingsSection && (
+      {rowSheet && (
+        <ActionSheet
+          title={rowSheet.title}
+          subtitle={folderName(rowSheet.cwd)}
+          onClose={closeRowSheet}
+          actions={[
+            ...(!rowSheet.archived
+              ? [{ label: rowSheet.pinnedAt ? "Unpin" : "Pin to the top", Icon: rowSheet.pinnedAt ? PinOff : Pin, run: () => pin(rowSheet) }]
+              : []),
+            ...(stateOf(rowSheet.status, rowSheet.live)
+              ? []
+              : [{ label: rowSheet.archived ? "Bring back" : "Settle", Icon: rowSheet.archived ? ArchiveRestore : Archive, run: () => void settle(rowSheet).catch(() => {}) }]),
+            ...(rowSheet.cwd ? [{ label: `New session in ${folderName(rowSheet.cwd)}`, Icon: FolderPlus, run: () => startNew(rowSheet.cwd, rowSheet.machine) }] : []),
+          ]}
+        />
+      )}
+      {settingsSection !== null && (
         <Settings
           section={settingsSection}
           onSection={setSettingsSection}
@@ -892,6 +921,7 @@ function SessionRow({
   onOpen,
   onSettle,
   onPin,
+  onMore,
   inFolder,
   machineName,
 }: {
@@ -900,6 +930,8 @@ function SessionRow({
   onOpen: (id: string) => void;
   onSettle: (s: Row) => Promise<unknown>;
   onPin?: (s: Row) => void;
+  /** Touch screens: the row's actions as a sheet. */
+  onMore?: (s: Row) => void;
   inFolder?: boolean;
   /** Shown when the list mixes machines. */
   machineName?: string;
@@ -918,10 +950,18 @@ function SessionRow({
       {s.pinnedAt ? <PinOff size={13} strokeWidth={1.75} aria-hidden="true" /> : <Pin size={13} strokeWidth={1.75} aria-hidden="true" />}
     </button>
   );
+  // Touch screens have no hover, so the pin and settle buttons live in a sheet: hold the
+  // row, or tap its ⋯ button.
+  const hold = useLongPress(() => onMore?.(s));
+  const more = onMore && (
+    <button className="row-more" aria-label={`Actions for ${s.title}`} onClick={() => onMore(s)}>
+      <MoreHorizontal size={16} strokeWidth={1.75} aria-hidden="true" />
+    </button>
+  );
   if (inFolder) {
     return (
       <div className={`row-wrap in-folder ${s.status === "running" && !active ? "recede" : ""} ${leaving ? "leaving" : ""}`}>
-        <button className={`row ${active ? "active" : ""}`} aria-current={active ? "page" : undefined} onClick={() => onOpen(s.sessionId)}>
+        <button className={`row ${active ? "active" : ""}`} aria-current={active ? "page" : undefined} onClick={() => onOpen(s.sessionId)} {...(onMore ? hold : {})}>
           <span className="title">{s.title}</span>
           <span className="l3">
             {state ? <StatusLabel state={state} /> : <span className="time">{ago(s.lastModified)}</span>}
@@ -942,12 +982,13 @@ function SessionRow({
             </button>
           )}
         </span>
+        {more}
       </div>
     );
   }
   return (
     <div className={`row-wrap ${s.status === "running" && !active ? "recede" : ""} ${leaving ? "leaving" : ""}`}>
-      <button className={`row ${active ? "active" : ""}`} aria-current={active ? "page" : undefined} onClick={() => onOpen(s.sessionId)}>
+      <button className={`row ${active ? "active" : ""}`} aria-current={active ? "page" : undefined} onClick={() => onOpen(s.sessionId)} {...(onMore ? hold : {})}>
         <span className="l1">
           <FolderIcon cwd={s.cwd} machine={s.machine} size={14} />
           <span className="folder" title={s.cwd ?? undefined}>
@@ -978,6 +1019,7 @@ function SessionRow({
           </button>
         )}
       </span>
+      {more}
     </div>
   );
 }

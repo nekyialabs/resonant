@@ -4,6 +4,7 @@ import { onThemeChange, readTheme, setTheme, type ThemePref } from "../theme";
 import { SHORTCUTS, comboKeys } from "../shortcuts";
 import { SettingsGroup, SettingsRow } from "./ui";
 import { thumbRef } from "../components/ui/thumb";
+import { isTouch } from "../mobile";
 
 const THEMES: { id: ThemePref; label: string; Icon: typeof Sun }[] = [
   { id: "system", label: "System", Icon: Monitor },
@@ -16,7 +17,11 @@ export function AppearanceSection() {
   useEffect(() => onThemeChange(setPref), []);
   return (
     <SettingsGroup>
-      <SettingsRow title="Theme" hint={`System follows this device. ${comboKeys(SHORTCUTS.cycleTheme.combo).join("+")} switches from anywhere.`}>
+      <SettingsRow
+        title="Theme"
+        // A phone has no keyboard shortcut to mention.
+        hint={isTouch() ? "System follows this device." : `System follows this device. ${comboKeys(SHORTCUTS.cycleTheme.combo).join("+")} switches from anywhere.`}
+      >
         <div className="seg" role="radiogroup" aria-label="Theme" ref={thumbRef}>
           {THEMES.map(({ id, label, Icon }) => (
             <label key={id} className={pref === id ? "on" : ""}>

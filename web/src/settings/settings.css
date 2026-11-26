@@ -121,29 +121,7 @@
 .rt-machine { display: inline-flex; align-items: center; }
 .rt-machine .field { width: auto; height: 30px; padding: 0 28px 0 10px; font-size: 12px; }
 
-@media (max-width: 640px) {
-  .st-backdrop { padding: 0; align-items: stretch; }
-  .settings { flex-direction: column; width: 100%; height: 100%; max-height: none; border: 0; border-radius: 0; }
-  /* Header with the close button on top, then the sections as a row of tabs, then the section. */
-  .st-body { display: contents; }
-  .st-head { order: 1; height: auto; min-height: 52px; padding-top: env(safe-area-inset-top); }
-  .st-scroll { order: 3; }
-  .st-nav { order: 2; width: auto; flex-direction: row; align-items: center; gap: 4px; padding: 8px 12px; border-right: 0; border-bottom: 1px solid var(--line); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
-  .st-nav-h, .st-nav-label { display: none; }
-  .st-nav-group { display: contents; }
-  .st-nav-item { flex: none; height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; }
-  .st-nav-item[aria-current="page"] { border-color: var(--line-2); }
-  .st-signout { margin-top: 0; }
-  .st-head { padding-left: 16px; padding-right: 8px; }
-  .st-content { padding: 16px 16px calc(24px + env(safe-area-inset-bottom)); }
-  .st-row { flex-wrap: wrap; }
-  .st-row:has(.switch) { flex-wrap: nowrap; }
-  .st-row-ctl .field { min-width: 0; width: 100%; }
-  .st-row-ctl { flex: 1 1 100%; }
-  .st-row:has(.switch) .st-row-ctl, .st-row:has(.st-minutes) .st-row-ctl { flex: none; }
-  .st-head h2 { flex: none; }
-  .mv-pair { flex-direction: column; }
-}
+/* Phones: see mobile.css, where Settings becomes a list of sections you tap into. */
 @media (prefers-reduced-transparency: reduce) {
   .settings { backdrop-filter: none; }
 }
