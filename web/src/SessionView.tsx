@@ -189,20 +189,19 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
       <section className="convo">
         <header className="topbar">
           <MenuButton onClick={onMenu} />
-          <div className="crumb">
-            <span className="crumb-folder" title={cwd ?? undefined}>
-              {folderName(cwd)}
-            </span>
-            <ChevronRight className="crumb-sep" size={14} strokeWidth={1.75} aria-hidden="true" />
-            <h1 className="crumb-title" title={summary?.title}>
+          <div className="heading">
+            <h1 className="heading-title" title={summary?.title}>
               {summary?.title ?? "Session"}
             </h1>
-            {branch && (
-              <span className="crumb-branch" title={`Branch ${branch}`}>
-                <GitBranch size={12} strokeWidth={1.75} aria-hidden="true" />
-                {branch}
-              </span>
-            )}
+            <div className="heading-path" title={cwd ?? undefined}>
+              {cwd}
+              {branch && (
+                <span className="heading-branch">
+                  <GitBranch size={11} strokeWidth={1.75} aria-hidden="true" />
+                  {branch}
+                </span>
+              )}
+            </div>
           </div>
           {state && <StatusLabel state={state} />}
           {usage && usage.messages > 0 && <UsageChip usage={usage} onOpenTotals={onOpenUsage} />}
