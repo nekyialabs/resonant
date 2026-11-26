@@ -31,6 +31,8 @@ export interface Routine {
   waitingSince: string | null;
   waitingReason: string | null;
   done: boolean;
+  /** Made by Claude with its routine tools; absent when made on this page. */
+  madeBy?: { kind: "claude"; sessionId: string | null } | null;
   nextRun: string | null;
 }
 
