@@ -1,4 +1,4 @@
-import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
+import { createSdkMcpServer, tool } from "./sdk.js";
 import { z } from "zod";
 import type { Condition, Weekday } from "./conditions.js";
 import { Invalid, NotFound, type Orchestrator, type Routine, type RoutineView, type Schedule, type Target } from "./orchestrator.js";

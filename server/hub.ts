@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import type { WebSocket } from "ws";
-import { forkSession } from "@anthropic-ai/claude-agent-sdk";
+import { forkSession } from "./sdk.js";
 import { cleanSettings, isMode } from "./models.js";
 import { cleanAttachments } from "./prompt.js";
 import { config } from "./config.js";

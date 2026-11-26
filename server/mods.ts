@@ -9,7 +9,8 @@
 // Drawing mod panes needs the SDK's internal surface protocol (ui_attach / ui_render) and is
 // deliberately not here yet.
 
-import { query, type SDKUserMessage, type SlashCommand } from "@anthropic-ai/claude-agent-sdk";
+import type { SDKUserMessage, SlashCommand } from "@anthropic-ai/claude-agent-sdk";
+import { query } from "./sdk.js";
 import { config } from "./config.js";
 import type { ModStatus, SlashCommandInfo } from "./protocol.js";
 

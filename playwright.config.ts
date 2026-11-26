@@ -1,0 +1,34 @@
+import { defineConfig, devices } from "@playwright/test";
+
+// Page tests: the built Clod, run against a made-up world with a stand-in Claude Code
+// (test/e2e/serve.mjs). `npm run build` first, then `npm run test:e2e`.
+// CLOD_BROWSER points at a Chromium to use instead of Playwright's own download.
+const executablePath = process.env.CLOD_BROWSER || undefined;
+const port = Number(process.env.E2E_PORT || 3299);
+
+export default defineConfig({
+  testDir: "test/e2e",
+  timeout: 30_000,
+  expect: { timeout: 10_000 },
+  fullyParallel: false,
+  workers: 1,
+  retries: process.env.CI ? 1 : 0,
+  reporter: process.env.CI ? [["list"], ["html", { open: "never", outputFolder: "playwright-report" }]] : "list",
+  use: {
+    baseURL: `http://127.0.0.1:${port}`,
+    trace: "off",
+    screenshot: "only-on-failure",
+    launchOptions: { executablePath },
+  },
+  projects: [
+    { name: "desktop", use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 800 }, launchOptions: { executablePath } }, testIgnore: /phone\.spec\.ts/ },
+    { name: "phone", use: { ...devices["Pixel 7"], launchOptions: { executablePath } }, testMatch: /phone\.spec\.ts/ },
+  ],
+  webServer: {
+    command: "node test/e2e/serve.mjs",
+    url: `http://127.0.0.1:${port}/api/me`,
+    env: { PORT: String(port) },
+    reuseExistingServer: !process.env.CI,
+    timeout: 30_000,
+  },
+});

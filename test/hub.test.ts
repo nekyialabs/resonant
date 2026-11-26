@@ -1,0 +1,223 @@
+import { test, after } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import type { AddressInfo } from "node:net";
+import { fileURLToPath } from "node:url";
+import { SESSION_B, tmp, user, writeSession } from "./helpers.ts";
+
+// The live side of Clod (hub.ts routing pages to sessions, runner.ts driving one session),
+// end to end over a real WebSocket, with a stand-in Claude Code (test/fake-claude/claude.mjs)
+// in place of the real one: same protocol, scripted answers, nothing signed in or spent.
+process.env.CLOD_CLAUDE_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), "fake-claude", "claude.mjs");
+
+const { WebSocketServer, WebSocket } = await import("ws");
+const { Hub } = await import("../server/hub.ts");
+const { sessionEnv } = await import("../server/runner.ts");
+
+const work = path.join(tmp, "work");
+fs.mkdirSync(work, { recursive: true });
+
+const hub = new Hub();
+const wss = new WebSocketServer({ port: 0, host: "127.0.0.1" });
+wss.on("connection", (ws) => hub.attach(ws));
+await new Promise((resolve) => wss.once("listening", resolve));
+const url = `ws://127.0.0.1:${(wss.address() as AddressInfo).port}`;
+after(() => {
+  hub.shutdown();
+  wss.close();
+});
+
+type Msg = { type: string; [key: string]: unknown };
+
+/** A page: everything the server sent it, and a way to wait for the next thing that matches. */
+async function page() {
+  const ws = new WebSocket(url);
+  const seen: Msg[] = [];
+  const waiters: { match: (m: Msg) => boolean; resolve: (m: Msg) => void }[] = [];
+  ws.on("message", (raw) => {
+    const m = JSON.parse(String(raw)) as Msg;
+    seen.push(m);
+    for (const w of [...waiters]) {
+      if (w.match(m)) {
+        waiters.splice(waiters.indexOf(w), 1);
+        w.resolve(m);
+      }
+    }
+  });
+  await new Promise((resolve) => ws.once("open", resolve));
+  after(() => ws.close());
+  let from = 0;
+  return {
+    seen,
+    send: (m: object) => ws.send(JSON.stringify(m)),
+    /** The first message from now on that matches (or one already seen since the last mark). */
+    next(match: (m: Msg) => boolean, what = "a message", ms = 15_000): Promise<Msg> {
+      const earlier = seen.slice(from).find(match);
+      if (earlier) return Promise.resolve(earlier);
+      return new Promise((resolve, reject) => {
+        const t = setTimeout(() => reject(new Error(`Timed out waiting for ${what}. Seen: ${seen.map((s) => s.type).join(", ")}`)), ms);
+        waiters.push({ match, resolve: (m) => (clearTimeout(t), resolve(m)) });
+      });
+    },
+    /** Only look at messages after this point from now on. */
+    mark: () => void (from = seen.length),
+  };
+}
+
+/** The text of an assistant message streamed as "sdk". */
+const said = (m: Msg) => {
+  if (m.type !== "sdk") return "";
+  const msg = m.message as { type?: string; message?: { content?: { type: string; text?: string }[] } };
+  if (msg.type !== "assistant") return "";
+  return (msg.message?.content ?? []).map((b) => b.text ?? "").join("");
+};
+const saysText = (text: string) => (m: Msg) => said(m).includes(text);
+const isStatus = (status: string) => (m: Msg) => m.type === "status" && m.status === status;
+
+let started = "";
+
+test("a new session starts in a folder and answers", async () => {
+  const p = await page();
+  p.send({ type: "start", clientRef: "ref-1", cwd: work, text: "hello there" });
+  const s = await p.next((m) => m.type === "session_started" && m.clientRef === "ref-1", "session_started");
+  started = String(s.sessionId);
+  assert.match(started, /^[0-9a-f-]{36}$/);
+  await p.next(saysText("You said: hello there"), "the reply");
+  await p.next(isStatus("idle"), "idle");
+  // Claude Code wrote the conversation down, so it can be listed and resumed later.
+  const projects = path.join(process.env.CLAUDE_CONFIG_DIR!, "projects");
+  const files = fs.readdirSync(projects, { recursive: true }).map(String);
+  assert.ok(files.some((f) => f.endsWith(`${started}.jsonl`)));
+});
+
+test("a tool asks first, and Allow lets it run", async () => {
+  const p = await page();
+  p.send({ type: "subscribe", sessionId: started });
+  p.send({ type: "send", sessionId: started, text: "this needs permission" });
+  const ask = await p.next((m) => m.type === "permission_request", "permission_request");
+  const request = ask.request as { requestId: string; toolName: string; input: { command: string } };
+  assert.equal(request.toolName, "Bash");
+  assert.equal(request.input.command, "echo hello from the fake");
+  await p.next(isStatus("waiting"), "waiting");
+  p.send({ type: "permission", sessionId: started, requestId: request.requestId, allow: true });
+  await p.next((m) => m.type === "permission_resolved" && m.requestId === request.requestId, "permission_resolved");
+  await p.next(saysText("Ran it"), "the tool's result");
+  await p.next(isStatus("idle"), "idle");
+});
+
+test("Deny tells Claude no", async () => {
+  const p = await page();
+  p.send({ type: "subscribe", sessionId: started });
+  p.send({ type: "send", sessionId: started, text: "permission please" });
+  const ask = await p.next((m) => m.type === "permission_request", "permission_request");
+  p.send({ type: "permission", sessionId: started, requestId: (ask.request as { requestId: string }).requestId, allow: false });
+  await p.next(saysText("didn't run it"), "the refusal");
+  await p.next(isStatus("idle"), "idle");
+});
+
+test("a page that opens mid-turn gets a snapshot with the waiting approval", async () => {
+  const p = await page();
+  p.send({ type: "subscribe", sessionId: started });
+  p.send({ type: "send", sessionId: started, text: "permission again" });
+  const ask = await p.next((m) => m.type === "permission_request", "permission_request");
+  const late = await page();
+  late.send({ type: "subscribe", sessionId: started });
+  const snap = await late.next((m) => m.type === "snapshot", "snapshot");
+  assert.equal(snap.status, "waiting");
+  assert.deepEqual(
+    (snap.permissions as { requestId: string }[]).map((r) => r.requestId),
+    [(ask.request as { requestId: string }).requestId],
+  );
+  // The other page answers; both hear it's settled.
+  late.send({ type: "permission", sessionId: started, requestId: (ask.request as { requestId: string }).requestId, allow: true });
+  await p.next((m) => m.type === "permission_resolved", "permission_resolved on the first page");
+  await p.next(isStatus("idle"), "idle");
+});
+
+test("a message queued while Claude works goes in after the turn", async () => {
+  const p = await page();
+  p.send({ type: "subscribe", sessionId: started });
+  p.send({ type: "send", sessionId: started, text: "permission for the queue test" });
+  const ask = await p.next((m) => m.type === "permission_request", "permission_request");
+  p.send({ type: "send", sessionId: started, text: "and then this", when: "queue", id: "queued-0001" });
+  const q = await p.next((m) => m.type === "queue" && (m.items as unknown[]).length === 1, "the queue");
+  assert.equal((q.items as { id: string; when: string }[])[0]!.when, "queue");
+  p.send({ type: "permission", sessionId: started, requestId: (ask.request as { requestId: string }).requestId, allow: true });
+  await p.next(saysText("You said: and then this"), "the queued message's reply");
+  await p.next((m) => m.type === "queue" && (m.items as unknown[]).length === 0, "an empty queue");
+  await p.next(isStatus("idle"), "idle");
+});
+
+test("a queued message can be taken back", async () => {
+  const p = await page();
+  p.send({ type: "subscribe", sessionId: started });
+  p.send({ type: "send", sessionId: started, text: "permission, then unqueue" });
+  const ask = await p.next((m) => m.type === "permission_request", "permission_request");
+  p.send({ type: "send", sessionId: started, text: "never mind this", when: "queue", id: "queued-0002" });
+  await p.next((m) => m.type === "queue" && (m.items as unknown[]).length === 1, "the queue");
+  p.mark();
+  p.send({ type: "unqueue", sessionId: started, id: "queued-0002" });
+  await p.next((m) => m.type === "queue" && (m.items as unknown[]).length === 0, "an empty queue");
+  p.send({ type: "permission", sessionId: started, requestId: (ask.request as { requestId: string }).requestId, allow: true });
+  await p.next(isStatus("idle"), "idle");
+  await new Promise((r) => setTimeout(r, 300));
+  assert.ok(!p.seen.some(saysText("never mind this")));
+});
+
+test("Stop while an approval waits refuses it and ends the turn", async () => {
+  const p = await page();
+  p.send({ type: "subscribe", sessionId: started });
+  p.send({ type: "send", sessionId: started, text: "permission, then stop" });
+  const ask = await p.next((m) => m.type === "permission_request", "permission_request");
+  p.send({ type: "interrupt", sessionId: started });
+  await p.next((m) => m.type === "permission_resolved" && m.requestId === (ask.request as { requestId: string }).requestId, "permission_resolved");
+  await p.next(isStatus("idle"), "idle");
+});
+
+test("a session saved on disk is resumed by sending to it", async () => {
+  const file = writeSession("tmp-work", SESSION_B, [user("an older chat", { cwd: work, sessionId: SESSION_B })]);
+  // Old enough not to look open in a terminal.
+  const old = new Date(Date.now() - 60 * 60_000);
+  fs.utimesSync(file, old, old);
+  const p = await page();
+  p.send({ type: "subscribe", sessionId: SESSION_B });
+  p.send({ type: "send", sessionId: SESSION_B, text: "picking this back up" });
+  await p.next(saysText("You said: picking this back up"), "the reply");
+  await p.next(isStatus("idle"), "idle");
+  assert.match(fs.readFileSync(file, "utf8"), /picking this back up/);
+  assert.ok(hub.registry.get(SESSION_B), "the session stays open here between turns");
+});
+
+test("bad messages get an error back, not a crash", async () => {
+  const p = await page();
+  p.send({ type: "no_such_thing" });
+  await p.next((m) => m.type === "error" && m.message === "Unknown message type", "unknown type");
+  p.send({ type: "send", sessionId: "not-a-session", text: "hi" });
+  await p.next((m) => m.type === "error" && m.message === "Unknown session", "unknown session");
+  p.send({ type: "send", sessionId: started, text: "   " });
+  await p.next((m) => m.type === "error" && m.message === "Write a message first.", "empty message");
+  p.send({ type: "start", clientRef: "ref-2", cwd: path.join(work, "missing"), text: "hi" });
+  await p.next((m) => m.type === "error" && String(m.message).startsWith("Folder not found"), "missing folder");
+  p.send({ type: "permission", sessionId: started, requestId: "gone", allow: true });
+  await p.next((m) => m.type === "error" && m.message === "That request is no longer waiting.", "stale approval");
+});
+
+test("the server can start and continue sessions itself (routines)", async () => {
+  const id = await hub.startFromServer(work, "from a routine");
+  assert.match(id, /^[0-9a-f-]{36}$/);
+  const runner = hub.registry.get(id)!;
+  const idle = () =>
+    new Promise<void>((resolve) => {
+      const t = setInterval(() => runner.status === "idle" && (clearInterval(t), resolve()), 20);
+    });
+  await idle();
+  assert.equal(await hub.sendFromServer(id, "and again"), null);
+  assert.deepEqual(await hub.sendFromServer(id, "too soon"), { wait: "Claude is busy in that session." });
+  await idle();
+});
+
+test("sessions don't inherit a parent Claude Code's variables", () => {
+  const env = sessionEnv({ PATH: "/bin", CLAUDECODE: "1", CLAUDE_CODE_ENTRYPOINT: "cli", CLAUDE_CONFIG_DIR: "/c", ANTHROPIC_BASE_URL: "http://x", ANTHROPIC_API_KEY: "k" });
+  assert.deepEqual(env, { PATH: "/bin", CLAUDE_CONFIG_DIR: "/c", ANTHROPIC_API_KEY: "k" });
+});

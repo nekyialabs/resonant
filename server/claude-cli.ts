@@ -4,6 +4,8 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import { sessionEnv } from "./runner.js";
+import { findClaudeBinary } from "./claude-code.js";
+import { sdkInUse } from "./sdk.js";
 
 // Claude Code's own command line, for the jobs it does better than Clod could by hand:
 // `claude mcp add-json/remove` and `claude plugin install/enable/...` write Claude Code's
@@ -16,6 +18,9 @@ const require = createRequire(import.meta.url);
 
 /** The Claude Code binary the Agent SDK ships for this computer, found the way the SDK finds it. */
 export function claudeBinary(): string {
+  // The SDK Clod runs now, which may be an update from Settings › Claude Code.
+  const inUse = findClaudeBinary(sdkInUse.dir);
+  if (inUse && !inUse.endsWith(".js")) return inUse;
   const exe = process.platform === "win32" ? ".exe" : "";
   const arch = process.arch;
   const names =

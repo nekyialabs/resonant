@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { query, type ModelInfo, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { ModelInfo, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import { query } from "./sdk.js";
 import { extraPlugins } from "./mods.js";
 import type { Effort, ModelOption, PermissionMode, SessionSettings } from "./protocol.js";
 

@@ -1,0 +1,47 @@
+# Every pull request and every push to main: type check, server tests, build, then the page
+# tests in a real browser. The page tests use a stand-in Claude Code (test/fake-claude), so
+# no sign-in or API key is needed here.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Type check
+        run: npm run check
+      - name: Server tests
+        run: npm test
+      - name: Build
+        run: npm run build
+      - name: Install Chromium for the page tests
+        run: npx playwright install --with-deps chromium
+      - name: Page tests
+        run: npm run test:e2e
+      - name: Keep the page test report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7

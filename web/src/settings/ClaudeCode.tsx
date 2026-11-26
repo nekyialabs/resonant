@@ -58,11 +58,11 @@ function MachineVersions({ machine, state, onReload, onRestart }: { machine: Mac
   const job = info?.job ?? null;
   const running = job?.state === "running";
 
-  const update = async (target: "cli" | "builtin") => {
+  const update = async (target: "cli" | "builtin" | "repo", force = false) => {
     setError("");
     try {
-      if (target === "builtin" && info?.canRestart) onRestart();
-      await apiFor(machine.id).updateClaude(target);
+      if (target !== "cli" && info?.canRestart) onRestart();
+      await apiFor(machine.id).updateClaude(target, force);
       onReload();
     } catch (err) {
       setError((err as Error).message);
@@ -90,6 +90,11 @@ function MachineVersions({ machine, state, onReload, onRestart }: { machine: Mac
         title={<VersionLine label="Built into Clod" current={info.builtin.version} latest={info.builtin.latest} />}
         hint={builtinHint(info)}
       >
+        {info.builtin.source === "update" && (
+          <button className="btn sm muted" disabled={running || state?.restarting || info.busy} onClick={() => update("repo")}>
+            Use the repository's version
+          </button>
+        )}
         {newer(info.builtin.latest, info.builtin.version) && (
           <button className="btn sm primary" disabled={running || state?.restarting || info.busy} onClick={() => update("builtin")}>
             Update
@@ -113,11 +118,24 @@ function MachineVersions({ machine, state, onReload, onRestart }: { machine: Mac
               (state?.restarting && job?.state !== "running"
                 ? "Restarting Clod. This page reconnects by itself."
                 : job?.state === "running"
-                  ? `Updating ${job.target === "cli" ? "the terminal's Claude Code" : "Clod's Claude Code"}…`
+                  ? job.target === "repo"
+                  ? "Going back to the repository's version…"
+                  : `Updating ${job.target === "cli" ? "the terminal's Claude Code" : "Clod's Claude Code"}…`
                   : job?.state === "done"
-                    ? "Updated."
-                    : "The update didn't finish. The output is below.")}
+                    ? job.target === "repo"
+                      ? "Back on the repository's version."
+                      : "Updated."
+                    : job?.modPanesAtRisk?.length
+                      ? "Kept the current version: the new one may stop mod panes working. The output says why."
+                      : "The update didn't finish, so Clod kept the version it runs. The output is below.")}
           </p>
+          {job?.state === "failed" && job.target === "builtin" && job.modPanesAtRisk?.length ? (
+            <div>
+              <button className="btn sm" disabled={state?.restarting || info.busy} onClick={() => update("builtin", true)}>
+                Update anyway
+              </button>
+            </div>
+          ) : null}
           {job && (
             <details open={job.state !== "done"}>
               <summary>Output</summary>
@@ -132,11 +150,19 @@ function MachineVersions({ machine, state, onReload, onRestart }: { machine: Mac
 }
 
 function builtinHint(info: VersionInfo) {
-  const sdk = `Agent SDK ${info.builtin.sdk}.`;
+  const note = info.builtin.note ? ` ${info.builtin.note}` : "";
+  return builtinStatus(info) + note;
+}
+
+function builtinStatus(info: VersionInfo) {
+  const sdk =
+    info.builtin.source === "update"
+      ? `Agent SDK ${info.builtin.sdk}, updated from here. ${info.builtin.repo ? `The repository names Claude Code ${info.builtin.repo}; deploys` : "Deploys"} keep this one until the repository catches up.`
+      : `Agent SDK ${info.builtin.sdk}.`;
   if (!newer(info.builtin.latest, info.builtin.version)) return sdk;
   if (info.busy) return `${sdk} A session is working. Updating restarts Clod, so it waits until the session finishes.`;
   if (!info.canRestart) return `${sdk} Clod isn't running under PM2 here, so restart it yourself after updating.`;
-  return `${sdk} Updating restarts Clod, which takes a few seconds.`;
+  return `${sdk} Updating checks the new version first, then restarts Clod, which takes a few seconds.`;
 }
 
 function VersionLine({ label, current, latest, missing = "Unknown" }: { label: ReactNode; current: string | null; latest: string | null; missing?: string }) {

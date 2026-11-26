@@ -74,7 +74,7 @@ It finds the PC's Tailscale name by itself. If Clod is served on another address
 cd ~/clod && git pull && npm ci && npm run build && pm2 restart clod
 ```
 
-On Windows, in PowerShell: `git pull; npm ci; npm run build; pm2 restart clod`.
+On Windows, in PowerShell: `git pull; npm ci; npm run build; pm2 restart clod`. A Claude Code update made from Settings lives in `data/claude-code/` and is kept through this.
 
 Keep machines on the same version where you can. The relay forwards requests unchanged, so a page newer than a machine's Clod may ask it for things it doesn't know yet. When paired machines run different Clod commits, the Settings button gets a dot and Settings › Machines says which, with the update command to copy.
 
@@ -82,7 +82,7 @@ Keep machines on the same version where you can. The relay forwards requests unc
 
 Settings › Claude Code shows, for each machine, two copies of Claude Code:
 
-- **Built into Clod.** Clod runs Claude Code through the Agent SDK, which carries its own copy. **Update** installs the newest SDK into that machine's Clod and restarts Clod under PM2, which takes a few seconds; the page reconnects by itself. It waits while a session there is working. This changes `package.json` and `package-lock.json` on that machine, so the next `git pull && npm ci` goes back to the version the repository names until the repository is updated too.
+- **Built into Clod.** Clod runs Claude Code through the Agent SDK, which carries its own copy. **Update** installs the newest SDK into that machine's `data/claude-code/` folder, checks that it loads, that its Claude Code starts and (with mod panes on) that mod panes will still work, then restarts Clod under PM2, which takes a few seconds; the page reconnects by itself. It waits while a session there is working. It never changes `package.json` or `package-lock.json`, so the next `git pull && npm ci` deploys as usual and the update is kept. If Clod stops within a minute of starting on the new version, it goes back to the repository's version by itself. **Use the repository's version** goes back by hand.
 - **In the terminal.** The `claude` command your terminal and tmux use is a separate install that updates on its own. **Update** runs `claude update` on that machine.
 
 The newest versions come from the npm registry, checked at most once an hour.

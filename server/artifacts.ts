@@ -1,4 +1,4 @@
-import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
+import { createSdkMcpServer, tool } from "./sdk.js";
 import { z } from "zod";
 
 // The artifact tool Clod gives every session it runs. Claude calls it to put something in

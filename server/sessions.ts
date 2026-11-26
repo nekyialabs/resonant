@@ -7,8 +7,8 @@ import {
   listSubagents,
   renameSession,
   unarchiveSession,
-  type SessionMessage,
-} from "@anthropic-ai/claude-agent-sdk";
+} from "./sdk.js";
+import type { SessionMessage } from "@anthropic-ai/claude-agent-sdk";
 import fs from "node:fs";
 import { config } from "./config.js";
 import { listTranscripts } from "./transcripts.js";

@@ -1,13 +1,6 @@
 import crypto from "node:crypto";
-import {
-  query,
-  type ElicitationRequest,
-  type ElicitationResult,
-  type PermissionResult,
-  type Query,
-  type SDKMessage,
-  type SDKUserMessage,
-} from "@anthropic-ai/claude-agent-sdk";
+import type { ElicitationRequest, ElicitationResult, PermissionResult, Query, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import { query } from "./sdk.js";
 import { ARTIFACT_SERVER, ARTIFACT_TOOL, artifactServer } from "./artifacts.js";
 import { ROUTINE_SERVER, ROUTINE_TOOLS, routineServer } from "./routine-tools.js";
 import { config } from "./config.js";

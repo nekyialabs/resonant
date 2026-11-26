@@ -41,8 +41,20 @@ export interface VersionInfo {
   name: string;
   /** Clod itself: machines on the same commit run the same Clod. */
   clod: { version: string; commit: string | null };
-  /** The Claude Code that Clod runs, which comes with the Agent SDK. */
-  builtin: { version: string | null; sdk: string; latest: string | null; latestSdk: string | null };
+  /**
+   * The Claude Code that Clod runs, which comes with the Agent SDK. source "update": a newer SDK
+   * installed from Settings (in data/claude-code), not the one the repository names (repo).
+   */
+  builtin: {
+    version: string | null;
+    sdk: string;
+    latest: string | null;
+    latestSdk: string | null;
+    source: "repo" | "update";
+    repo: string | null;
+    /** Something to tell the person, like why Clod went back to the repository's version. */
+    note: string | null;
+  };
   /** The `claude` command your terminal uses, if there is one. */
   cli: { version: string | null; latest: string | null };
   /** Clod runs under PM2, so it can restart itself after an update. */
@@ -53,7 +65,9 @@ export interface VersionInfo {
 }
 
 export interface ClaudeUpdateJob {
-  target: "cli" | "builtin";
+  target: "cli" | "builtin" | "repo";
+  /** The update was stopped because mod panes would lose these; "Update anyway" installs it. */
+  modPanesAtRisk?: string[];
   state: "running" | "done" | "failed";
   output: string;
   startedAt: number;

@@ -52,8 +52,9 @@ export function apiFor(machine: string) {
     settings: () => fetch(`${base}/settings`).then((r) => json<ClodSettings>(r)),
     updateSettings: (patch: Partial<Omit<ClodSettings, "claudeDefaults" | "timeZone" | "pluginDirs">> | Record<string, unknown>) =>
       fetch(`${base}/settings`, { ...post(patch), method: "PATCH" }).then((r) => json<ClodSettings>(r)),
-    updateClaude: (target: "cli" | "builtin") =>
-      fetch(`${base}/versions/update`, post({ target })).then((r) => json<{ job: ClaudeUpdateJob }>(r)),
+    /** builtin: a newer SDK installed beside Clod (force: even if mod panes may break). repo: back to the repository's. */
+    updateClaude: (target: "cli" | "builtin" | "repo", force = false) =>
+      fetch(`${base}/versions/update`, post(force ? { target, force } : { target })).then((r) => json<{ job: ClaudeUpdateJob }>(r)),
     sessions: () => fetch(`${base}/sessions`).then((r) => json<{ sessions: SessionSummary[] }>(r)),
     setArchived: (id: string, archived: boolean) =>
       fetch(`${base}/sessions/${encodeURIComponent(id)}/archive`, post({ archived })).then((r) => json<{ ok: true }>(r)),

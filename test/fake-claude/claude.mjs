@@ -1,0 +1,195 @@
+#!/usr/bin/env node
+// A stand-in for Claude Code, for tests. It speaks the same stream-json protocol the Agent SDK
+// uses with the real one (control requests on stdin and stdout, messages as JSON lines), so a
+// test can drive Clod end to end without signing in or spending anything.
+//
+// It answers each prompt from a script, decided by the prompt's words:
+//   contains "permission"  asks to run a Bash command, then says whether it ran
+//   anything else          replies "You said: <prompt>"
+// It writes the conversation to a transcript under CLAUDE_CONFIG_DIR, as Claude Code does.
+
+import crypto from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import readline from "node:readline";
+
+const args = process.argv.slice(2);
+// The SDK passes flags as --name=value; a person might type --name value.
+const flag = (name) => {
+  const joined = args.find((a) => a.startsWith(`${name}=`));
+  if (joined) return joined.slice(name.length + 1);
+  const i = args.indexOf(name);
+  return i >= 0 ? args[i + 1] : undefined;
+};
+if (args.includes("--version")) {
+  console.log("2.1.0 (Fake Claude Code)");
+  process.exit(0);
+}
+
+const cwd = process.cwd();
+const configDir = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude");
+const projects = path.join(configDir, "projects");
+const resume = flag("--resume");
+let mode = flag("--permission-mode") || "default";
+let model = flag("--model") || "claude-fake-1";
+const sessionId = resume && !args.includes("--fork-session") ? resume : crypto.randomUUID();
+
+function transcriptFile() {
+  if (resume) {
+    for (const dir of fs.existsSync(projects) ? fs.readdirSync(projects) : []) {
+      const file = path.join(projects, dir, `${resume}.jsonl`);
+      if (fs.existsSync(file)) return path.join(projects, dir, `${sessionId}.jsonl`);
+    }
+  }
+  const dir = path.join(projects, cwd.replace(/[^a-zA-Z0-9]/g, "-"));
+  fs.mkdirSync(dir, { recursive: true });
+  return path.join(dir, `${sessionId}.jsonl`);
+}
+const file = transcriptFile();
+// Carry on the chain of messages, as Claude Code does when it resumes a session.
+let lastUuid = null;
+if (fs.existsSync(file)) {
+  for (const line of fs.readFileSync(file, "utf8").split("\n")) {
+    try {
+      const uuid = JSON.parse(line).uuid;
+      if (uuid) lastUuid = uuid;
+    } catch {
+      // a partial last line
+    }
+  }
+}
+function record(entry) {
+  const uuid = crypto.randomUUID();
+  const line = { parentUuid: lastUuid, isSidechain: false, cwd, sessionId, version: "2.1.0", timestamp: new Date().toISOString(), uuid, ...entry };
+  lastUuid = uuid;
+  fs.appendFileSync(file, JSON.stringify(line) + "\n");
+  return uuid;
+}
+
+const out = (msg) => process.stdout.write(JSON.stringify(msg) + "\n");
+const pending = new Map();
+let counter = 0;
+function ask(request) {
+  const id = `fake-${++counter}`;
+  out({ type: "control_request", request_id: id, request });
+  return new Promise((resolve) => pending.set(id, resolve));
+}
+const reply = (request_id, response = {}) => out({ type: "control_response", response: { subtype: "success", request_id, response } });
+
+function assistant(content) {
+  const message = { id: `msg_${crypto.randomUUID()}`, type: "message", role: "assistant", model, content, stop_reason: null, usage: { input_tokens: 10, output_tokens: 5 } };
+  const uuid = record({ type: "assistant", message });
+  out({ type: "assistant", message, parent_tool_use_id: null, session_id: sessionId, uuid });
+}
+function toolResult(id, text, isError = false) {
+  const message = { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: text, is_error: isError }] };
+  const uuid = record({ type: "user", message });
+  out({ type: "user", message, parent_tool_use_id: null, session_id: sessionId, uuid });
+}
+function result(text) {
+  out({
+    type: "result", subtype: "success", is_error: false, duration_ms: 5, duration_api_ms: 5, num_turns: 1, result: text,
+    session_id: sessionId, total_cost_usd: 0, usage: { input_tokens: 10, output_tokens: 5 }, modelUsage: {}, permission_denials: [], uuid: crypto.randomUUID(),
+  });
+}
+
+let initSent = false;
+function init() {
+  if (initSent) return;
+  initSent = true;
+  out({
+    type: "system", subtype: "init", cwd, session_id: sessionId, tools: ["Bash", "Read", "Edit"], mcp_servers: [], model,
+    permissionMode: mode, slash_commands: ["compact", "clear"], apiKeySource: "none", claude_code_version: "2.1.0", output_style: "default",
+    agents: [], skills: [], plugins: [], uuid: crypto.randomUUID(),
+  });
+}
+
+async function turn(text) {
+  init();
+  record({ type: "user", message: { role: "user", content: text } });
+  if (/permission/i.test(text)) {
+    const id = `toolu_${crypto.randomUUID().slice(0, 8)}`;
+    const input = { command: "echo hello from the fake", description: "Say hello" };
+    assistant([{ type: "tool_use", id, name: "Bash", input }]);
+    const answer = mode === "bypassPermissions" || mode === "acceptEdits"
+      ? { behavior: "allow" }
+      : await ask({ subtype: "can_use_tool", tool_name: "Bash", input, tool_use_id: id, permission_suggestions: [] });
+    if (answer?.behavior === "allow") {
+      toolResult(id, "hello from the fake");
+      assistant([{ type: "text", text: "Ran it: hello from the fake." }]);
+      result("Ran it.");
+    } else {
+      toolResult(id, answer?.message || "Denied", true);
+      assistant([{ type: "text", text: "Okay, I didn't run it." }]);
+      result("Denied.");
+    }
+    return;
+  }
+  const answer = `You said: ${text}`;
+  assistant([{ type: "text", text: answer }]);
+  result(answer);
+}
+
+function promptText(content) {
+  if (typeof content === "string") return content;
+  return (content || []).filter((b) => b.type === "text").map((b) => b.text).join("\n");
+}
+
+let chain = Promise.resolve();
+const rl = readline.createInterface({ input: process.stdin });
+rl.on("line", (line) => {
+  if (!line.trim()) return;
+  let msg;
+  try {
+    msg = JSON.parse(line);
+  } catch {
+    return;
+  }
+  if (msg.type === "control_response") {
+    const resolve = pending.get(msg.response?.request_id);
+    pending.delete(msg.response?.request_id);
+    resolve?.(msg.response?.response ?? (msg.response?.subtype === "error" ? { behavior: "deny", message: msg.response.error } : {}));
+    return;
+  }
+  if (msg.type === "control_request") {
+    const r = msg.request || {};
+    switch (r.subtype) {
+      case "initialize":
+        reply(msg.request_id, {
+          commands: [{ name: "compact", description: "Compact the conversation", argumentHint: "" }],
+          agents: [], output_style: "default", available_output_styles: ["default"],
+          models: [{ value: "default", displayName: "Default", description: "The fake model" }],
+          account: {}, pid: process.pid,
+        });
+        return;
+      case "set_permission_mode":
+        mode = r.mode;
+        reply(msg.request_id, { mode });
+        return;
+      case "set_model":
+        model = r.model || "claude-fake-1";
+        reply(msg.request_id);
+        return;
+      case "interrupt":
+        for (const [id, resolve] of pending) {
+          pending.delete(id);
+          resolve({ behavior: "deny", message: "Interrupted" });
+        }
+        reply(msg.request_id);
+        return;
+      default:
+        reply(msg.request_id);
+        return;
+    }
+  }
+  if (msg.type === "user") {
+    if (msg.shouldQuery === false) {
+      record({ type: "user", message: msg.message });
+      return;
+    }
+    const text = promptText(msg.message?.content);
+    chain = chain.then(() => turn(text)).catch((err) => process.stderr.write(String(err?.stack || err) + "\n"));
+  }
+});
+rl.on("close", () => chain.then(() => process.exit(0)));

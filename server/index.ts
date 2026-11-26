@@ -23,6 +23,7 @@ import { listModels } from "./models.js";
 import { sessionEnv } from "./runner.js";
 import { LOCAL, bridgeSocket, localName, registerMachines, startWatchers } from "./machines.js";
 import { clodCommit, registerVersions } from "./versions.js";
+import { confirmSdkStart } from "./sdk.js";
 import { registerSettings, sessionDefaults } from "./clod-settings.js";
 import { peerOf } from "./peers.js";
 import { registerWorkbench } from "./workbench.js";
@@ -237,6 +238,8 @@ server.on("upgrade", (req, socket, head) => {
 
 server.listen(config.port, config.host, () => {
   console.log(`Clod is listening on http://${config.host}:${config.port}`);
+  // An updated Claude Code that keeps Clod up for a minute counts as working (see claude-code.ts).
+  confirmSdkStart();
   // Warm the model list so the composer's picker is ready on the first page load.
   listModels(sessionEnv()).catch(() => {});
   if (!config.password) console.warn("APP_PASSWORD is not set, so every request will be refused. Add it to .env.");

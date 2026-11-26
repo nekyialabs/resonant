@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { query, type SDKUserMessage, type SlashCommand } from "@anthropic-ai/claude-agent-sdk";
+import type { SDKUserMessage, SlashCommand } from "@anthropic-ai/claude-agent-sdk";
+import { query } from "./sdk.js";
 import type { Express, Request } from "express";
 import { requireAuth } from "./auth.js";
 import { claudeDir, cliError, lastJson, runClaude, wholeJson } from "./claude-cli.js";
