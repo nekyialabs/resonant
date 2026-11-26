@@ -37,3 +37,19 @@ export function setTheme(pref: ThemePref) {
 media.addEventListener("change", () => {
   if (readTheme() === "system") apply("system");
 });
+
+// Another tab changed the choice: follow it here too.
+const listeners = new Set<(pref: ThemePref) => void>();
+window.addEventListener("storage", (e) => {
+  if (e.key !== KEY && e.key !== null) return;
+  const pref = readTheme();
+  apply(pref);
+  listeners.forEach((fn) => fn(pref));
+});
+
+export function onThemeChange(fn: (pref: ThemePref) => void) {
+  listeners.add(fn);
+  return () => {
+    listeners.delete(fn);
+  };
+}

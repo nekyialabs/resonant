@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, Socket, type SearchResult, type ServerMessage, type SessionSummary } from "./api";
 import { Archive, ArchiveRestore, ChevronRight, GitBranch, LogOut, Monitor, Moon, Search, SquarePen, Sun } from "lucide-react";
-import { readTheme, setTheme, type ThemePref } from "./theme";
+import { onThemeChange, readTheme, setTheme, type ThemePref } from "./theme";
 import { SessionView, folderName } from "./SessionView";
 import { MenuButton } from "./components/MenuButton";
 import { STATE_LABEL, StatusLabel, stateOf, type State } from "./components/Status";
@@ -78,6 +78,8 @@ function writePref(key: string, value: string) {
 function Shell({ onLogout }: { onLogout: () => void }) {
   const socket = useMemo(() => new Socket(), []);
   const [connected, setConnected] = useState(false);
+  // "Connecting…" on first load, "Reconnecting…" only once a connection has dropped.
+  const [everConnected, setEverConnected] = useState(false);
   const [host, setHost] = useState("");
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [listError, setListError] = useState("");
@@ -104,7 +106,10 @@ function Shell({ onLogout }: { onLogout: () => void }) {
   }, [onLogout]);
 
   useEffect(() => {
-    socket.onConnectionChange = setConnected;
+    socket.onConnectionChange = (c) => {
+      setConnected(c);
+      if (c) setEverConnected(true);
+    };
     socket.connect();
     refresh();
     api.info().then((i) => setHost(i.hostname)).catch(() => {});
@@ -280,9 +285,9 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           )}
         </nav>
         <div className="sb-foot">
-          <span className="host" role="status" title={connected ? `Connected to ${host}` : "Lost the connection. Trying again…"}>
+          <span className="host" role="status" title={connected ? `Connected to ${host}` : everConnected ? "Lost the connection. Trying again…" : "Connecting to the server…"}>
             <span className={`conn ${connected ? "on" : ""}`} aria-hidden="true" />
-            {connected ? host || "…" : <span className="conn-off">Reconnecting…</span>}
+            {connected ? host || "Connected" : <span className="conn-off">{everConnected ? "Reconnecting…" : "Connecting…"}</span>}
           </span>
           <ThemeSwitch />
           <button className="btn icon sm muted" aria-label="Sign out" title="Sign out" onClick={() => api.logout().then(onLogout)}>
@@ -386,6 +391,7 @@ const THEMES: { id: ThemePref; label: string; Icon: typeof Sun }[] = [
 
 function ThemeSwitch() {
   const [pref, setPref] = useState<ThemePref>(readTheme);
+  useEffect(() => onThemeChange(setPref), []);
   return (
     <div className="theme-switch" role="radiogroup" aria-label="Theme">
       {THEMES.map(({ id, label, Icon }) => (

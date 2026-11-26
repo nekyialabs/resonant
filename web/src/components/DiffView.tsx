@@ -55,7 +55,7 @@ export const DiffView = memo(function DiffView({ name, input, maxLines = 400 }: 
   const { lines } = useMemo(() => diffForTool(name, input), [name, input]);
   const shown = lines.slice(0, maxLines);
   return (
-    <div className="diff" aria-label="Changes">
+    <div className="diff" role="group" aria-label="Changes">
       {shown.map((l, i) => (
         <div key={i} className={`diff-line ${l.kind}`}>
           <span className="diff-mark" aria-hidden="true">{l.kind === "add" ? "+" : l.kind === "del" ? "−" : ""}</span>

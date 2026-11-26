@@ -15,6 +15,7 @@ import {
   SquarePen,
   Terminal,
   Wrench,
+  X,
   type LucideProps,
 } from "lucide-react";
 import { EDIT_TOOLS, toolSummary, type Item, type ToolItem } from "../transcript";
@@ -136,8 +137,15 @@ function ToolRow({ tool, cwd }: { tool: ToolItem; cwd: string | null }) {
         <span className="lab">
           <b className={running ? "shine" : undefined}>{verbFor(tool.name, running)}</b>
           {summary && <code>{summary}</code>}
+          {/* Tools whose verb reads the same either way (Agent, MCP) still say they're running. */}
+          {running && verbFor(tool.name, true) === verbFor(tool.name, false) && <span className="sr-only">, running</span>}
         </span>
-        {out && <span className={`w-out ${out.tone ?? ""}`}>{out.tone === "add" ? <DiffStat text={out.text} /> : out.text}</span>}
+        {out && (
+          <span className={`w-out ${out.tone ?? ""}`}>
+            {out.tone === "fail" && <X size={12} strokeWidth={2} aria-hidden="true" />}
+            {out.tone === "add" ? <DiffStat text={out.text} /> : out.text}
+          </span>
+        )}
         <ChevronRight className="chev" size={14} strokeWidth={1.75} aria-hidden="true" />
       </button>
       {open && <ToolBody tool={tool} cwd={cwd} />}
