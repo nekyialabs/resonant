@@ -75,7 +75,6 @@
 /* Installed on a phone: keep clear of the notch, the status bar and the home indicator */
 body { box-sizing: border-box; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
 @media (max-width: 760px) {
-  .sidebar { padding-top: calc(12px + env(safe-area-inset-top)); padding-bottom: calc(8px + env(safe-area-inset-bottom)); padding-left: calc(8px + env(safe-area-inset-left)); }
   .cp-backdrop { padding: calc(8px + env(safe-area-inset-top)) 8px 8px; }
   .cp { max-height: min(34rem, 70vh); }
   .cp-meta { max-width: 45%; }
