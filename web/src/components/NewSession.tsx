@@ -5,7 +5,7 @@ import type { SlashCommandInfo } from "../../../server/protocol";
 import type { Row } from "../machines";
 import { folderName } from "../folders";
 import { MenuButton } from "./MenuButton";
-import { saveSettings, useSessionSettings } from "./ModelPicker";
+import { saveSettings, useModels, useSessionSettings } from "./ModelPicker";
 import { Composer, type SendRequest } from "./Composer";
 import { FolderIcon } from "./FolderIcon";
 
@@ -40,6 +40,8 @@ export function NewSession({ machines, sessions, initialMachine, initialFolder, 
   const ref = useRef(`new-${Math.random().toString(36).slice(2)}`);
   // The last pick for a new session, carried over to the session it starts.
   const [settings, setSettings] = useSessionSettings("new");
+  // The mode a new session gets when none is picked here: Settings › Defaults on that machine.
+  const defaultMode = useModels(machine)?.defaults.mode ?? "default";
   const focusBox = () => document.querySelector<HTMLTextAreaElement>(".hero .composer textarea")?.focus();
 
   // The chosen folder's git branch, from the machine it's on.
@@ -137,8 +139,8 @@ export function NewSession({ machines, sessions, initialMachine, initialFolder, 
             onWantCommands={wantCommands}
             settings={settings}
             onSettings={setSettings}
-            mode={settings.mode ?? "default"}
-            onMode={(m) => setSettings({ ...settings, mode: m === "default" ? undefined : m })}
+            mode={settings.mode ?? defaultMode}
+            onMode={(m) => setSettings({ ...settings, mode: m === defaultMode ? undefined : m })}
             onSend={start}
             sendLabel="Start session"
           />

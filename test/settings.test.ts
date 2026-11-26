@@ -1,0 +1,57 @@
+import { test, after } from "node:test";
+import assert from "node:assert/strict";
+import type { AddressInfo } from "node:net";
+import "./helpers.ts";
+
+const express = (await import("express")).default;
+const auth = await import("../server/auth.ts");
+const { config } = await import("../server/config.ts");
+const settings = await import("../server/clod-settings.ts");
+
+const app = express();
+app.use(express.json());
+app.post("/api/login", (req, res) => {
+  auth.setSessionCookie(req, res);
+  res.json({ ok: true });
+});
+settings.registerSettings(app);
+const server = app.listen(0, "127.0.0.1");
+await new Promise((resolve) => server.once("listening", resolve));
+const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+after(() => server.close());
+const cookie = (await fetch(`${base}/api/login`, { method: "POST" })).headers.get("set-cookie")!.split(";")[0]!;
+const call = (p: string, method = "GET", body?: unknown) =>
+  fetch(base + p, { method, headers: { cookie, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+
+test("settings need a login", async () => {
+  assert.equal((await fetch(`${base}/api/settings`)).status, 401);
+});
+
+test("defaults, idle time and mod panes save, and reach the running server", async () => {
+  const res = await call("/api/settings", "PATCH", { defaults: { model: "opus", effort: "high", mode: "acceptEdits" }, idleCloseMinutes: 45, modPanes: false });
+  assert.equal(res.status, 200);
+  const body = (await res.json()) as { defaults: object; idleCloseMinutes: number; modPanes: boolean };
+  assert.deepEqual(body.defaults, { model: "opus", effort: "high", mode: "acceptEdits" });
+  assert.equal(config.idleCloseMinutes, 45);
+  assert.equal(config.modPanes, false);
+  // New sessions get Clod's defaults ahead of Claude Code's own.
+  assert.equal(settings.sessionDefaults().mode, "acceptEdits");
+
+  // Clearing a default leaves the rest; null puts a number back to .env's value.
+  await call("/api/settings", "PATCH", { defaults: { model: "opus" }, idleCloseMinutes: null, modPanes: true });
+  assert.deepEqual(settings.clodDefaults(), { model: "opus" });
+  assert.equal(config.idleCloseMinutes, 30);
+});
+
+test("out-of-range minutes and junk defaults are refused or dropped", async () => {
+  assert.equal((await call("/api/settings", "PATCH", { liveWindowMinutes: 0 })).status, 400);
+  assert.equal((await call("/api/settings", "PATCH", { idleCloseMinutes: "lots" })).status, 400);
+  const body = (await (await call("/api/settings", "PATCH", { defaults: { mode: "yolo", effort: "huge" } })).json()) as { defaults: object };
+  assert.deepEqual(body.defaults, {});
+});
+
+test("the password only changes with the current one, to something long enough", async () => {
+  assert.equal((await call("/api/settings/password", "POST", { current: "wrong", next: "a-long-new-password" })).status, 403);
+  assert.equal((await call("/api/settings/password", "POST", { current: "test-password", next: "short" })).status, 400);
+  assert.equal(config.password, "test-password");
+});

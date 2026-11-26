@@ -18,6 +18,8 @@ interface ModelList {
 
 // One list per machine for the whole page: it only changes when that machine's Claude Code does.
 const loading = new Map<string, Promise<ModelList>>();
+/** Ask again next time, after Settings › Defaults changed what a machine uses. */
+export const forgetModels = (machine: string) => void loading.delete(machine);
 function loadModels(machine: string): Promise<ModelList> {
   let pending = loading.get(machine);
   if (!pending) {

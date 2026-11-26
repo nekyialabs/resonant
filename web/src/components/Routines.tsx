@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlarmClock, ArrowUpRight, Eye, Pencil, Play, Plus, Repeat, Sparkles, Trash2 } from "lucide-react";
-import type { ServerMessage, SessionSummary, Socket } from "../api";
+import type { MachineInfo, ServerMessage, SessionSummary, Socket } from "../api";
 import { folderName } from "../SessionView";
 import { MenuButton } from "./MenuButton";
 import {
-  routinesApi,
+  useRoutinesApi,
   WEEKDAYS,
   type Condition,
   type Routine,
@@ -35,13 +35,21 @@ export function RoutinesView({
   folders,
   onOpen,
   onMenu,
+  machines = [],
+  machine,
+  onMachine,
 }: {
   socket: Socket;
   sessions: SessionSummary[];
   folders: string[];
   onOpen: (sessionId: string) => void;
   onMenu: () => void;
+  /** With more than one, a picker in the top bar: each machine runs its own routines. */
+  machines?: MachineInfo[];
+  machine?: string;
+  onMachine?: (id: string) => void;
 }) {
+  const routinesApi = useRoutinesApi();
   const [data, setData] = useState<RoutinesOverview | null>(null);
   const [error, setError] = useState("");
   const [editing, setEditing] = useState<Routine | "new" | null>(null);
@@ -56,7 +64,7 @@ export function RoutinesView({
         setError("");
       })
       .catch((err) => setError(err.message));
-  }, []);
+  }, [routinesApi]);
 
   useEffect(() => {
     refresh();
@@ -111,6 +119,19 @@ export function RoutinesView({
         <div className="crumb">
           <h1 className="crumb-title">Routines</h1>
         </div>
+        {machines.length > 1 && onMachine && (
+          <label className="rt-machine" title="Each machine runs its own routines">
+            <span className="sr-only">Machine</span>
+            <select className="field" value={machine} onChange={(e) => onMachine(e.target.value)}>
+              {machines.map((m) => (
+                <option key={m.id} value={m.id} disabled={!m.online}>
+                  {m.name}
+                  {m.online ? "" : " (offline)"}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <button className="btn primary" onClick={() => startNew("cron")}>
           <Plus size={15} strokeWidth={2} aria-hidden="true" />
           New
@@ -177,6 +198,7 @@ function RoutineCard({
   onChanged: () => void;
   onError: (msg: string) => void;
 }) {
+  const routinesApi = useRoutinesApi();
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [note, setNote] = useState("");
@@ -478,6 +500,7 @@ function RoutineForm({
   timeZone: string;
   onDone: () => void;
 }) {
+  const routinesApi = useRoutinesApi();
   const [s, setS] = useState<FormState>(() => initialState(initial, initialKind, folders));
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => setS((prev) => ({ ...prev, [key]: value }));
   const [error, setError] = useState("");
@@ -696,7 +719,7 @@ function readCron(cron: string): Partial<FormState> {
   return { repeat: "custom" };
 }
 
-function describeSchedule(sch: Schedule): string {
+export function describeSchedule(sch: Schedule): string {
   if (sch.kind === "cron") {
     const r = readCron(sch.cron);
     if (r.repeat === "daily") return `Every day at ${r.time}`;

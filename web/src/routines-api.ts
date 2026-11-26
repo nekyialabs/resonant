@@ -1,3 +1,6 @@
+import { createContext, useContext } from "react";
+import { apiBase, LOCAL } from "./api";
+
 // Routines, timers and watchers: the page's side of server/routines-routes.ts.
 // The types mirror server/orchestrator.ts and server/conditions.ts.
 
@@ -75,13 +78,24 @@ const send = (method: string, url: string, body?: unknown) =>
     body: body ? JSON.stringify(body) : undefined,
   });
 
-export const routinesApi = {
-  list: () => fetch("/api/routines").then((r) => json<RoutinesOverview>(r)),
-  create: (input: RoutineInput) => send("POST", "/api/routines", input).then((r) => json<{ routine: Routine }>(r)),
-  update: (id: string, patch: Partial<RoutineInput>) =>
-    send("PATCH", `/api/routines/${encodeURIComponent(id)}`, patch).then((r) => json<{ routine: Routine }>(r)),
-  remove: (id: string) => send("DELETE", `/api/routines/${encodeURIComponent(id)}`).then((r) => json<{ ok: true }>(r)),
-  run: (id: string) => send("POST", `/api/routines/${encodeURIComponent(id)}/run`).then((r) => json<{ run: Run | null }>(r)),
-  checkCron: (expr: string) =>
-    fetch(`/api/routines/cron?${new URLSearchParams({ expr })}`).then((r) => json<{ ok: boolean; error?: string; next: string[] }>(r)),
-};
+/** Routines on one machine: each machine runs its own. */
+export function routinesFor(machine: string) {
+  const base = apiBase(machine);
+  return {
+    list: () => fetch(`${base}/routines`).then((r) => json<RoutinesOverview>(r)),
+    create: (input: RoutineInput) => send("POST", `${base}/routines`, input).then((r) => json<{ routine: Routine }>(r)),
+    update: (id: string, patch: Partial<RoutineInput>) =>
+      send("PATCH", `${base}/routines/${encodeURIComponent(id)}`, patch).then((r) => json<{ routine: Routine }>(r)),
+    remove: (id: string) => send("DELETE", `${base}/routines/${encodeURIComponent(id)}`).then((r) => json<{ ok: true }>(r)),
+    run: (id: string) => send("POST", `${base}/routines/${encodeURIComponent(id)}/run`).then((r) => json<{ run: Run | null }>(r)),
+    checkCron: (expr: string) =>
+      fetch(`${base}/routines/cron?${new URLSearchParams({ expr })}`).then((r) => json<{ ok: boolean; error?: string; next: string[] }>(r)),
+  };
+}
+export type RoutinesApi = ReturnType<typeof routinesFor>;
+
+export const routinesApi = routinesFor(LOCAL);
+
+/** The routines API for the machine the Routines view shows. */
+export const RoutinesApiContext = createContext<RoutinesApi>(routinesApi);
+export const useRoutinesApi = () => useContext(RoutinesApiContext);

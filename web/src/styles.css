@@ -254,11 +254,12 @@ img.folder-fav { border-radius: 3px; object-fit: contain; transition: filter 150
 .row-act.icon { width: 22px; padding: 0; justify-content: center; }
 .row-wrap:hover .row-act, .row-wrap:focus-within .row-act { opacity: 1; }
 .row-wrap:hover .time, .row-wrap:focus-within .time { opacity: 0; }
-.sb-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; padding: 8px 4px 0 10px; border-top: 1px solid var(--line); color: var(--text-3); font-size: 12px; }
-.sb-foot .host { display: inline-flex; align-items: center; gap: 7px; min-width: 0; flex: 1 0 100%; height: 28px; margin-left: -6px; margin-right: -2px; padding: 0 6px; border: 0; border-radius: var(--r-control); background: transparent; color: inherit; font: inherit; text-align: left; transition: background 150ms, color 150ms; }
+.sb-foot { display: flex; align-items: center; gap: 2px; padding: 8px 4px 0 10px; border-top: 1px solid var(--line); color: var(--text-3); font-size: 12px; }
+.sb-foot .host { display: inline-flex; align-items: center; gap: 7px; min-width: 0; flex: 1 1 auto; height: 28px; margin-left: -6px; margin-right: 4px; padding: 0 6px; border: 0; border-radius: var(--r-control); background: transparent; color: inherit; font: inherit; text-align: left; transition: background 150ms, color 150ms; }
 .sb-foot .host:hover, .sb-foot .host[aria-pressed="true"] { background: var(--hover); color: var(--text-2); }
 .sb-foot .host-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sb-foot > :last-child { margin-left: auto; }
+.foot-settings { position: relative; }
+.foot-settings .st-dot { position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; margin: 0; box-shadow: 0 0 0 2px var(--bg-2); }
 .sb-foot .host-count { flex: none; font: 500 10.5px var(--mono); color: var(--text-3); }
 .conn { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); }
 .conn.on { background: var(--st-done); }
@@ -766,7 +767,6 @@ pre, code, .diff, .heading-path, .file-head, .term-cmd, .add-n, .del-n, .row .br
 .sb-machine select option { background: var(--surface); color: var(--text); }
 .machine-tag { flex: none; max-width: 9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 1px 5px; border-radius: 4px; font: 500 10px/1.4 var(--mono); color: var(--text-3); background: var(--soft-fill); border: 1px solid var(--line-2); font-variant-ligatures: none; }
 .folder-toggle .machine-tag { margin-left: 2px; }
-.machines-view { gap: 20px; padding-top: 28px; }
 .mv-lead { margin: 0; max-width: 36rem; font-size: 13.5px; line-height: 1.6; color: var(--text-2); }
 .mv-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; border-radius: var(--r-card); border: 1px solid var(--line); background: var(--bg-2); padding: 4px; }
 .mv-row { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 8px 10px 8px 14px; border-radius: var(--r-control); }
@@ -785,7 +785,6 @@ pre, code, .diff, .heading-path, .file-head, .term-cmd, .add-n, .del-n, .row .br
 .mv-peers { display: grid; gap: 12px; }
 .mv-peers .uv-h { margin: 4px 0 0; }
 @media (max-width: 760px) {
-  .machines-view { padding-top: 16px; }
 }
 
 /* Routines, timers and watchers (Resonant's orchestrator) */

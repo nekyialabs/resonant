@@ -1,7 +1,7 @@
-import type { ClientMessage, MachineInfo, ModelOption, ServerMessage, SessionSettings, SessionSummary, SlashCommandInfo } from "../../server/protocol";
+import type { ClaudeUpdateJob, ClientMessage, ClodSettings, MachineInfo, ModelOption, ServerMessage, SessionSettings, SessionSummary, SlashCommandInfo, VersionInfo } from "../../server/protocol";
 export type { Attachment, PermissionMode, QueuedMessage } from "../../server/protocol";
 
-export type { ClientMessage, MachineInfo, ServerMessage, SessionSummary };
+export type { ClodSettings, ClaudeUpdateJob, ClientMessage, MachineInfo, ServerMessage, SessionSummary, VersionInfo };
 
 /** This machine. Other machines are reached through it, under /api/m/<id>/. */
 export const LOCAL = "local";
@@ -32,6 +32,13 @@ export function apiFor(machine: string) {
   const base = apiBase(machine);
   return {
     info: () => fetch(`${base}/info`).then((r) => json<{ hostname: string; platform: string }>(r)),
+    versions: () => fetch(`${base}/versions`).then((r) => json<VersionInfo>(r)),
+    /** That machine's own Clod settings (Settings › Defaults, Mods, General). */
+    settings: () => fetch(`${base}/settings`).then((r) => json<ClodSettings>(r)),
+    updateSettings: (patch: Partial<Omit<ClodSettings, "claudeDefaults" | "timeZone" | "pluginDirs">> | Record<string, unknown>) =>
+      fetch(`${base}/settings`, { ...post(patch), method: "PATCH" }).then((r) => json<ClodSettings>(r)),
+    updateClaude: (target: "cli" | "builtin") =>
+      fetch(`${base}/versions/update`, post({ target })).then((r) => json<{ job: ClaudeUpdateJob }>(r)),
     sessions: () => fetch(`${base}/sessions`).then((r) => json<{ sessions: SessionSummary[] }>(r)),
     setArchived: (id: string, archived: boolean) =>
       fetch(`${base}/sessions/${encodeURIComponent(id)}/archive`, post({ archived })).then((r) => json<{ ok: true }>(r)),
@@ -74,6 +81,8 @@ export const api = {
     fetch(`/api/machines/${encodeURIComponent(id)}`, { method: "DELETE" }).then((r) => json<{ ok: true; revoked: boolean }>(r)),
   /** Other machines holding a key to this one. */
   peers: () => fetch("/api/peers").then((r) => json<{ peers: PeerInfo[] }>(r)),
+  /** This machine's sign-in password. Only from a signed-in page, never through a paired machine. */
+  changePassword: (current: string, next: string) => fetch("/api/settings/password", post({ current, next })).then((r) => json<{ ok: true }>(r)),
   revokePeer: (id: string) => fetch(`/api/peers/${encodeURIComponent(id)}`, { method: "DELETE" }).then((r) => json<{ ok: true }>(r)),
 };
 

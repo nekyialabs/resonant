@@ -31,6 +31,32 @@ export interface MachineInfo {
   platform?: string;
   /** Why it can't be reached. */
   error?: string;
+  /** The git commit its Clod was built from; different commits may not work together. */
+  commit?: string | null;
+}
+
+/** What a machine runs, for Settings › Machines. */
+export interface VersionInfo {
+  /** The machine's display name. */
+  name: string;
+  /** Clod itself: machines on the same commit run the same Clod. */
+  clod: { version: string; commit: string | null };
+  /** The Claude Code that Clod runs, which comes with the Agent SDK. */
+  builtin: { version: string | null; sdk: string; latest: string | null; latestSdk: string | null };
+  /** The `claude` command your terminal uses, if there is one. */
+  cli: { version: string | null; latest: string | null };
+  /** Clod runs under PM2, so it can restart itself after an update. */
+  canRestart: boolean;
+  /** A session is working right now. */
+  busy: boolean;
+  job: ClaudeUpdateJob | null;
+}
+
+export interface ClaudeUpdateJob {
+  target: "cli" | "builtin";
+  state: "running" | "done" | "failed";
+  output: string;
+  startedAt: number;
 }
 
 export interface PermissionRequest {
@@ -272,10 +298,14 @@ export type ClientMessage =
       reason: string;
     }
   /** You're at this page (a key, a click, the tab shown). Watchers use it to tell when you're away. */
-  | { type: "presence" };
+  | { type: "presence" }
+  /** Another machine's Clod asks for a "notice" whenever a session here would send a notification. */
+  | { type: "watch" };
 
 export type ServerMessage =
   | { type: "hello" }
+  /** For a "watch" socket: what a notification from this machine would say. */
+  | { type: "notice"; notice: Notice }
   /** A raw Claude Agent SDK message from a running session. */
   | { type: "sdk"; sessionId: string; message: unknown }
   | { type: "status"; sessionId: string; status: SessionStatus }
@@ -389,4 +419,26 @@ export interface ClientModule {
   runtime: string;
   limits: Record<string, number>;
   files: { key: string; source: string }[];
+}
+
+/** A notification a paired machine would send, passed to the machine watching it. */
+export interface Notice {
+  kind: "approval" | "done" | "failed" | "resolved" | "test";
+  title: string;
+  body: string;
+  sessionId: string;
+  requestId?: string;
+}
+
+/** A machine's own Clod settings, from Settings on the page (GET /api/settings). */
+export interface ClodSettings {
+  /** Clod's defaults for sessions it opens, when the page doesn't choose. */
+  defaults: SessionSettings;
+  /** The model and effort in Claude Code's own settings.json, which apply when Clod has none. */
+  claudeDefaults: SessionSettings;
+  idleCloseMinutes: number;
+  liveWindowMinutes: number;
+  modPanes: boolean;
+  timeZone: string;
+  pluginDirs: string[];
 }

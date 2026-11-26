@@ -9,7 +9,8 @@ import { WebSocket, type WebSocketServer } from "ws";
 import { config } from "./config.js";
 import { loginAllowed, recordFailure, clearFailures, requireOwner } from "./auth.js";
 import { peerKeys, redeemPairingCode, revokePeerKey, peerOf } from "./peers.js";
-import type { MachineInfo } from "./protocol.js";
+import { clodCommit } from "./versions.js";
+import type { MachineInfo, Notice } from "./protocol.js";
 
 // Other machines this Clod reaches. Each runs its own Clod; this one keeps a peer key
 // for each and passes requests through, so a page signed in here sees every machine.
@@ -38,6 +39,18 @@ interface Machine {
 }
 
 const machinesFile = () => path.join(config.dataDir, "machines.json");
+const nameFile = () => path.join(config.dataDir, "machine-name.json");
+
+/** What this machine is called in Clod: a name you gave it, or its hostname. */
+export function localName(): string {
+  try {
+    const name = (JSON.parse(fs.readFileSync(nameFile(), "utf8")) as { name?: string }).name;
+    if (typeof name === "string" && name.trim()) return name.trim();
+  } catch {
+    // never renamed
+  }
+  return os.hostname();
+}
 
 function load(): Machine[] {
   try {
@@ -105,8 +118,8 @@ async function probe(machine: Machine): Promise<MachineInfo> {
     const res = await call(machine, "/api/info", {}, 4000);
     if (res.status === 401) return { ...base, online: false, error: "Its key was revoked. Pair it again." };
     if (!res.ok) return { ...base, online: false, error: `It answered ${res.status}` };
-    const info = (await res.json()) as { hostname?: string; platform?: string };
-    return { ...base, online: true, hostname: info.hostname, platform: info.platform };
+    const info = (await res.json()) as { hostname?: string; platform?: string; commit?: string | null };
+    return { ...base, online: true, hostname: info.hostname, platform: info.platform, commit: info.commit ?? null };
   } catch (err) {
     return { ...base, online: false, error: reason(err) };
   }
@@ -129,7 +142,7 @@ export function registerMachines(app: Express): void {
     }
     clearFailures(ip);
     res.setHeader("Cache-Control", "no-store");
-    res.json({ ...issued, hostname: os.hostname(), platform: process.platform });
+    res.json({ ...issued, hostname: os.hostname(), name: localName(), platform: process.platform });
   });
 
   app.post("/api/peer/forget", (req, res) => {
@@ -159,11 +172,12 @@ export function registerMachines(app: Express): void {
   app.get("/api/machines", requireOwner, async (_req, res) => {
     const local: MachineInfo = {
       id: LOCAL,
-      name: os.hostname(),
+      name: localName(),
       local: true,
       online: true,
       hostname: os.hostname(),
       platform: process.platform,
+      commit: clodCommit(),
     };
     res.json({ machines: [local, ...(await Promise.all(load().map(probe)))] });
   });
@@ -174,12 +188,12 @@ export function registerMachines(app: Express): void {
       res.status(400).json({ error: "Paste the whole pairing link, like https://vps.example.ts.net/#pair=K7QX-M2PD" });
       return;
     }
-    let answer: { id?: string; key?: string; hostname?: string; error?: string };
+    let answer: { id?: string; key?: string; hostname?: string; name?: string; error?: string };
     try {
       const r = await fetch(`${parsed.url}/api/pair`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ code: parsed.code, name: os.hostname() }),
+        body: JSON.stringify({ code: parsed.code, name: localName() }),
         signal: AbortSignal.timeout(15_000),
         redirect: "error",
       });
@@ -198,17 +212,24 @@ export function registerMachines(app: Express): void {
     const existing = machines.find((m) => m.url === parsed.url);
     const machine: Machine = {
       id: existing?.id ?? `m${crypto.randomBytes(4).toString("hex")}`,
-      name: existing?.name ?? (answer.hostname || new URL(parsed.url).hostname.split(".")[0]!),
+      name: existing?.name ?? (answer.name || answer.hostname || new URL(parsed.url).hostname.split(".")[0]!),
       url: parsed.url,
       key: answer.key,
       addedAt: Date.now(),
     };
     save([...machines.filter((m) => m !== existing), machine]);
+    syncWatchers();
     res.json({ machine: await probe(machine) });
   });
 
   app.patch("/api/machines/:id", requireOwner, (req, res) => {
     const name = typeof req.body?.name === "string" ? req.body.name.trim().slice(0, 40) : "";
+    if (req.params.id === LOCAL) {
+      // This machine's own name, which paired machines see too the next time they pair.
+      fs.writeFileSync(nameFile(), JSON.stringify({ name }), { mode: 0o600 });
+      res.json({ ok: true });
+      return;
+    }
     const machines = load();
     const machine = machines.find((m) => m.id === req.params.id);
     if (!machine || !name) {
@@ -233,6 +254,7 @@ export function registerMachines(app: Express): void {
       .then((r) => r.ok)
       .catch(() => false);
     save(machines.filter((m) => m !== machine));
+    syncWatchers();
     res.json({ ok: true, revoked });
   });
 
@@ -305,4 +327,70 @@ export function bridgeSocket(wss: WebSocketServer, req: IncomingMessage, socket:
     page.on("close", () => remote.terminate());
     page.on("error", () => remote.terminate());
   });
+}
+
+// ---- Notifications from paired machines ----
+//
+// This machine keeps one quiet WebSocket open to each paired machine and asks it to "watch".
+// That machine then sends a notice whenever one of its sessions would send a notification,
+// and this one passes it on to your devices as if it were its own, marked with the machine.
+
+type NoticeHandler = (machine: { id: string; name: string }, notice: Notice) => void;
+
+const watching = new Map<string, { url: string; key: string; ws: WebSocket | null; retry: number; timer: NodeJS.Timeout | null; stopped: boolean }>();
+let onNotice: NoticeHandler | null = null;
+
+export function startWatchers(handler: NoticeHandler): void {
+  onNotice = handler;
+  syncWatchers();
+  setInterval(syncWatchers, 60_000).unref();
+}
+
+function syncWatchers(): void {
+  if (!onNotice) return;
+  const machines = load();
+  for (const [id, w] of watching) {
+    const m = machines.find((x) => x.id === id);
+    if (m && m.url === w.url && m.key === w.key) continue;
+    w.stopped = true;
+    if (w.timer) clearTimeout(w.timer);
+    w.ws?.terminate();
+    watching.delete(id);
+  }
+  for (const m of machines) if (!watching.has(m.id)) watch(m);
+}
+
+function watch(machine: Machine): void {
+  const w = { url: machine.url, key: machine.key, ws: null as WebSocket | null, retry: 0, timer: null as NodeJS.Timeout | null, stopped: false };
+  watching.set(machine.id, w);
+  const connect = () => {
+    if (w.stopped) return;
+    const ws = new WebSocket(machine.url.replace(/^http/, "ws") + "/ws", { headers: { authorization: `Bearer ${machine.key}` }, handshakeTimeout: 8000 });
+    w.ws = ws;
+    ws.on("open", () => {
+      w.retry = 0;
+      ws.send(JSON.stringify({ type: "watch" }));
+    });
+    ws.on("message", (data) => {
+      let msg: { type?: string; notice?: Parameters<NoticeHandler>[1] };
+      try {
+        msg = JSON.parse(String(data));
+      } catch {
+        return;
+      }
+      if (msg.type !== "notice" || !msg.notice || typeof msg.notice.sessionId !== "string") return;
+      // Names can change; read the current one.
+      const name = findMachine(machine.id)?.name ?? machine.name;
+      onNotice?.({ id: machine.id, name }, msg.notice);
+    });
+    ws.on("error", () => {});
+    ws.on("close", () => {
+      if (w.stopped) return;
+      // A machine that's off is retried calmly: up to every 5 minutes.
+      const delay = Math.min(5 * 60_000, 2000 * 2 ** w.retry++);
+      w.timer = setTimeout(connect, delay);
+      w.timer.unref();
+    });
+  };
+  connect();
 }

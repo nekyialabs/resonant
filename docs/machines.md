@@ -11,10 +11,10 @@ Clod can show the sessions of several machines on one page. Each machine runs it
 ## How machines trust each other
 
 - **Pairing.** On the machine you want to reach, `npm run pair` prints a pairing link like `https://vps.tail1234.ts.net/#pair=K7QX-M2PD`. The code works once and only for 10 minutes. Treat it like a password until it's used.
-- **Peer key.** Pasting the link into **Machines** on another Clod (click the machine name at the bottom of the sidebar, or Ctrl K → Machines) trades the code for a long random key. The machine being reached keeps only a hash of it in `data/peers.json`. The machine holding it keeps it in `data/machines.json`, readable only by its owner.
+- **Peer key.** Pasting the link into **Settings › Machines** on another Clod (click the machine name at the bottom of the sidebar, or Ctrl K → Machines) trades the code for a long random key. The machine being reached keeps only a hash of it in `data/peers.json`. The machine holding it keeps it in `data/machines.json`, readable only by its owner.
 - **What a key opens.** A key opens that machine's sessions, usage and search. It can't list, add or reach further machines, so links never chain: if the PC can reach the VPS, the VPS can't use the PC's key to reach anything else.
 - **Passwords stay home.** Each machine keeps its own `APP_PASSWORD`. Pairing never sends it.
-- **Revoking.** **Forget** in the Machines view gives the key back if the other machine is up. On the machine being reached, `npm run pair -- list` shows who holds a key and `npm run pair -- revoke <id>` cancels one. The Machines view there lists them too, under "Machines that can reach this one".
+- **Revoking.** **Forget** in Settings › Machines gives the key back if the other machine is up. On the machine being reached, `npm run pair -- list` shows who holds a key and `npm run pair -- revoke <id>` cancels one. Settings › Machines there lists them too, under "Machines that can reach this one".
 - **Network.** Clod listens on `127.0.0.1` only. `tailscale serve` gives it an `https://…ts.net` address that only your tailnet can open. Nothing is opened to the public internet.
 
 Pairing works both ways. Pair the VPS from the PC and the PC from the VPS, and you can sign in to whichever one is up and still see both.
@@ -40,11 +40,23 @@ The script:
 5. runs `tailscale serve` so the tailnet can reach Clod over https. If another site already uses https on 443, Clod gets port 8443,
 6. prints a pairing link.
 
-Then, on your main Clod, open **Machines**, paste the link and choose **Pair**.
+Then, on your main Clod, open **Settings › Machines**, paste the link and choose **Pair**.
 
 Sessions you run in a terminal or tmux on that machine keep running as before. Clod lists them too, and if one changed in the last few minutes it offers to continue in a fork, so the two copies don't overwrite each other.
 
 Run the script again at any time. It keeps `.env` and only redoes what is missing.
+
+## Add a Windows PC
+
+Sign in to Claude Code on it first (run `claude` once). Install Tailscale and sign in. Then, in a normal PowerShell window (not as administrator):
+
+```powershell
+git clone https://github.com/codependentai/clod.git C:\clod
+cd C:\clod
+powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1
+```
+
+The script does the same as the Ubuntu one: it installs Node.js with winget if it's missing, builds Clod, creates `.env` with a random password, starts Clod under PM2, registers the "Clod" logon task so it starts when you log in, runs `tailscale serve`, and prints a pairing link. If tailscale serve asks you to turn on HTTPS for your tailnet, follow its link and run the script again. It is safe to run again.
 
 ## Pair your Windows PC the other way
 
@@ -54,7 +66,7 @@ So the VPS's Clod can reach the PC too, run this in the PC's Clod folder:
 npm run pair
 ```
 
-It finds the PC's Tailscale name by itself. If Clod is served on another address, set `CLOD_PUBLIC_URL` in `.env` first. Paste the link into **Machines** on the VPS's Clod.
+It finds the PC's Tailscale name by itself. If Clod is served on another address, set `CLOD_PUBLIC_URL` in `.env` first. Paste the link into **Settings › Machines** on the VPS's Clod.
 
 ## Update a machine
 
@@ -62,7 +74,18 @@ It finds the PC's Tailscale name by itself. If Clod is served on another address
 cd ~/clod && git pull && npm ci && npm run build && pm2 restart clod
 ```
 
-Keep machines on the same version where you can. The relay forwards requests unchanged, so a page newer than a machine's Clod may ask it for things it doesn't know yet.
+On Windows, in PowerShell: `git pull; npm ci; npm run build; pm2 restart clod`.
+
+Keep machines on the same version where you can. The relay forwards requests unchanged, so a page newer than a machine's Clod may ask it for things it doesn't know yet. When paired machines run different Clod commits, the Settings button gets a dot and Settings › Machines says which, with the update command to copy.
+
+## Claude Code on each machine
+
+Settings › Claude Code shows, for each machine, two copies of Claude Code:
+
+- **Built into Clod.** Clod runs Claude Code through the Agent SDK, which carries its own copy. **Update** installs the newest SDK into that machine's Clod and restarts Clod under PM2, which takes a few seconds; the page reconnects by itself. It waits while a session there is working. This changes `package.json` and `package-lock.json` on that machine, so the next `git pull && npm ci` goes back to the version the repository names until the repository is updated too.
+- **In the terminal.** The `claude` command your terminal and tmux use is a separate install that updates on its own. **Update** runs `claude update` on that machine.
+
+The newest versions come from the npm registry, checked at most once an hour.
 
 ## When a machine is off
 
@@ -73,4 +96,7 @@ Its sessions drop out of the list and the switcher marks it offline. Clod checks
 - **The switcher** at the top of the sidebar shows every machine, or one. It appears once a second machine is paired. With every machine shown, folders and search hits carry a small machine tag.
 - **New session** asks which machine first, then offers that machine's folders.
 - **Usage** adds up the machines in view.
+- **Routines** belong to the machine they run on. With more than one machine, the Routines view has a machine picker at the top.
+- **Notifications** from a paired machine's sessions reach the devices you turned them on for here, with the machine's name in the title. Tapping one opens the session on that machine. Approvals from a paired machine have no Allow and Deny buttons on the notification; tap it to answer on the page.
+- **Rename** any machine, this one included, with the pencil in Settings › Machines. This machine's own name is what machines that pair with it later see.
 - A session's link includes its machine (`#<machine>/<session>`), so a bookmark opens it on the right one.

@@ -19,9 +19,11 @@ import {
 } from "./auth.js";
 import { Hub } from "./hub.js";
 import { registerExtras } from "./extras.js";
-import { defaultSettings, listModels } from "./models.js";
+import { listModels } from "./models.js";
 import { sessionEnv } from "./runner.js";
-import { LOCAL, bridgeSocket, registerMachines } from "./machines.js";
+import { LOCAL, bridgeSocket, localName, registerMachines, startWatchers } from "./machines.js";
+import { clodCommit, registerVersions } from "./versions.js";
+import { registerSettings, sessionDefaults } from "./clod-settings.js";
 import { peerOf } from "./peers.js";
 import { registerWorkbench } from "./workbench.js";
 import { registerFolders } from "./folders.js";
@@ -29,7 +31,7 @@ import { setPinned } from "./pins.js";
 import { Orchestrator } from "./orchestrator.js";
 import { registerRoutines } from "./routines-routes.js";
 import { setRoutineBackend } from "./routine-tools.js";
-import { registerPush } from "./push.js";
+import { registerPush, sendPush } from "./push.js";
 import { isSessionId, listAllSessions, sessionHistory, sessionInfo, setArchived } from "./sessions.js";
 
 const hub = new Hub();
@@ -79,7 +81,7 @@ app.get("/api/me", (req, res) => {
 });
 
 app.get("/api/info", requireAuth, (_req, res) => {
-  res.json({ hostname: os.hostname(), platform: process.platform });
+  res.json({ hostname: os.hostname(), name: localName(), platform: process.platform, commit: clodCommit() });
 });
 
 app.get("/api/sessions", requireAuth, async (_req, res, next) => {
@@ -133,7 +135,7 @@ app.post("/api/sessions/:id/pin", requireAuth, (req, res) => {
 
 app.get("/api/models", requireAuth, async (_req, res, next) => {
   try {
-    res.json({ models: await listModels(sessionEnv()), defaults: defaultSettings() });
+    res.json({ models: await listModels(sessionEnv()), defaults: sessionDefaults() });
   } catch (err) {
     next(err);
   }
@@ -141,6 +143,10 @@ app.get("/api/models", requireAuth, async (_req, res, next) => {
 
 registerExtras(app);
 registerMachines(app);
+registerSettings(app);
+registerVersions(app, { busy: () => hub.registry.all().some((r) => r.status !== "idle"), name: localName });
+// Notifications for sessions on paired machines reach your devices through this one.
+startWatchers((machine, notice) => void sendPush({ ...notice, machine: machine.id, title: notice.title && `${notice.title} · ${machine.name}` }));
 registerRoutines(app, orchestrator);
 registerWorkbench(app);
 registerFolders(app);

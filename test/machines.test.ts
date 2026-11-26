@@ -28,6 +28,9 @@ app.post("/api/login", (req, res) => {
   auth.setSessionCookie(req, res);
   res.json({ ok: true });
 });
+const { registerVersions } = await import("../server/versions.ts");
+let busy = false;
+registerVersions(app, { busy: () => busy, name: () => "test-box" });
 app.get("/api/info", auth.requireAuth, (_req, res) => res.json({ hostname: "test-box", platform: "linux" }));
 registerExtras(app);
 machines.registerMachines(app);
@@ -52,7 +55,14 @@ server.on("upgrade", (req, socket, head) => {
   }
   wss.handleUpgrade(req, socket, head, (ws) => {
     ws.send(JSON.stringify({ type: "hello" }));
-    ws.on("message", (data) => ws.send(JSON.stringify({ type: "echo", data: String(data) })));
+    ws.on("message", (data) => {
+      // A machine watching this one hears about its notifications.
+      if (String(data) === JSON.stringify({ type: "watch" })) {
+        ws.send(JSON.stringify({ type: "notice", notice: { kind: "done", title: "Claude replied · otters", body: "Done.", sessionId: SESSION_A } }));
+        return;
+      }
+      ws.send(JSON.stringify({ type: "echo", data: String(data) }));
+    });
   });
 });
 server.listen(0, "127.0.0.1");
@@ -153,6 +163,40 @@ test("a page's WebSocket is piped through to the other machine", async () => {
   });
   ws.close();
   assert.deepEqual(got, [{ type: "hello" }, { type: "echo", data: "ping" }]);
+});
+
+test("notifications from a paired machine reach this one, named after it", async () => {
+  const got = await new Promise<{ machine: { id: string; name: string }; notice: { kind: string; sessionId: string } }>((resolve, reject) => {
+    machines.startWatchers((machine, notice) => resolve({ machine, notice }));
+    setTimeout(() => reject(new Error("no notice")), 5000);
+  });
+  assert.equal(got.machine.id, machineId);
+  assert.equal(got.notice.kind, "done");
+  assert.equal(got.notice.sessionId, SESSION_A);
+});
+
+test("renaming: a paired machine, and this one", async () => {
+  assert.equal((await owner(`/api/machines/${machineId}`, { method: "PATCH", body: JSON.stringify({ name: "  vps  " }) })).status, 200);
+  assert.equal((await owner(`/api/machines/${machineId}`, { method: "PATCH", body: JSON.stringify({ name: " " }) })).status, 400);
+  assert.equal((await owner(`/api/machines/${machines.LOCAL}`, { method: "PATCH", body: JSON.stringify({ name: "desk-pc" }) })).status, 200);
+  const list = (await (await owner("/api/machines")).json()) as { machines: { id: string; name: string }[] };
+  assert.deepEqual(
+    list.machines.map((m) => m.name),
+    ["desk-pc", "vps"],
+  );
+  assert.equal(machines.localName(), "desk-pc");
+  // An empty name goes back to the hostname.
+  await owner(`/api/machines/${machines.LOCAL}`, { method: "PATCH", body: JSON.stringify({ name: "" }) });
+  assert.notEqual(machines.localName(), "");
+});
+
+test("updating Claude Code says no while a session works, and to unknown targets", async () => {
+  assert.equal((await owner("/api/versions/update", { method: "POST", body: JSON.stringify({ target: "nope" }) })).status, 400);
+  busy = true;
+  const res = await owner("/api/versions/update", { method: "POST", body: JSON.stringify({ target: "builtin" }) });
+  busy = false;
+  assert.equal(res.status, 409);
+  assert.match(((await res.json()) as { error: string }).error, /session is working/);
 });
 
 test("forgetting a machine revokes its key there too", async () => {

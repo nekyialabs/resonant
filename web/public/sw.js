@@ -130,7 +130,7 @@ self.addEventListener("push", (event) => {
           : [],
         icon: "/icons/icon-192.png",
         badge: "/icons/badge-96.png",
-        data: { sessionId, machine, requestId: canAnswer ? data.requestId : null },
+        data: { sessionId, machine, requestId: data.requestId || null },
       });
       // Safari stops push for sites that receive one without showing anything, so on Apple
       // devices show it and take it straight down again.
@@ -155,7 +155,7 @@ self.addEventListener("notificationclick", (event) => {
   const { sessionId = "", machine = "", requestId = null } = event.notification.data || {};
 
   // Allow or Deny, tapped on the notification itself.
-  if ((event.action === "allow" || event.action === "deny") && sessionId && requestId) {
+  if ((event.action === "allow" || event.action === "deny") && sessionId && requestId && !machine) {
     event.waitUntil(answer(sessionId, requestId, event.action === "allow", event.notification));
     return;
   }

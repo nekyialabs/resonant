@@ -7,6 +7,7 @@ import {
   ArrowRight,
   Bell,
   BellOff,
+  Bot,
   CalendarClock,
   ChartColumn,
   ChevronRight,
@@ -24,22 +25,26 @@ import {
   PinOff,
   Search,
   Server,
+  Settings as SettingsIcon,
+  Sparkles,
   SquarePen,
   Sun,
 } from "lucide-react";
-import { onThemeChange, readTheme, setTheme, type ThemePref } from "./theme";
+import { readTheme, setTheme, type ThemePref } from "./theme";
 import { SessionView, folderName } from "./SessionView";
 import { MenuButton } from "./components/MenuButton";
 import { UsageView } from "./components/Usage";
 import { NewSession } from "./components/NewSession";
 import { FolderIcon } from "./components/FolderIcon";
-import { MachinesView, MachineSwitch } from "./components/Machines";
+import { MachineSwitch } from "./components/Machines";
 import { readHash, useMachines, writeHash, type Row } from "./machines";
 import { RoutinesView } from "./components/Routines";
+import { RoutinesApiContext, routinesFor } from "./routines-api";
+import { Settings } from "./settings/Settings";
+import { needsAttention } from "./settings/sections";
 import { usePresence } from "./presence";
 import { STATE_LABEL, StatusLabel, stateOf, type State } from "./components/Status";
 import { CommandPalette, ShortcutsDialog, type PaletteAction } from "./components/CommandPalette";
-import { DeviceButton } from "./components/DeviceCard";
 import { SHORTCUTS, comboKeys, focusNextRegion, useShortcuts } from "./shortcuts";
 import { disablePush, enablePush, onOpenSession, promptInstall, setBadge, testPush, useInstallState, usePushState } from "./pwa";
 import { Offline } from "./components/Offline";
@@ -144,7 +149,8 @@ function Shell({ onLogout }: { onLogout: () => void }) {
   const [filter, setFilter] = useState("");
   const [selected, setSelected] = useState<string | null>(() => (location.hash === "#new" ? null : readHash().id));
   const [selectedMachine, setSelectedMachine] = useState(() => readHash().machine);
-  const [machinesOpen, setMachinesOpen] = useState(false);
+  // Settings is a dialog over the page: the section it shows, or null while it's closed.
+  const [settingsSection, setSettingsSection] = useState<string | null>(null);
   const [newOpen, setNewOpen] = useState(() => location.hash === "#new");
   const [menuOpen, setMenuOpen] = useState(false);
   const [settledOpen, setSettledOpen] = useState(false);
@@ -171,14 +177,12 @@ function Shell({ onLogout }: { onLogout: () => void }) {
     setFocus(uuid ? { uuid, at: Date.now() } : null);
     setNewOpen(false);
     setUsageOpen(false);
-    setMachinesOpen(false);
     setRoutinesOpen(false);
     setMenuOpen(false);
   };
   const openUsage = () => {
     setUsageOpen(true);
     setRoutinesOpen(false);
-    setMachinesOpen(false);
     setNewOpen(false);
     setMenuOpen(false);
   };
@@ -186,16 +190,14 @@ function Shell({ onLogout }: { onLogout: () => void }) {
     setRoutinesOpen(true);
     setUsageOpen(false);
     setNewOpen(false);
-    setMachinesOpen(false);
     setMenuOpen(false);
   };
-  const openMachines = () => {
-    setMachinesOpen(true);
-    setRoutinesOpen(false);
-    setNewOpen(false);
-    setUsageOpen(false);
+  const openSettings = useCallback((section = "appearance") => {
+    setSettingsSection(section);
     setMenuOpen(false);
-  };
+  }, []);
+  const closeSettings = useCallback(() => setSettingsSection(null), []);
+  const signOut = useCallback(() => void api.logout().then(onLogout), [onLogout]);
 
   const choosePanel = (p: string | null) => {
     setPanel(p);
@@ -208,7 +210,6 @@ function Shell({ onLogout }: { onLogout: () => void }) {
     setNewMachine(machine ?? (folder ? (m.sessions.find((s) => s.cwd === folder)?.machine ?? null) : null));
     setNewOpen(true);
     setUsageOpen(false);
-    setMachinesOpen(false);
     setRoutinesOpen(false);
     setMenuOpen(false);
   };
@@ -331,9 +332,21 @@ function Shell({ onLogout }: { onLogout: () => void }) {
       .catch((err) => setListError(err.message));
 
   const current = byId.get(selected ?? "") ?? null;
-  // Routines run on this machine, so they pick from its sessions and folders.
-  const localSessions = useMemo(() => m.sessions.filter((s) => s.machine === LOCAL), [m.sessions]);
-  const localFolders = useMemo(() => [...new Set(localSessions.map((s) => s.cwd).filter(Boolean) as string[])], [localSessions]);
+  // Each machine runs its own routines, which pick from that machine's sessions and folders.
+  const [routinesPick, setRoutinesPick] = useState(LOCAL);
+  const routinesMachine = sockets.has(routinesPick) ? routinesPick : LOCAL;
+  const routinesApi = useMemo(() => routinesFor(routinesMachine), [routinesMachine]);
+  const routinesSessions = useMemo(() => m.sessions.filter((s) => s.machine === routinesMachine), [m.sessions, routinesMachine]);
+  const routinesFolders = useMemo(() => [...new Set(routinesSessions.map((s) => s.cwd).filter(Boolean) as string[])], [routinesSessions]);
+  const settingsDot = needsAttention({ machines: m.machines });
+  const openView = useCallback((view: "routines" | "usage", machine: string) => {
+    setSettingsSection(null);
+    if (view === "routines") {
+      setRoutinesPick(machine);
+      openRoutines();
+    } else openUsage();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const tagFor = (s: Row) => (multi && shownMachine === "all" ? names.get(s.machine) : undefined);
   const anyLive = m.sessions.some((s) => s.status === "running");
 
@@ -370,11 +383,12 @@ function Shell({ onLogout }: { onLogout: () => void }) {
     },
     nextRegion: () => focusNextRegion(),
     prevRegion: () => focusNextRegion(true),
+    settings: () => (settingsSection ? closeSettings() : openSettings()),
   });
   const closePalette = useCallback(() => setPaletteOpen(false), []);
   const closeHelp = useCallback(() => setHelpOpen(false), []);
   const keys = (id: keyof typeof SHORTCUTS) => comboKeys(SHORTCUTS[id].combo);
-  const inSession = Boolean(selected && !newOpen && !usageOpen && !machinesOpen && !routinesOpen);
+  const inSession = Boolean(selected && !newOpen && !usageOpen && !routinesOpen);
   const paletteActions: PaletteAction[] = [
     { id: "new", label: "New session", Icon: SquarePen, keys: keys("newSession"), run: () => (startNew(null), focusComposer()) },
     ...(current?.cwd
@@ -420,7 +434,10 @@ function Shell({ onLogout }: { onLogout: () => void }) {
       },
     },
     { id: "usage", label: "Usage across sessions", keywords: "tokens cost", Icon: ChartColumn, run: openUsage },
-    { id: "machines", label: "Machines", keywords: "pair vps computer remote", Icon: Server, run: openMachines },
+    { id: "settings", label: "Settings", keywords: "preferences options", Icon: SettingsIcon, keys: keys("settings"), run: () => openSettings() },
+    { id: "machines", label: "Machines", keywords: "pair vps computer remote rename settings", Icon: Server, run: () => openSettings("machines") },
+    { id: "defaults", label: "Default model, effort and permission mode", keywords: "settings new session", Icon: Sparkles, run: () => openSettings("defaults") },
+    { id: "claude-version", label: "Claude Code version and updates", keywords: "update upgrade settings", Icon: Bot, run: () => openSettings("claude") },
     { id: "routines", label: "Routines, timers and watchers", keywords: "schedule cron reminder timer watcher orchestrator", Icon: CalendarClock, run: openRoutines },
     { id: "sidebar", label: "Show or hide the sidebar", Icon: PanelLeft, keys: keys("toggleSidebar"), run: toggleSidebar },
     { id: "back", label: "Back to the previous session", Icon: ArrowLeft, keys: keys("back"), run: () => step("back") },
@@ -437,7 +454,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
       : []),
     ...(install === "ready" ? [{ id: "install", label: "Install Clod as an app", keywords: "pwa home screen", Icon: Download, run: () => void promptInstall() }] : []),
     { id: "keys", label: "Keyboard shortcuts", Icon: Keyboard, keys: keys("help"), run: () => setHelpOpen(true) },
-    { id: "logout", label: "Sign out", Icon: LogOut, run: () => api.logout().then(onLogout) },
+    { id: "logout", label: "Sign out", Icon: LogOut, run: signOut },
   ];
 
   // The tab title follows the most urgent session, so a background tab still says when Claude needs you.
@@ -448,7 +465,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
     document.title = top ? `${n > 1 ? `${n} · ` : ""}${STATE_LABEL[top]} · Clod` : "Clod";
     setBadge(states.filter((st) => st === "approval").length);
   }, [m.sessions]);
-  const showPanel = Boolean(panel && selected && !newOpen && !usageOpen && !machinesOpen && !routinesOpen);
+  const showPanel = Boolean(panel && selected && !newOpen && !usageOpen && !routinesOpen);
 
   return (
     <div className={`shell ${showPanel ? "with-panel" : ""} ${menuOpen ? "menu-open" : ""} ${sidebarHidden ? "sb-hidden" : ""}`}>
@@ -490,7 +507,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
                 <SessionRow
                   key={s.sessionId}
                   s={s}
-                  active={s.sessionId === selected && !newOpen && !usageOpen && !machinesOpen && !routinesOpen}
+                  active={s.sessionId === selected && !newOpen && !usageOpen && !routinesOpen}
                   onOpen={open}
                   onSettle={settle}
                   onPin={pin}
@@ -507,7 +524,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           {lists.folders.map(({ key, cwd, machine, list }) => {
             const closed = closedFolders.has(key) && !filter;
             const limit = expandedFolders.has(key) || filter ? list.length : 5;
-            const isActive = (s: SessionSummary) => s.sessionId === selected && !newOpen && !usageOpen && !machinesOpen && !routinesOpen;
+            const isActive = (s: SessionSummary) => s.sessionId === selected && !newOpen && !usageOpen && !routinesOpen;
             const tag = multi && shownMachine === "all" ? names.get(machine) : undefined;
             // A closed or shortened folder still shows the open session and anything that needs you.
             const pinned = (s: SessionSummary) => isActive(s) || s.status === "waiting";
@@ -575,7 +592,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           )}
           {(settledOpen || filter) &&
             lists.settled.map((s) => (
-              <SessionRow key={s.sessionId} s={s} active={s.sessionId === selected && !newOpen && !usageOpen && !machinesOpen && !routinesOpen} onOpen={open} onSettle={settle} machineName={tagFor(s)} />
+              <SessionRow key={s.sessionId} s={s} active={s.sessionId === selected && !newOpen && !usageOpen && !routinesOpen} onOpen={open} onSettle={settle} machineName={tagFor(s)} />
             ))}
           {filter.trim().length >= 3 && (found.length > 0 || searching) && (
             <div className="sb-group">
@@ -589,7 +606,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
             return (
               <div className="row-wrap" key={`found-${r.sessionId}`}>
                 <button
-                  className={`row ${r.sessionId === selected && !newOpen && !usageOpen && !machinesOpen && !routinesOpen ? "active" : ""}`}
+                  className={`row ${r.sessionId === selected && !newOpen && !usageOpen && !routinesOpen ? "active" : ""}`}
                   title={hit?.uuid ? "Open at this message" : undefined}
                   onClick={() => open(r.sessionId, hit?.uuid, r.machine)}
                 >
@@ -619,18 +636,26 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           )}
         </nav>
         <div className="sb-foot">
-          {/* The machine you're signed in to; it opens the Machines view. */}
+          {/* The machine you're signed in to, and how many others it reaches: opens Settings › Machines. */}
           <button
             className="host"
-            aria-pressed={machinesOpen}
             title={`${connected ? `Connected to ${host}` : everConnected ? "Lost the connection. Trying again…" : "Connecting to the server…"} · Machines`}
-            onClick={() => (machinesOpen ? setMachinesOpen(false) : openMachines())}
+            onClick={() => openSettings("machines")}
           >
             <span className={`conn ${connected ? "on" : ""}`} aria-hidden="true" />
             <span className="host-name" role="status">
               {connected ? host || "Connected" : <span className="conn-off">{everConnected ? "Reconnecting…" : "Connecting…"}</span>}
             </span>
             {multi && <span className="host-count">+{m.machines.length - 1}</span>}
+          </button>
+          <button
+            className="btn icon sm muted"
+            aria-label="Routines"
+            aria-pressed={routinesOpen}
+            title="Routines, timers and watchers"
+            onClick={() => (routinesOpen ? setRoutinesOpen(false) : openRoutines())}
+          >
+            <CalendarClock size={16} strokeWidth={1.75} aria-hidden="true" />
           </button>
           <button
             className="btn icon sm muted"
@@ -642,18 +667,14 @@ function Shell({ onLogout }: { onLogout: () => void }) {
             <ChartColumn size={16} strokeWidth={1.75} aria-hidden="true" />
           </button>
           <button
-            className="btn icon sm muted"
-            aria-label="Routines"
-            aria-pressed={routinesOpen}
-            title="Routines, timers and watchers"
-            onClick={() => (routinesOpen ? setRoutinesOpen(false) : openRoutines())}
+            className="btn icon sm muted foot-settings"
+            aria-label={settingsDot ? "Settings (something needs a look)" : "Settings"}
+            aria-haspopup="dialog"
+            title={`Settings (${keys("settings").join("+")})`}
+            onClick={() => openSettings(settingsDot ?? undefined)}
           >
-            <CalendarClock size={16} strokeWidth={1.75} aria-hidden="true" />
-          </button>
-          <DeviceButton />
-          <ThemeSwitch />
-          <button className="btn icon sm muted" aria-label="Sign out" title="Sign out" onClick={() => api.logout().then(onLogout)}>
-            <LogOut size={16} strokeWidth={1.75} aria-hidden="true" />
+            <SettingsIcon size={16} strokeWidth={1.75} aria-hidden="true" />
+            {settingsDot && <span className="st-dot" aria-hidden="true" />}
           </button>
         </div>
       </aside>
@@ -675,10 +696,20 @@ function Shell({ onLogout }: { onLogout: () => void }) {
             refresh(machine);
           }}
         />
-      ) : machinesOpen ? (
-        <MachinesView machines={m.machines} onChanged={m.reloadMachines} onMenu={toggleMenu} />
       ) : routinesOpen ? (
-        <RoutinesView socket={sockets.get(LOCAL)!} sessions={localSessions} folders={localFolders} onOpen={(id) => open(id, null, LOCAL)} onMenu={toggleMenu} />
+        <RoutinesApiContext.Provider value={routinesApi}>
+          <RoutinesView
+            key={routinesMachine}
+            socket={sockets.get(routinesMachine)!}
+            sessions={routinesSessions}
+            folders={routinesFolders}
+            machines={m.machines.filter((x) => sockets.has(x.id))}
+            machine={routinesMachine}
+            onMachine={setRoutinesPick}
+            onOpen={(id) => open(id, null, routinesMachine)}
+            onMenu={toggleMenu}
+          />
+        </RoutinesApiContext.Provider>
       ) : usageOpen ? (
         <UsageView
           sessions={sessions}
@@ -745,6 +776,18 @@ function Shell({ onLogout }: { onLogout: () => void }) {
         />
       )}
       {helpOpen && <ShortcutsDialog onClose={closeHelp} />}
+      {settingsSection && (
+        <Settings
+          section={settingsSection}
+          onSection={setSettingsSection}
+          onClose={closeSettings}
+          machines={m.machines}
+          reloadMachines={m.reloadMachines}
+          signOut={signOut}
+          openView={openView}
+          initialMachine={shownMachine === "all" ? LOCAL : shownMachine}
+        />
+      )}
     </div>
   );
 }
@@ -835,39 +878,6 @@ function SessionRow({
           </button>
         )}
       </span>
-    </div>
-  );
-}
-
-const THEMES: { id: ThemePref; label: string; Icon: typeof Sun }[] = [
-  { id: "system", label: "System", Icon: Monitor },
-  { id: "light", label: "Light", Icon: Sun },
-  { id: "dark", label: "Dark", Icon: Moon },
-];
-
-function ThemeSwitch() {
-  const [pref, setPref] = useState<ThemePref>(readTheme);
-  useEffect(() => onThemeChange(setPref), []);
-  return (
-    <div className="theme-switch" role="radiogroup" aria-label="Theme">
-      {THEMES.map(({ id, label, Icon }) => (
-        <label key={id} title={`Theme: ${label}`}>
-          <input
-            type="radio"
-            name="clod-theme"
-            value={id}
-            checked={pref === id}
-            aria-label={label}
-            onChange={() => {
-              setPref(id);
-              setTheme(id);
-            }}
-          />
-          <span>
-            <Icon size={14} strokeWidth={1.75} aria-hidden="true" />
-          </span>
-        </label>
-      ))}
     </div>
   );
 }

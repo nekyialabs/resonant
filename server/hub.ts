@@ -8,12 +8,15 @@ import { commandsForFolder } from "./mods.js";
 import { readAct, readAddress, readClientEvent } from "./surface.js";
 import { RunnerRegistry, sessionEnv, type Runner } from "./runner.js";
 import { isSessionId, sessionInfo } from "./sessions.js";
+import { clodDefaults } from "./clod-settings.js";
 import { observeForPush } from "./push.js";
 import type { ClientMessage, ModNode, ServerMessage } from "./protocol.js";
 
 /** Routes WebSocket traffic between pages and the sessions loaded in this server. */
 export class Hub {
   private readonly sockets = new Set<WebSocket>();
+  /** Other machines' Clods that want a notice for every notification this one would send. */
+  private readonly watchers = new Set<WebSocket>();
   private readonly subscriptions = new Map<string, Set<WebSocket>>();
   /** Who started a new session, so they can be told its id or its failure. */
   private readonly starters = new Map<Runner, { socket: WebSocket; clientRef: string }>();
@@ -25,7 +28,17 @@ export class Hub {
   readonly registry = new RunnerRegistry({
     emit: (sessionId, message) => {
       this.publish(sessionId, message);
-      observeForPush(sessionId, message);
+      // Worked out once for this machine's devices and for paired machines watching it.
+      observeForPush(
+        sessionId,
+        message,
+        this.watchers.size
+          ? (p) => {
+              const notice = { kind: p.kind, title: p.title, body: p.body, sessionId: p.sessionId, requestId: p.requestId };
+              for (const w of this.watchers) this.send(w, { type: "notice", notice });
+            }
+          : undefined,
+      );
     },
     onSessionId: (runner, sessionId) => {
       this.serverStarts.get(runner)?.resolve(sessionId);
@@ -80,6 +93,7 @@ export class Hub {
     });
     socket.on("close", () => {
       this.sockets.delete(socket);
+      this.watchers.delete(socket);
       for (const subs of this.subscriptions.values()) subs.delete(socket);
     });
   }
@@ -94,7 +108,7 @@ export class Hub {
 
   /** Start a new session in a folder from the server side. Resolves with its id. */
   startFromServer(cwd: string, text: string): Promise<string> {
-    const runner = this.registry.create(checkDir(cwd), null);
+    const runner = this.registry.create(checkDir(cwd), null, clodDefaults());
     const started = new Promise<string>((resolve, reject) => this.serverStarts.set(runner, { resolve, reject }));
     runner.send(text);
     return started;
@@ -157,7 +171,9 @@ export class Hub {
         if (!isSessionId(msg.sessionId)) throw new Error("Unknown session");
         const attachments = cleanAttachments(msg.attachments);
         const text = cleanText(msg.text, attachments.length > 0);
-        const settings = cleanSettings(msg.settings);
+        // Model and effort the page leaves out mean Clod's defaults (Settings › Defaults).
+        const { model, effort } = clodDefaults();
+        const settings = { model, effort, ...cleanSettings(msg.settings) };
         let runner = this.registry.get(msg.sessionId);
         if (runner && msg.fork) throw new Error("This session is already open here, so there is nothing to fork from.");
         // Full access needs Claude Code started in it: reopen an idle session that wasn't.
@@ -187,7 +203,8 @@ export class Hub {
         const cwd = checkDir(msg.cwd);
         const attachments = cleanAttachments(msg.attachments);
         const text = cleanText(msg.text, attachments.length > 0);
-        const settings = cleanSettings(msg.settings);
+        // A new session takes Clod's defaults for whatever the page leaves out, the mode too.
+        const settings = { ...clodDefaults(), ...cleanSettings(msg.settings) };
         const runner = this.registry.create(cwd, null, settings);
         this.starters.set(runner, { socket, clientRef: String(msg.clientRef) });
         await runner.send(text, settings, { attachments });
@@ -223,6 +240,9 @@ export class Hub {
       }
       case "presence":
         this.onPresence();
+        return;
+      case "watch":
+        this.watchers.add(socket);
         return;
       case "commands": {
         if (!isSessionId(msg.sessionId)) throw new Error("Unknown session");

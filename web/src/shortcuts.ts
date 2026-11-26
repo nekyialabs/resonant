@@ -16,7 +16,7 @@ export interface Combo {
   code: string;
 }
 
-export type ShortcutId = "palette" | "newSession" | "toggleSidebar" | "togglePanel" | "back" | "forward" | "cycleTheme" | "help" | "nextRegion" | "prevRegion";
+export type ShortcutId = "palette" | "newSession" | "toggleSidebar" | "togglePanel" | "back" | "forward" | "cycleTheme" | "help" | "nextRegion" | "prevRegion" | "settings";
 
 export const SHORTCUTS: Record<ShortcutId, { combo: Combo; label: string }> = {
   palette: { combo: { mod: true, code: "KeyK" }, label: "Command palette" },
@@ -29,6 +29,7 @@ export const SHORTCUTS: Record<ShortcutId, { combo: Combo; label: string }> = {
   help: { combo: { mod: true, code: "Slash" }, label: "Keyboard shortcuts" },
   nextRegion: { combo: { code: "F6" }, label: "Move between sidebar, conversation and panel" },
   prevRegion: { combo: { shift: true, code: "F6" }, label: "The same, the other way" },
+  settings: { combo: { mod: true, code: "Comma" }, label: "Settings" },
 };
 
 /** Other keys worth knowing, shown in the shortcuts list but handled where they live. */
@@ -39,7 +40,7 @@ export const OTHER_KEYS: { keys: string[]; label: string }[] = [
   { keys: ["Esc"], label: "Close a menu or dialog" },
 ];
 
-const CODE_LABEL: Record<string, string> = { BracketLeft: "[", BracketRight: "]", Slash: "/", F6: "F6" };
+const CODE_LABEL: Record<string, string> = { BracketLeft: "[", BracketRight: "]", Slash: "/", Comma: ",", F6: "F6" };
 
 /** The keys of a combo as they're printed on the keyboard: ["Ctrl", "Shift", "O"] or ["⌘", "⇧", "O"]. */
 export function comboKeys(c: Combo): string[] {

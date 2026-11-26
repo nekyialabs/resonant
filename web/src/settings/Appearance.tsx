@@ -1,0 +1,42 @@
+import { useEffect, useState } from "react";
+import { Monitor, Moon, Sun } from "lucide-react";
+import { onThemeChange, readTheme, setTheme, type ThemePref } from "../theme";
+import { SHORTCUTS, comboKeys } from "../shortcuts";
+import { SettingsGroup, SettingsRow } from "./ui";
+
+const THEMES: { id: ThemePref; label: string; Icon: typeof Sun }[] = [
+  { id: "system", label: "System", Icon: Monitor },
+  { id: "light", label: "Light", Icon: Sun },
+  { id: "dark", label: "Dark", Icon: Moon },
+];
+
+export function AppearanceSection() {
+  const [pref, setPref] = useState<ThemePref>(readTheme);
+  useEffect(() => onThemeChange(setPref), []);
+  return (
+    <SettingsGroup>
+      <SettingsRow title="Theme" hint={`System follows this device. ${comboKeys(SHORTCUTS.cycleTheme.combo).join("+")} switches from anywhere.`}>
+        <div className="seg" role="radiogroup" aria-label="Theme">
+          {THEMES.map(({ id, label, Icon }) => (
+            <label key={id}>
+              <input
+                type="radio"
+                name="clod-theme"
+                value={id}
+                checked={pref === id}
+                onChange={() => {
+                  setPref(id);
+                  setTheme(id);
+                }}
+              />
+              <span>
+                <Icon size={14} strokeWidth={1.75} aria-hidden="true" />
+                {label}
+              </span>
+            </label>
+          ))}
+        </div>
+      </SettingsRow>
+    </SettingsGroup>
+  );
+}

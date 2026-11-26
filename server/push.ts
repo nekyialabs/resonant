@@ -199,10 +199,17 @@ export async function sendPush(payload: PushPayload, only?: StoredSub[]): Promis
   if (changed) saveSubs();
 }
 
-/** Turns what sessions emit into notifications. Hub calls this for every event. */
-export function observeForPush(sessionId: string, message: ServerMessage): void {
-  if (!subs.length) return;
-  void payloadFor(sessionId, message).then((p) => p && sendPush(p));
+/**
+ * Turns what sessions emit into notifications. Hub calls this for every event. `forward`
+ * also gets each notification, for paired machines that watch this one.
+ */
+export function observeForPush(sessionId: string, message: ServerMessage, forward?: (p: PushPayload) => void): void {
+  if (!subs.length && !forward) return;
+  void payloadFor(sessionId, message).then((p) => {
+    if (!p) return;
+    if (subs.length) void sendPush(p);
+    forward?.(p);
+  });
 }
 
 /**
