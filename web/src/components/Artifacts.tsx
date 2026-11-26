@@ -1,0 +1,366 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { CircleAlert, Code, Copy, FileCode, FileText, History, Image, Layers, Maximize2, PanelRightOpen, X } from "lucide-react";
+import { artifactOf, type ArtifactVersion, type ToolItem } from "../transcript";
+import { useWorkbench } from "../workbench";
+import { Markdown } from "./Markdown";
+import { PatchView, patchRows } from "./PatchView";
+
+// Artifacts in two kinds. "Show" draws inline in the conversation, T3 Code's way;
+// "Keep" is a card in the conversation that opens as a side panel tab with versions,
+// Resonant's way. HTML and SVG run in a sandboxed frame with no access to this page.
+
+const TYPE_ICON = { html: FileCode, svg: Image, markdown: FileText, code: Code } as const;
+const TYPE_PILL = { html: "html", svg: "svg", markdown: "md", code: "code" } as const;
+
+/** An artifact call in the conversation: the render itself, or a card for a kept one. */
+export function ArtifactBlock({ tool }: { tool: ToolItem }) {
+  const a = useMemo(() => artifactOf(tool), [tool]);
+  if (!a) return null;
+  if (tool.result?.isError) {
+    return (
+      <div className="mini-card fail">
+        <CircleAlert size={14} strokeWidth={1.75} aria-hidden="true" />
+        <span className="n">{a.title}</span>
+        <span className="mini-why">{tool.result.text.slice(0, 200)}</span>
+      </div>
+    );
+  }
+  return a.mode === "keep" ? <ArtifactCard artifact={a} /> : <ShowArtifact artifact={a} />;
+}
+
+function ShowArtifact({ artifact }: { artifact: Omit<ArtifactVersion, "version"> }) {
+  const [full, setFull] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [why, setWhy] = useState(false);
+  const framed = artifact.type === "html" || artifact.type === "svg";
+  return (
+    <figure className="art-frame" aria-label={artifact.title}>
+      <div className="art-canvas">
+        {framed ? (
+          <ArtifactFrame artifact={artifact} onError={setError} />
+        ) : artifact.type === "markdown" ? (
+          <div className="art-md">
+            <Markdown text={artifact.content} />
+          </div>
+        ) : (
+          <CodeBlock text={artifact.content} />
+        )}
+      </div>
+      <div className="art-hover">
+        <CopyIcon text={artifact.content} label="Copy source" />
+        {framed && (
+          <button className="btn glass icon xs" aria-label="Open full screen" title="Open full screen" onClick={() => setFull(true)}>
+            <Maximize2 size={13} strokeWidth={1.75} aria-hidden="true" />
+          </button>
+        )}
+      </div>
+      {error && (
+        <div className="mini-card fail">
+          <CircleAlert size={14} strokeWidth={1.75} aria-hidden="true" />
+          <span className="n">{artifact.title} reported an error</span>
+          <button className="inline-btn" aria-expanded={why} onClick={() => setWhy(!why)}>
+            Details
+          </button>
+          {why && <code className="mini-why">{error}</code>}
+        </div>
+      )}
+      {full && <FullScreen artifact={artifact} onClose={() => setFull(false)} />}
+    </figure>
+  );
+}
+
+function ArtifactCard({ artifact }: { artifact: Omit<ArtifactVersion, "version"> }) {
+  const wb = useWorkbench();
+  const versions = wb?.artifacts.get(artifact.id) ?? [];
+  const mine = versions.find((v) => v.toolId === artifact.toolId)?.version ?? versions.length;
+  const latest = versions.length;
+  const Icon = TYPE_ICON[artifact.type];
+  return (
+    <button className="art-card" onClick={() => wb?.openArtifact(artifact.id, mine < latest ? mine : undefined)}>
+      <span className="thumb">
+        <Icon size={18} strokeWidth={1.75} aria-hidden="true" />
+      </span>
+      <span className="t">
+        <b>{artifact.title}</b>
+        <small>{mine < latest ? `v${mine} · updated since` : latest > 1 ? `v${mine}` : "Open beside the chat"}</small>
+      </span>
+      <span className="type-pill">{TYPE_PILL[artifact.type]}</span>
+      <PanelRightOpen className="open" size={16} strokeWidth={1.75} aria-hidden="true" />
+    </button>
+  );
+}
+
+/** A kept artifact as a side panel tab. */
+export function ArtifactPanel({ id }: { id: string }) {
+  const wb = useWorkbench();
+  const versions = wb?.artifacts.get(id) ?? [];
+  const latest = versions.length;
+  const shown = Math.min(wb?.pinned[id] ?? latest, latest);
+  const a = versions[shown - 1];
+  const [mode, setMode] = useState<"read" | "source">("read");
+  const [compare, setCompare] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    setCompare(false);
+    setError(null);
+  }, [id, shown]);
+  if (!a) return <p className="panel-empty">This artifact isn't in the loaded part of the conversation.</p>;
+  const prev = versions[shown - 2];
+  const readable = a.type !== "code";
+  const changed = prev ? describeChange(prev.content, a.content) : null;
+  return (
+    <div className="ap">
+      <div className="ap-head">
+        <Layers size={14} strokeWidth={1.75} aria-hidden="true" className="ap-icon" />
+        <span className="ttl" title={a.title}>
+          {a.title}
+        </span>
+        <span className="type-pill">{TYPE_PILL[a.type]}</span>
+        <span className="push">
+          {latest > 1 ? (
+            <label className="ver">
+              <span className="sr-only">Version</span>
+              <select value={shown} onChange={(e) => wb?.pinVersion(id, Number(e.target.value) === latest ? null : Number(e.target.value))}>
+                {versions.map((v) => (
+                  <option key={v.version} value={v.version}>
+                    v{v.version} of {latest}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <span className="ver static">v1</span>
+          )}
+          {readable && (
+            <span className="seg" role="group" aria-label="View">
+              <button aria-pressed={mode === "read"} onClick={() => setMode("read")}>
+                Read
+              </button>
+              <button aria-pressed={mode === "source"} onClick={() => setMode("source")}>
+                Source
+              </button>
+            </span>
+          )}
+          <CopyIcon text={a.content} label="Copy" plain />
+        </span>
+      </div>
+      <div className="ap-body">
+        {compare && prev ? (
+          <PatchView before={prev.content} after={a.content} label={`Changes from v${prev.version}`} />
+        ) : mode === "source" || !readable ? (
+          <CodeBlock text={a.content} numbered />
+        ) : a.type === "markdown" ? (
+          <div className="ap-prose">
+            <Markdown text={a.content} />
+          </div>
+        ) : (
+          <div className="ap-render">
+            <ArtifactFrame key={a.toolId} artifact={a} onError={setError} />
+          </div>
+        )}
+        {error && mode === "read" && !compare && (
+          <div className="mini-card fail ap-error">
+            <CircleAlert size={14} strokeWidth={1.75} aria-hidden="true" />
+            <span className="n">The page reported an error</span>
+            <code className="mini-why">{error}</code>
+          </div>
+        )}
+      </div>
+      <div className="ap-foot">
+        <History size={12} strokeWidth={1.75} aria-hidden="true" />
+        <span>{prev ? `Claude ${changed} in v${shown}` : "First version"}</span>
+        {prev && (
+          <button className="inline-btn muted push" aria-pressed={compare} onClick={() => setCompare(!compare)}>
+            {compare ? "Back to the artifact" : `Compare with v${prev.version}`}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function describeChange(before: string, after: string) {
+  const { added, removed } = patchRows(before, after, 0);
+  const n = Math.max(added, removed);
+  return n === 0 ? "changed nothing" : `changed ${n} ${n === 1 ? "line" : "lines"}`;
+}
+
+function FullScreen({ artifact, onClose }: { artifact: Omit<ArtifactVersion, "version">; onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const d = ref.current;
+    d?.showModal();
+    return () => d?.close();
+  }, []);
+  return (
+    <dialog ref={ref} className="art-full" aria-label={artifact.title} onClose={onClose} onCancel={onClose}>
+      <div className="art-full-head">
+        <Layers size={14} strokeWidth={1.75} aria-hidden="true" />
+        <span className="ttl">{artifact.title}</span>
+        <button className="btn icon sm muted" aria-label="Close" title="Close" onClick={onClose} autoFocus>
+          <X size={16} strokeWidth={1.75} aria-hidden="true" />
+        </button>
+      </div>
+      <div className="art-full-body">
+        <ArtifactFrame artifact={artifact} fill />
+      </div>
+    </dialog>
+  );
+}
+
+function CodeBlock({ text, numbered }: { text: string; numbered?: boolean }) {
+  if (!numbered) return <pre className="art-code">{text}</pre>;
+  const lines = text.replace(/\n$/, "").split("\n");
+  return (
+    <pre className="art-code numbered">
+      {lines.map((l, i) => (
+        <span key={i} className="code-line">
+          <span className="code-no" aria-hidden="true">
+            {i + 1}
+          </span>
+          {l || " "}
+          {"\n"}
+        </span>
+      ))}
+    </pre>
+  );
+}
+
+function CopyIcon({ text, label, plain }: { text: string; label: string; plain?: boolean }) {
+  const [done, setDone] = useState(false);
+  return (
+    <button
+      className={`btn icon xs ${plain ? "muted" : "glass"}`}
+      aria-label={done ? "Copied" : label}
+      title={done ? "Copied" : label}
+      onClick={() =>
+        navigator.clipboard
+          ?.writeText(text)
+          .then(() => {
+            setDone(true);
+            setTimeout(() => setDone(false), 1500);
+          })
+          .catch(() => {})
+      }
+    >
+      <Copy size={13} strokeWidth={1.75} aria-hidden="true" />
+    </button>
+  );
+}
+
+// ---- The sandboxed frame ----
+
+const THEME_VARS = ["--bg", "--bg-2", "--bg-3", "--surface", "--text", "--text-2", "--text-3", "--line", "--line-2", "--amber", "--amber-bright", "--lavender", "--add", "--del"];
+const RENAMED: [string, string][] = [
+  ["--font-serif", "--serif"],
+  ["--font-sans", "--sans"],
+  ["--font-mono", "--mono"],
+];
+
+/** Clod's colours and fonts as CSS for the frame's :root. */
+function themeCss(): { css: string; mode: string } {
+  const root = document.documentElement;
+  const cs = getComputedStyle(root);
+  const vars: string[] = [];
+  for (const v of THEME_VARS) vars.push(`${v}:${cs.getPropertyValue(v).trim()}`);
+  for (const [to, from] of RENAMED) vars.push(`${to}:${cs.getPropertyValue(from).trim()}`);
+  for (let i = 1; i <= 6; i++) vars.push(`--chart-${i}:${cs.getPropertyValue(`--chart-${i}`).trim()}`);
+  vars.push("--radius:10px");
+  const mode = root.dataset.theme === "light" ? "light" : "dark";
+  return { css: `:root{${vars.join(";")};color-scheme:${mode}}`, mode };
+}
+
+// Network stays shut except https libraries, styles, images and fonts; the frame has no
+// same-origin access, so it can't read this page, its cookie or its storage either way.
+const CSP =
+  "default-src 'none'; script-src 'unsafe-inline' https:; style-src 'unsafe-inline' https:; img-src data: blob: https:; font-src data: https:; media-src data: blob: https:";
+
+const BRIDGE = `(function(){
+var post=function(m){m.clodArtifact=1;parent.postMessage(m,"*")};var last=-1;
+function measure(){var b=document.body;if(!b)return;var h=Math.ceil(Math.max(b.scrollHeight,b.getBoundingClientRect().height));if(h!==last){last=h;post({type:"height",height:h})}}
+addEventListener("load",measure);if(window.ResizeObserver)addEventListener("DOMContentLoaded",function(){new ResizeObserver(measure).observe(document.body)});
+addEventListener("error",function(e){post({type:"error",message:String(e.message||"Error")+(e.lineno?" (line "+e.lineno+")":"")})});
+addEventListener("unhandledrejection",function(e){var r=e.reason;post({type:"error",message:"Unhandled: "+String(r&&r.message||r)})});
+addEventListener("message",function(e){if(e.source!==parent)return;var d=e.data;if(d&&d.clodTheme){var s=document.getElementById("clod-theme");if(s)s.textContent=d.css;document.documentElement.setAttribute("data-theme",d.mode);measure()}});
+})();`;
+
+function buildDoc(type: ArtifactVersion["type"], content: string, theme: { css: string; mode: string }) {
+  const head =
+    `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CSP}">` +
+    `<meta name="viewport" content="width=device-width,initial-scale=1">` +
+    `<style id="clod-theme">${theme.css}</style>` +
+    `<style>html,body{margin:0;background:transparent;color:var(--text);font:15px/1.6 var(--font-sans)}*{box-sizing:border-box}svg{max-width:100%;height:auto}</style>` +
+    `<script>${BRIDGE}</script>`;
+  if (type === "svg") return `<!doctype html><html data-theme="${theme.mode}"><head>${head}</head><body>${content}</body></html>`;
+  if (/<head[^>]*>/i.test(content)) return content.replace(/<head[^>]*>/i, (m) => m + head);
+  if (/<html[^>]*>/i.test(content)) return content.replace(/<html[^>]*>/i, (m) => `${m}<head>${head}</head>`);
+  return `<!doctype html><html data-theme="${theme.mode}"><head>${head}</head><body>${content}</body></html>`;
+}
+
+/** Follows the page's light/dark switch. */
+function useThemeMode() {
+  const [mode, setMode] = useState(() => document.documentElement.dataset.theme ?? "dark");
+  useEffect(() => {
+    const obs = new MutationObserver(() => setMode(document.documentElement.dataset.theme ?? "dark"));
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    return () => obs.disconnect();
+  }, []);
+  return mode;
+}
+
+const MIN_H = 60;
+const MAX_H = 2000;
+/** Heights pages last reported, so a remounted frame opens at its size instead of jumping. */
+const heights = new Map<string, number>();
+
+export function ArtifactFrame({
+  artifact,
+  onError,
+  fill,
+  title,
+}: {
+  artifact: Pick<ArtifactVersion, "type" | "content" | "title" | "toolId">;
+  onError?: (message: string) => void;
+  /** Fill the parent's height instead of fitting the page. */
+  fill?: boolean;
+  title?: string;
+}) {
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [height, setHeight] = useState(() => heights.get(artifact.toolId) ?? 160);
+  const mode = useThemeMode();
+  // Built once per content: a theme change is posted in, so the page keeps its state.
+  const doc = useMemo(() => buildDoc(artifact.type, artifact.content, themeCss()), [artifact.type, artifact.content]);
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    const t = themeCss();
+    frame.current?.contentWindow?.postMessage({ clodTheme: 1, css: t.css, mode: t.mode }, "*");
+  }, [mode]);
+  useEffect(() => {
+    const onMessage = (e: MessageEvent) => {
+      if (!frame.current || e.source !== frame.current.contentWindow) return;
+      const d = e.data as { clodArtifact?: number; type?: string; height?: number; message?: string };
+      if (!d?.clodArtifact) return;
+      if (d.type === "height" && typeof d.height === "number" && Number.isFinite(d.height)) {
+        const h = Math.min(MAX_H, Math.max(MIN_H, Math.ceil(d.height)));
+        heights.set(artifact.toolId, h);
+        setHeight(h);
+      } else if (d.type === "error" && typeof d.message === "string") onError?.(d.message.slice(0, 500));
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [artifact.toolId, onError]);
+  return (
+    <iframe
+      ref={frame}
+      className="art-iframe"
+      title={title ?? artifact.title}
+      sandbox="allow-scripts"
+      srcDoc={doc}
+      style={fill ? { height: "100%" } : { height }}
+    />
+  );
+}

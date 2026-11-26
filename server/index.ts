@@ -19,6 +19,7 @@ import {
 } from "./auth.js";
 import { Hub } from "./hub.js";
 import { registerExtras } from "./extras.js";
+import { registerWorkbench } from "./workbench.js";
 import { Orchestrator } from "./orchestrator.js";
 import { registerRoutines } from "./routines-routes.js";
 import { registerPush } from "./push.js";
@@ -113,6 +114,7 @@ app.post("/api/sessions/:id/archive", requireAuth, async (req, res, next) => {
 
 registerExtras(app);
 registerRoutines(app, orchestrator);
+registerWorkbench(app);
 registerPush(app);
 
 app.use("/api", (_req, res) => {
