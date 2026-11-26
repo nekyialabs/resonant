@@ -207,7 +207,9 @@ svg.lucide { flex-shrink: 0; }
 .row-wrap.recede:hover, .row-wrap.recede:focus-within { opacity: 1; }
 .row { display: flex; flex-direction: column; gap: 1px; width: 100%; min-width: 0; padding: 7px 10px; border-radius: var(--r-control); border: 0; background: transparent; text-align: left; transition: background 150ms var(--curve); }
 .row:hover { background: var(--hover); }
-.row.active { background: var(--active); box-shadow: inset 2px 0 var(--amber); }
+/* As in T3: the open row is marked by its background, plus a hairline ring on light paper. */
+.row.active { background: var(--active); }
+:root[data-theme="light"] .row.active { box-shadow: inset 0 0 0 1px var(--line-2); }
 .row .l1 { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 11.5px; color: var(--text-3); }
 .row .folder { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mono-badge { flex: none; width: 16px; height: 16px; border-radius: 4px; display: grid; place-items: center; font: 600 8.5px/1 var(--sans); letter-spacing: 0.02em; background: var(--amber-wash); color: var(--amber-text); border: 1px solid var(--amber-line); transition: filter 150ms, opacity 150ms; }
@@ -368,7 +370,7 @@ svg.lucide { flex-shrink: 0; }
 .rp-tabs { display: flex; align-items: center; gap: 2px; height: 52px; flex: none; padding: 0 8px 0 10px; border-bottom: 1px solid var(--line); overflow-x: auto; }
 .rp-tab { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 8px 0 6px; border: 0; border-radius: 6px; background: none; color: var(--text-3); font-size: 12px; white-space: nowrap; transition: background 150ms, color 150ms; }
 .rp-tab:hover:not(:disabled) { background: var(--hover); color: var(--text); }
-.rp-tab[aria-pressed="true"] { background: var(--active); color: var(--text); box-shadow: inset 0 -2px var(--amber); }
+.rp-tab[aria-pressed="true"] { background: var(--active); color: var(--text); }
 .rp-tab:disabled { opacity: 0.45; }
 .rp-tab .count { margin-left: 2px; font: 11px var(--mono); color: var(--amber-text); }
 .rp-tabs .close { margin-left: auto; }
