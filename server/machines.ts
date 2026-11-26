@@ -1,0 +1,308 @@
+import crypto from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import type { Duplex } from "node:stream";
+import type { IncomingMessage } from "node:http";
+import type { Express, Request, Response } from "express";
+import { WebSocket, type WebSocketServer } from "ws";
+import { config } from "./config.js";
+import { loginAllowed, recordFailure, clearFailures, requireOwner } from "./auth.js";
+import { peerKeys, redeemPairingCode, revokePeerKey, peerOf } from "./peers.js";
+import type { MachineInfo } from "./protocol.js";
+
+// Other machines this Clod reaches. Each runs its own Clod; this one keeps a peer key
+// for each and passes requests through, so a page signed in here sees every machine.
+//
+//   GET    /api/machines          this machine and the paired ones, with whether each is up
+//   POST   /api/machines          { link } pair with another machine using its pairing link
+//   PATCH  /api/machines/:id      { name } rename it
+//   DELETE /api/machines/:id      forget it (and revoke this machine's key over there)
+//   *      /api/m/:id/...         the same request, sent on to that machine's /api/...
+//   WS     /ws?machine=:id        a WebSocket piped through to that machine's /ws
+//
+// And for the other direction, on the machine being paired with:
+//   POST   /api/pair              { code, name } trade a pairing code for a peer key
+//   POST   /api/peer/forget       the calling machine gives its own key back
+//   GET    /api/peers             machines holding a key to this one
+//   DELETE /api/peers/:id         revoke one
+
+export const LOCAL = "local";
+
+interface Machine {
+  id: string;
+  name: string;
+  url: string;
+  key: string;
+  addedAt: number;
+}
+
+const machinesFile = () => path.join(config.dataDir, "machines.json");
+
+function load(): Machine[] {
+  try {
+    const data = JSON.parse(fs.readFileSync(machinesFile(), "utf8")) as { machines?: Machine[] };
+    return Array.isArray(data.machines) ? data.machines : [];
+  } catch {
+    return [];
+  }
+}
+
+function save(machines: Machine[]): void {
+  const tmp = `${machinesFile()}.${process.pid}.tmp`;
+  // The file holds keys to the other machines, so only this user may read it.
+  fs.writeFileSync(tmp, JSON.stringify({ machines }, null, 2), { mode: 0o600 });
+  fs.renameSync(tmp, machinesFile());
+}
+
+export function findMachine(id: string): Machine | undefined {
+  return load().find((m) => m.id === id);
+}
+
+/**
+ * A pairing link is "<address>#pair=<code>", as npm run pair prints it.
+ * An address and code separated by a space work too.
+ */
+export function parsePairingLink(link: string): { url: string; code: string } | null {
+  const text = link.trim();
+  const match = /^(\S+?)\/?(?:#pair=|\s+)([A-Za-z0-9-]{8,12})$/.exec(text);
+  if (!match) return null;
+  let url: URL;
+  try {
+    url = new URL(/^https?:\/\//i.test(match[1]!) ? match[1]! : `https://${match[1]}`);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+  return { url: url.origin, code: match[2]! };
+}
+
+const TIMEOUT_MS = 60_000;
+
+async function call(machine: Pick<Machine, "url" | "key">, pathname: string, init: RequestInit = {}, timeoutMs = TIMEOUT_MS) {
+  return fetch(machine.url + pathname, {
+    ...init,
+    headers: { ...(init.headers as Record<string, string>), authorization: `Bearer ${machine.key}` },
+    signal: AbortSignal.timeout(timeoutMs),
+    redirect: "error",
+  });
+}
+
+function reason(err: unknown): string {
+  if (err instanceof Error) {
+    if (err.name === "TimeoutError") return "No answer in time";
+    const cause = (err as { cause?: { code?: string; message?: string } }).cause;
+    if (cause?.code === "ECONNREFUSED") return "Clod isn't running there";
+    if (cause?.code === "ENOTFOUND") return "Address not found. Is Tailscale on?";
+    return cause?.message || err.message;
+  }
+  return String(err);
+}
+
+async function probe(machine: Machine): Promise<MachineInfo> {
+  const base = { id: machine.id, name: machine.name, url: machine.url, local: false };
+  try {
+    const res = await call(machine, "/api/info", {}, 4000);
+    if (res.status === 401) return { ...base, online: false, error: "Its key was revoked. Pair it again." };
+    if (!res.ok) return { ...base, online: false, error: `It answered ${res.status}` };
+    const info = (await res.json()) as { hostname?: string; platform?: string };
+    return { ...base, online: true, hostname: info.hostname, platform: info.platform };
+  } catch (err) {
+    return { ...base, online: false, error: reason(err) };
+  }
+}
+
+export function registerMachines(app: Express): void {
+  // ---- This machine as the one others pair with ----
+
+  app.post("/api/pair", async (req, res) => {
+    const ip = req.ip ?? "unknown";
+    if (!loginAllowed(ip)) {
+      res.status(429).json({ error: "Too many attempts. Try again in a few minutes." });
+      return;
+    }
+    const issued = redeemPairingCode(req.body?.code, req.body?.name);
+    if (!issued) {
+      recordFailure(ip);
+      res.status(401).json({ error: "That pairing code is wrong, used or expired. Run npm run pair again." });
+      return;
+    }
+    clearFailures(ip);
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ ...issued, hostname: os.hostname(), platform: process.platform });
+  });
+
+  app.post("/api/peer/forget", (req, res) => {
+    const peer = peerOf(req);
+    if (!peer) {
+      res.status(401).json({ error: "Not signed in" });
+      return;
+    }
+    revokePeerKey(peer.id);
+    res.json({ ok: true });
+  });
+
+  app.get("/api/peers", requireOwner, (_req, res) => {
+    res.json({ peers: peerKeys().map(({ hash: _hash, ...rest }) => rest) });
+  });
+
+  app.delete("/api/peers/:id", requireOwner, (req, res) => {
+    if (!revokePeerKey(String(req.params.id))) {
+      res.status(404).json({ error: "No such key" });
+      return;
+    }
+    res.json({ ok: true });
+  });
+
+  // ---- This machine reaching the others ----
+
+  app.get("/api/machines", requireOwner, async (_req, res) => {
+    const local: MachineInfo = {
+      id: LOCAL,
+      name: os.hostname(),
+      local: true,
+      online: true,
+      hostname: os.hostname(),
+      platform: process.platform,
+    };
+    res.json({ machines: [local, ...(await Promise.all(load().map(probe)))] });
+  });
+
+  app.post("/api/machines", requireOwner, async (req, res) => {
+    const parsed = typeof req.body?.link === "string" ? parsePairingLink(req.body.link) : null;
+    if (!parsed) {
+      res.status(400).json({ error: "Paste the whole pairing link, like https://vps.example.ts.net/#pair=K7QX-M2PD" });
+      return;
+    }
+    let answer: { id?: string; key?: string; hostname?: string; error?: string };
+    try {
+      const r = await fetch(`${parsed.url}/api/pair`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ code: parsed.code, name: os.hostname() }),
+        signal: AbortSignal.timeout(15_000),
+        redirect: "error",
+      });
+      answer = await r.json().catch(() => ({ error: `It answered ${r.status}` }));
+      if (!r.ok) throw new Error(answer.error || `It answered ${r.status}`);
+    } catch (err) {
+      res.status(502).json({ error: `Couldn't pair: ${reason(err)}` });
+      return;
+    }
+    if (typeof answer.key !== "string") {
+      res.status(502).json({ error: "Couldn't pair: that machine sent no key" });
+      return;
+    }
+    const machines = load();
+    // Pairing again with the same address replaces the old key.
+    const existing = machines.find((m) => m.url === parsed.url);
+    const machine: Machine = {
+      id: existing?.id ?? `m${crypto.randomBytes(4).toString("hex")}`,
+      name: existing?.name ?? (answer.hostname || new URL(parsed.url).hostname.split(".")[0]!),
+      url: parsed.url,
+      key: answer.key,
+      addedAt: Date.now(),
+    };
+    save([...machines.filter((m) => m !== existing), machine]);
+    res.json({ machine: await probe(machine) });
+  });
+
+  app.patch("/api/machines/:id", requireOwner, (req, res) => {
+    const name = typeof req.body?.name === "string" ? req.body.name.trim().slice(0, 40) : "";
+    const machines = load();
+    const machine = machines.find((m) => m.id === req.params.id);
+    if (!machine || !name) {
+      res.status(machine ? 400 : 404).json({ error: machine ? "Give it a name" : "No such machine" });
+      return;
+    }
+    machine.name = name;
+    save(machines);
+    res.json({ ok: true });
+  });
+
+  app.delete("/api/machines/:id", requireOwner, async (req, res) => {
+    const machines = load();
+    const machine = machines.find((m) => m.id === req.params.id);
+    if (!machine) {
+      res.status(404).json({ error: "No such machine" });
+      return;
+    }
+    // Give the key back so it stops working there too. If the machine is off, it
+    // stays valid until revoked there (npm run pair -- revoke).
+    const revoked = await call(machine, "/api/peer/forget", { method: "POST" }, 5000)
+      .then((r) => r.ok)
+      .catch(() => false);
+    save(machines.filter((m) => m !== machine));
+    res.json({ ok: true, revoked });
+  });
+
+  // Express 5 path syntax: {*rest} matches the remainder, split on "/".
+  app.all("/api/m/:id/{*rest}", requireOwner, (req, res) => relay(req, res));
+}
+
+async function relay(req: Request, res: Response): Promise<void> {
+  const machine = findMachine(String(req.params.id));
+  if (!machine) {
+    res.status(404).json({ error: "No such machine" });
+    return;
+  }
+  const rest = ([] as string[]).concat((req.params as { rest?: string | string[] }).rest ?? []);
+  const query = req.originalUrl.includes("?") ? req.originalUrl.slice(req.originalUrl.indexOf("?")) : "";
+  const pathname = "/api/" + rest.map(encodeURIComponent).join("/") + query;
+  const hasBody = req.method !== "GET" && req.method !== "HEAD";
+  try {
+    const upstream = await call(machine, pathname, {
+      method: req.method,
+      headers: hasBody ? { "content-type": "application/json" } : {},
+      body: hasBody ? JSON.stringify(req.body ?? {}) : undefined,
+    });
+    res.status(upstream.status);
+    const type = upstream.headers.get("content-type");
+    if (type) res.type(type);
+    res.setHeader("Cache-Control", "no-store");
+    res.send(Buffer.from(await upstream.arrayBuffer()));
+  } catch (err) {
+    res.status(502).json({ error: `${machine.name}: ${reason(err)}` });
+  }
+}
+
+/**
+ * Pipe a page's WebSocket to the same /ws on another machine. The page's messages
+ * don't change: each machine's Clod still speaks for its own sessions.
+ */
+export function bridgeSocket(wss: WebSocketServer, req: IncomingMessage, socket: Duplex, head: Buffer, id: string): void {
+  const machine = findMachine(id);
+  if (!machine) {
+    socket.write("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n");
+    socket.destroy();
+    return;
+  }
+  wss.handleUpgrade(req, socket, head, (page) => {
+    const target = machine.url.replace(/^http/, "ws") + "/ws";
+    const remote = new WebSocket(target, { headers: { authorization: `Bearer ${machine.key}` }, handshakeTimeout: 8000, maxPayload: 4 * 1024 * 1024 });
+    const pending: string[] = [];
+    page.on("message", (data) => {
+      const text = String(data);
+      if (remote.readyState === WebSocket.OPEN) remote.send(text);
+      else if (pending.length < 100) pending.push(text);
+    });
+    remote.on("open", () => {
+      for (const text of pending.splice(0)) remote.send(text);
+    });
+    remote.on("message", (data) => {
+      if (page.readyState === WebSocket.OPEN) page.send(String(data));
+    });
+    // Either side closing closes the other; the page reconnects with backoff.
+    const closeBoth = () => {
+      if (page.readyState === WebSocket.OPEN) page.close(1013, "Machine unreachable");
+      if (remote.readyState === WebSocket.OPEN || remote.readyState === WebSocket.CONNECTING) remote.terminate();
+    };
+    remote.on("close", closeBoth);
+    remote.on("error", (err) => {
+      console.error(`[machine ${machine.name}] ${reason(err)}`);
+      closeBoth();
+    });
+    page.on("close", () => remote.terminate());
+    page.on("error", () => remote.terminate());
+  });
+}

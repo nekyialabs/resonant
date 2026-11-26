@@ -250,8 +250,12 @@ svg.lucide { flex-shrink: 0; }
 .row-act:hover { color: var(--text); background: var(--bg-3); }
 .row-wrap:hover .row-act, .row-wrap:focus-within .row-act { opacity: 1; }
 .row-wrap:hover .time, .row-wrap:focus-within .time { opacity: 0; }
-.sb-foot { display: flex; align-items: center; gap: 8px; padding: 8px 4px 0 10px; border-top: 1px solid var(--line); color: var(--text-3); font-size: 12px; }
-.sb-foot .host { display: inline-flex; align-items: center; gap: 7px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+.sb-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; padding: 8px 4px 0 10px; border-top: 1px solid var(--line); color: var(--text-3); font-size: 12px; }
+.sb-foot .host { display: inline-flex; align-items: center; gap: 7px; min-width: 0; flex: 1 0 100%; height: 28px; margin-left: -6px; margin-right: -2px; padding: 0 6px; border: 0; border-radius: var(--r-control); background: transparent; color: inherit; font: inherit; text-align: left; transition: background 150ms, color 150ms; }
+.sb-foot .host:hover, .sb-foot .host[aria-pressed="true"] { background: var(--hover); color: var(--text-2); }
+.sb-foot .host-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sb-foot > :last-child { margin-left: auto; }
+.sb-foot .host-count { flex: none; font: 500 10.5px var(--mono); color: var(--text-3); }
 .conn { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); }
 .conn.on { background: var(--st-done); }
 .conn-off { color: var(--st-approval); }
@@ -577,6 +581,36 @@ pre, code, .diff, .heading-path, .file-head, .term-cmd, .add-n, .del-n, .row .br
 @media (max-width: 760px) {
   .usage-view { padding-top: 16px; }
   .uv-cost { font-size: 32px; }
+}
+
+/* Machines: the switcher, the tag on mixed lists, and the Machines view */
+.sb-machine { position: relative; display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 10px; margin: 0 2px 2px; border-radius: var(--r-control); color: var(--text-3); transition: background 150ms; }
+.sb-machine:hover { background: var(--hover); }
+.sb-machine:focus-within { box-shadow: 0 0 0 1px var(--amber); }
+.sb-machine select { flex: 1; min-width: 0; height: 100%; border: 0; background: transparent; outline: none; font: 500 12.5px var(--sans); color: var(--text-2); cursor: pointer; }
+.sb-machine select option { background: var(--surface); color: var(--text); }
+.machine-tag { flex: none; max-width: 9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 1px 5px; border-radius: 4px; font: 500 10px/1.4 var(--mono); color: var(--text-3); background: var(--soft-fill); border: 1px solid var(--line-2); font-variant-ligatures: none; }
+.folder-toggle .machine-tag { margin-left: 2px; }
+.machines-view { gap: 20px; padding-top: 28px; }
+.mv-lead { margin: 0; max-width: 36rem; font-size: 13.5px; line-height: 1.6; color: var(--text-2); }
+.mv-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; border-radius: var(--r-card); border: 1px solid var(--line); background: var(--bg-2); padding: 4px; }
+.mv-row { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 8px 10px 8px 14px; border-radius: var(--r-control); }
+.mv-row + .mv-row { border-top: 1px solid var(--line); border-radius: 0; }
+.mv-main { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.mv-name { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--text); }
+.mv-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 11.5px var(--mono); color: var(--text-3); font-variant-ligatures: none; }
+.mv-confirm { display: flex; gap: 4px; }
+.mv-add { display: grid; gap: 12px; }
+.mv-add .uv-h { margin: 4px 0 0; }
+.mv-steps { margin: 0; padding-left: 1.3em; display: grid; gap: 4px; font-size: 13px; line-height: 1.55; color: var(--text-2); }
+.mv-steps code, .mv-note code { font: 12px var(--mono); color: var(--text); }
+.mv-add .field.mono { font: 13px var(--mono); }
+.mv-add .actions { display: flex; gap: 8px; }
+.mv-note { margin: 0; color: var(--text-2); }
+.mv-peers { display: grid; gap: 12px; }
+.mv-peers .uv-h { margin: 4px 0 0; }
+@media (max-width: 760px) {
+  .machines-view { padding-top: 16px; }
 }
 
 /* Routines, timers and watchers (Resonant's orchestrator) */

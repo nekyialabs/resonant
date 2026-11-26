@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { ChartColumn, ChevronRight, Coins } from "lucide-react";
-import { api, type SessionSummary, type SessionUsage, type UsageOverview, type UsageTotals } from "../api";
+import { apiFor, type SessionSummary, type SessionUsage, type UsageOverview, type UsageTotals } from "../api";
 import { MenuButton } from "./MenuButton";
 
 // Token use and what it would cost on the API. Robin is on a subscription, so the dollar
@@ -115,10 +115,13 @@ const RANGES = [7, 30, 90] as const;
 /** Totals across every session changed in the last few days, biggest first. */
 export function UsageView({
   sessions,
+  machines = ["local"],
   onOpen,
   onMenu,
 }: {
   sessions: SessionSummary[];
+  /** Machines to add up, each asked for its own sessions. */
+  machines?: string[];
   onOpen: (sessionId: string) => void;
   onMenu: () => void;
 }) {
@@ -130,14 +133,13 @@ export function UsageView({
   useEffect(() => {
     let cancelled = false;
     setError("");
-    api
-      .usageOverview(days)
-      .then((r) => !cancelled && setData({ days, overview: r }))
+    Promise.all(machines.map((m) => apiFor(m).usageOverview(days)))
+      .then((all) => !cancelled && setData({ days, overview: combine(all) }))
       .catch((err) => !cancelled && setError(err.message));
     return () => {
       cancelled = true;
     };
-  }, [days]);
+  }, [days, machines.join("\n")]);
 
   const byId = new Map(sessions.map((s) => [s.sessionId, s]));
   const fresh = data?.days === days ? data.overview : null;
@@ -238,4 +240,16 @@ export function UsageView({
 function folderOf(cwd: string) {
   const parts = cwd.split(/[\\/]/).filter(Boolean);
   return parts[parts.length - 1] || cwd;
+}
+
+/** Several machines' overviews as one: totals added up, sessions merged, biggest first. */
+function combine(all: UsageOverview[]): UsageOverview {
+  if (all.length === 1) return all[0]!;
+  const total = { input: 0, output: 0, cacheRead: 0, cacheWrite5m: 0, cacheWrite1h: 0, costUsd: 0, messages: 0 } as UsageTotals;
+  for (const o of all) for (const k of Object.keys(total) as (keyof UsageTotals)[]) total[k] += o.total[k] ?? 0;
+  return {
+    since: Math.min(...all.map((o) => o.since)),
+    total,
+    sessions: all.flatMap((o) => o.sessions).sort((a, b) => b.usage.costUsd - a.usage.costUsd),
+  };
 }

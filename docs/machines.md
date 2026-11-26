@@ -1,0 +1,76 @@
+# More than one machine
+
+Clod can show the sessions of several machines on one page. Each machine runs its own Clod, with its own Claude Code sign-in, sessions and folders. The Clod you sign in to passes your requests on to the others, so the work always runs on the machine it belongs to.
+
+```
+ browser / phone ──► Clod on the PC ──► its own Claude Code sessions
+                          │
+                          └──(Tailscale, peer key)──► Clod on the VPS ──► the VPS's sessions
+```
+
+## How machines trust each other
+
+- **Pairing.** On the machine you want to reach, `npm run pair` prints a pairing link like `https://vps.tail1234.ts.net/#pair=K7QX-M2PD`. The code works once and only for 10 minutes. Treat it like a password until it's used.
+- **Peer key.** Pasting the link into **Machines** on another Clod (click the machine name at the bottom of the sidebar, or Ctrl K → Machines) trades the code for a long random key. The machine being reached keeps only a hash of it in `data/peers.json`. The machine holding it keeps it in `data/machines.json`, readable only by its owner.
+- **What a key opens.** A key opens that machine's sessions, usage and search. It can't list, add or reach further machines, so links never chain: if the PC can reach the VPS, the VPS can't use the PC's key to reach anything else.
+- **Passwords stay home.** Each machine keeps its own `APP_PASSWORD`. Pairing never sends it.
+- **Revoking.** **Forget** in the Machines view gives the key back if the other machine is up. On the machine being reached, `npm run pair -- list` shows who holds a key and `npm run pair -- revoke <id>` cancels one. The Machines view there lists them too, under "Machines that can reach this one".
+- **Network.** Clod listens on `127.0.0.1` only. `tailscale serve` gives it an `https://…ts.net` address that only your tailnet can open. Nothing is opened to the public internet.
+
+Pairing works both ways. Pair the VPS from the PC and the PC from the VPS, and you can sign in to whichever one is up and still see both.
+
+## Add an Ubuntu machine (a headless VPS is fine)
+
+Sign in to Claude Code on it first, as your normal user (run `claude` once). Tailscale should be up (`sudo tailscale up`). Then:
+
+```bash
+git clone https://github.com/codependentai/clod.git ~/clod
+cd ~/clod
+bash scripts/install-linux.sh
+```
+
+The repository is private, so cloning needs your GitHub sign-in on that machine, for example `gh auth login` first.
+
+The script:
+
+1. installs Node.js 22 if it's missing or too old,
+2. installs packages and builds Clod,
+3. creates `.env` with a random password and `HOST=127.0.0.1`, and keeps an existing `.env` if there is one,
+4. starts Clod under PM2 and makes PM2 start at boot (systemd),
+5. runs `tailscale serve` so the tailnet can reach Clod over https. If another site already uses https on 443, Clod gets port 8443,
+6. prints a pairing link.
+
+Then, on your main Clod, open **Machines**, paste the link and choose **Pair**.
+
+Sessions you run in a terminal or tmux on that machine keep running as before. Clod lists them too, and if one changed in the last few minutes it offers to continue in a fork, so the two copies don't overwrite each other.
+
+Run the script again at any time. It keeps `.env` and only redoes what is missing.
+
+## Pair your Windows PC the other way
+
+So the VPS's Clod can reach the PC too, run this in the PC's Clod folder:
+
+```powershell
+npm run pair
+```
+
+It finds the PC's Tailscale name by itself. If Clod is served on another address, set `CLOD_PUBLIC_URL` in `.env` first. Paste the link into **Machines** on the VPS's Clod.
+
+## Update a machine
+
+```bash
+cd ~/clod && git pull && npm ci && npm run build && pm2 restart clod
+```
+
+Keep machines on the same version where you can. The relay forwards requests unchanged, so a page newer than a machine's Clod may ask it for things it doesn't know yet.
+
+## When a machine is off
+
+Its sessions drop out of the list and the switcher marks it offline. Clod checks again every 30 seconds and brings it back when it answers. Everything else keeps working.
+
+## Using it
+
+- **The switcher** at the top of the sidebar shows every machine, or one. It appears once a second machine is paired. With every machine shown, folders and search hits carry a small machine tag.
+- **New session** asks which machine first, then offers that machine's folders.
+- **Usage** adds up the machines in view.
+- A session's link includes its machine (`#<machine>/<session>`), so a bookmark opens it on the right one.

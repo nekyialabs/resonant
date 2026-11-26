@@ -19,6 +19,8 @@ import {
 } from "./auth.js";
 import { Hub } from "./hub.js";
 import { registerExtras } from "./extras.js";
+import { LOCAL, bridgeSocket, registerMachines } from "./machines.js";
+import { peerOf } from "./peers.js";
 import { registerWorkbench } from "./workbench.js";
 import { Orchestrator } from "./orchestrator.js";
 import { registerRoutines } from "./routines-routes.js";
@@ -113,6 +115,7 @@ app.post("/api/sessions/:id/archive", requireAuth, async (req, res, next) => {
 });
 
 registerExtras(app);
+registerMachines(app);
 registerRoutines(app, orchestrator);
 registerWorkbench(app);
 registerPush(app);
@@ -151,6 +154,18 @@ server.on("upgrade", (req, socket, head) => {
   if (url.pathname !== "/ws" || !config.password || !isAuthenticated(req) || !sameOrigin(req)) {
     socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
     socket.destroy();
+    return;
+  }
+  // /ws?machine=<id> is piped through to another machine. Another machine's own
+  // connection can't be piped further, so links never chain.
+  const machine = url.searchParams.get("machine");
+  if (machine && machine !== LOCAL) {
+    if (peerOf(req)) {
+      socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
+      socket.destroy();
+      return;
+    }
+    bridgeSocket(wss, req, socket, head, machine);
     return;
   }
   wss.handleUpgrade(req, socket, head, (ws) => hub.attach(ws));
