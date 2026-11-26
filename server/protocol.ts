@@ -67,7 +67,9 @@ export type ClientMessage =
   | { type: "interrupt"; sessionId: string }
   | { type: "permission"; sessionId: string; requestId: string; allow: boolean }
   /** Ask for the session's "/" commands. Answered with a "commands" message. */
-  | { type: "commands"; sessionId: string };
+  | { type: "commands"; sessionId: string }
+  /** You're at this page (a key, a click, the tab shown). Watchers use it to tell when you're away. */
+  | { type: "presence" };
 
 export type ServerMessage =
   | { type: "hello" }
@@ -88,6 +90,8 @@ export type ServerMessage =
   /** A fork or a new session got its real id. */
   | { type: "session_started"; sessionId: string; clientRef?: string; forkedFrom?: string }
   | { type: "sessions_changed" }
+  /** A routine, timer or watcher changed, or one ran. */
+  | { type: "routines_changed" }
   /**
    * The session's "/" commands. live: read from the running session; otherwise a recent
    * list for the same folder, which may be missing commands added since.

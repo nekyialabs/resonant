@@ -11,7 +11,7 @@ Clod can show the sessions of several machines on one page. Each machine runs it
 ## How machines trust each other
 
 - **Pairing.** On the machine you want to reach, `npm run pair` prints a pairing link like `https://vps.tail1234.ts.net/#pair=K7QX-M2PD`. The code works once and only for 10 minutes. Treat it like a password until it's used.
-- **Peer key.** Pasting the link into **Machines** (the server icon at the bottom of the sidebar) on another Clod trades the code for a long random key. The machine being reached keeps only a hash of it in `data/peers.json`. The machine holding it keeps it in `data/machines.json`, readable only by its owner.
+- **Peer key.** Pasting the link into **Machines** on another Clod (click the machine name at the bottom of the sidebar, or Ctrl K → Machines) trades the code for a long random key. The machine being reached keeps only a hash of it in `data/peers.json`. The machine holding it keeps it in `data/machines.json`, readable only by its owner.
 - **What a key opens.** A key opens that machine's sessions, usage and search. It can't list, add or reach further machines, so links never chain: if the PC can reach the VPS, the VPS can't use the PC's key to reach anything else.
 - **Passwords stay home.** Each machine keeps its own `APP_PASSWORD`. Pairing never sends it.
 - **Revoking.** **Forget** in the Machines view gives the key back if the other machine is up. On the machine being reached, `npm run pair -- list` shows who holds a key and `npm run pair -- revoke <id>` cancels one. The Machines view there lists them too, under "Machines that can reach this one".

@@ -21,10 +21,19 @@ import { Hub } from "./hub.js";
 import { registerExtras } from "./extras.js";
 import { LOCAL, bridgeSocket, registerMachines } from "./machines.js";
 import { peerOf } from "./peers.js";
+import { registerWorkbench } from "./workbench.js";
+import { Orchestrator } from "./orchestrator.js";
+import { registerRoutines } from "./routines-routes.js";
 import { registerPush } from "./push.js";
 import { isSessionId, listAllSessions, sessionHistory, sessionInfo, setArchived } from "./sessions.js";
 
 const hub = new Hub();
+const orchestrator = new Orchestrator({
+  startNew: (cwd, text) => hub.startFromServer(cwd, text),
+  sendTo: (sessionId, text) => hub.sendFromServer(sessionId, text),
+  changed: () => hub.notifyRoutinesChanged(),
+});
+hub.onPresence = () => orchestrator.notePresence();
 const app = express();
 app.disable("x-powered-by");
 app.set("trust proxy", "loopback");
@@ -107,6 +116,8 @@ app.post("/api/sessions/:id/archive", requireAuth, async (req, res, next) => {
 
 registerExtras(app);
 registerMachines(app);
+registerRoutines(app, orchestrator);
+registerWorkbench(app);
 registerPush(app);
 
 app.use("/api", (_req, res) => {
@@ -163,10 +174,12 @@ server.on("upgrade", (req, socket, head) => {
 server.listen(config.port, config.host, () => {
   console.log(`Clod is listening on http://${config.host}:${config.port}`);
   if (!config.password) console.warn("APP_PASSWORD is not set, so every request will be refused. Add it to .env.");
+  orchestrator.start();
 });
 
 function shutdown(signal: string) {
   console.log(`${signal}: closing sessions`);
+  orchestrator.stop();
   hub.shutdown();
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 3000).unref();

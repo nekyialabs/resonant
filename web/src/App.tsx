@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, apiFor, LOCAL, Socket, type MachineInfo, type SearchResult, type SessionSummary } from "./api";
+import { api, apiFor, LOCAL, Socket, type ClientMessage, type MachineInfo, type SearchResult, type SessionSummary } from "./api";
 import {
   Archive,
   ArchiveRestore,
@@ -7,6 +7,7 @@ import {
   ArrowRight,
   Bell,
   BellOff,
+  CalendarClock,
   ChartColumn,
   ChevronRight,
   Download,
@@ -30,6 +31,8 @@ import { MenuButton } from "./components/MenuButton";
 import { UsageView } from "./components/Usage";
 import { MachinesView, MachineSwitch } from "./components/Machines";
 import { readHash, useMachines, writeHash, type Row } from "./machines";
+import { RoutinesView } from "./components/Routines";
+import { usePresence } from "./presence";
 import { STATE_LABEL, StatusLabel, stateOf, type State } from "./components/Status";
 import { CommandPalette, ShortcutsDialog, type PaletteAction } from "./components/CommandPalette";
 import { DeviceButton } from "./components/DeviceCard";
@@ -140,6 +143,10 @@ function Shell({ onLogout }: { onLogout: () => void }) {
   }, [selected, selectedMachine]);
 
   const [usageOpen, setUsageOpen] = useState(false);
+  const [routinesOpen, setRoutinesOpen] = useState(false);
+  // Every machine's watchers want to know you're here, not just this one's.
+  const everywhere = useMemo(() => ({ send: (msg: ClientMessage) => sockets.forEach((x) => x.send(msg)) }) as Socket, [sockets]);
+  usePresence(everywhere);
   // A message to scroll to after opening a session from a search hit.
   const [focus, setFocus] = useState<{ uuid: string; at: number } | null>(null);
 
@@ -150,16 +157,26 @@ function Shell({ onLogout }: { onLogout: () => void }) {
     setNewOpen(false);
     setUsageOpen(false);
     setMachinesOpen(false);
+    setRoutinesOpen(false);
     setMenuOpen(false);
   };
   const openUsage = () => {
     setUsageOpen(true);
+    setRoutinesOpen(false);
+    setMachinesOpen(false);
+    setNewOpen(false);
+    setMenuOpen(false);
+  };
+  const openRoutines = () => {
+    setRoutinesOpen(true);
+    setUsageOpen(false);
     setNewOpen(false);
     setMachinesOpen(false);
     setMenuOpen(false);
   };
   const openMachines = () => {
     setMachinesOpen(true);
+    setRoutinesOpen(false);
     setNewOpen(false);
     setUsageOpen(false);
     setMenuOpen(false);
@@ -177,6 +194,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
     setNewOpen(true);
     setUsageOpen(false);
     setMachinesOpen(false);
+    setRoutinesOpen(false);
     setMenuOpen(false);
   };
 
@@ -290,6 +308,9 @@ function Shell({ onLogout }: { onLogout: () => void }) {
       .catch((err) => setListError(err.message));
 
   const current = byId.get(selected ?? "") ?? null;
+  // Routines run on this machine, so they pick from its sessions and folders.
+  const localSessions = useMemo(() => m.sessions.filter((s) => s.machine === LOCAL), [m.sessions]);
+  const localFolders = useMemo(() => [...new Set(localSessions.map((s) => s.cwd).filter(Boolean) as string[])], [localSessions]);
   const tagFor = (s: Row) => (multi && shownMachine === "all" ? names.get(s.machine) : undefined);
   const anyLive = m.sessions.some((s) => s.status === "running");
 
@@ -329,7 +350,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
   const closePalette = useCallback(() => setPaletteOpen(false), []);
   const closeHelp = useCallback(() => setHelpOpen(false), []);
   const keys = (id: keyof typeof SHORTCUTS) => comboKeys(SHORTCUTS[id].combo);
-  const inSession = Boolean(selected && !newOpen && !usageOpen && !machinesOpen);
+  const inSession = Boolean(selected && !newOpen && !usageOpen && !machinesOpen && !routinesOpen);
   const paletteActions: PaletteAction[] = [
     { id: "new", label: "New session", Icon: SquarePen, keys: keys("newSession"), run: () => (startNew(null), focusComposer()) },
     ...(current?.cwd
@@ -364,6 +385,8 @@ function Shell({ onLogout }: { onLogout: () => void }) {
       },
     },
     { id: "usage", label: "Usage across sessions", keywords: "tokens cost", Icon: ChartColumn, run: openUsage },
+    { id: "machines", label: "Machines", keywords: "pair vps computer remote", Icon: Server, run: openMachines },
+    { id: "routines", label: "Routines, timers and watchers", keywords: "schedule cron reminder timer watcher orchestrator", Icon: CalendarClock, run: openRoutines },
     { id: "sidebar", label: "Show or hide the sidebar", Icon: PanelLeft, keys: keys("toggleSidebar"), run: toggleSidebar },
     { id: "back", label: "Back to the previous session", Icon: ArrowLeft, keys: keys("back"), run: () => step("back") },
     { id: "forward", label: "Forward again", Icon: ArrowRight, keys: keys("forward"), run: () => step("forward") },
@@ -389,7 +412,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
     const n = top ? states.filter((st) => st === top).length : 0;
     document.title = top ? `${n > 1 ? `${n} · ` : ""}${STATE_LABEL[top]} · Clod` : "Clod";
   }, [m.sessions]);
-  const showPanel = Boolean(panel && selected && !newOpen && !usageOpen && !machinesOpen);
+  const showPanel = Boolean(panel && selected && !newOpen && !usageOpen && !machinesOpen && !routinesOpen);
 
   return (
     <div className={`shell ${showPanel ? "with-panel" : ""} ${menuOpen ? "menu-open" : ""} ${sidebarHidden ? "sb-hidden" : ""}`}>
@@ -424,7 +447,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           {lists.folders.map(({ key, cwd, machine, list }) => {
             const closed = closedFolders.has(key) && !filter;
             const limit = expandedFolders.has(key) || filter ? list.length : 5;
-            const isActive = (s: SessionSummary) => s.sessionId === selected && !newOpen && !usageOpen && !machinesOpen;
+            const isActive = (s: SessionSummary) => s.sessionId === selected && !newOpen && !usageOpen && !machinesOpen && !routinesOpen;
             const tag = multi && shownMachine === "all" ? names.get(machine) : undefined;
             // A closed or shortened folder still shows the open session and anything that needs you.
             const pinned = (s: SessionSummary) => isActive(s) || s.status === "waiting";
@@ -494,7 +517,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           )}
           {(settledOpen || filter) &&
             lists.settled.map((s) => (
-              <SessionRow key={s.sessionId} s={s} active={s.sessionId === selected && !newOpen && !usageOpen && !machinesOpen} onOpen={open} onSettle={settle} machineName={tagFor(s)} />
+              <SessionRow key={s.sessionId} s={s} active={s.sessionId === selected && !newOpen && !usageOpen && !machinesOpen && !routinesOpen} onOpen={open} onSettle={settle} machineName={tagFor(s)} />
             ))}
           {filter.trim().length >= 3 && (found.length > 0 || searching) && (
             <div className="sb-group">
@@ -508,7 +531,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
             return (
               <div className="row-wrap" key={`found-${r.sessionId}`}>
                 <button
-                  className={`row ${r.sessionId === selected && !newOpen && !usageOpen && !machinesOpen ? "active" : ""}`}
+                  className={`row ${r.sessionId === selected && !newOpen && !usageOpen && !machinesOpen && !routinesOpen ? "active" : ""}`}
                   title={hit?.uuid ? "Open at this message" : undefined}
                   onClick={() => open(r.sessionId, hit?.uuid, r.machine)}
                 >
@@ -540,10 +563,19 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           )}
         </nav>
         <div className="sb-foot">
-          <span className="host" role="status" title={connected ? `Connected to ${host}` : everConnected ? "Lost the connection. Trying again…" : "Connecting to the server…"}>
+          {/* The machine you're signed in to; it opens the Machines view. */}
+          <button
+            className="host"
+            aria-pressed={machinesOpen}
+            title={`${connected ? `Connected to ${host}` : everConnected ? "Lost the connection. Trying again…" : "Connecting to the server…"} · Machines`}
+            onClick={() => (machinesOpen ? setMachinesOpen(false) : openMachines())}
+          >
             <span className={`conn ${connected ? "on" : ""}`} aria-hidden="true" />
-            {connected ? host || "Connected" : <span className="conn-off">{everConnected ? "Reconnecting…" : "Connecting…"}</span>}
-          </span>
+            <span className="host-name" role="status">
+              {connected ? host || "Connected" : <span className="conn-off">{everConnected ? "Reconnecting…" : "Connecting…"}</span>}
+            </span>
+            {multi && <span className="host-count">+{m.machines.length - 1}</span>}
+          </button>
           <button
             className="btn icon sm muted"
             aria-label="Usage"
@@ -555,12 +587,12 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           </button>
           <button
             className="btn icon sm muted"
-            aria-label="Machines"
-            aria-pressed={machinesOpen}
-            title="Machines"
-            onClick={() => (machinesOpen ? setMachinesOpen(false) : openMachines())}
+            aria-label="Routines"
+            aria-pressed={routinesOpen}
+            title="Routines, timers and watchers"
+            onClick={() => (routinesOpen ? setRoutinesOpen(false) : openRoutines())}
           >
-            <Server size={16} strokeWidth={1.75} aria-hidden="true" />
+            <CalendarClock size={16} strokeWidth={1.75} aria-hidden="true" />
           </button>
           <DeviceButton />
           <ThemeSwitch />
@@ -589,6 +621,8 @@ function Shell({ onLogout }: { onLogout: () => void }) {
         />
       ) : machinesOpen ? (
         <MachinesView machines={m.machines} onChanged={m.reloadMachines} onMenu={toggleMenu} />
+      ) : routinesOpen ? (
+        <RoutinesView socket={sockets.get(LOCAL)!} sessions={localSessions} folders={localFolders} onOpen={(id) => open(id, null, LOCAL)} onMenu={toggleMenu} />
       ) : usageOpen ? (
         <UsageView
           sessions={sessions}

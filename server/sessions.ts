@@ -1,4 +1,13 @@
-import { archiveSession, getSessionInfo, getSessionMessages, listSessions, unarchiveSession } from "@anthropic-ai/claude-agent-sdk";
+import {
+  archiveSession,
+  getSessionInfo,
+  getSessionMessages,
+  getSubagentMessages,
+  listSessions,
+  listSubagents,
+  unarchiveSession,
+  type SessionMessage,
+} from "@anthropic-ai/claude-agent-sdk";
 import { config } from "./config.js";
 import type { RunnerRegistry } from "./runner.js";
 import type { SessionSummary } from "./protocol.js";
@@ -36,10 +45,94 @@ export async function sessionInfo(sessionId: string) {
   return getSessionInfo(sessionId);
 }
 
-/** The last `limit` user/assistant messages of a session, oldest first. */
+/**
+ * The last `limit` user/assistant messages of a session, oldest first, plus the messages
+ * of the subagents those messages started. Claude Code keeps each subagent in its own
+ * file, so the main history alone shows Agent calls with nothing under them.
+ */
 export async function sessionHistory(sessionId: string, cwd: string | undefined, limit = 300) {
   const all = await getSessionMessages(sessionId, { dir: cwd });
-  return { total: all.length, messages: all.slice(-limit) };
+  const messages = all.slice(-limit);
+  const subagents = await subagentHistory(sessionId, cwd, messages).catch(() => []);
+  return { total: all.length, messages, subagents };
+}
+
+const AGENT_TOOLS = new Set(["Agent", "Task"]);
+/** Enough for a long session with many agents, without sending megabytes on open. */
+const MAX_SUBAGENT_MESSAGES = 4000;
+
+/**
+ * Subagent messages whose Agent call is in `main` (or in another subagent shown here),
+ * each with parent_tool_use_id naming that call, ordered so a parent comes before the
+ * agents it started.
+ */
+export async function subagentHistory(sessionId: string, cwd: string | undefined, main: SessionMessage[]): Promise<SessionMessage[]> {
+  const ids = await listSubagents(sessionId, { dir: cwd });
+  if (!ids.length) return [];
+  const lists = await Promise.all(ids.map((id) => getSubagentMessages(sessionId, id, { dir: cwd }).catch(() => [] as SessionMessage[])));
+
+  // Agent calls by id, and by prompt: transcripts written before Claude Code saved which
+  // call started each subagent can only be matched on the prompt it was given.
+  const known = new Set<string>();
+  const byPrompt = new Map<string, string>();
+  const noteCalls = (list: SessionMessage[]) => {
+    for (const call of agentCalls(list)) {
+      known.add(call.id);
+      if (call.prompt && !byPrompt.has(call.prompt)) byPrompt.set(call.prompt, call.id);
+    }
+  };
+  noteCalls(main);
+
+  const pending = lists
+    .filter((list) => list.length > 0)
+    .map((list) => ({ list, parent: list.find((m) => m.parent_tool_use_id)?.parent_tool_use_id ?? null }));
+  const out: SessionMessage[] = [];
+  // Place agents whose parent call is already known; repeat for agents they started.
+  let placed = true;
+  while (placed && pending.length) {
+    placed = false;
+    for (let i = 0; i < pending.length; i++) {
+      const p = pending[i];
+      const parent = p.parent ?? byPrompt.get(firstPrompt(p.list)) ?? null;
+      if (!parent || !known.has(parent)) continue;
+      pending.splice(i--, 1);
+      placed = true;
+      if (out.length + p.list.length > MAX_SUBAGENT_MESSAGES) continue;
+      for (const m of p.list) out.push(m.parent_tool_use_id ? m : { ...m, parent_tool_use_id: parent });
+      noteCalls(p.list);
+    }
+  }
+  return out;
+}
+
+function agentCalls(list: SessionMessage[]): { id: string; prompt: string }[] {
+  const out: { id: string; prompt: string }[] = [];
+  for (const m of list) {
+    if (m.type !== "assistant") continue;
+    const content = (m.message as { content?: unknown })?.content;
+    if (!Array.isArray(content)) continue;
+    for (const block of content as { type?: string; id?: string; name?: string; input?: { prompt?: unknown } }[]) {
+      if (block?.type === "tool_use" && block.id && AGENT_TOOLS.has(block.name ?? "")) {
+        out.push({ id: block.id, prompt: typeof block.input?.prompt === "string" ? block.input.prompt.trim() : "" });
+      }
+    }
+  }
+  return out;
+}
+
+/** The text of a subagent's first message: the prompt its Agent call gave it. */
+function firstPrompt(list: SessionMessage[]): string {
+  const first = list.find((m) => m.type === "user");
+  const content = (first?.message as { content?: unknown })?.content;
+  if (typeof content === "string") return content.trim();
+  if (Array.isArray(content)) {
+    return (content as { type?: string; text?: string }[])
+      .filter((b) => b?.type === "text" && typeof b.text === "string")
+      .map((b) => b.text)
+      .join("\n")
+      .trim();
+  }
+  return "";
 }
 
 /** Settle (archive) or unsettle a session. Claude Code's own /resume list follows this too. */

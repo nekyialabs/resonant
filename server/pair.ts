@@ -39,7 +39,7 @@ if (!command) {
   const link = `${address()}/#pair=${code}`;
   const until = new Date(expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   console.log(`\nPairing link (one use, until ${until}):\n\n  ${link}\n`);
-  console.log("On the Clod you want to reach this machine from, open Machines (the server icon at the bottom of the sidebar), paste it and choose Pair.");
+  console.log("On the Clod you want to reach this machine from, open Machines (click the machine name at the bottom of the sidebar, or Ctrl K > Machines), paste it and choose Pair.");
   if (link.includes("<")) console.log("Replace <this machine's address> with an address the other machine can reach, or set CLOD_PUBLIC_URL in .env.");
   else if (!process.env.CLOD_PUBLIC_URL) console.log("This assumes `tailscale serve` passes that address to Clod. If not, set CLOD_PUBLIC_URL in .env.");
   console.log("Treat the link like a password until it's used.\n");

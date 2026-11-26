@@ -17,9 +17,18 @@ const post = (body: unknown): RequestInit => ({
   body: JSON.stringify(body),
 });
 
+/** Where one machine's API is: "/api" here, "/api/m/<id>" for a paired machine. */
+export const apiBase = (machine: string) => (machine === LOCAL ? "/api" : `/api/m/${encodeURIComponent(machine)}`);
+
+// Session ids are unique across machines, so code that only has an id (the side panel's
+// files and changes) can look up which machine to ask. SessionView notes it on open.
+const sessionMachines = new Map<string, string>();
+export const noteSessionMachine = (sessionId: string, machine: string) => void sessionMachines.set(sessionId, machine);
+export const sessionApiBase = (sessionId: string) => apiBase(sessionMachines.get(sessionId) ?? LOCAL);
+
 /** The calls that answer for one machine's sessions. */
 export function apiFor(machine: string) {
-  const base = machine === LOCAL ? "/api" : `/api/m/${encodeURIComponent(machine)}`;
+  const base = apiBase(machine);
   return {
     info: () => fetch(`${base}/info`).then((r) => json<{ hostname: string; platform: string }>(r)),
     sessions: () => fetch(`${base}/sessions`).then((r) => json<{ sessions: SessionSummary[] }>(r)),
@@ -31,7 +40,7 @@ export function apiFor(machine: string) {
       fetch(`${base}/search?${new URLSearchParams({ q, limit: String(limit) })}`).then((r) => json<{ query: string; results: SearchResult[] }>(r)),
     history: (id: string) =>
       fetch(`${base}/sessions/${encodeURIComponent(id)}/messages`).then((r) =>
-        json<{ total: number; messages: HistoryMessage[]; info: { cwd?: string } | null }>(r),
+        json<{ total: number; messages: HistoryMessage[]; subagents?: HistoryMessage[]; info: { cwd?: string } | null }>(r),
       ),
   };
 }
