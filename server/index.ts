@@ -1,0 +1,132 @@
+import fs from "node:fs";
+import os from "node:os";
+import http from "node:http";
+import path from "node:path";
+import express from "express";
+import { WebSocketServer } from "ws";
+import { config } from "./config.js";
+import {
+  clearFailures,
+  clearSessionCookie,
+  isAuthenticated,
+  loginAllowed,
+  passwordMatches,
+  recordFailure,
+  requireAuth,
+  requirePassword,
+  sameOrigin,
+  setSessionCookie,
+} from "./auth.js";
+import { Hub } from "./hub.js";
+import { isSessionId, listAllSessions, sessionHistory, sessionInfo } from "./sessions.js";
+
+const hub = new Hub();
+const app = express();
+app.disable("x-powered-by");
+app.set("trust proxy", "loopback");
+
+app.use((_req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Referrer-Policy", "no-referrer");
+  next();
+});
+app.use(requirePassword);
+app.use(express.json({ limit: "1mb" }));
+
+app.post("/api/login", (req, res) => {
+  const ip = req.ip ?? "unknown";
+  if (!loginAllowed(ip)) {
+    res.status(429).json({ error: "Too many attempts. Try again in a few minutes." });
+    return;
+  }
+  if (!passwordMatches(req.body?.password)) {
+    recordFailure(ip);
+    res.status(401).json({ error: "Wrong password" });
+    return;
+  }
+  clearFailures(ip);
+  setSessionCookie(req, res);
+  res.json({ ok: true });
+});
+
+app.post("/api/logout", (_req, res) => {
+  clearSessionCookie(res);
+  res.json({ ok: true });
+});
+
+app.get("/api/me", (req, res) => {
+  res.json({ authenticated: isAuthenticated(req) });
+});
+
+app.get("/api/info", requireAuth, (_req, res) => {
+  res.json({ hostname: os.hostname(), platform: process.platform });
+});
+
+app.get("/api/sessions", requireAuth, async (_req, res, next) => {
+  try {
+    res.json({ sessions: await listAllSessions(hub.registry) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.get("/api/sessions/:id/messages", requireAuth, async (req, res, next) => {
+  try {
+    const id = String(req.params.id);
+    if (!isSessionId(id)) {
+      res.status(404).json({ error: "Unknown session" });
+      return;
+    }
+    const info = await sessionInfo(id);
+    const history = await sessionHistory(id, info?.cwd);
+    res.json({ info: info ?? null, ...history });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.use("/api", (_req, res) => {
+  res.status(404).json({ error: "Not found" });
+});
+
+if (fs.existsSync(path.join(config.webDir, "index.html"))) {
+  app.use(express.static(config.webDir, { index: false }));
+  app.get(/.*/, (_req, res) => res.sendFile(path.join(config.webDir, "index.html")));
+} else {
+  app.get(/.*/, (_req, res) => {
+    res.type("text/plain").send("The web page isn't built yet. Run: npm run build");
+  });
+}
+
+app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  console.error(err);
+  res.status(500).json({ error: err instanceof Error ? err.message : "Server error" });
+});
+
+const server = http.createServer(app);
+const wss = new WebSocketServer({ noServer: true, maxPayload: 4 * 1024 * 1024 });
+
+server.on("upgrade", (req, socket, head) => {
+  const url = new URL(req.url ?? "/", "http://localhost");
+  if (url.pathname !== "/ws" || !config.password || !isAuthenticated(req) || !sameOrigin(req)) {
+    socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
+    socket.destroy();
+    return;
+  }
+  wss.handleUpgrade(req, socket, head, (ws) => hub.attach(ws));
+});
+
+server.listen(config.port, config.host, () => {
+  console.log(`Clod is listening on http://${config.host}:${config.port}`);
+  if (!config.password) console.warn("APP_PASSWORD is not set, so every request will be refused. Add it to .env.");
+});
+
+function shutdown(signal: string) {
+  console.log(`${signal}: closing sessions`);
+  hub.shutdown();
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(0), 3000).unref();
+}
+process.on("SIGINT", () => shutdown("SIGINT"));
+process.on("SIGTERM", () => shutdown("SIGTERM"));

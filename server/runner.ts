@@ -1,0 +1,267 @@
+import crypto from "node:crypto";
+import {
+  query,
+  type PermissionResult,
+  type Query,
+  type SDKMessage,
+  type SDKUserMessage,
+} from "@anthropic-ai/claude-agent-sdk";
+import { config } from "./config.js";
+import type { PermissionRequest, ServerMessage, SessionStatus } from "./protocol.js";
+
+/** A push-based prompt stream: the session stays open between turns. */
+class InputQueue implements AsyncIterable<SDKUserMessage> {
+  private items: SDKUserMessage[] = [];
+  private waiting: ((r: IteratorResult<SDKUserMessage>) => void) | null = null;
+  private closed = false;
+
+  push(text: string): void {
+    if (this.closed) throw new Error("Session input is closed");
+    const msg: SDKUserMessage = {
+      type: "user",
+      message: { role: "user", content: text },
+      parent_tool_use_id: null,
+      origin: { kind: "human" },
+    } as SDKUserMessage;
+    if (this.waiting) {
+      const resolve = this.waiting;
+      this.waiting = null;
+      resolve({ value: msg, done: false });
+    } else {
+      this.items.push(msg);
+    }
+  }
+
+  close(): void {
+    this.closed = true;
+    if (this.waiting) {
+      const resolve = this.waiting;
+      this.waiting = null;
+      resolve({ value: undefined, done: true });
+    }
+  }
+
+  [Symbol.asyncIterator](): AsyncIterator<SDKUserMessage> {
+    return {
+      next: () => {
+        const item = this.items.shift();
+        if (item) return Promise.resolve({ value: item, done: false });
+        if (this.closed) return Promise.resolve({ value: undefined, done: true });
+        return new Promise((resolve) => (this.waiting = resolve));
+      },
+    };
+  }
+}
+
+interface PendingPermission {
+  request: PermissionRequest;
+  resolve: (result: PermissionResult) => void;
+}
+
+export interface RunnerEvents {
+  /** Called once the session id is known (immediately for resumed sessions). */
+  onSessionId(runner: Runner, sessionId: string): void;
+  emit(sessionId: string, message: ServerMessage): void;
+  onExit(runner: Runner, error: Error | null): void;
+}
+
+/**
+ * One Claude Code session running inside this server, via the Agent SDK.
+ * Resumed sessions keep their id; new sessions learn it from the init message.
+ */
+export class Runner {
+  sessionId: string | null;
+  status: SessionStatus = "idle";
+  lastActivity = Date.now();
+  /** Everything streamed since the current turn began, for pages that join mid-turn. */
+  turnMessages: unknown[] = [];
+  readonly permissions = new Map<string, PendingPermission>();
+
+  private readonly input = new InputQueue();
+  private readonly q: Query;
+  private exited = false;
+
+  constructor(
+    readonly cwd: string,
+    resumeId: string | null,
+    private readonly events: RunnerEvents,
+  ) {
+    this.sessionId = resumeId;
+    this.q = query({
+      prompt: this.input,
+      options: {
+        cwd,
+        resume: resumeId ?? undefined,
+        includePartialMessages: true,
+        // Behave like the Claude Code CLI: its system prompt, settings, and CLAUDE.md files.
+        systemPrompt: { type: "preset", preset: "claude_code" },
+        settingSources: ["user", "project", "local"],
+        permissionMode: "default",
+        canUseTool: (toolName, input, opts) => this.askPermission(toolName, input, opts),
+        stderr: (data) => process.stderr.write(`[claude ${this.sessionId ?? "new"}] ${data}`),
+      },
+    });
+    void this.pump();
+  }
+
+  get alive(): boolean {
+    return !this.exited;
+  }
+
+  send(text: string): void {
+    this.lastActivity = Date.now();
+    this.turnMessages = [];
+    this.input.push(text);
+    // Echo the prompt to every page watching, marked so pages can tell it from SDK replays.
+    const echo = { type: "user", local: true, message: { role: "user", content: text }, parent_tool_use_id: null };
+    this.turnMessages.push(echo);
+    this.emit({ type: "sdk", sessionId: this.sessionId!, message: echo });
+    this.setStatus("running");
+  }
+
+  async interrupt(): Promise<void> {
+    for (const [id, pending] of this.permissions) {
+      pending.resolve({ behavior: "deny", message: "Interrupted by the user", interrupt: true });
+      this.permissions.delete(id);
+      this.emit({ type: "permission_resolved", sessionId: this.sessionId!, requestId: id });
+    }
+    await this.q.interrupt();
+  }
+
+  resolvePermission(requestId: string, allow: boolean): boolean {
+    const pending = this.permissions.get(requestId);
+    if (!pending) return false;
+    this.permissions.delete(requestId);
+    pending.resolve(
+      allow
+        ? { behavior: "allow", updatedInput: pending.request.input }
+        : { behavior: "deny", message: "The user declined this action." },
+    );
+    this.emit({ type: "permission_resolved", sessionId: this.sessionId!, requestId });
+    if (this.permissions.size === 0 && this.status === "waiting") this.setStatus("running");
+    return true;
+  }
+
+  close(): void {
+    this.input.close();
+    try {
+      this.q.close();
+    } catch {
+      // already closed
+    }
+  }
+
+  private async askPermission(
+    toolName: string,
+    input: Record<string, unknown>,
+    opts: { signal: AbortSignal; title?: string; decisionReason?: string },
+  ): Promise<PermissionResult> {
+    const request: PermissionRequest = {
+      requestId: crypto.randomUUID(),
+      toolName,
+      input,
+      title: opts.title ?? null,
+      reason: opts.decisionReason ?? null,
+    };
+    return new Promise<PermissionResult>((resolve) => {
+      this.permissions.set(request.requestId, { request, resolve });
+      opts.signal.addEventListener("abort", () => {
+        if (this.permissions.delete(request.requestId)) {
+          resolve({ behavior: "deny", message: "Cancelled" });
+          this.emit({ type: "permission_resolved", sessionId: this.sessionId!, requestId: request.requestId });
+        }
+      });
+      this.emit({ type: "permission_request", sessionId: this.sessionId!, request });
+      this.setStatus("waiting");
+    });
+  }
+
+  private async pump(): Promise<void> {
+    let error: Error | null = null;
+    try {
+      for await (const message of this.q as AsyncIterable<SDKMessage>) {
+        this.lastActivity = Date.now();
+        if (!this.sessionId && "session_id" in message && typeof message.session_id === "string") {
+          this.sessionId = message.session_id;
+          this.events.onSessionId(this, this.sessionId);
+        }
+        this.turnMessages.push(message);
+        this.emit({ type: "sdk", sessionId: this.sessionId!, message });
+        if (message.type === "result") this.setStatus("idle");
+      }
+    } catch (err) {
+      error = err instanceof Error ? err : new Error(String(err));
+    } finally {
+      this.exited = true;
+      for (const pending of this.permissions.values()) {
+        pending.resolve({ behavior: "deny", message: "Session closed" });
+      }
+      this.permissions.clear();
+      if (this.sessionId) this.setStatus("idle");
+      this.events.onExit(this, error);
+    }
+  }
+
+  private setStatus(status: SessionStatus): void {
+    if (this.status === status) return;
+    this.status = status;
+    this.emit({ type: "status", sessionId: this.sessionId!, status });
+  }
+
+  private emit(message: ServerMessage): void {
+    if (this.sessionId) this.events.emit(this.sessionId, message);
+  }
+}
+
+/** Keeps track of the sessions loaded in this server. */
+export class RunnerRegistry {
+  private readonly bySession = new Map<string, Runner>();
+  /** When each session was last closed here, so our own writes don't look like a terminal. */
+  readonly closedAt = new Map<string, number>();
+
+  constructor(private readonly events: Omit<RunnerEvents, "onSessionId" | "onExit"> & {
+    onSessionId(runner: Runner, sessionId: string): void;
+    onExit(runner: Runner, error: Error | null): void;
+  }) {
+    setInterval(() => this.closeIdle(), 60_000).unref();
+  }
+
+  get(sessionId: string): Runner | undefined {
+    const runner = this.bySession.get(sessionId);
+    return runner?.alive ? runner : undefined;
+  }
+
+  all(): Runner[] {
+    return [...this.bySession.values()].filter((r) => r.alive);
+  }
+
+  create(cwd: string, resumeId: string | null): Runner {
+    const runner = new Runner(cwd, resumeId, {
+      emit: (id, msg) => this.events.emit(id, msg),
+      onSessionId: (r, id) => {
+        this.bySession.set(id, r);
+        this.events.onSessionId(r, id);
+      },
+      onExit: (r, err) => {
+        if (r.sessionId) {
+          this.closedAt.set(r.sessionId, Date.now());
+          if (this.bySession.get(r.sessionId) === r) this.bySession.delete(r.sessionId);
+        }
+        this.events.onExit(r, err);
+      },
+    });
+    if (resumeId) this.bySession.set(resumeId, runner);
+    return runner;
+  }
+
+  closeAll(): void {
+    for (const runner of this.all()) runner.close();
+  }
+
+  private closeIdle(): void {
+    const cutoff = Date.now() - config.idleCloseMinutes * 60_000;
+    for (const runner of this.all()) {
+      if (runner.status === "idle" && runner.lastActivity < cutoff) runner.close();
+    }
+  }
+}

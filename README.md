@@ -1,0 +1,72 @@
+# Clod
+
+A minimal, always-on web UI that drives Claude Code. It finds the Claude Code sessions already on this computer, lets you pick any of them up in the browser, and keeps them running inside its own process.
+
+This is step 1 of the plan: the server, session discovery, resume and fork, and a bare chat page. The full chat UI, multiple machines, and the Resonant-style orchestrator come next.
+
+## How it works
+
+- **One Node process** runs the Claude Agent SDK in-process, the same engine as the `claude` CLI, with the same system prompt, settings, and CLAUDE.md files.
+- **Session discovery.** Claude Code saves every session as a transcript under `~/.claude/projects`. Clod lists them all, grouped by folder, newest first.
+- **Resume.** Sending a message to a listed session resumes it inside Clod. The session stays loaded between turns and closes after 30 idle minutes. You can pick it up again any time, here or in a terminal with `claude --resume`.
+- **Fork.** If a session changed in the last few minutes, it may still be open in a terminal. Resuming it in two places at once would make the two copies overwrite each other, so the page offers to continue in a fork (a copy) instead, which is ticked by default.
+- **Permissions.** Tools ask before they run, like the CLI's default mode. The request shows up in the page with Allow and Deny.
+- **Login.** Clod refuses to serve anything until `APP_PASSWORD` is set. Signing in sets a cookie that lasts 7 days. By default it only listens on `127.0.0.1`, so only this computer can open it.
+
+## Requirements
+
+- Node.js 20.12 or newer (`node --version`)
+- Claude Code signed in on this computer (run `claude` once and log in), or `ANTHROPIC_API_KEY` set in `.env`
+
+## Set up
+
+```powershell
+cd C:\AI\rose-notes
+npm install
+copy .env.example .env     # then open .env and set APP_PASSWORD
+npm run build
+```
+
+## Run it always-on with PM2
+
+```powershell
+npm install -g pm2
+pm2 start ecosystem.config.cjs
+pm2 save
+```
+
+Then open http://127.0.0.1:3199.
+
+Useful commands: `pm2 logs clod`, `pm2 restart clod` (after `npm run build`), `pm2 stop clod`.
+
+PM2 doesn't start itself when Windows boots. Two ways to fix that:
+- `npm install -g pm2-windows-startup` and then `pm2-startup install`, which runs `pm2 resurrect` at login, or
+- a Task Scheduler task "At log on" that runs `pm2 resurrect`.
+
+## Develop
+
+```powershell
+npm run dev        # server with reload on save
+npm run dev:web    # page with hot reload at http://localhost:5173, forwarding to the server
+npm run check      # type-check both
+```
+
+## Layout
+
+```
+server/
+  index.ts      HTTP routes, static page, WebSocket upgrade
+  auth.ts       password gate and signed session cookie
+  sessions.ts   lists sessions and reads history through the Agent SDK
+  runner.ts     one live Claude Code session: prompt queue, streaming, permission requests
+  hub.ts        WebSocket routing between pages and live sessions
+  protocol.ts   message types shared with the page
+web/src/
+  App.tsx           login, sidebar, new session
+  SessionView.tsx   transcript, streaming, permissions, composer
+  transcript.ts     turns saved and live messages into things to show
+```
+
+## Credits
+
+Built on the [Claude Agent SDK](https://docs.claude.com/en/api/agent-sdk/overview). Ideas from [Resonant](https://github.com/nekyialabs/resonant) and [T3 Code](https://github.com/pingdotgg/t3code). Clod is not affiliated with T3 Code.

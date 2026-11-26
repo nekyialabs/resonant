@@ -1,0 +1,124 @@
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import type { IncomingMessage } from "node:http";
+import type { Request, Response, NextFunction } from "express";
+import { config } from "./config.js";
+
+// Fail closed: with no APP_PASSWORD the server refuses to serve anything.
+// A login sets a signed cookie "<expiry>.<hmac>", so restarts don't log you out.
+
+const COOKIE = "clod_session";
+const secretFile = path.join(config.dataDir, "cookie-secret");
+
+function loadSecret(): Buffer {
+  try {
+    const existing = fs.readFileSync(secretFile);
+    if (existing.length >= 32) return existing;
+  } catch {
+    // first run
+  }
+  const fresh = crypto.randomBytes(32);
+  fs.writeFileSync(secretFile, fresh, { mode: 0o600 });
+  return fresh;
+}
+const secret = loadSecret();
+
+function sign(value: string): string {
+  return crypto.createHmac("sha256", secret).update(value).digest("base64url");
+}
+
+function safeEqual(a: string, b: string): boolean {
+  const ab = Buffer.from(a);
+  const bb = Buffer.from(b);
+  return ab.length === bb.length && crypto.timingSafeEqual(ab, bb);
+}
+
+export function passwordMatches(candidate: unknown): boolean {
+  if (!config.password || typeof candidate !== "string") return false;
+  // Compare digests so the comparison takes the same time whatever the length.
+  const a = crypto.createHash("sha256").update(candidate).digest();
+  const b = crypto.createHash("sha256").update(config.password).digest();
+  return crypto.timingSafeEqual(a, b);
+}
+
+function readCookie(header: string | undefined): string | null {
+  if (!header) return null;
+  for (const part of header.split(";")) {
+    const [k, ...rest] = part.trim().split("=");
+    if (k === COOKIE) return decodeURIComponent(rest.join("="));
+  }
+  return null;
+}
+
+export function isAuthenticated(req: IncomingMessage): boolean {
+  if (!config.password) return false;
+  const token = readCookie(req.headers.cookie);
+  if (!token) return false;
+  const [expiry, mac] = token.split(".");
+  if (!expiry || !mac || !safeEqual(sign(expiry), mac)) return false;
+  return Number(expiry) > Date.now();
+}
+
+export function setSessionCookie(req: Request, res: Response): void {
+  const maxAge = config.sessionDays * 24 * 60 * 60 * 1000;
+  const expiry = String(Date.now() + maxAge);
+  res.cookie(COOKIE, `${expiry}.${sign(expiry)}`, {
+    httpOnly: true,
+    sameSite: "strict",
+    secure: req.secure,
+    maxAge,
+    path: "/",
+  });
+}
+
+export function clearSessionCookie(res: Response): void {
+  res.clearCookie(COOKIE, { path: "/" });
+}
+
+/** Browsers send Origin on WebSocket upgrades; refuse ones from other sites. */
+export function sameOrigin(req: IncomingMessage): boolean {
+  const origin = req.headers.origin;
+  if (!origin) return true; // non-browser client; the cookie still has to be valid
+  try {
+    return new URL(origin).host === req.headers.host;
+  } catch {
+    return false;
+  }
+}
+
+export function requirePassword(_req: Request, res: Response, next: NextFunction): void {
+  if (!config.password) {
+    res
+      .status(503)
+      .type("text/plain")
+      .send("Clod is locked: set APP_PASSWORD in .env and restart. It refuses to serve without one.");
+    return;
+  }
+  next();
+}
+
+export function requireAuth(req: Request, res: Response, next: NextFunction): void {
+  if (isAuthenticated(req)) return next();
+  res.status(401).json({ error: "Not signed in" });
+}
+
+// Slow down password guessing: at most 10 failed attempts per address per 15 minutes.
+const failures = new Map<string, { count: number; since: number }>();
+export function loginAllowed(ip: string): boolean {
+  const entry = failures.get(ip);
+  if (!entry) return true;
+  if (Date.now() - entry.since > 15 * 60 * 1000) {
+    failures.delete(ip);
+    return true;
+  }
+  return entry.count < 10;
+}
+export function recordFailure(ip: string): void {
+  const entry = failures.get(ip);
+  if (!entry || Date.now() - entry.since > 15 * 60 * 1000) failures.set(ip, { count: 1, since: Date.now() });
+  else entry.count += 1;
+}
+export function clearFailures(ip: string): void {
+  failures.delete(ip);
+}
