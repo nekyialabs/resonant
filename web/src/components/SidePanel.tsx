@@ -1,22 +1,25 @@
-import { useMemo, type ComponentType, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { shortPath, type Transcript } from "../transcript";
-import { AppWindow, FileDiff as DiffIcon, FolderTree, Layers, Terminal, X, type LucideProps } from "lucide-react";
-import { ARTIFACT_TAB, useWorkbench } from "../workbench";
+import { AppWindow, FileDiff as DiffIcon, File, FolderTree, Layers, Library, Pin, Terminal, X, type LucideProps } from "lucide-react";
+import { ARTIFACT_TAB, FILE_TAB, useWorkbench } from "../workbench";
 import { ArtifactPanel } from "./Artifacts";
 import { ChangesPanel } from "./ChangesPanel";
-import { FilesPanel } from "./FilesPanel";
+import { FileViewer, FilesPanel } from "./FilesPanel";
+import { LibraryPanel } from "./LibraryPanel";
 import { PreviewPanel } from "./PreviewPanel";
 import "../workbench.css";
 
 // The side panel (mockup C, the Workbench): small tabs like a browser's for the
-// session's changes, commands, files and preview, then one tab per open kept artifact,
-// then any tabs mods add.
+// session's changes, commands, files, preview and the artifact library, then what's
+// pinned (in every session), then one tab per open kept artifact, then any tabs mods add.
+// Its left edge drags to resize.
 
 export const PANELS = [
   { id: "diff", label: "Diff", icon: DiffIcon },
   { id: "terminal", label: "Terminal", icon: Terminal },
   { id: "files", label: "Files", icon: FolderTree },
   { id: "preview", label: "Preview", icon: AppWindow },
+  { id: "library", label: "Library", icon: Library },
 ] as const;
 
 /** A tab someone else adds (mod panes). Ids should carry a prefix, like "mod:". */
@@ -27,6 +30,8 @@ export interface PanelTab {
   icon?: ComponentType<LucideProps>;
   count?: number;
   render: () => ReactNode;
+  /** Shows a × on the tab, like an artifact tab's. */
+  onClose?: () => void;
 }
 
 interface Props {
@@ -57,47 +62,110 @@ export function SidePanel({ transcript, version, sessionId, cwd, busy, panel, on
   }, [edits, cwd]);
   const fileCount = useMemo(() => new Set(edits.map((e) => String(e.input.file_path ?? e.input.notebook_path ?? ""))).size, [edits]);
 
-  const artifactTabs = (wb?.openTabs ?? []).filter((id) => wb?.artifacts.has(id));
-  const known = new Set<string>([...PANELS.map((p) => p.id), ...artifactTabs.map((id) => ARTIFACT_TAB + id), ...extraTabs.map((t) => t.id)]);
-  // A tab that went away (an artifact from another session, a mod unloaded): show Diff.
+  // Pinned artifacts and files stay as tabs in every session; open artifacts follow.
+  const pinnedTabs = useMemo(() => {
+    const out: { tab: string; title: string; kind: "artifact" | "file" }[] = [];
+    for (const p of wb?.pins ?? []) {
+      if (p.kind === "artifact") {
+        const ref = p.sessionId === sessionId ? p.id : `${p.sessionId}/${p.id}`;
+        const versions = wb?.versionsOf(ref);
+        out.push({
+          tab: ARTIFACT_TAB + ref,
+          title: versions?.length ? versions[versions.length - 1].title : p.title,
+          kind: "artifact",
+        });
+      } else if (p.kind === "file") out.push({ tab: FILE_TAB + p.path, title: p.title, kind: "file" });
+    }
+    return out;
+  }, [wb, sessionId]);
+  const pinnedSet = new Set(pinnedTabs.map((t) => t.tab));
+  const artifactTabs = (wb?.openTabs ?? []).filter((ref) => !pinnedSet.has(ARTIFACT_TAB + ref) && (wb?.versionsOf(ref)?.length ?? 0) > 0);
+  const known = new Set<string>([
+    ...PANELS.map((p) => p.id),
+    ...pinnedTabs.map((t) => t.tab),
+    ...artifactTabs.map((ref) => ARTIFACT_TAB + ref),
+    // An artifact tab whose versions are still loading stays chosen.
+    ...(wb?.openTabs ?? []).map((ref) => ARTIFACT_TAB + ref),
+    ...extraTabs.map((t) => t.id),
+  ]);
+  // A tab that went away (a mod unloaded, an unpinned file): show Diff.
   const active = known.has(panel) ? panel : "diff";
   const extra = extraTabs.find((t) => t.id === active);
   const refreshKey = `${edits.length}:${busy ? 1 : 0}`;
+  // Bring the chosen tab into view when the strip scrolls.
+  const strip = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    strip.current?.querySelector<HTMLElement>('[aria-pressed="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [active]);
 
   return (
     <aside className="panel" aria-label="Side panel">
+      <PanelResizer />
       <div className="rp-tabs" role="toolbar" aria-label="Side panel tabs">
-        {PANELS.map((p) => (
-          <button key={p.id} className="rp-tab" aria-pressed={active === p.id} onClick={() => onPanel(p.id)}>
-            <p.icon size={12} strokeWidth={1.75} aria-hidden="true" />
-            {p.label}
-            {p.id === "diff" && fileCount > 0 && <span className="count">{fileCount}</span>}
-            {p.id === "terminal" && commands.length > 0 && <span className="count">{commands.length}</span>}
-          </button>
-        ))}
-        {artifactTabs.map((id) => {
-          const versions = wb!.artifacts.get(id)!;
-          const title = versions[versions.length - 1].title;
-          const on = active === ARTIFACT_TAB + id;
-          return (
-            <span key={id} className={`rp-tab closable ${on ? "on" : ""}`}>
-              <button className="rp-tab-main" aria-pressed={on} title={title} onClick={() => onPanel(ARTIFACT_TAB + id)}>
-                <Layers size={12} strokeWidth={1.75} aria-hidden="true" />
-                <span className="rp-tab-label">{title}</span>
+        <div className="rp-scroll" ref={strip}>
+          {PANELS.map((p) => (
+            <button key={p.id} className="rp-tab" aria-pressed={active === p.id} onClick={() => onPanel(p.id)}>
+              <p.icon size={12} strokeWidth={1.75} aria-hidden="true" />
+              {p.label}
+              {p.id === "diff" && fileCount > 0 && <span className="count">{fileCount}</span>}
+              {p.id === "terminal" && commands.length > 0 && <span className="count">{commands.length}</span>}
+            </button>
+          ))}
+          {pinnedTabs.length > 0 && <span className="rp-sep" aria-hidden="true" />}
+          {pinnedTabs.map((t) => {
+            const Icon = t.kind === "file" ? File : Layers;
+            return (
+              <button key={t.tab} className="rp-tab pinned" aria-pressed={active === t.tab} title={`${t.title} (pinned)`} onClick={() => onPanel(t.tab)}>
+                <Icon size={12} strokeWidth={1.75} aria-hidden="true" />
+                <span className="rp-tab-label">{t.title}</span>
+                <Pin className="rp-pin" size={10} strokeWidth={2} aria-label="pinned" />
               </button>
-              <button className="rp-tab-x" aria-label={`Close ${title}`} title="Close tab" onClick={() => wb!.closeArtifact(id)}>
-                <X size={11} strokeWidth={2} aria-hidden="true" />
-              </button>
-            </span>
-          );
-        })}
-        {extraTabs.map((t) => (
-          <button key={t.id} className="rp-tab" aria-pressed={active === t.id} title={t.title} onClick={() => onPanel(t.id)}>
-            {t.icon && <t.icon size={12} strokeWidth={1.75} aria-hidden="true" />}
-            <span className="rp-tab-label">{t.label}</span>
-            {t.count ? <span className="count">{t.count}</span> : null}
-          </button>
-        ))}
+            );
+          })}
+          {artifactTabs.map((ref) => {
+            const versions = wb!.versionsOf(ref)!;
+            const title = versions[versions.length - 1].title;
+            const on = active === ARTIFACT_TAB + ref;
+            return (
+              <span key={ref} className={`rp-tab closable ${on ? "on" : ""}`}>
+                <button className="rp-tab-main" aria-pressed={on} title={title} onClick={() => onPanel(ARTIFACT_TAB + ref)}>
+                  <Layers size={12} strokeWidth={1.75} aria-hidden="true" />
+                  <span className="rp-tab-label">{title}</span>
+                </button>
+                <button className="rp-tab-x" aria-label={`Close ${title}`} title="Close tab" onClick={() => wb!.closeArtifact(ref)}>
+                  <X size={11} strokeWidth={2} aria-hidden="true" />
+                </button>
+              </span>
+            );
+          })}
+          {extraTabs.map((t) => {
+            const on = active === t.id;
+            const body = (
+              <>
+                {t.icon && <t.icon size={12} strokeWidth={1.75} aria-hidden="true" />}
+                <span className="rp-tab-label">{t.label}</span>
+                {t.count ? <span className="count">{t.count}</span> : null}
+              </>
+            );
+            if (!t.onClose) {
+              return (
+                <button key={t.id} className="rp-tab" aria-pressed={on} title={t.title} onClick={() => onPanel(t.id)}>
+                  {body}
+                </button>
+              );
+            }
+            return (
+              <span key={t.id} className={`rp-tab closable ${on ? "on" : ""}`}>
+                <button className="rp-tab-main" aria-pressed={on} title={t.title} onClick={() => onPanel(t.id)}>
+                  {body}
+                </button>
+                <button className="rp-tab-x" aria-label={`Close ${t.label}`} title="Close tab" onClick={t.onClose}>
+                  <X size={11} strokeWidth={2} aria-hidden="true" />
+                </button>
+              </span>
+            );
+          })}
+        </div>
         <button className="btn icon xs muted close" aria-label="Close panel" title="Close panel" onClick={() => onPanel(null)}>
           <X size={14} strokeWidth={1.75} aria-hidden="true" />
         </button>
@@ -117,7 +185,9 @@ export function SidePanel({ transcript, version, sessionId, cwd, busy, panel, on
           ))}
         {active === "files" && (cwd ? <FilesPanel sessionId={sessionId} changed={changed} /> : <p className="panel-empty">This session has no folder.</p>)}
         {active === "preview" && <PreviewPanel items={transcript.items} version={version} />}
-        {active.startsWith(ARTIFACT_TAB) && <ArtifactPanel id={active.slice(ARTIFACT_TAB.length)} />}
+        {active === "library" && <LibraryPanel />}
+        {active.startsWith(ARTIFACT_TAB) && <ArtifactPanel key={active} refId={active.slice(ARTIFACT_TAB.length)} />}
+        {active.startsWith(FILE_TAB) && <FileViewer key={active} sessionId={sessionId} path={active.slice(FILE_TAB.length)} pinned />}
         {extra?.render()}
       </div>
     </aside>
@@ -125,13 +195,23 @@ export function SidePanel({ transcript, version, sessionId, cwd, busy, panel, on
 }
 
 function collectCommands(transcript: Transcript) {
-  const out: { id: string; command: string; output: string | null; failed: boolean }[] = [];
+  const out: {
+    id: string;
+    command: string;
+    output: string | null;
+    failed: boolean;
+  }[] = [];
   const walk = (items: Transcript["items"]) => {
     for (const item of items) {
       if (item.kind !== "tool") continue;
       if (item.name === "Bash" || item.name === "PowerShell") {
         const output = item.result ? tail(item.result.text, 80) : null;
-        out.push({ id: item.id, command: String(item.input.command ?? ""), output, failed: Boolean(item.result?.isError) });
+        out.push({
+          id: item.id,
+          command: String(item.input.command ?? ""),
+          output,
+          failed: Boolean(item.result?.isError),
+        });
       }
       walk(item.children);
     }
@@ -143,4 +223,90 @@ function collectCommands(transcript: Transcript) {
 function tail(s: string, lines: number) {
   const all = s.split("\n");
   return all.length > lines ? `… ${all.length - lines} earlier lines\n` + all.slice(-lines).join("\n") : s;
+}
+
+// ---- Resizing ----
+
+const WIDTH_KEY = "clod.panelWidth";
+const MIN_W = 320;
+
+function maxWidth() {
+  // Leave the conversation room to breathe; on narrow screens the panel floats over it.
+  return window.innerWidth > 1100 ? Math.max(MIN_W, window.innerWidth - 600) : Math.round(window.innerWidth * 0.92);
+}
+
+function applyWidth(w: number | null) {
+  if (w) document.documentElement.style.setProperty("--panel-w", `${w}px`);
+  else document.documentElement.style.removeProperty("--panel-w");
+}
+
+function savedWidth(): number | null {
+  try {
+    const n = Number(localStorage.getItem(WIDTH_KEY));
+    return Number.isFinite(n) && n >= MIN_W ? n : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The panel's left edge: drag (or use the arrow keys) to change its width; double-click to reset. */
+function PanelResizer() {
+  const [width, setWidth] = useState<number | null>(savedWidth);
+  const drag = useRef<{ x: number; w: number } | null>(null);
+  useEffect(() => applyWidth(width === null ? null : Math.min(width, maxWidth())), [width]);
+  const save = useCallback((w: number | null) => {
+    setWidth(w);
+    try {
+      if (w) localStorage.setItem(WIDTH_KEY, String(w));
+      else localStorage.removeItem(WIDTH_KEY);
+    } catch {
+      // private window: the width lasts until the page closes
+    }
+  }, []);
+  const clamp = (w: number) => Math.round(Math.min(maxWidth(), Math.max(MIN_W, w)));
+  const current = (el: Element) => (el.parentElement as HTMLElement).getBoundingClientRect().width;
+  return (
+    <div
+      className="panel-resize"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize the side panel"
+      aria-valuenow={width ?? undefined}
+      aria-valuemin={MIN_W}
+      tabIndex={0}
+      title="Drag to resize. Double-click to reset."
+      onPointerDown={(e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        drag.current = { x: e.clientX, w: current(e.currentTarget) };
+        document.documentElement.classList.add("resizing-panel");
+      }}
+      onPointerMove={(e) => {
+        if (!drag.current) return;
+        const w = clamp(drag.current.w + (drag.current.x - e.clientX));
+        applyWidth(w);
+      }}
+      onPointerUp={(e) => {
+        if (!drag.current) return;
+        const w = clamp(drag.current.w + (drag.current.x - e.clientX));
+        drag.current = null;
+        document.documentElement.classList.remove("resizing-panel");
+        save(w);
+      }}
+      onPointerCancel={() => {
+        drag.current = null;
+        document.documentElement.classList.remove("resizing-panel");
+        applyWidth(width);
+      }}
+      onDoubleClick={() => save(null)}
+      onKeyDown={(e) => {
+        const step = e.shiftKey ? 64 : 16;
+        if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+          e.preventDefault();
+          save(clamp(current(e.currentTarget) + (e.key === "ArrowLeft" ? step : -step)));
+        } else if (e.key === "Home" || e.key === "Escape") save(null);
+      }}
+    />
+  );
 }

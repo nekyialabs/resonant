@@ -1,10 +1,11 @@
-import { memo, useMemo } from "react";
+import { Fragment, memo, useMemo, type ReactNode } from "react";
+import { MessageSquarePlus } from "lucide-react";
 import { structuredPatch } from "diff";
 
 // A unified diff of two whole texts, with old and new line numbers, as in the side
 // panel's Diff tab and an artifact's "Compare" view.
 
-interface Row {
+export interface Row {
   kind: "add" | "del" | "ctx" | "hunk";
   text: string;
   oldNo?: number;
@@ -63,34 +64,61 @@ export const PatchView = memo(function PatchView({
   return <PatchRows rows={rows} onLine={onLine} label={label} />;
 });
 
-export function PatchRows({ rows, onLine, label = "Changes" }: { rows: Row[]; onLine?: (line: number) => void; label?: string }) {
+export function PatchRows({
+  rows,
+  onLine,
+  label = "Changes",
+  onComment,
+  after,
+}: {
+  rows: Row[];
+  onLine?: (line: number) => void;
+  label?: string;
+  /** Adds a "comment on this line" button to each line. */
+  onComment?: (row: Row, index: number) => void;
+  /** Drawn under a line: its comments, or the box to write one. */
+  after?: (index: number) => ReactNode;
+}) {
   return (
-    <div className="patch" role="group" aria-label={label}>
+    <div className={`patch ${onComment ? "commentable" : ""}`} role="group" aria-label={label}>
       {rows.map((r, i) =>
         r.kind === "hunk" ? (
           <div key={i} className="patch-line hunk">
             <span className="patch-hunk">{r.text}</span>
           </div>
         ) : (
-          <div key={i} className={`patch-line ${r.kind}`}>
-            <span className="patch-no" aria-hidden="true">
-              {r.oldNo ?? ""}
-            </span>
-            {onLine && r.newNo ? (
-              <button className="patch-no new" tabIndex={-1} title={`Open at line ${r.newNo}`} onClick={() => onLine(r.newNo!)}>
-                {r.newNo}
-              </button>
-            ) : (
-              <span className="patch-no new" aria-hidden="true">
-                {r.newNo ?? ""}
+          <Fragment key={i}>
+            <div className={`patch-line ${r.kind}`}>
+              {onComment && (
+                <button
+                  className="patch-comment"
+                  aria-label={`Comment on ${r.kind === "del" ? `removed line ${r.oldNo}` : `line ${r.newNo}`}`}
+                  title="Comment on this line"
+                  onClick={() => onComment(r, i)}
+                >
+                  <MessageSquarePlus size={12} strokeWidth={2} aria-hidden="true" />
+                </button>
+              )}
+              <span className="patch-no" aria-hidden="true">
+                {r.oldNo ?? ""}
               </span>
-            )}
-            <span className="patch-mark" aria-hidden="true">
-              {r.kind === "add" ? "+" : r.kind === "del" ? "−" : ""}
-            </span>
-            {r.kind !== "ctx" && <span className="sr-only">{r.kind === "add" ? `Added line ${r.newNo}: ` : `Removed line ${r.oldNo}: `}</span>}
-            <span className="patch-text">{r.text || " "}</span>
-          </div>
+              {onLine && r.newNo ? (
+                <button className="patch-no new" tabIndex={-1} title={`Open at line ${r.newNo}`} onClick={() => onLine(r.newNo!)}>
+                  {r.newNo}
+                </button>
+              ) : (
+                <span className="patch-no new" aria-hidden="true">
+                  {r.newNo ?? ""}
+                </span>
+              )}
+              <span className="patch-mark" aria-hidden="true">
+                {r.kind === "add" ? "+" : r.kind === "del" ? "−" : ""}
+              </span>
+              {r.kind !== "ctx" && <span className="sr-only">{r.kind === "add" ? `Added line ${r.newNo}: ` : `Removed line ${r.oldNo}: `}</span>}
+              <span className="patch-text">{r.text || " "}</span>
+            </div>
+            {after?.(i)}
+          </Fragment>
         ),
       )}
     </div>

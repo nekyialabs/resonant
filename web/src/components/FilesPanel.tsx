@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, ChevronRight, Code, ExternalLink, File, Folder, FolderOpen, RefreshCw } from "lucide-react";
-import { workbenchApi, type FileContent } from "../workbenchApi";
+import { ArrowLeft, ChevronRight, Code, ExternalLink, File, Folder, FolderOpen, Pin, PinOff, RefreshCw } from "lucide-react";
+import { pinKey, workbenchApi, type FileContent } from "../workbenchApi";
+import { useWorkbench } from "../workbench";
 import { Markdown } from "./Markdown";
 import { ArtifactFrame } from "./Artifacts";
 
@@ -131,7 +132,12 @@ function Dir({
 
 const RENDERED = /\.(md|markdown|mdx|html?|svg)$/i;
 
-function FileViewer({ sessionId, path, onBack }: { sessionId: string; path: string; onBack: () => void }) {
+/**
+ * One file: a path inside the session's folder, or (pinned) the absolute path of a pinned
+ * file, which may belong to another session's folder.
+ */
+export function FileViewer({ sessionId, path, onBack, pinned }: { sessionId: string; path: string; onBack?: () => void; pinned?: boolean }) {
+  const wb = useWorkbench();
   const [file, setFile] = useState<FileContent | null>(null);
   const [error, setError] = useState("");
   const [source, setSource] = useState(false);
@@ -140,25 +146,40 @@ function FileViewer({ sessionId, path, onBack }: { sessionId: string; path: stri
   useEffect(() => {
     let cancelled = false;
     setError("");
-    workbenchApi
-      .file(sessionId, path)
+    (pinned ? workbenchApi.pinnedFile(sessionId, path) : workbenchApi.file(sessionId, path))
       .then((f) => !cancelled && setFile(f))
       .catch((err) => !cancelled && setError(err.message));
     return () => {
       cancelled = true;
     };
-  }, [sessionId, path, tick]);
+  }, [sessionId, path, pinned, tick]);
   const canRender = RENDERED.test(path);
   const ext = path.split(".").pop()?.toLowerCase() ?? "";
+  const full = pinned ? path : file?.full;
+  const pin = full ? ({ kind: "file", path: full, title: full.split(/[\\/]/).pop() || full } as const) : null;
+  const isPinned = pin ? Boolean(wb?.isPinned(pinKey(pin))) : false;
   return (
     <div className="viewer">
       <div className="viewer-bar">
-        <button className="btn icon xs muted" aria-label="Back to the folder" title="Back to the folder" onClick={onBack}>
-          <ArrowLeft size={14} strokeWidth={1.75} aria-hidden="true" />
-        </button>
+        {onBack && (
+          <button className="btn icon xs muted" aria-label="Back to the folder" title="Back to the folder" onClick={onBack}>
+            <ArrowLeft size={14} strokeWidth={1.75} aria-hidden="true" />
+          </button>
+        )}
         <span className="viewer-path" title={path}>
           {`‎${path}‎`}
         </span>
+        {pin && wb && (
+          <button
+            className="btn icon xs muted"
+            aria-pressed={isPinned}
+            aria-label={isPinned ? "Unpin" : "Pin to every session's panel"}
+            title={isPinned ? "Unpin" : "Pin to every session's panel"}
+            onClick={() => wb.togglePin(pin)}
+          >
+            {isPinned ? <PinOff size={13} strokeWidth={1.75} aria-hidden="true" /> : <Pin size={13} strokeWidth={1.75} aria-hidden="true" />}
+          </button>
+        )}
         {canRender && file?.kind === "text" && (
           <button className="btn icon xs muted" aria-pressed={source} aria-label="Show source" title="Show source" onClick={() => setSource(!source)}>
             <Code size={13} strokeWidth={1.75} aria-hidden="true" />
@@ -184,7 +205,7 @@ function FileViewer({ sessionId, path, onBack }: { sessionId: string; path: stri
           <p className="panel-empty">Loading…</p>
         ) : file.kind === "image" ? (
           <div className="viewer-image">
-            <img src={workbenchApi.rawUrl(sessionId, path, file.mtimeMs)} alt={path} />
+            <img src={pinned ? workbenchApi.pinnedRawUrl(sessionId, path, file.mtimeMs) : workbenchApi.rawUrl(sessionId, path, file.mtimeMs)} alt={path} />
           </div>
         ) : file.kind === "binary" ? (
           <p className="panel-empty">This file isn't text.</p>

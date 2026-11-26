@@ -8,6 +8,7 @@ import {
 } from "@anthropic-ai/claude-agent-sdk";
 import { ARTIFACT_SERVER, ARTIFACT_TOOL, artifactServer } from "./artifacts.js";
 import { config } from "./config.js";
+import { syncSession, takeNotes } from "./library.js";
 import { rememberModels, toModelOptions } from "./models.js";
 import { extraPlugins, noteTerminalCommands, readModStatus, rememberCommands, statusList, toCommandInfo } from "./mods.js";
 import { ModSurface, isRedraw } from "./surface.js";
@@ -146,6 +147,8 @@ export class Runner {
   async send(text: string, settings?: SessionSettings): Promise<void> {
     this.lastActivity = Date.now();
     this.turnMessages = [];
+    // What the person did in the side panel since (a revert, an edited artifact) goes first.
+    text = (await takeNotes(this.sessionId).catch(() => "")) + text;
     // Echo the prompt to every page watching, marked so pages can tell it from SDK replays.
     const echo = { type: "user", local: true, message: { role: "user", content: text }, parent_tool_use_id: null };
     this.turnMessages.push(echo);
@@ -241,7 +244,11 @@ export class Runner {
         this.turnMessages.push(message);
         this.emit({ type: "sdk", sessionId: this.sessionId!, message });
         if (message.type === "system") this.onSystem(message);
-        if (message.type === "result") this.setStatus("idle");
+        if (message.type === "result") {
+          this.setStatus("idle");
+          // Copy this turn's kept artifacts into the library, so it lists them across sessions.
+          if (this.sessionId) syncSession(this.sessionId).catch(() => {});
+        }
       }
     } catch (err) {
       error = err instanceof Error ? err : new Error(String(err));

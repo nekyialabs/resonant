@@ -60,7 +60,10 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
   const toasts = useToasts();
   // Panes mods opened, drawn as extra side panel tabs while the session runs here.
   const modPanes = useModPanes(socket, sessionId, Boolean(summary?.live));
-  const jump = useJumpTo(scroller, stick, focus ?? null, loading, olderCount);
+  // A message to scroll to from the side panel (a pinned reply), alongside search hits.
+  const [panelFocus, setPanelFocus] = useState<{ uuid: string; at: number } | null>(null);
+  const activeFocus = !panelFocus ? (focus ?? null) : !focus || panelFocus.at > focus.at ? panelFocus : focus;
+  const jump = useJumpTo(scroller, stick, activeFocus, loading, olderCount);
 
   // Default to forking when the session looks like it's still open in a terminal.
   useEffect(() => setFork(Boolean(summary?.maybeOpenElsewhere)), [summary?.maybeOpenElsewhere]);
@@ -160,7 +163,26 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
 
   const busy = status !== "idle";
   const elapsed = useElapsed(busy);
-  const workbench = useWorkbenchState(sessionId, summary?.cwd ?? null, transcript.current, version, panel, onPanel);
+  // The side panel sends prompts too (comments on a diff); `send` is defined further down.
+  const sendFromPanel = useRef<(text: string) => boolean>(() => false);
+  const sendPrompt = useCallback((text: string) => sendFromPanel.current(text), []);
+  const jumpTo = useCallback((uuid: string) => setPanelFocus({ uuid, at: Date.now() }), []);
+  const notice = useCallback((note: string) => {
+    transcript.current.notice(note);
+    rerender();
+  }, []);
+  const workbench = useWorkbenchState({
+    sessionId,
+    cwd: summary?.cwd ?? null,
+    transcript: transcript.current,
+    version,
+    busy,
+    panel,
+    onPanel,
+    sendPrompt,
+    jumpTo,
+    notice,
+  });
   const [details, setDetails] = useState(false);
   const closeDetails = useCallback(() => setDetails(false), []);
 
@@ -200,6 +222,13 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
     stick.current = true;
     socket.send({ type: "send", sessionId, text, fork: fork && !summary?.live ? true : undefined, settings });
     setText("");
+  };
+  sendFromPanel.current = (prompt: string) => {
+    if (!prompt.trim() || busy || !connected) return false;
+    setError("");
+    stick.current = true;
+    socket.send({ type: "send", sessionId, text: prompt, fork: fork && !summary?.live ? true : undefined, settings });
+    return true;
   };
   // "/" menu. The list is asked for the first time the menu opens: for a session that isn't
   // open here, the server starts Claude Code briefly to read it.
@@ -437,10 +466,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
           busy={busy}
           panel={panel}
           onPanel={onPanel}
-          onNotice={(note) => {
-            t.notice(note);
-            rerender();
-          }}
+          onNotice={notice}
           extraTabs={modPanes.tabs}
         />
       )}

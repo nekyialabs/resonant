@@ -5,6 +5,8 @@ import type { Express, Request, Response } from "express";
 import { requireAuth } from "./auth.js";
 import { fileKey, revertFile, sessionChanges } from "./changes.js";
 import { isSessionId, sessionInfo } from "./sessions.js";
+import { listPins, queueNote } from "./library.js";
+import { registerLibrary } from "./library-routes.js";
 
 // Routes behind the side panel (the Workbench). index.ts calls registerWorkbench(app).
 //
@@ -14,6 +16,8 @@ import { isSessionId, sessionInfo } from "./sessions.js";
 //   GET  /api/sessions/:id/file?path=file    read a text file inside the session's folder
 //   GET  /api/sessions/:id/raw?path=file     an image inside the session's folder
 //   POST /api/open {sessionId, path, line?}  open a file or folder in the editor on this computer
+//
+// The artifact library and pins have their own routes, in library-routes.ts.
 
 const MAX_TEXT_BYTES = 1_000_000;
 const MAX_ENTRIES = 1000;
@@ -31,6 +35,7 @@ const IMAGES: Record<string, string> = {
 };
 
 export function registerWorkbench(app: Express): void {
+  registerLibrary(app);
   app.get("/api/sessions/:id/changes", requireAuth, async (req, res, next) => {
     try {
       const id = sessionParam(req, res);
@@ -51,7 +56,17 @@ export function registerWorkbench(app: Express): void {
         return;
       }
       const result = await revertFile(id, file, req.body?.force === true);
-      if (result.ok) res.json({ ok: true });
+      if (result.ok) {
+        const info = await sessionInfo(id).catch(() => undefined);
+        const shown = info?.cwd && isInside(path.resolve(info.cwd), path.resolve(file)) ? path.relative(info.cwd, file).split(path.sep).join("/") : file;
+        await queueNote(
+          id,
+          `Told Claude you reverted ${shown}`,
+          `The person reverted ${file} in Clod's side panel. It is back to how it was before this session, so your changes to it are gone. Read it again before you change it.`,
+          `revert:${fileKey(file)}`,
+        );
+        res.json({ ok: true });
+      }
       else res.status(result.status).json({ error: result.error, drifted: result.drifted ?? false });
     } catch (err) {
       next(err);
@@ -78,27 +93,9 @@ export function registerWorkbench(app: Express): void {
     try {
       const target = await insideSession(req, res);
       if (!target) return;
-      const stat = await fs.promises.stat(target.full);
-      if (!stat.isFile()) {
-        res.status(400).json({ error: "Not a file" });
-        return;
-      }
-      const base = { path: target.rel, full: target.full, size: stat.size, mtimeMs: stat.mtimeMs };
-      const image = IMAGES[path.extname(target.full).toLowerCase()];
-      if (stat.size > MAX_TEXT_BYTES) {
-        res.json({ ...base, kind: image ? "image" : "large" });
-        return;
-      }
-      const buf = await fs.promises.readFile(target.full);
-      if (image && image !== "image/svg+xml") {
-        res.json({ ...base, kind: "image" });
-        return;
-      }
-      if (buf.includes(0)) {
-        res.json({ ...base, kind: "binary" });
-        return;
-      }
-      res.json({ ...base, kind: "text", text: buf.toString("utf8") });
+      const file = await readForPanel(target.full, target.rel);
+      if (file) res.json(file);
+      else res.status(400).json({ error: "Not a file" });
     } catch (err) {
       if (isMissing(err)) res.status(404).json({ error: "That file isn't there any more." });
       else next(err);
@@ -109,15 +106,7 @@ export function registerWorkbench(app: Express): void {
     try {
       const target = await insideSession(req, res);
       if (!target) return;
-      const type = IMAGES[path.extname(target.full).toLowerCase()];
-      if (!type) {
-        res.status(415).json({ error: "Only images are served raw" });
-        return;
-      }
-      // An SVG can carry script: never let it run with this page's origin.
-      res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox");
-      res.setHeader("Cache-Control", "no-store");
-      res.type(type).sendFile(target.full);
+      sendImage(res, target.full);
     } catch (err) {
       next(err);
     }
@@ -132,11 +121,12 @@ export function registerWorkbench(app: Express): void {
         res.status(400).json({ error: "Which file?" });
         return;
       }
-      // Only files the session's own folder holds, or files the session changed.
+      // Only files the session's own folder holds, files the session changed, or pinned files.
       const info = await sessionInfo(id);
       const root = info?.cwd ? path.resolve(info.cwd) : null;
       const inside = root && isInside(root, path.resolve(file));
-      if (!inside && !(await sessionChanges(id)).some((c) => fileKey(c.path) === fileKey(file))) {
+      const pinned = async () => (await listPins()).some((p) => p.kind === "file" && fileKey(p.path) === fileKey(file));
+      if (!inside && !(await sessionChanges(id)).some((c) => fileKey(c.path) === fileKey(file)) && !(await pinned())) {
         res.status(403).json({ error: "That file isn't part of this session." });
         return;
       }
@@ -150,6 +140,31 @@ export function registerWorkbench(app: Express): void {
       next(err);
     }
   });
+}
+
+/** A file as the panel's viewer wants it: text, or what kind of file it is instead. Null for a folder. */
+export async function readForPanel(full: string, rel: string) {
+  const stat = await fs.promises.stat(full);
+  if (!stat.isFile()) return null;
+  const base = { path: rel, full, size: stat.size, mtimeMs: stat.mtimeMs };
+  const image = IMAGES[path.extname(full).toLowerCase()];
+  if (stat.size > MAX_TEXT_BYTES) return { ...base, kind: image ? "image" : "large" };
+  const buf = await fs.promises.readFile(full);
+  if (image && image !== "image/svg+xml") return { ...base, kind: "image" };
+  if (buf.includes(0)) return { ...base, kind: "binary" };
+  return { ...base, kind: "text", text: buf.toString("utf8") };
+}
+
+/** Sends an image file, with headers that stop an SVG's script from running as this page. */
+export function sendImage(res: Response, full: string): void {
+  const type = IMAGES[path.extname(full).toLowerCase()];
+  if (!type) {
+    res.status(415).json({ error: "Only images are served raw" });
+    return;
+  }
+  res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox");
+  res.setHeader("Cache-Control", "no-store");
+  res.type(type).sendFile(full);
 }
 
 function sessionParam(req: Request, res: Response): string | null {
@@ -188,7 +203,7 @@ async function insideSession(req: Request, res: Response): Promise<{ root: strin
   return { root, full, rel: path.relative(root, full).split(path.sep).join("/") };
 }
 
-function isInside(root: string, full: string) {
+export function isInside(root: string, full: string) {
   const r = fileKey(root).replace(/\/+$/, "") + "/";
   return fileKey(full).startsWith(r) || fileKey(full) === r.slice(0, -1);
 }
