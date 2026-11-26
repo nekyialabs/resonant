@@ -7,7 +7,8 @@ import {
   type SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 import { config } from "./config.js";
-import type { PermissionRequest, ServerMessage, SessionStatus } from "./protocol.js";
+import { extraPlugins, noteTerminalCommands, readModStatus, rememberCommands, statusList, toCommandInfo } from "./mods.js";
+import type { PermissionRequest, ServerMessage, SessionStatus, SlashCommandInfo } from "./protocol.js";
 
 /** A push-based prompt stream: the session stays open between turns. */
 class InputQueue implements AsyncIterable<SDKUserMessage> {
@@ -76,6 +77,10 @@ export class Runner {
   /** Everything streamed since the current turn began, for pages that join mid-turn. */
   turnMessages: unknown[] = [];
   readonly permissions = new Map<string, PendingPermission>();
+  /** Each mod's current status line, by plugin name. Kept for pages that open later. */
+  readonly modStatus = new Map<string, string>();
+  /** The session's "/" commands, once Claude Code has listed them. */
+  commands: SlashCommandInfo[] | null = null;
 
   private readonly input = new InputQueue();
   private readonly q: Query;
@@ -96,6 +101,7 @@ export class Runner {
         // Behave like the Claude Code CLI: its system prompt, settings, and CLAUDE.md files.
         systemPrompt: { type: "preset", preset: "claude_code" },
         settingSources: ["user", "project", "local"],
+        plugins: extraPlugins(),
         permissionMode: "default",
         canUseTool: (toolName, input, opts) => this.askPermission(toolName, input, opts),
         stderr: (data) => process.stderr.write(`[claude ${this.sessionId ?? "new"}] ${data}`),
@@ -103,6 +109,10 @@ export class Runner {
       },
     });
     void this.pump();
+    this.q
+      .supportedCommands()
+      .then((list) => this.setCommands(toCommandInfo(list)))
+      .catch(() => {});
   }
 
   get alive(): boolean {
@@ -188,6 +198,7 @@ export class Runner {
         }
         this.turnMessages.push(message);
         this.emit({ type: "sdk", sessionId: this.sessionId!, message });
+        if (message.type === "system") this.onSystem(message);
         if (message.type === "result") this.setStatus("idle");
       }
     } catch (err) {
@@ -201,6 +212,27 @@ export class Runner {
       if (this.sessionId) this.setStatus("idle");
       this.events.onExit(this, error);
     }
+  }
+
+  private onSystem(message: SDKMessage): void {
+    const m = message as { subtype?: string; commands?: unknown; terminal_slash_commands?: unknown };
+    const mod = readModStatus(message);
+    if (mod) {
+      if (mod.text === null) this.modStatus.delete(mod.plugin);
+      else this.modStatus.set(mod.plugin, mod.text);
+      this.emit({ type: "mod_status", sessionId: this.sessionId!, status: statusList(this.modStatus) });
+    } else if (m.subtype === "commands_changed" && Array.isArray(m.commands)) {
+      this.setCommands(toCommandInfo(m.commands));
+    } else if (m.subtype === "init" && m.terminal_slash_commands) {
+      noteTerminalCommands(m.terminal_slash_commands);
+      if (this.commands) this.setCommands(this.commands.filter((c) => !(m.terminal_slash_commands as unknown[]).includes(c.name)));
+    }
+  }
+
+  private setCommands(commands: SlashCommandInfo[]): void {
+    this.commands = commands;
+    rememberCommands(this.cwd, commands);
+    this.emit({ type: "commands", sessionId: this.sessionId!, commands, live: true });
   }
 
   private setStatus(status: SessionStatus): void {

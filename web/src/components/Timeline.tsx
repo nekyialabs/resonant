@@ -80,7 +80,14 @@ function BlockView({ block, cwd, latestTodoId, onOpenDiff }: { block: Block; cwd
     case "result":
       return <p className="turn-failed">{item.text}</p>;
     case "notice":
-      return <p className="notice">{item.text}</p>;
+      return item.source ? (
+        <p className="notice mod-log">
+          <span className="mod-name">{item.source}</span>
+          {item.text}
+        </p>
+      ) : (
+        <p className={`notice${item.warning ? " warning" : ""}`}>{item.text}</p>
+      );
     case "assistant":
       return (
         <div className="a-prose">

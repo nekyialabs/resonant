@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
 import { ArrowUp, ChevronRight, Coins, FileDiff, GitBranch, PanelRight, ShieldAlert, ShieldCheck, Square } from "lucide-react";
 import { api, type ServerMessage, type SessionSummary, type SessionUsage, Socket } from "./api";
-import type { PermissionRequest, SessionStatus } from "../../server/protocol";
+import type { ModStatus, PermissionRequest, SessionStatus, SlashCommandInfo } from "../../server/protocol";
 import { Transcript, formatDuration, toolSummary } from "./transcript";
 import { Timeline } from "./components/Timeline";
 import { Markdown } from "./components/Markdown";
@@ -9,6 +9,8 @@ import { SidePanel } from "./components/SidePanel";
 import { MenuButton } from "./components/MenuButton";
 import { StatusLabel, stateOf } from "./components/Status";
 import { diffForTool } from "./components/DiffView";
+import { SlashMenu, useSlashMenu, type PickHandler } from "./components/SlashMenu";
+import { ModStatusStrip, Toasts, toastFrom, useToasts } from "./components/Mods";
 
 interface Props {
   sessionId: string;
@@ -40,6 +42,12 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
   const [fork, setFork] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
+  const textarea = useRef<HTMLTextAreaElement>(null);
+  // Mods: status lines, toasts, and the "/" command list (null until it arrives).
+  const [modStatus, setModStatus] = useState<ModStatus[]>([]);
+  const [commands, setCommands] = useState<SlashCommandInfo[] | null>(null);
+  const commandsAsked = useRef(false);
+  const toasts = useToasts();
 
   // Default to forking when the session looks like it's still open in a terminal.
   useEffect(() => setFork(Boolean(summary?.maybeOpenElsewhere)), [summary?.maybeOpenElsewhere]);
@@ -49,6 +57,10 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
     let cancelled = false;
     const t = (transcript.current = new Transcript());
     setLoading(true);
+    setModStatus([]);
+    setCommands(null);
+    commandsAsked.current = false;
+    toasts.clear();
     api
       .history(sessionId)
       .then((h) => {
@@ -64,7 +76,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
       cancelled = true;
       socket.send({ type: "unsubscribe", sessionId });
     };
-  }, [sessionId, socket]);
+  }, [sessionId, socket, toasts.clear]);
 
   // The server forgets subscriptions when the socket drops, so ask again after reconnecting.
   const wasConnected = useRef(connected);
@@ -83,6 +95,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
           case "snapshot":
             setStatus(msg.status);
             setPermissions(msg.permissions);
+            setModStatus(msg.modStatus ?? []);
             for (const m of msg.messages) t.add(m, true);
             rerender();
             break;
@@ -95,6 +108,8 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
               return;
             }
             if (m.type === "assistant" || m.type === "result") setDraft("");
+            const toast = toastFrom(msg.message);
+            if (toast) toasts.push(toast);
             if (t.add(msg.message, true)) rerender();
             break;
           }
@@ -108,12 +123,18 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
           case "permission_resolved":
             setPermissions((p) => p.filter((x) => x.requestId !== msg.requestId));
             break;
+          case "mod_status":
+            setModStatus(msg.status);
+            break;
+          case "commands":
+            setCommands(msg.commands);
+            break;
           case "error":
             setError(msg.message);
             break;
         }
       }),
-    [socket, sessionId, onForked],
+    [socket, sessionId, onForked, toasts.push],
   );
 
   // Keep the view pinned to the bottom unless the reader scrolled up.
@@ -157,6 +178,27 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
     socket.send({ type: "send", sessionId, text, fork: fork && !summary?.live ? true : undefined });
     setText("");
   };
+  // "/" menu. The list is asked for the first time the menu opens: for a session that isn't
+  // open here, the server starts Claude Code briefly to read it.
+  const slash = useSlashMenu(text, commands);
+  useEffect(() => {
+    if (!slash.open || commandsAsked.current) return;
+    commandsAsked.current = true;
+    socket.send({ type: "commands", sessionId });
+  }, [slash.open, socket, sessionId]);
+  const pickCommand: PickHandler = (command, run) => {
+    const line = `/${command.name}`;
+    if (run && !busy) {
+      setError("");
+      stick.current = true;
+      socket.send({ type: "send", sessionId, text: line, fork: fork && !summary?.live ? true : undefined });
+      setText("");
+      return;
+    }
+    setText(`${line} `);
+    textarea.current?.focus();
+  };
+
   const answer = (requestId: string, allow: boolean) => socket.send({ type: "permission", sessionId, requestId, allow });
 
   const cwd = summary?.cwd ?? null;
@@ -291,14 +333,18 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
               send();
             }}
           >
+            <SlashMenu menu={slash} loading={commands === null} onPick={pickCommand} />
             <label>
               <span className="sr-only">Message</span>
               <textarea
+                ref={textarea}
+                {...slash.inputProps}
                 rows={2}
                 value={text}
                 placeholder={summary?.live ? "Reply to Claude" : "Message Claude to pick this session up here"}
                 onChange={(e) => setText(e.target.value)}
                 onKeyDown={(e) => {
+                  if (slash.handleKey(e, pickCommand)) return;
                   if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                     e.preventDefault();
                     send();
@@ -324,7 +370,9 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
               </span>
             </div>
           </form>
+          {summary?.live && <ModStatusStrip items={modStatus} />}
         </div>
+        <Toasts toasts={toasts.toasts} onDismiss={toasts.dismiss} />
       </section>
       {panel && <SidePanel transcript={t} version={version} cwd={cwd} panel={panel} onPanel={onPanel} />}
     </>

@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import type { WebSocket } from "ws";
 import { forkSession } from "@anthropic-ai/claude-agent-sdk";
-import { RunnerRegistry, type Runner } from "./runner.js";
+import { commandsForFolder } from "./mods.js";
+import { RunnerRegistry, sessionEnv, type Runner } from "./runner.js";
 import { isSessionId, sessionInfo } from "./sessions.js";
 import type { ClientMessage, ServerMessage } from "./protocol.js";
 
@@ -79,6 +80,7 @@ export class Hub {
             status: runner.status,
             messages: runner.turnMessages,
             permissions: [...runner.permissions.values()].map((p) => p.request),
+            modStatus: [...runner.modStatus].map(([plugin, text]) => ({ plugin, text })),
           });
         }
         return;
@@ -126,6 +128,24 @@ export class Hub {
         if (!runner?.resolvePermission(msg.requestId, Boolean(msg.allow))) {
           throw new Error("That request is no longer waiting.");
         }
+        return;
+      }
+      case "commands": {
+        if (!isSessionId(msg.sessionId)) throw new Error("Unknown session");
+        const runner = this.registry.get(msg.sessionId);
+        if (runner?.commands) {
+          return this.send(socket, { type: "commands", sessionId: msg.sessionId, commands: runner.commands, live: true });
+        }
+        // A running session answers by itself once Claude Code has listed its commands.
+        if (runner) return;
+        const info = await sessionInfo(msg.sessionId);
+        if (!info) throw new Error("Session not found");
+        // A failed listing leaves the menu empty rather than showing an error banner.
+        const commands = await commandsForFolder(checkDir(info.cwd), sessionEnv()).catch((err) => {
+          console.error(`[commands ${msg.sessionId}]`, err);
+          return [];
+        });
+        this.send(socket, { type: "commands", sessionId: msg.sessionId, commands, live: false });
         return;
       }
       default:
