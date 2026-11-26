@@ -20,7 +20,8 @@ export type Item =
   | { kind: "thinking"; key: string; text: string }
   | ToolItem
   | { kind: "result"; key: string; ok: boolean; text: string; durationMs: number | null }
-  | { kind: "notice"; key: string; text: string };
+  /** A dim line: a mod's log line (source = plugin) or a notice from Claude Code itself. */
+  | { kind: "notice"; key: string; text: string; source?: string; warning?: boolean };
 
 export interface ToolResult {
   text: string;
@@ -47,6 +48,10 @@ interface RawMessage {
   parent_tool_use_id?: string | null;
   message?: { content?: unknown };
   subtype?: string;
+  plugin?: string;
+  text?: string;
+  content?: string;
+  level?: string;
   is_error?: boolean;
   result?: string;
   errors?: string[];
@@ -76,6 +81,7 @@ export class Transcript {
 
     if (msg.type === "user") return this.addUser(msg, target, live, Boolean(parent));
     if (msg.type === "assistant") return this.addAssistant(msg, target);
+    if (msg.type === "system" && !parent) return this.addSystem(msg);
     if (msg.type === "result" && !parent) {
       const ok = !msg.is_error && msg.subtype === "success";
       const parts: string[] = [];
@@ -83,6 +89,20 @@ export class Transcript {
       if (msg.duration_ms) parts.push(formatDuration(msg.duration_ms));
       if (msg.total_cost_usd) parts.push(`$${msg.total_cost_usd.toFixed(2)}`);
       this.items.push({ kind: "result", key: this.key(), ok, text: parts.join(" · "), durationMs: msg.duration_ms ?? null });
+      return true;
+    }
+    return false;
+  }
+
+  /** Mod log lines and Claude Code's own notices. Toasts and status lines are shown elsewhere. */
+  private addSystem(msg: RawMessage): boolean {
+    if (msg.subtype === "ui_log" && typeof msg.text === "string" && msg.text.trim()) {
+      this.items.push({ kind: "notice", key: this.key(), text: msg.text, source: msg.plugin });
+      return true;
+    }
+    // "info" is transcript-mode detail in the terminal; the other levels are shown there too.
+    if (msg.subtype === "informational" && typeof msg.content === "string" && msg.content.trim() && msg.level !== "info") {
+      this.items.push({ kind: "notice", key: this.key(), text: msg.content, warning: msg.level === "warning" });
       return true;
     }
     return false;
