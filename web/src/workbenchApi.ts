@@ -1,5 +1,7 @@
 // Calls behind the side panel (server/workbench.ts).
 
+import { sessionApiBase } from "./api";
+
 export interface FileChange {
   path: string;
   edits: number;
@@ -37,7 +39,8 @@ async function json<T>(res: Response): Promise<T> {
   return body as T;
 }
 
-const s = (id: string) => `/api/sessions/${encodeURIComponent(id)}`;
+// Each session's files live on its own machine.
+const s = (id: string) => `${sessionApiBase(id)}/sessions/${encodeURIComponent(id)}`;
 const post = (url: string, body: unknown) =>
   fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
@@ -47,5 +50,5 @@ export const workbenchApi = {
   list: (id: string, path: string) => fetch(`${s(id)}/files?${new URLSearchParams({ path })}`).then((r) => json<DirListing>(r)),
   file: (id: string, path: string) => fetch(`${s(id)}/file?${new URLSearchParams({ path })}`).then((r) => json<FileContent>(r)),
   rawUrl: (id: string, path: string, v?: number) => `${s(id)}/raw?${new URLSearchParams({ path, ...(v ? { v: String(v) } : {}) })}`,
-  open: (sessionId: string, path: string, line?: number) => post("/api/open", { sessionId, path, line }).then((r) => json<{ ok: true }>(r)),
+  open: (sessionId: string, path: string, line?: number) => post(`${sessionApiBase(sessionId)}/open`, { sessionId, path, line }).then((r) => json<{ ok: true }>(r)),
 };

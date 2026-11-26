@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, Socket, type SearchResult, type ServerMessage, type SessionSummary } from "./api";
+import { api, apiFor, LOCAL, Socket, type ClientMessage, type MachineInfo, type SearchResult, type SessionSummary } from "./api";
 import {
   Archive,
   ArchiveRestore,
@@ -21,6 +21,7 @@ import {
   PanelLeft,
   PanelRight,
   Search,
+  Server,
   SquarePen,
   Sun,
 } from "lucide-react";
@@ -28,6 +29,10 @@ import { onThemeChange, readTheme, setTheme, type ThemePref } from "./theme";
 import { SessionView, folderName } from "./SessionView";
 import { MenuButton } from "./components/MenuButton";
 import { UsageView } from "./components/Usage";
+import { NewSession } from "./components/NewSession";
+import { monogram } from "./folders";
+import { MachinesView, MachineSwitch } from "./components/Machines";
+import { readHash, useMachines, writeHash, type Row } from "./machines";
 import { RoutinesView } from "./components/Routines";
 import { usePresence } from "./presence";
 import { STATE_LABEL, StatusLabel, stateOf, type State } from "./components/Status";
@@ -106,79 +111,61 @@ function writePref(key: string, value: string) {
 }
 
 function Shell({ onLogout }: { onLogout: () => void }) {
-  const socket = useMemo(() => new Socket(), []);
-  const [connected, setConnected] = useState(false);
+  const m = useMachines(onLogout);
+  const { sockets, names, refresh } = m;
+  const connected = Boolean(m.connected[LOCAL]);
   // "Connecting…" on first load, "Reconnecting…" only once a connection has dropped.
-  const [everConnected, setEverConnected] = useState(false);
-  const [host, setHost] = useState("");
-  const [sessions, setSessions] = useState<SessionSummary[]>([]);
-  const [listError, setListError] = useState("");
+  const everConnected = Boolean(m.everConnected[LOCAL]);
+  const host = names.get(LOCAL) ?? "";
+  // The switcher at the top of the sidebar: every machine, or just one.
+  const [machineFilter, setMachineFilter] = useState(() => readPref("clod.machine", "all"));
+  const multi = m.machines.length > 1;
+  const shownMachine = multi && m.machines.some((x) => x.id === machineFilter) ? machineFilter : "all";
+  const pickMachine = (id: string) => {
+    setMachineFilter(id);
+    writePref("clod.machine", id);
+  };
+  const sessions = useMemo(() => (shownMachine === "all" ? m.sessions : m.sessions.filter((s) => s.machine === shownMachine)), [m.sessions, shownMachine]);
+  const [actionError, setListError] = useState("");
+  const listError = actionError || Object.entries(m.errors).map(([id, e]) => (multi ? `${names.get(id) ?? id}: ${e}` : e))[0] || "";
   const [filter, setFilter] = useState("");
-  const [selected, setSelected] = useState<string | null>(() => (location.hash === "#new" ? null : location.hash.slice(1) || null));
+  const [selected, setSelected] = useState<string | null>(() => (location.hash === "#new" ? null : readHash().id));
+  const [selectedMachine, setSelectedMachine] = useState(() => readHash().machine);
+  const [machinesOpen, setMachinesOpen] = useState(false);
   const [newOpen, setNewOpen] = useState(() => location.hash === "#new");
   const [menuOpen, setMenuOpen] = useState(false);
   const [settledOpen, setSettledOpen] = useState(false);
   const [newFolder, setNewFolder] = useState<string | null>(null);
+  const [newMachine, setNewMachine] = useState<string | null>(null);
   // The side panel starts closed on narrow screens, where it would cover the conversation.
   const [panel, setPanel] = useState<string | null>(() => (window.matchMedia("(max-width: 1100px)").matches ? null : readPref("clod.panel", "diff") || null));
-  const refreshTimer = useRef<number | null>(null);
-
-  const refresh = useCallback(() => {
-    api
-      .sessions()
-      .then((r) => {
-        setSessions(r.sessions);
-        setListError("");
-      })
-      .catch((err) => {
-        if (/signed in/i.test(err.message)) onLogout();
-        else setListError(err.message);
-      });
-  }, [onLogout]);
 
   useEffect(() => {
-    socket.onConnectionChange = (c) => {
-      setConnected(c);
-      if (c) setEverConnected(true);
-    };
-    socket.connect();
-    refresh();
-    api.info().then((i) => setHost(i.hostname)).catch(() => {});
-    const off = socket.on((msg: ServerMessage) => {
-      if (msg.type === "sessions_changed") {
-        if (refreshTimer.current) clearTimeout(refreshTimer.current);
-        refreshTimer.current = window.setTimeout(refresh, 300);
-      }
-    });
-    const interval = setInterval(refresh, 30_000);
-    return () => {
-      off();
-      clearInterval(interval);
-      socket.close();
-    };
-  }, [socket, refresh]);
-
-  useEffect(() => {
-    if (selected) history.replaceState(null, "", `#${selected}`);
-  }, [selected]);
+    if (selected) writeHash(selectedMachine, selected);
+  }, [selected, selectedMachine]);
 
   const [usageOpen, setUsageOpen] = useState(false);
   const [routinesOpen, setRoutinesOpen] = useState(false);
-  usePresence(socket);
+  // Every machine's watchers want to know you're here, not just this one's.
+  const everywhere = useMemo(() => ({ send: (msg: ClientMessage) => sockets.forEach((x) => x.send(msg)) }) as Socket, [sockets]);
+  usePresence(everywhere);
   // A message to scroll to after opening a session from a search hit.
   const [focus, setFocus] = useState<{ uuid: string; at: number } | null>(null);
 
-  const open = (id: string, uuid?: string | null) => {
+  const open = (id: string, uuid?: string | null, machine?: string) => {
     setSelected(id);
+    setSelectedMachine(machine ?? m.sessions.find((s) => s.sessionId === id)?.machine ?? selectedMachine);
     setFocus(uuid ? { uuid, at: Date.now() } : null);
     setNewOpen(false);
     setUsageOpen(false);
+    setMachinesOpen(false);
     setRoutinesOpen(false);
     setMenuOpen(false);
   };
   const openUsage = () => {
     setUsageOpen(true);
     setRoutinesOpen(false);
+    setMachinesOpen(false);
     setNewOpen(false);
     setMenuOpen(false);
   };
@@ -186,6 +173,14 @@ function Shell({ onLogout }: { onLogout: () => void }) {
     setRoutinesOpen(true);
     setUsageOpen(false);
     setNewOpen(false);
+    setMachinesOpen(false);
+    setMenuOpen(false);
+  };
+  const openMachines = () => {
+    setMachinesOpen(true);
+    setRoutinesOpen(false);
+    setNewOpen(false);
+    setUsageOpen(false);
     setMenuOpen(false);
   };
 
@@ -194,10 +189,13 @@ function Shell({ onLogout }: { onLogout: () => void }) {
     writePref("clod.panel", p ?? "");
   };
 
-  const startNew = (folder: string | null) => {
+  const startNew = (folder: string | null, machine?: string | null) => {
     setNewFolder(folder);
+    // A folder named without a machine is on whichever machine has sessions there.
+    setNewMachine(machine ?? (folder ? (m.sessions.find((s) => s.cwd === folder)?.machine ?? null) : null));
     setNewOpen(true);
     setUsageOpen(false);
+    setMachinesOpen(false);
     setRoutinesOpen(false);
     setMenuOpen(false);
   };
@@ -248,14 +246,17 @@ function Shell({ onLogout }: { onLogout: () => void }) {
       .sort((a, b) => b.lastModified - a.lastModified);
     const busy = (s: SessionSummary) => s.status === "running" || s.status === "waiting";
     const open = shown.filter((s) => busy(s) || !s.archived);
-    const byFolder = new Map<string, SessionSummary[]>();
+    // The same path on two machines is two folders. This machine's keep their old key,
+    // so folders folded before machines existed stay folded.
+    const byFolder = new Map<string, { cwd: string; machine: string; list: Row[] }>();
     for (const s of open) {
-      const key = s.cwd ?? "";
-      if (!byFolder.has(key)) byFolder.set(key, []);
-      byFolder.get(key)!.push(s);
+      const cwd = s.cwd ?? "";
+      const key = s.machine === LOCAL ? cwd : `${s.machine}:${cwd}`;
+      if (!byFolder.has(key)) byFolder.set(key, { cwd, machine: s.machine, list: [] });
+      byFolder.get(key)!.list.push(s);
     }
     return {
-      folders: [...byFolder.entries()].map(([cwd, list]) => ({ cwd, list })),
+      folders: [...byFolder.entries()].map(([key, f]) => ({ key, ...f })),
       settled: shown.filter((s) => !busy(s) && s.archived),
     };
   }, [sessions, filter]);
@@ -270,7 +271,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
   };
 
   // Full-text search through every message, once the query is long enough to be useful.
-  const [found, setFound] = useState<SearchResult[]>([]);
+  const [found, setFound] = useState<(SearchResult & { machine: string })[]>([]);
   const [searching, setSearching] = useState(false);
   useEffect(() => {
     const q = filter.trim();
@@ -282,28 +283,38 @@ function Shell({ onLogout }: { onLogout: () => void }) {
     setSearching(true);
     let cancelled = false;
     const timer = setTimeout(() => {
-      api
-        .search(q, 20)
-        .then((r) => !cancelled && setFound(r.results))
-        .catch(() => !cancelled && setFound([]))
+      // Every machine in view searches its own sessions; the best matches come first.
+      const ids = [...sockets.keys()].filter((id) => shownMachine === "all" || id === shownMachine);
+      Promise.all(
+        ids.map((id) =>
+          apiFor(id)
+            .search(q, 20)
+            .then((r) => r.results.map((x) => ({ ...x, machine: id })))
+            .catch(() => []),
+        ),
+      )
+        .then((all) => !cancelled && setFound(all.flat().sort((a, b) => b.matchCount - a.matchCount || b.lastModified - a.lastModified).slice(0, 20)))
         .finally(() => !cancelled && setSearching(false));
     }, 300);
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [filter]);
-  const byId = useMemo(() => new Map(sessions.map((s) => [s.sessionId, s])), [sessions]);
+  }, [filter, sockets, shownMachine]);
+  const byId = useMemo(() => new Map(m.sessions.map((s) => [s.sessionId, s])), [m.sessions]);
 
-  const settle = (s: SessionSummary) =>
-    api
+  const settle = (s: Row) =>
+    apiFor(s.machine)
       .setArchived(s.sessionId, !s.archived)
-      .then(refresh)
+      .then(() => refresh(s.machine))
       .catch((err) => setListError(err.message));
 
-  const current = sessions.find((s) => s.sessionId === selected) ?? null;
-  const knownFolders = useMemo(() => [...new Set(sessions.map((s) => s.cwd).filter(Boolean) as string[])], [sessions]);
-  const anyLive = sessions.some((s) => s.status === "running");
+  const current = byId.get(selected ?? "") ?? null;
+  // Routines run on this machine, so they pick from its sessions and folders.
+  const localSessions = useMemo(() => m.sessions.filter((s) => s.machine === LOCAL), [m.sessions]);
+  const localFolders = useMemo(() => [...new Set(localSessions.map((s) => s.cwd).filter(Boolean) as string[])], [localSessions]);
+  const tagFor = (s: Row) => (multi && shownMachine === "all" ? names.get(s.machine) : undefined);
+  const anyLive = m.sessions.some((s) => s.status === "running");
 
   // Command palette, shortcuts list, and the keys that open them.
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -324,11 +335,11 @@ function Shell({ onLogout }: { onLogout: () => void }) {
       setPaletteOpen((o) => !o);
     },
     newSession: () => {
-      startNew(current?.cwd ?? null);
+      startNew(current?.cwd ?? null, current?.machine);
       focusComposer();
     },
     toggleSidebar,
-    togglePanel: () => selected && !newOpen && !usageOpen && !routinesOpen && choosePanel(panel ? null : "diff"),
+    togglePanel: () => inSession && choosePanel(panel ? null : "diff"),
     back: () => step("back"),
     forward: () => step("forward"),
     cycleTheme,
@@ -341,11 +352,11 @@ function Shell({ onLogout }: { onLogout: () => void }) {
   const closePalette = useCallback(() => setPaletteOpen(false), []);
   const closeHelp = useCallback(() => setHelpOpen(false), []);
   const keys = (id: keyof typeof SHORTCUTS) => comboKeys(SHORTCUTS[id].combo);
-  const inSession = Boolean(selected && !newOpen && !usageOpen && !routinesOpen);
+  const inSession = Boolean(selected && !newOpen && !usageOpen && !machinesOpen && !routinesOpen);
   const paletteActions: PaletteAction[] = [
     { id: "new", label: "New session", Icon: SquarePen, keys: keys("newSession"), run: () => (startNew(null), focusComposer()) },
     ...(current?.cwd
-      ? [{ id: "new-here", label: `New session in ${folderName(current.cwd)}`, Icon: FolderPlus, run: () => (startNew(current.cwd), focusComposer()) }]
+      ? [{ id: "new-here", label: `New session in ${folderName(current.cwd)}`, Icon: FolderPlus, run: () => (startNew(current.cwd, current.machine), focusComposer()) }]
       : []),
     ...(inSession
       ? [
@@ -376,6 +387,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
       },
     },
     { id: "usage", label: "Usage across sessions", keywords: "tokens cost", Icon: ChartColumn, run: openUsage },
+    { id: "machines", label: "Machines", keywords: "pair vps computer remote", Icon: Server, run: openMachines },
     { id: "routines", label: "Routines, timers and watchers", keywords: "schedule cron reminder timer watcher orchestrator", Icon: CalendarClock, run: openRoutines },
     { id: "sidebar", label: "Show or hide the sidebar", Icon: PanelLeft, keys: keys("toggleSidebar"), run: toggleSidebar },
     { id: "back", label: "Back to the previous session", Icon: ArrowLeft, keys: keys("back"), run: () => step("back") },
@@ -397,12 +409,12 @@ function Shell({ onLogout }: { onLogout: () => void }) {
 
   // The tab title follows the most urgent session, so a background tab still says when Claude needs you.
   useEffect(() => {
-    const states = sessions.map((s) => stateOf(s.status, false)).filter(Boolean) as State[];
+    const states = m.sessions.map((s) => stateOf(s.status, false)).filter(Boolean) as State[];
     const top = (["approval", "working"] as State[]).find((st) => states.includes(st));
     const n = top ? states.filter((st) => st === top).length : 0;
     document.title = top ? `${n > 1 ? `${n} · ` : ""}${STATE_LABEL[top]} · Clod` : "Clod";
-  }, [sessions]);
-  const showPanel = Boolean(panel && selected && !newOpen && !usageOpen && !routinesOpen);
+  }, [m.sessions]);
+  const showPanel = Boolean(panel && selected && !newOpen && !usageOpen && !machinesOpen && !routinesOpen);
 
   return (
     <div className={`shell ${showPanel ? "with-panel" : ""} ${menuOpen ? "menu-open" : ""} ${sidebarHidden ? "sb-hidden" : ""}`}>
@@ -414,11 +426,12 @@ function Shell({ onLogout }: { onLogout: () => void }) {
             className="btn icon sm muted brand-new"
             aria-label="New session"
             title="New session"
-            onClick={() => startNew(null)}
+            onClick={() => startNew(null, shownMachine === "all" ? null : shownMachine)}
           >
             <SquarePen size={16} strokeWidth={1.75} aria-hidden="true" />
           </button>
         </div>
+        {multi && <MachineSwitch machines={m.machines} value={shownMachine} onChange={pickMachine} />}
         <label className="sb-search">
           <Search size={14} strokeWidth={1.75} aria-hidden="true" />
           <span className="sr-only">Search sessions</span>
@@ -433,24 +446,26 @@ function Shell({ onLogout }: { onLogout: () => void }) {
         </label>
         {listError && <p className="error small sb-error">{listError}</p>}
         <nav className="sessions" aria-label="Sessions">
-          {lists.folders.map(({ cwd, list }) => {
-            const closed = closedFolders.has(cwd) && !filter;
-            const limit = expandedFolders.has(cwd) || filter ? list.length : 5;
-            const isActive = (s: SessionSummary) => s.sessionId === selected && !newOpen && !usageOpen && !routinesOpen;
+          {lists.folders.map(({ key, cwd, machine, list }) => {
+            const closed = closedFolders.has(key) && !filter;
+            const limit = expandedFolders.has(key) || filter ? list.length : 5;
+            const isActive = (s: SessionSummary) => s.sessionId === selected && !newOpen && !usageOpen && !machinesOpen && !routinesOpen;
+            const tag = multi && shownMachine === "all" ? names.get(machine) : undefined;
             // A closed or shortened folder still shows the open session and anything that needs you.
             const pinned = (s: SessionSummary) => isActive(s) || s.status === "waiting";
             const visible = closed ? list.filter(pinned) : list.filter((s, i) => i < limit || pinned(s));
             const extra = closed ? 0 : list.length - visible.length;
             const hiddenWorking = closed ? list.filter((s) => s.status === "running" && !pinned(s)).length : 0;
             return (
-              <section className="folder" key={cwd || "none"}>
+              <section className="folder" key={key || "none"}>
                 <div className="folder-head">
-                  <button className="folder-toggle" aria-expanded={!closed} title={cwd || undefined} onClick={() => toggleFolder(cwd)}>
+                  <button className="folder-toggle" aria-expanded={!closed} title={tag ? `${cwd} on ${tag}` : cwd || undefined} onClick={() => toggleFolder(key)}>
                     <ChevronRight className="folder-chev" size={14} strokeWidth={1.75} aria-hidden="true" />
                     <span className="mono-badge" aria-hidden="true">
                       {monogram(cwd || null)}
                     </span>
                     <span className="folder-name">{folderName(cwd || null)}</span>
+                    {tag && <span className="machine-tag">{tag}</span>}
                     {hiddenWorking > 0 && (
                       <span className="status s-working pulse folder-busy" title={`${hiddenWorking} working`}>
                         <span className="dot" aria-hidden="true" />
@@ -464,7 +479,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
                       className="folder-new"
                       aria-label={`New session in ${folderName(cwd)}`}
                       title={`New session in ${folderName(cwd)}`}
-                      onClick={() => startNew(cwd)}
+                      onClick={() => startNew(cwd, machine)}
                     >
                       <SquarePen size={14} strokeWidth={1.75} aria-hidden="true" />
                     </button>
@@ -474,16 +489,16 @@ function Shell({ onLogout }: { onLogout: () => void }) {
                   <SessionRow key={s.sessionId} s={s} active={isActive(s)} onOpen={open} onSettle={settle} inFolder />
                 ))}
                 {extra > 0 && (
-                  <button className="folder-more" onClick={() => setExpandedFolders(new Set(expandedFolders).add(cwd))}>
+                  <button className="folder-more" onClick={() => setExpandedFolders(new Set(expandedFolders).add(key))}>
                     Show {extra} more
                   </button>
                 )}
-                {!closed && !filter && expandedFolders.has(cwd) && list.length > 5 && (
+                {!closed && !filter && expandedFolders.has(key) && list.length > 5 && (
                   <button
                     className="folder-more"
                     onClick={() => {
                       const next = new Set(expandedFolders);
-                      next.delete(cwd);
+                      next.delete(key);
                       setExpandedFolders(next);
                     }}
                   >
@@ -504,7 +519,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           )}
           {(settledOpen || filter) &&
             lists.settled.map((s) => (
-              <SessionRow key={s.sessionId} s={s} active={s.sessionId === selected && !newOpen && !usageOpen && !routinesOpen} onOpen={open} onSettle={settle} />
+              <SessionRow key={s.sessionId} s={s} active={s.sessionId === selected && !newOpen && !usageOpen && !machinesOpen && !routinesOpen} onOpen={open} onSettle={settle} machineName={tagFor(s)} />
             ))}
           {filter.trim().length >= 3 && (found.length > 0 || searching) && (
             <div className="sb-group">
@@ -518,15 +533,16 @@ function Shell({ onLogout }: { onLogout: () => void }) {
             return (
               <div className="row-wrap" key={`found-${r.sessionId}`}>
                 <button
-                  className={`row ${r.sessionId === selected && !newOpen && !usageOpen && !routinesOpen ? "active" : ""}`}
+                  className={`row ${r.sessionId === selected && !newOpen && !usageOpen && !machinesOpen && !routinesOpen ? "active" : ""}`}
                   title={hit?.uuid ? "Open at this message" : undefined}
-                  onClick={() => open(r.sessionId, hit?.uuid)}
+                  onClick={() => open(r.sessionId, hit?.uuid, r.machine)}
                 >
                   <span className="l1">
                     <span className="mono-badge" aria-hidden="true">
                       {monogram(r.cwd)}
                     </span>
                     <span className="folder">{folderName(r.cwd)}</span>
+                    {multi && shownMachine === "all" && <span className="machine-tag">{names.get(r.machine)}</span>}
                     <span className="right">
                       <span className="time">
                         {r.matchCount} {r.matchCount === 1 ? "match" : "matches"}
@@ -549,10 +565,19 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           )}
         </nav>
         <div className="sb-foot">
-          <span className="host" role="status" title={connected ? `Connected to ${host}` : everConnected ? "Lost the connection. Trying again…" : "Connecting to the server…"}>
+          {/* The machine you're signed in to; it opens the Machines view. */}
+          <button
+            className="host"
+            aria-pressed={machinesOpen}
+            title={`${connected ? `Connected to ${host}` : everConnected ? "Lost the connection. Trying again…" : "Connecting to the server…"} · Machines`}
+            onClick={() => (machinesOpen ? setMachinesOpen(false) : openMachines())}
+          >
             <span className={`conn ${connected ? "on" : ""}`} aria-hidden="true" />
-            {connected ? host || "Connected" : <span className="conn-off">{everConnected ? "Reconnecting…" : "Connecting…"}</span>}
-          </span>
+            <span className="host-name" role="status">
+              {connected ? host || "Connected" : <span className="conn-off">{everConnected ? "Reconnecting…" : "Connecting…"}</span>}
+            </span>
+            {multi && <span className="host-count">+{m.machines.length - 1}</span>}
+          </button>
           <button
             className="btn icon sm muted"
             aria-label="Usage"
@@ -581,29 +606,50 @@ function Shell({ onLogout }: { onLogout: () => void }) {
 
       {newOpen ? (
         <NewSession
-          key={newFolder ?? "any"}
-          folders={knownFolders}
+          key={`${newMachine ?? "any"}:${newFolder ?? "any"}`}
+          machines={m.machines.filter((x) => sockets.has(x.id))}
+          sessions={m.sessions}
+          initialMachine={newMachine}
           initialFolder={newFolder}
-          socket={socket}
+          sockets={sockets}
+          connected={m.connected}
           onMenu={toggleMenu}
-          onStarted={(id) => {
+          onStarted={(id, machine) => {
             setNewOpen(false);
             setSelected(id);
-            refresh();
+            setSelectedMachine(machine);
+            refresh(machine);
           }}
-          onCancel={() => setNewOpen(false)}
         />
+      ) : machinesOpen ? (
+        <MachinesView machines={m.machines} onChanged={m.reloadMachines} onMenu={toggleMenu} />
       ) : routinesOpen ? (
-        <RoutinesView socket={socket} sessions={sessions} folders={knownFolders} onOpen={(id) => open(id)} onMenu={toggleMenu} />
+        <RoutinesView socket={sockets.get(LOCAL)!} sessions={localSessions} folders={localFolders} onOpen={(id) => open(id, null, LOCAL)} onMenu={toggleMenu} />
       ) : usageOpen ? (
-        <UsageView sessions={sessions} onOpen={(id) => open(id)} onMenu={toggleMenu} />
+        <UsageView
+          sessions={sessions}
+          machines={[...sockets.keys()].filter((id) => shownMachine === "all" || id === shownMachine)}
+          onOpen={(id) => open(id)}
+          onMenu={toggleMenu}
+        />
+      ) : selected && !sockets.get(selectedMachine) ? (
+        <section className="convo">
+          <MenuButton onClick={toggleMenu} floating />
+          <div className="empty">
+            <div>
+              <Server size={28} strokeWidth={1.5} aria-hidden="true" />
+              <h2>{names.get(selectedMachine) ?? "That machine"} isn't reachable</h2>
+              <p>{m.machines.find((x) => x.id === selectedMachine)?.error ?? "It may be switched off, or no longer paired."} Clod keeps checking every 30 seconds.</p>
+            </div>
+          </div>
+        </section>
       ) : selected ? (
         <SessionView
-          key={selected}
+          key={`${selectedMachine}/${selected}`}
           sessionId={selected}
           summary={current}
-          socket={socket}
-          connected={connected}
+          socket={sockets.get(selectedMachine)!}
+          connected={Boolean(m.connected[selectedMachine])}
           panel={panel}
           onPanel={choosePanel}
           onMenu={toggleMenu}
@@ -651,25 +697,21 @@ function Shell({ onLogout }: { onLogout: () => void }) {
 }
 
 /** Two letters for a folder: "rose-notes" becomes "RN", "clod" becomes "CL". */
-function monogram(cwd: string | null) {
-  const name = folderName(cwd).replace(/[^\p{L}\p{N}\s._-]/gu, "");
-  const words = name.split(/[\s._-]+/).filter(Boolean);
-  const letters = words.length > 1 ? words[0][0] + words[1][0] : name.slice(0, 2);
-  return letters.toUpperCase() || "?";
-}
-
 function SessionRow({
   s,
   active,
   onOpen,
   onSettle,
   inFolder,
+  machineName,
 }: {
-  s: SessionSummary;
+  s: Row;
   active: boolean;
   onOpen: (id: string) => void;
-  onSettle: (s: SessionSummary) => void;
+  onSettle: (s: Row) => void;
   inFolder?: boolean;
+  /** Shown when the list mixes machines. */
+  machineName?: string;
 }) {
   const state: State | null = stateOf(s.status, s.live);
   const branch = s.gitBranch && s.gitBranch !== "HEAD" ? s.gitBranch : null;
@@ -708,6 +750,7 @@ function SessionRow({
           <span className="folder" title={s.cwd ?? undefined}>
             {folderName(s.cwd)}
           </span>
+          {machineName && <span className="machine-tag">{machineName}</span>}
           <span className="right">{state ? <StatusLabel state={state} /> : <span className="time">{ago(s.lastModified)}</span>}</span>
         </span>
         <span className="title">{s.title}</span>
@@ -763,63 +806,5 @@ function ThemeSwitch() {
         </label>
       ))}
     </div>
-  );
-}
-
-function NewSession(props: { folders: string[]; initialFolder: string | null; socket: Socket; onStarted: (id: string) => void; onCancel: () => void; onMenu: () => void }) {
-  const [cwd, setCwd] = useState(props.initialFolder ?? props.folders[0] ?? "");
-  const [text, setText] = useState("");
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const ref = useRef(`new-${Math.random().toString(36).slice(2)}`);
-  const { socket, onStarted } = props;
-
-  useEffect(
-    () =>
-      socket.on((msg) => {
-        if (msg.type === "session_started" && msg.clientRef === ref.current) onStarted(msg.sessionId);
-        if (msg.type === "error" && msg.clientRef === ref.current) {
-          setError(msg.message);
-          setBusy(false);
-        }
-      }),
-    [socket, onStarted],
-  );
-
-  return (
-    <section className="convo">
-      <MenuButton onClick={props.onMenu} floating />
-      <div className="scroll">
-        <form
-          className="new-session"
-          onSubmit={(e) => {
-            e.preventDefault();
-            setBusy(true);
-            setError("");
-            socket.send({ type: "start", clientRef: ref.current, cwd: cwd.trim(), text });
-          }}
-        >
-          <h2>New session</h2>
-          <label>
-            Folder on this computer
-            <input className="field" list="folders" value={cwd} onChange={(e) => setCwd(e.target.value)} placeholder="C:\path\to\project" />
-            <datalist id="folders">
-              {props.folders.map((f) => (
-                <option key={f} value={f} />
-              ))}
-            </datalist>
-          </label>
-          <label>
-            First message
-            <textarea className="field" rows={6} value={text} onChange={(e) => setText(e.target.value)} />
-          </label>
-          <div className="actions">
-            <button className="btn primary" disabled={busy || !cwd.trim() || !text.trim()}>{busy ? "Starting…" : "Start"}</button>
-            <button type="button" className="btn" onClick={props.onCancel}>Cancel</button>
-          </div>
-          {error && <p className="error">{error}</p>}
-        </form>
-      </div>
-    </section>
   );
 }

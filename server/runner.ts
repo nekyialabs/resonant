@@ -8,9 +8,10 @@ import {
 } from "@anthropic-ai/claude-agent-sdk";
 import { ARTIFACT_SERVER, ARTIFACT_TOOL, artifactServer } from "./artifacts.js";
 import { config } from "./config.js";
+import { rememberModels, toModelOptions } from "./models.js";
 import { extraPlugins, noteTerminalCommands, readModStatus, rememberCommands, statusList, toCommandInfo } from "./mods.js";
 import { ModSurface, isRedraw } from "./surface.js";
-import type { PermissionRequest, ServerMessage, SessionStatus, SlashCommandInfo } from "./protocol.js";
+import type { PermissionRequest, ServerMessage, SessionSettings, SessionStatus, SlashCommandInfo } from "./protocol.js";
 
 /** A push-based prompt stream: the session stays open between turns. */
 class InputQueue implements AsyncIterable<SDKUserMessage> {
@@ -89,13 +90,17 @@ export class Runner {
   private readonly input = new InputQueue();
   private readonly q: Query;
   private exited = false;
+  /** The model and effort the process runs with now. */
+  private applied: SessionSettings;
 
   constructor(
     readonly cwd: string,
     resumeId: string | null,
     private readonly events: RunnerEvents,
+    settings: SessionSettings = {},
   ) {
     this.sessionId = resumeId;
+    this.applied = { ...settings };
     this.q = query({
       prompt: this.input,
       options: {
@@ -109,6 +114,8 @@ export class Runner {
         settingSources: ["user", "project", "local"],
         plugins: extraPlugins(),
         permissionMode: "default",
+        model: settings.model,
+        effort: settings.effort,
         // The artifact tool only draws in this page, so it never needs asking about.
         mcpServers: { [ARTIFACT_SERVER]: artifactServer() },
         allowedTools: [ARTIFACT_TOOL],
@@ -125,21 +132,44 @@ export class Runner {
       .supportedCommands()
       .then((list) => this.setCommands(toCommandInfo(list)))
       .catch(() => {});
+    this.q
+      .supportedModels()
+      .then((list) => rememberModels(toModelOptions(list)))
+      .catch(() => {});
   }
 
   get alive(): boolean {
     return !this.exited;
   }
 
-  send(text: string): void {
+  /** Send a prompt, first switching model or effort if the page picked different ones. */
+  async send(text: string, settings?: SessionSettings): Promise<void> {
     this.lastActivity = Date.now();
     this.turnMessages = [];
-    this.input.push(text);
     // Echo the prompt to every page watching, marked so pages can tell it from SDK replays.
     const echo = { type: "user", local: true, message: { role: "user", content: text }, parent_tool_use_id: null };
     this.turnMessages.push(echo);
     this.emit({ type: "sdk", sessionId: this.sessionId!, message: echo });
     this.setStatus("running");
+    if (settings) await this.applySettings(settings);
+    this.input.push(text);
+  }
+
+  private async applySettings(next: SessionSettings): Promise<void> {
+    try {
+      if (next.model !== this.applied.model) {
+        await this.q.setModel(next.model);
+        this.applied.model = next.model;
+      }
+      if (next.effort !== this.applied.effort) {
+        await this.q.applyFlagSettings({ effortLevel: next.effort ?? null });
+        this.applied.effort = next.effort;
+      }
+    } catch (err) {
+      // The message still goes, with whatever the session had before.
+      const message = `Couldn't switch model or effort: ${err instanceof Error ? err.message : String(err)}`;
+      this.emit({ type: "error", sessionId: this.sessionId!, message });
+    }
   }
 
   async interrupt(): Promise<void> {
@@ -287,7 +317,7 @@ export class RunnerRegistry {
     return [...this.bySession.values()].filter((r) => r.alive);
   }
 
-  create(cwd: string, resumeId: string | null): Runner {
+  create(cwd: string, resumeId: string | null, settings?: SessionSettings): Runner {
     const runner = new Runner(cwd, resumeId, {
       emit: (id, msg) => this.events.emit(id, msg),
       onSessionId: (r, id) => {
@@ -301,7 +331,7 @@ export class RunnerRegistry {
         }
         this.events.onExit(r, err);
       },
-    });
+    }, settings);
     if (resumeId) this.bySession.set(resumeId, runner);
     return runner;
   }

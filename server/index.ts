@@ -19,6 +19,10 @@ import {
 } from "./auth.js";
 import { Hub } from "./hub.js";
 import { registerExtras } from "./extras.js";
+import { defaultSettings, listModels } from "./models.js";
+import { sessionEnv } from "./runner.js";
+import { LOCAL, bridgeSocket, registerMachines } from "./machines.js";
+import { peerOf } from "./peers.js";
 import { registerWorkbench } from "./workbench.js";
 import { Orchestrator } from "./orchestrator.js";
 import { registerRoutines } from "./routines-routes.js";
@@ -112,7 +116,16 @@ app.post("/api/sessions/:id/archive", requireAuth, async (req, res, next) => {
   }
 });
 
+app.get("/api/models", requireAuth, async (_req, res, next) => {
+  try {
+    res.json({ models: await listModels(sessionEnv()), defaults: defaultSettings() });
+  } catch (err) {
+    next(err);
+  }
+});
+
 registerExtras(app);
+registerMachines(app);
 registerRoutines(app, orchestrator);
 registerWorkbench(app);
 registerPush(app);
@@ -153,11 +166,25 @@ server.on("upgrade", (req, socket, head) => {
     socket.destroy();
     return;
   }
+  // /ws?machine=<id> is piped through to another machine. Another machine's own
+  // connection can't be piped further, so links never chain.
+  const machine = url.searchParams.get("machine");
+  if (machine && machine !== LOCAL) {
+    if (peerOf(req)) {
+      socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
+      socket.destroy();
+      return;
+    }
+    bridgeSocket(wss, req, socket, head, machine);
+    return;
+  }
   wss.handleUpgrade(req, socket, head, (ws) => hub.attach(ws));
 });
 
 server.listen(config.port, config.host, () => {
   console.log(`Clod is listening on http://${config.host}:${config.port}`);
+  // Warm the model list so the composer's picker is ready on the first page load.
+  listModels(sessionEnv()).catch(() => {});
   if (!config.password) console.warn("APP_PASSWORD is not set, so every request will be refused. Add it to .env.");
   orchestrator.start();
 });
