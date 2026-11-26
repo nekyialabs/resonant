@@ -4,11 +4,11 @@ import { forkSession } from "@anthropic-ai/claude-agent-sdk";
 import { cleanSettings } from "./models.js";
 import { config } from "./config.js";
 import { commandsForFolder } from "./mods.js";
-import { readAct } from "./surface.js";
+import { readAct, readAddress, readClientEvent } from "./surface.js";
 import { RunnerRegistry, sessionEnv, type Runner } from "./runner.js";
 import { isSessionId, sessionInfo } from "./sessions.js";
 import { observeForPush } from "./push.js";
-import type { ClientMessage, ServerMessage } from "./protocol.js";
+import type { ClientMessage, ModNode, ServerMessage } from "./protocol.js";
 
 /** Routes WebSocket traffic between pages and the sessions loaded in this server. */
 export class Hub {
@@ -132,6 +132,7 @@ export class Hub {
             permissions: [...runner.permissions.values()].map((p) => p.request),
             modStatus: [...runner.modStatus].map(([plugin, text]) => ({ plugin, text })),
             modPanes: runner.surface.state,
+            modTheme: runner.surface.theme,
           });
         }
         return;
@@ -204,17 +205,53 @@ export class Hub {
         this.send(socket, { type: "commands", sessionId: msg.sessionId, commands, live: false });
         return;
       }
-      case "pane_render": {
+      case "mod_render": {
         const runner = this.registry.get(msg.sessionId);
-        const paneId = String(msg.paneId ?? "");
+        const { component } = msg;
+        const instanceId = String(msg.instanceId ?? "");
         const seq = Number(msg.seq) || 0;
-        if (!runner) return this.send(socket, { type: "pane_tree", sessionId: msg.sessionId, paneId, seq, tree: null, error: "The session isn't running here." });
+        const reply = (fields: { tree: ModNode | null; hooked: boolean; error?: string }) =>
+          this.send(socket, { type: "mod_tree", sessionId: msg.sessionId, component, instanceId, seq, ...fields });
+        if (!runner) return reply({ tree: null, hooked: false, error: "The session isn't running here." });
+        const props = msg.props && typeof msg.props === "object" && !Array.isArray(msg.props) ? msg.props : {};
         try {
-          const tree = await runner.surface.render(paneId, msg.columns, msg.rows);
-          this.send(socket, { type: "pane_tree", sessionId: msg.sessionId, paneId, seq, tree });
+          reply(await runner.surface.draw(component, instanceId, props, msg.columns, msg.rows));
         } catch (err) {
-          this.send(socket, { type: "pane_tree", sessionId: msg.sessionId, paneId, seq, tree: null, error: err instanceof Error ? err.message : String(err) });
+          reply({ tree: null, hooked: true, error: err instanceof Error ? err.message : String(err) });
         }
+        return;
+      }
+      case "client_module": {
+        const runner = this.registry.get(msg.sessionId);
+        const plugin = String(msg.plugin ?? "");
+        try {
+          if (!runner) throw new Error("The session isn't running here.");
+          this.send(socket, { type: "client_module", sessionId: msg.sessionId, plugin, module: await runner.surface.clientModule(plugin) });
+        } catch (err) {
+          this.send(socket, { type: "client_module", sessionId: msg.sessionId, plugin, module: null, error: err instanceof Error ? err.message : String(err) });
+        }
+        return;
+      }
+      case "client_press": {
+        const runner = this.registry.get(msg.sessionId);
+        const ref = Number(msg.ref) || 0;
+        const element = typeof msg.element === "string" ? msg.element.slice(0, 10_000) : "";
+        const reached = runner ? await runner.surface.clientPress(readAddress(msg.address), element, readClientEvent(msg.event)).catch(() => null) : null;
+        this.send(socket, { type: "client_reached", sessionId: msg.sessionId, ref, reached });
+        return;
+      }
+      case "client_post": {
+        const text = JSON.stringify(msg.data ?? null);
+        if (text.length > 100_000) throw new Error("A widget posted more than Clod passes on.");
+        await this.registry.get(msg.sessionId)?.surface.clientPost(readAddress(msg.address), JSON.parse(text));
+        return;
+      }
+      case "client_fault": {
+        const phase = msg.phase === "load" || msg.phase === "render" ? msg.phase : "run";
+        await this.registry
+          .get(msg.sessionId)
+          ?.surface.clientFault(readAddress(msg.address), phase, String(msg.reason ?? ""))
+          .catch(() => {});
         return;
       }
       case "pane_show": {

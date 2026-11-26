@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
-import { ArrowUp, FileDiff, GitBranch, Info, LoaderCircle, PanelRight, ShieldAlert, ShieldCheck, Square } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
+import { ArrowUp, FileDiff, GitBranch, Info, LoaderCircle, Palette, PanelRight, ShieldAlert, ShieldCheck, Square } from "lucide-react";
 import { apiFor, noteSessionMachine, type ServerMessage, type SessionSummary, type SessionUsage, Socket } from "./api";
 import type { ModStatus, PermissionRequest, SessionStatus, SlashCommandInfo } from "../../server/protocol";
 import { Transcript, formatDuration, toolSummary } from "./transcript";
@@ -12,6 +12,8 @@ import { diffForTool } from "./components/DiffView";
 import { SlashMenu, useSlashMenu, type PickHandler } from "./components/SlashMenu";
 import { ModStatusStrip, Toasts, toastFrom, useToasts } from "./components/Mods";
 import { useModPanes } from "./components/ModPane";
+import { ModBand, ModSites, useModSiteState } from "./components/modSites";
+import { useModTheme } from "./modTheme";
 import { UsageChip } from "./components/Usage";
 import { useJumpTo } from "./jump";
 import { folderName } from "./folders";
@@ -59,7 +61,11 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
   const commandsAsked = useRef(false);
   const toasts = useToasts();
   // Panes mods opened, drawn as extra side panel tabs while the session runs here.
-  const modPanes = useModPanes(socket, sessionId, Boolean(summary?.live));
+  // A pane a mod opens or brings forward opens the side panel on it.
+  const modPanes = useModPanes(socket, sessionId, Boolean(summary?.live), onPanel);
+  // Where else mods draw (the band above the composer, under tool rows), and a theme a mod set.
+  const modSites = useModSiteState(socket, sessionId, Boolean(summary?.live));
+  const modTheme = useModTheme(socket, sessionId, Boolean(summary?.live));
   // A message to scroll to from the side panel (a pinned reply), alongside search hits.
   const [panelFocus, setPanelFocus] = useState<{ uuid: string; at: number } | null>(null);
   const activeFocus = !panelFocus ? (focus ?? null) : !focus || panelFocus.at > focus.at ? panelFocus : focus;
@@ -269,7 +275,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
   const pending = permissions[0];
 
   return (
-    <WorkbenchProvider value={workbench}>
+    <Providers workbench={workbench} mods={modSites}>
       <section className="convo">
         <header className="topbar">
           <MenuButton onClick={onMenu} />
@@ -291,6 +297,21 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
           {state && <StatusLabel state={state} />}
           {usage && usage.messages > 0 && <UsageChip usage={usage} onOpenTotals={onOpenUsage} />}
           <div className="top-tools">
+            {modTheme.theme && (
+              <button
+                className="btn icon sm muted"
+                aria-pressed={modTheme.on}
+                aria-label={`${modTheme.theme.label} theme from ${modTheme.theme.plugin || "a mod"}`}
+                title={
+                  modTheme.on
+                    ? `Using the ${modTheme.theme.label} theme from ${modTheme.theme.plugin || "a mod"}. Click to go back to Clod's own.`
+                    : `Use the ${modTheme.theme.label} theme from ${modTheme.theme.plugin || "a mod"}`
+                }
+                onClick={() => modTheme.setOn(!modTheme.on)}
+              >
+                <Palette size={16} strokeWidth={1.75} aria-hidden="true" />
+              </button>
+            )}
             <button
               className="btn icon sm muted"
               data-details-toggle
@@ -373,6 +394,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
         </div>
 
         <div className="composer-wrap">
+          {summary?.live && <ModBand />}
           {error && <p className="banner error">{error}</p>}
 
           {summary?.maybeOpenElsewhere && !summary.live && (
@@ -470,7 +492,16 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
           extraTabs={modPanes.tabs}
         />
       )}
-    </WorkbenchProvider>
+    </Providers>
+  );
+}
+
+/** What the session's parts read from context: the workbench, and where mods draw. */
+function Providers({ workbench, mods, children }: { workbench: Parameters<typeof WorkbenchProvider>[0]["value"]; mods: ReturnType<typeof useModSiteState>; children: ReactNode }) {
+  return (
+    <ModSites value={mods}>
+      <WorkbenchProvider value={workbench}>{children}</WorkbenchProvider>
+    </ModSites>
   );
 }
 

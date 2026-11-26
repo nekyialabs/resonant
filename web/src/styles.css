@@ -688,6 +688,15 @@ pre, code, .diff, .heading-path, .file-head, .term-cmd, .add-n, .del-n, .row .br
 .mt-field:focus-visible { outline: 2px solid var(--amber); outline-offset: 1px; }
 .mt-unknown { font: 11px var(--mono); color: var(--text-3); }
 @media (prefers-reduced-motion: reduce) { .mt-progress .bar.indeterminate > span { animation: none; } }
+.mt-svg, .mt-image { display: block; max-width: 100%; height: auto; }
+.mt-client { min-width: 0; }
+.mt-client-frame { position: absolute; width: 0; height: 0; border: 0; visibility: hidden; }
+
+/* Mods: the band above the composer (an AbovePrompt hook), and drawings under tool rows */
+.mod-band { max-width: var(--column); margin: 0 auto 8px; padding: 8px 14px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--bg-2); font-size: 13px; line-height: 1.5; color: var(--text); }
+.mod-band.empty { height: 0; margin: 0 auto; padding: 0; border: 0; overflow: hidden; }
+.mod-tool > .mt-box { gap: 4px; }
+.mod-tool .mt-box[style*="border"] { margin: 2px 0 4px 30px; padding: 6px 10px; font-size: 12.5px; color: var(--text-2); }
 
 /* Machines: the switcher, the tag on mixed lists, and the Machines view */
 .sb-machine { position: relative; display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 10px; margin: 0 2px 2px; border-radius: var(--r-control); color: var(--text-3); transition: background 150ms; }

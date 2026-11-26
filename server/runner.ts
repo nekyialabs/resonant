@@ -12,7 +12,7 @@ import { config } from "./config.js";
 import { syncSession, takeNotes } from "./library.js";
 import { rememberModels, toModelOptions } from "./models.js";
 import { extraPlugins, noteTerminalCommands, readModStatus, rememberCommands, statusList, toCommandInfo } from "./mods.js";
-import { ModSurface, isRedraw } from "./surface.js";
+import { ModSurface } from "./surface.js";
 import type { PermissionRequest, ServerMessage, SessionSettings, SessionStatus, SlashCommandInfo } from "./protocol.js";
 
 /** A push-based prompt stream: the session stays open between turns. */
@@ -88,6 +88,7 @@ export class Runner {
   commands: SlashCommandInfo[] | null = null;
   /** Mod panes: Clod drawing as one of Claude Code's display surfaces. */
   readonly surface: ModSurface;
+  private themeAsked = false;
 
   private readonly input = new InputQueue();
   private readonly q: Query;
@@ -130,8 +131,11 @@ export class Runner {
         env: sessionEnv(),
       },
     });
-    this.surface = new ModSurface(this.q, config.modPanes, (panes) =>
-      this.emit({ type: "mod_panes", sessionId: this.sessionId!, panes }),
+    this.surface = new ModSurface(
+      this.q,
+      config.modPanes,
+      (panes) => this.emit({ type: "mod_panes", sessionId: this.sessionId!, panes }),
+      (theme) => this.emit({ type: "mod_theme", sessionId: this.sessionId!, theme }),
     );
     void this.pump();
     this.q
@@ -265,6 +269,7 @@ export class Runner {
       this.permissions.clear();
       // Mod panes go with the process that drew them.
       this.emit({ type: "mod_panes", sessionId: this.sessionId!, panes: { panes: [], shownId: null, unavailable: null } });
+      if (this.surface.theme) this.emit({ type: "mod_theme", sessionId: this.sessionId!, theme: null });
       if (this.sessionId) this.setStatus("idle");
       this.events.onExit(this, error);
     }
@@ -274,8 +279,15 @@ export class Runner {
     const m = message as { subtype?: string; commands?: unknown; terminal_slash_commands?: unknown };
     const mod = readModStatus(message);
     if (this.surface.notePanes(message)) return;
-    if (isRedraw(message)) {
-      this.emit({ type: "mod_redraw", sessionId: this.sessionId! });
+    if (m.subtype === "init" && !this.themeAsked) {
+      // A mod may have set a theme while the session started, before Clod was listening.
+      this.themeAsked = true;
+      this.surface.noteStart();
+    }
+    const changed = this.surface.noteRedraw(message);
+    if (changed !== null) {
+      // A theme-only change was handled above; anything else, the pages ask again.
+      if (!changed || changed.length) this.emit({ type: "mod_redraw", sessionId: this.sessionId!, instances: changed });
       return;
     }
     if (mod) {

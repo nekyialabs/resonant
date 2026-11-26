@@ -77,13 +77,57 @@ export interface ModElement {
   press?: { plugin: string; handle: number };
   /** An engine-drawn part (the mod's own tree was refused, or none was given). */
   ref?: number;
+  /** For Client: whose surface module draws it. */
+  client?: { plugin: string };
+  /** Inside a Client's own drawing: the handle of a Button, Input or Select's handler. */
+  held?: number;
+}
+
+/** Where mods draw in Clod: a side panel pane, the band above the composer, or under a tool row. */
+export type ModSite = "Pane" | "AbovePrompt" | "ToolUse";
+
+/** Where a Client widget sits: what its presses, posts and faults name. */
+export interface ClientAddress {
+  plugin: string;
+  component: string;
+  instance_id: string;
+  /** The Client node's own key. */
+  client: string;
+  module: string;
+}
+
+/** What happened to an element a Client widget drew. */
+export type ClientEvent = { type: "press" } | { type: "input"; kind: "change" | "submit"; value: string } | { type: "select"; value: string };
+
+/**
+ * A theme a mod set with $.theme.set: Claude Code's colour inputs for each mode (a gray
+ * scale, gray-0 to gray-900, and role colours such as role-accent-400), hex values only.
+ */
+export interface ModTheme {
+  plugin: string;
+  label: string;
+  light: Record<string, string>;
+  dark: Record<string, string>;
 }
 
 /** Something done to an element in a mod pane. */
 export type PaneAct =
   | { act: "press"; plugin: string; handle: number; key?: string }
-  | { act: "input"; plugin: string; handle: number; key?: string; kind: "change" | "submit"; value: string }
-  | { act: "select"; plugin: string; handle: number; key?: string; value: string };
+  | {
+      act: "input";
+      plugin: string;
+      handle: number;
+      key?: string;
+      kind: "change" | "submit";
+      value: string;
+    }
+  | {
+      act: "select";
+      plugin: string;
+      handle: number;
+      key?: string;
+      value: string;
+    };
 
 export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
 
@@ -108,21 +152,71 @@ export type ClientMessage =
   | { type: "subscribe"; sessionId: string }
   | { type: "unsubscribe"; sessionId: string }
   /** Send a prompt to an existing session. fork: copy it first and continue the copy. */
-  | { type: "send"; sessionId: string; text: string; fork?: boolean; settings?: SessionSettings }
+  | {
+      type: "send";
+      sessionId: string;
+      text: string;
+      fork?: boolean;
+      settings?: SessionSettings;
+    }
   /** Start a brand-new session in a folder. clientRef lets the page match the reply. */
-  | { type: "start"; clientRef: string; cwd: string; text: string; settings?: SessionSettings }
+  | {
+      type: "start";
+      clientRef: string;
+      cwd: string;
+      text: string;
+      settings?: SessionSettings;
+    }
   | { type: "interrupt"; sessionId: string }
   | { type: "permission"; sessionId: string; requestId: string; allow: boolean }
   /** Ask for the session's "/" commands. Answered with a "commands" message. */
   | { type: "commands"; sessionId: string }
-  /** Draw a mod pane. seq comes back on the answer so a page can drop stale ones. */
-  | { type: "pane_render"; sessionId: string; paneId: string; columns: number; rows: number; seq: number }
+  /**
+   * Draw a mod site: a pane (instanceId the pane id), the band above the composer, or a tool
+   * row (instanceId the tool_use_id, props the row's). seq comes back so a page can drop stale ones.
+   */
+  | {
+      type: "mod_render";
+      sessionId: string;
+      component: ModSite;
+      instanceId: string;
+      props?: Record<string, unknown>;
+      columns: number;
+      rows: number;
+      seq: number;
+    }
   /** The person picked a pane's tab. */
   | { type: "pane_show"; sessionId: string; paneId: string }
   /** The person closed a pane (the mod may keep it open). */
   | { type: "pane_close"; sessionId: string; paneId: string }
   /** A button press, a field edit or a pick in a mod pane. */
   | ({ type: "pane_act"; sessionId: string } & PaneAct)
+  /** A Client widget's code: answered with client_module. */
+  | { type: "client_module"; sessionId: string; plugin: string }
+  /** A Button, Input or Select inside a Client widget was used. Answered with client_reached. */
+  | {
+      type: "client_press";
+      sessionId: string;
+      address: ClientAddress;
+      element: string;
+      event: ClientEvent;
+      ref: number;
+    }
+  /** A Client widget posted to its mod (surface.post). */
+  | {
+      type: "client_post";
+      sessionId: string;
+      address: ClientAddress;
+      data: unknown;
+    }
+  /** A Client widget failed in its frame. */
+  | {
+      type: "client_fault";
+      sessionId: string;
+      address: ClientAddress;
+      phase: "load" | "render" | "run";
+      reason: string;
+    }
   /** You're at this page (a key, a click, the tab shown). Watchers use it to tell when you're away. */
   | { type: "presence" };
 
@@ -140,11 +234,21 @@ export type ServerMessage =
       permissions: PermissionRequest[];
       modStatus: ModStatus[];
       modPanes: ModPanes;
+      modTheme: ModTheme | null;
     }
-  | { type: "permission_request"; sessionId: string; request: PermissionRequest }
+  | {
+      type: "permission_request";
+      sessionId: string;
+      request: PermissionRequest;
+    }
   | { type: "permission_resolved"; sessionId: string; requestId: string }
   /** A fork or a new session got its real id. */
-  | { type: "session_started"; sessionId: string; clientRef?: string; forkedFrom?: string }
+  | {
+      type: "session_started";
+      sessionId: string;
+      clientRef?: string;
+      forkedFrom?: string;
+    }
   | { type: "sessions_changed" }
   /** A routine, timer or watcher changed, or one ran. */
   | { type: "routines_changed" }
@@ -152,15 +256,56 @@ export type ServerMessage =
    * The session's "/" commands. live: read from the running session; otherwise a recent
    * list for the same folder, which may be missing commands added since.
    */
-  | { type: "commands"; sessionId: string; commands: SlashCommandInfo[]; live: boolean }
+  | {
+      type: "commands";
+      sessionId: string;
+      commands: SlashCommandInfo[];
+      live: boolean;
+    }
   /** Every mod status line the session shows now (a mod clears its own by sending none). */
   | { type: "mod_status"; sessionId: string; status: ModStatus[] }
   /** The mod panes open in the session now. */
   | { type: "mod_panes"; sessionId: string; panes: ModPanes }
-  /** Something a mod draws changed: ask again for the panes on screen. */
-  | { type: "mod_redraw"; sessionId: string }
-  /** A pane's drawing, or why it couldn't be drawn. */
-  | { type: "pane_tree"; sessionId: string; paneId: string; seq: number; tree: ModNode | null; error?: string }
+  /**
+   * Something a mod draws changed: ask again for what's on screen. instances, when given,
+   * names the only sites that changed.
+   */
+  | {
+      type: "mod_redraw";
+      sessionId: string;
+      instances?: { component: string; instanceId: string }[];
+    }
+  /**
+   * A site's drawing, or why it couldn't be drawn. hooked false: no mod draws this kind of
+   * site, so the page can stop asking until the next mod_redraw.
+   */
+  | {
+      type: "mod_tree";
+      sessionId: string;
+      component: ModSite;
+      instanceId: string;
+      seq: number;
+      tree: ModNode | null;
+      hooked: boolean;
+      error?: string;
+    }
+  /** The theme a mod set, or null for none. */
+  | { type: "mod_theme"; sessionId: string; theme: ModTheme | null }
+  /** A plugin's Client widget code, as Claude Code serves it to a desktop frame. */
+  | {
+      type: "client_module";
+      sessionId: string;
+      plugin: string;
+      module: ClientModule | null;
+      error?: string;
+    }
+  /** Whether a Client widget press reached its handler, and with what argument. */
+  | {
+      type: "client_reached";
+      sessionId: string;
+      ref: number;
+      reached: Record<string, unknown> | null;
+    }
   | { type: "error"; sessionId?: string; clientRef?: string; message: string };
 
 /**
@@ -170,5 +315,17 @@ export type ServerMessage =
 export interface ModPanes {
   panes: ModPane[];
   shownId: string | null;
+  /** A pane a mod asked to bring forward ($.ui.open with focus). */
+  focusId?: string | null;
   unavailable: string | null;
+}
+
+/** A plugin's surface modules: the runtime, each module's files, and where each starts. */
+export interface ClientModule {
+  plugin: string;
+  hash: string;
+  modules: { module: string; entry: string; component: string }[];
+  runtime: string;
+  limits: Record<string, number>;
+  files: { key: string; source: string }[];
 }

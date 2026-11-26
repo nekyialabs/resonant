@@ -1,17 +1,20 @@
-import { createElement, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { createElement, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { LayoutPanelLeft } from "lucide-react";
 import type { Socket, ServerMessage } from "../api";
 import type { ModElement, ModNode, ModPane, ModPanes, PaneAct } from "../../../server/protocol";
 import { Markdown } from "./Markdown";
 import type { PanelTab } from "./SidePanel";
+import { ModClient } from "./ModClient";
+import { useCellSize, useModDrawing, type ModSiteRef } from "./modSites";
+import { broughtForward } from "./modRoster";
 
 // Mod panes: a mod opens a pane with $.ui.open and draws it with a ui.render hook. Claude Code
 // sends the drawing as a small tree of Box / Text / Button... elements, which this file draws
 // with Hearth's own styles. Trees come from third-party plugin code, so everything is drawn as
 // React elements from an allowlist: no HTML, no styles passed through, https: links only.
 
-/** A mod pane as a side panel tab. */
-export type ModTab = PanelTab;
+/** A mod pane as a side panel tab. onClose: the side panel shows a × for it. */
+export type ModTab = PanelTab & { onClose?: () => void };
 
 /** Tab ids are "mod:<pane id>", so they never clash with the side panel's own tabs. */
 export const modTabId = (paneId: string) => `mod:${paneId}`;
@@ -20,20 +23,30 @@ const EMPTY: ModPanes = { panes: [], shownId: null, unavailable: null };
 
 /**
  * The session's mod panes as side panel tabs. Each tab asks the server to draw its pane when
- * shown, and again whenever Claude Code says something drawn changed.
+ * shown, and again whenever Claude Code says something drawn changed. When a mod opens or
+ * brings forward a pane while the person is here, the side panel opens on it (on wide screens,
+ * where it doesn't cover the conversation).
  */
-export function useModPanes(socket: Socket, sessionId: string, live: boolean): { tabs: ModTab[]; state: ModPanes } {
+export function useModPanes(socket: Socket, sessionId: string, live: boolean, onOpen?: (tabId: string) => void): { tabs: ModTab[]; state: ModPanes } {
   const [state, setState] = useState<ModPanes>(EMPTY);
-  // Bumped on every "something changed" push; panes on screen redraw when it moves.
-  const [redraw, setRedraw] = useState(0);
+  const opener = useRef(onOpen);
+  opener.current = onOpen;
 
   useEffect(() => {
     setState(EMPTY);
+    let seen: ModPanes | null = null;
     return socket.on((msg: ServerMessage) => {
       if (!("sessionId" in msg) || msg.sessionId !== sessionId) return;
-      if (msg.type === "snapshot") setState(msg.modPanes ?? EMPTY);
-      else if (msg.type === "mod_panes") setState(msg.panes);
-      else if (msg.type === "mod_redraw") setRedraw((n) => n + 1);
+      if (msg.type === "snapshot") {
+        seen = msg.modPanes ?? EMPTY;
+        setState(seen);
+      } else if (msg.type === "mod_panes") {
+        const next = msg.panes;
+        const raised = seen ? broughtForward(seen, next) : null;
+        seen = next;
+        setState(next);
+        if (raised && opener.current && window.matchMedia("(min-width: 1101px)").matches) opener.current(modTabId(raised));
+      }
     });
   }, [socket, sessionId]);
 
@@ -46,49 +59,24 @@ export function useModPanes(socket: Socket, sessionId: string, live: boolean): {
           label: pane.title,
           title: pane.plugin ? `${pane.title} · from ${pane.plugin}` : pane.title,
           icon: LayoutPanelLeft,
-          render: () => <ModPaneView key={pane.id} socket={socket} sessionId={sessionId} pane={pane} redraw={redraw} />,
+          onClose: () => socket.send({ type: "pane_close", sessionId, paneId: pane.id }),
+          render: () => <ModPaneView key={pane.id} socket={socket} sessionId={sessionId} pane={pane} />,
         }),
       ),
-    [shown.panes, socket, sessionId, redraw],
+    [shown.panes, socket, sessionId],
   );
   return { tabs, state: shown };
 }
 
 /** One pane, drawn into the side panel body. */
-export function ModPaneView({ socket, sessionId, pane, redraw }: { socket: Socket; sessionId: string; pane: ModPane; redraw: number }) {
-  const [tree, setTree] = useState<ModNode | null>(null);
-  const [error, setError] = useState("");
-  const [loaded, setLoaded] = useState(false);
+export function ModPaneView({ socket, sessionId, pane }: { socket: Socket; sessionId: string; pane: ModPane }) {
   const box = useRef<HTMLDivElement>(null);
-  const seq = useRef(0);
   const size = useCellSize(box);
+  const site: ModSiteRef = useMemo(() => ({ component: "Pane", instanceId: pane.id }), [pane.id]);
+  const { tree, error, loaded, act } = useModDrawing(site, NO_PROPS, size, true);
 
   // Tell Claude Code which pane is in front (mods may react to it).
   useEffect(() => socket.send({ type: "pane_show", sessionId, paneId: pane.id }), [socket, sessionId, pane.id]);
-
-  useEffect(
-    () =>
-      socket.on((msg: ServerMessage) => {
-        if (msg.type !== "pane_tree" || msg.sessionId !== sessionId || msg.paneId !== pane.id || msg.seq !== seq.current) return;
-        setLoaded(true);
-        setError(msg.error ?? "");
-        if (!msg.error) setTree(msg.tree);
-      }),
-    [socket, sessionId, pane.id],
-  );
-
-  // Ask for a drawing when shown, resized, or told something changed. A burst of changes
-  // (a mod updating several values) settles into one ask.
-  useEffect(() => {
-    if (!size) return;
-    const id = setTimeout(() => {
-      seq.current += 1;
-      socket.send({ type: "pane_render", sessionId, paneId: pane.id, columns: size.columns, rows: size.rows, seq: seq.current });
-    }, 60);
-    return () => clearTimeout(id);
-  }, [socket, sessionId, pane.id, size?.columns, size?.rows, redraw]);
-
-  const act = useCallback((a: PaneAct) => socket.send({ type: "pane_act", sessionId, ...a }), [socket, sessionId]);
 
   return (
     <div className="mod-pane" ref={box} aria-label={`${pane.title}, a pane from ${pane.plugin || "a mod"}`} role="region">
@@ -99,32 +87,16 @@ export function ModPaneView({ socket, sessionId, pane, redraw }: { socket: Socke
       ) : isEngineNode(tree) || tree === null ? (
         <p className="panel-empty">{pane.plugin || "The mod"} drew nothing Clod can show here.</p>
       ) : (
-        <ModTree node={tree} act={act} />
+        <ModTree node={tree} act={act} site={site} />
       )}
       {pane.plugin && <p className="mod-pane-from">from {pane.plugin}</p>}
     </div>
   );
 }
 
-/** The pane's size in character cells, which is how mods size what they draw. */
-function useCellSize(ref: React.RefObject<HTMLDivElement | null>) {
-  const [size, setSize] = useState<{ columns: number; rows: number } | null>(null);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const measure = () => {
-      const r = el.getBoundingClientRect();
-      setSize({ columns: Math.max(10, Math.floor(r.width / 8)), rows: Math.max(4, Math.floor((window.innerHeight - r.top) / 20)) });
-    };
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [ref]);
-  return size;
-}
+const NO_PROPS: Record<string, unknown> = {};
 
-function isEngineNode(node: ModNode | null): boolean {
+export function isEngineNode(node: ModNode | null): boolean {
   return Boolean(node && typeof node === "object" && node.type === "engine");
 }
 
@@ -132,17 +104,33 @@ function isEngineNode(node: ModNode | null): boolean {
 
 type Act = (a: PaneAct) => void;
 
-export function ModTree({ node, act }: { node: ModNode; act: Act }) {
-  return <>{draw(node, act, "block", "0")}</>;
+interface DrawCtx {
+  act: Act;
+  /** Where the tree was drawn, for Client widgets inside it. */
+  site?: ModSiteRef;
+  /** What stands where the engine draws its own part (a tool row's own row). */
+  slot?: ReactNode;
+}
+
+export function ModTree({ node, act, site, slot }: { node: ModNode; act: Act; site?: ModSiteRef; slot?: ReactNode }) {
+  return <>{draw(node, { act, site, slot }, "block", "0")}</>;
+}
+
+/** True when the tree holds the engine's own part (ref 1), which a slot fills. */
+export function holdsEngine(node: ModNode | null | undefined): boolean {
+  if (!node || typeof node !== "object") return false;
+  if (node.type === "engine") return node.ref === 1;
+  return Array.isArray(node.children) && node.children.some(holdsEngine);
 }
 
 /** inline: the node sits inside a Text or a Button, so Text draws as a span in the line. */
-function draw(node: ModNode | undefined, act: Act, flow: "block" | "inline", key: string): ReactNode {
+function draw(node: ModNode | undefined, ctx: DrawCtx, flow: "block" | "inline", key: string): ReactNode {
   if (node === null || node === undefined || typeof node === "boolean") return null;
   if (typeof node === "string" || typeof node === "number") return String(node);
   if (typeof node !== "object" || typeof node.type !== "string") return null;
+  const { act } = ctx;
   const p = (node.props ?? {}) as Record<string, unknown>;
-  const kids = (f: "block" | "inline") => (Array.isArray(node.children) ? node.children.map((c, i) => draw(c, act, f, `${key}.${i}`)) : null);
+  const kids = (f: "block" | "inline") => (Array.isArray(node.children) ? node.children.map((c, i) => draw(c, ctx, f, `${key}.${i}`)) : null);
   if (p.display === "none") return null;
 
   switch (node.type) {
@@ -181,10 +169,22 @@ function draw(node: ModNode | undefined, act: Act, flow: "block" | "inline", key
       return <ModInput key={key} node={node} act={act} />;
     case "Select":
       return <ModSelect key={key} node={node} act={act} />;
+    case "Svg":
+      return <ModSvg key={key} p={p} />;
+    case "Image":
+      return <ModImage key={key} p={p} />;
+    case "Client":
+      return ctx.site && node.client?.plugin && typeof p.key === "string" && typeof p.module === "string" ? (
+        <ModClient key={`${key}:${p.key}`} node={node} site={ctx.site} />
+      ) : null;
     case "engine":
+      // ref 1 is the engine's own drawing of the site (a tool row's row): Clod's own stands there.
+      return node.ref === 1 && ctx.slot ? <div key={key}>{ctx.slot}</div> : null;
+    case "Raster":
+    case "Shader":
+      // The terminal's pixel grid and the backdrop's shader: neither is sent to a desktop surface.
       return null;
     default:
-      // Svg, Image, Raster, Client, Shader...: not drawn here (yet).
       return (
         <span key={key} className="mt-unknown" title={`Clod doesn't draw ${node.type} elements yet`}>
           [{node.type}]
@@ -193,11 +193,41 @@ function draw(node: ModNode | undefined, act: Act, flow: "block" | "inline", key
   }
 }
 
+/**
+ * A mod's vector drawing. The markup may hold scripts, so it is only ever shown as an image,
+ * which runs none and loads nothing.
+ */
+function ModSvg({ p }: { p: Record<string, unknown> }) {
+  const source = typeof p.source === "string" ? p.source : "";
+  const src = useMemo(() => (source ? `data:image/svg+xml;base64,${toBase64(source)}` : ""), [source]);
+  if (!src) return null;
+  const px = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.min(v, 4000) : undefined);
+  return <img className="mt-svg" src={src} alt={typeof p.alt === "string" ? p.alt : ""} width={px(p.width)} height={px(p.height)} />;
+}
+
+/** A picture as PNG bytes. Claude Code sends these to terminals only today; elsewhere its alt. */
+function ModImage({ p }: { p: Record<string, unknown> }) {
+  const source = (p.source ?? {}) as { png?: unknown };
+  const alt = typeof p.alt === "string" ? p.alt : "";
+  const style = defined({ width: typeof p.columns === "number" ? `${p.columns * 8}px` : undefined, height: typeof p.rows === "number" ? `${p.rows * 20}px` : undefined });
+  if (typeof source.png === "string" && /^[A-Za-z0-9+/=]+$/.test(source.png)) {
+    return <img className="mt-image" src={`data:image/png;base64,${source.png}`} alt={alt} style={style} />;
+  }
+  return alt ? <span className="mt-text dim">{alt}</span> : null;
+}
+
+function toBase64(text: string): string {
+  const bytes = new TextEncoder().encode(text);
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
 function ModButton({ node, act, label }: { node: ModElement; act: Act; label: ReactNode }) {
   const p = (node.props ?? {}) as Record<string, unknown>;
   const [busy, setBusy] = useState(false);
   // Re-enable when a new drawing arrives (or after a moment, if none does).
-  useEffect(() => setBusy(false), [node.press?.handle]);
+  useEffect(() => setBusy(false), [node.press?.handle, node.held]);
   useEffect(() => {
     if (!busy) return;
     const id = setTimeout(() => setBusy(false), 2000);

@@ -23,6 +23,7 @@ import { ARTIFACT_TOOL, EDIT_TOOLS, toolSummary, type Blocked, type Item, type T
 import { ArtifactBlock } from "./Artifacts";
 import { DiffView, diffForTool } from "./DiffView";
 import { Markdown } from "./Markdown";
+import { ModToolSite } from "./modSites";
 
 type Icon = ComponentType<LucideProps>;
 
@@ -136,26 +137,28 @@ function ToolRow({ tool, cwd }: { tool: ToolItem; cwd: string | null }) {
   const out = outcome(tool);
   const blocked = tool.result?.blocked;
   return (
-    <div className={`w-item ${failed ? "fail" : ""}`}>
-      <button className="w-row" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <Icon className="w-icon" size={16} strokeWidth={1.75} aria-hidden="true" />
-        <span className="lab">
-          <b className={running ? "shine" : undefined}>{verbFor(tool.name, running)}</b>
-          {summary && <code>{summary}</code>}
-          {/* Tools whose verb reads the same either way (Agent, MCP) still say they're running. */}
-          {running && verbFor(tool.name, true) === verbFor(tool.name, false) && <span className="sr-only">, running</span>}
-        </span>
-        {out && (
-          <span className={`w-out ${out.tone ?? ""}`}>
-            {out.tone === "fail" && <X size={12} strokeWidth={2} aria-hidden="true" />}
-            {out.tone === "add" ? <DiffStat text={out.text} /> : out.text}
+    <ModToolSite tool={tool}>
+      <div className={`w-item ${failed ? "fail" : ""}`}>
+        <button className="w-row" aria-expanded={open} onClick={() => setOpen(!open)}>
+          <Icon className="w-icon" size={16} strokeWidth={1.75} aria-hidden="true" />
+          <span className="lab">
+            <b className={running ? "shine" : undefined}>{verbFor(tool.name, running)}</b>
+            {summary && <code>{summary}</code>}
+            {/* Tools whose verb reads the same either way (Agent, MCP) still say they're running. */}
+            {running && verbFor(tool.name, true) === verbFor(tool.name, false) && <span className="sr-only">, running</span>}
           </span>
-        )}
-        <ChevronRight className="chev" size={14} strokeWidth={1.75} aria-hidden="true" />
-      </button>
-      {blocked && <BlockedLine blocked={blocked} />}
-      {open && <ToolBody tool={tool} cwd={cwd} />}
-    </div>
+          {out && (
+            <span className={`w-out ${out.tone ?? ""}`}>
+              {out.tone === "fail" && <X size={12} strokeWidth={2} aria-hidden="true" />}
+              {out.tone === "add" ? <DiffStat text={out.text} /> : out.text}
+            </span>
+          )}
+          <ChevronRight className="chev" size={14} strokeWidth={1.75} aria-hidden="true" />
+        </button>
+        {blocked && <BlockedLine blocked={blocked} />}
+        {open && <ToolBody tool={tool} cwd={cwd} />}
+      </div>
+    </ModToolSite>
   );
 }
 
