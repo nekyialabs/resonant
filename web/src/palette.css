@@ -5,7 +5,7 @@
 .kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 5px; background: var(--active); color: var(--text-2); font: 500 11.5px/1 var(--sans); }
 
 .cp-backdrop { position: fixed; inset: 0; z-index: 60; display: flex; justify-content: center; align-items: flex-start; padding: 12vh 16px 16px; background: rgba(8, 7, 6, 0.45); animation: cp-fade 150ms var(--curve); }
-:root[data-theme="light"] .cp-backdrop { background: rgba(43, 36, 28, 0.18); }
+:root[data-theme="light"] .cp-backdrop { background: rgba(43, 36, 28, 0.32); }
 .cp { display: flex; flex-direction: column; width: min(38rem, 100%); max-height: min(34rem, 76vh); border: 1px solid var(--line-2); border-radius: var(--r-card); background: color-mix(in srgb, var(--surface) 96%, transparent); backdrop-filter: blur(14px) saturate(1.08); box-shadow: var(--shadow-drawer); overflow: hidden; animation: cp-in 200ms var(--curve); }
 @keyframes cp-fade { from { opacity: 0; } }
 @keyframes cp-in { from { opacity: 0; transform: translateY(-6px) scale(0.99); } }
@@ -51,7 +51,7 @@
 .sb-foot { position: relative; }
 .device { display: inline-flex; }
 .device-btn.on { color: var(--amber-text); --ic: var(--amber-text); }
-.device-card { position: absolute; bottom: calc(100% + 8px); left: 0; right: 0; z-index: 40; display: grid; gap: 2px; padding: 4px; border: 1px solid var(--line-2); border-radius: var(--r-card); background: color-mix(in srgb, var(--surface) 96%, transparent); backdrop-filter: blur(14px) saturate(1.08); box-shadow: var(--shadow-drawer); color: var(--text); font-size: 13px; white-space: normal; animation: cp-in 160ms var(--curve); }
+.device-card { position: absolute; bottom: calc(100% + 8px); left: 0; right: 0; z-index: 40; display: grid; gap: 2px; padding: 4px; border: 1px solid var(--line-2); border-radius: var(--r-card); background: color-mix(in srgb, var(--surface) 96%, transparent); backdrop-filter: blur(14px) saturate(1.08); box-shadow: var(--shadow-drawer); color: var(--text); font-size: 13px; white-space: normal; max-height: calc(100dvh - 120px); overflow-y: auto; animation: cp-in 160ms var(--curve); }
 .device-card section { padding: 10px 12px; }
 .device-card section + section { border-top: 1px solid var(--line); }
 .device-card h3 { margin: 0 0 4px; font: 500 13px var(--sans); }
@@ -100,3 +100,30 @@ body { box-sizing: border-box; padding: env(safe-area-inset-top) env(safe-area-i
 
 /* A message while the Markdown renderer loads, on first use only */
 .md-plain { white-space: pre-wrap; }
+
+/* Notification settings inside the device card */
+.device-prefs { display: grid; gap: 2px; }
+.device-check { display: flex; align-items: flex-start; gap: 10px; padding: 5px 0; cursor: pointer; color: var(--text); line-height: 1.4; }
+.device-check input { margin: 2px 0 0; width: 15px; height: 15px; accent-color: var(--amber); flex: none; }
+.device-check small { display: block; margin-top: 1px; font-size: 11.5px; color: var(--text-3); }
+.device-card { grid-template-columns: minmax(0, 1fr); }
+.device-times { display: flex; flex-wrap: wrap; gap: 8px 10px; margin: 4px 0 2px 25px; }
+.device-times label { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-2); }
+.device-times .field { width: 7.5rem; min-width: 0; height: 30px; padding: 0 8px; font-size: 12.5px; }
+.device-times[aria-disabled="true"] { opacity: 0.5; }
+@media (pointer: coarse) {
+  .device-check { padding: 9px 0; }
+  .device-check input { width: 18px; height: 18px; }
+  .device-times .field { height: 40px; }
+}
+
+/* Start-up screen when the server can't be reached */
+.offline { display: grid; place-items: center; min-height: 100%; padding: 24px 16px; }
+.offline-card { max-width: 25rem; display: grid; gap: 12px; justify-items: start; }
+.offline-orb { filter: grayscale(0.7); opacity: 0.6; box-shadow: none; }
+.offline h1 { margin: 6px 0 0; font: 500 26px var(--serif); }
+.offline p { margin: 0; color: var(--text-2); line-height: 1.6; }
+.offline ul { margin: 0; padding-left: 18px; color: var(--text-2); line-height: 1.7; font-size: 14px; }
+.offline-acts { margin-top: 6px; }
+.offline-acts .btn { height: 40px; padding: 0 16px; }
+.offline-note { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-3) !important; }
