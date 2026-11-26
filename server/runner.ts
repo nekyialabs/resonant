@@ -99,6 +99,7 @@ export class Runner {
         permissionMode: "default",
         canUseTool: (toolName, input, opts) => this.askPermission(toolName, input, opts),
         stderr: (data) => process.stderr.write(`[claude ${this.sessionId ?? "new"}] ${data}`),
+        env: sessionEnv(),
       },
     });
     void this.pump();
@@ -264,4 +265,20 @@ export class RunnerRegistry {
       if (runner.status === "idle" && runner.lastActivity < cutoff) runner.close();
     }
   }
+}
+
+// If PM2 was first started from inside a Claude Code session, Clod inherits that session's
+// own variables (CLAUDECODE, CLAUDE_CODE_*, a proxy base URL...) and PM2 saves them in its
+// dump. Passed on, they make every session Clod starts think it is nested in that one.
+const INHERITED = /^(CLAUDE|ANTHROPIC_BASE_URL$|AI_AGENT|DISABLE_|MCP_|USE_LOCAL_OAUTH|USE_STAGING_OAUTH)/;
+// Settings people set on purpose, kept even though they match the pattern above.
+const KEEP = new Set(["CLAUDE_CONFIG_DIR", "CLAUDE_CODE_GIT_BASH_PATH"]);
+
+export function sessionEnv(source: NodeJS.ProcessEnv = process.env): Record<string, string | undefined> {
+  const env: Record<string, string | undefined> = {};
+  for (const [key, value] of Object.entries(source)) {
+    if (INHERITED.test(key) && !KEEP.has(key)) continue;
+    env[key] = value;
+  }
+  return env;
 }

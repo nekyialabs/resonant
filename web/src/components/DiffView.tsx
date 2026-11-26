@@ -47,17 +47,19 @@ export function diffForTool(name: string, input: Record<string, unknown>): { lin
 }
 
 function ensureNl(s: string) {
-  return s.endsWith("\n") ? s : s + "\n";
+  // An empty "before" (a new file) stays empty, so it doesn't count as one removed line.
+  return s === "" || s.endsWith("\n") ? s : s + "\n";
 }
 
 export const DiffView = memo(function DiffView({ name, input, maxLines = 400 }: { name: string; input: Record<string, unknown>; maxLines?: number }) {
   const { lines } = useMemo(() => diffForTool(name, input), [name, input]);
   const shown = lines.slice(0, maxLines);
   return (
-    <div className="diff" role="table" aria-label="Changes">
+    <div className="diff" aria-label="Changes">
       {shown.map((l, i) => (
-        <div key={i} className={`diff-line ${l.kind}`} role="row">
+        <div key={i} className={`diff-line ${l.kind}`}>
           <span className="diff-mark" aria-hidden="true">{l.kind === "add" ? "+" : l.kind === "del" ? "−" : ""}</span>
+          {(l.kind === "add" || l.kind === "del") && <span className="sr-only">{l.kind === "add" ? "Added: " : "Removed: "}</span>}
           <span className="diff-text">{l.text || " "}</span>
         </div>
       ))}

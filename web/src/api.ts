@@ -19,11 +19,46 @@ export const api = {
   logout: () => fetch("/api/logout", { method: "POST" }).then((r) => json<{ ok: true }>(r)),
   info: () => fetch("/api/info").then((r) => json<{ hostname: string; platform: string }>(r)),
   sessions: () => fetch("/api/sessions").then((r) => json<{ sessions: SessionSummary[] }>(r)),
+  setArchived: (id: string, archived: boolean) =>
+    fetch(`/api/sessions/${encodeURIComponent(id)}/archive`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ archived }),
+    }).then((r) => json<{ ok: true }>(r)),
+  usage: (id: string) => fetch(`/api/sessions/${encodeURIComponent(id)}/usage`).then((r) => json<{ usage: SessionUsage }>(r)),
+  search: (q: string, limit = 20) =>
+    fetch(`/api/search?${new URLSearchParams({ q, limit: String(limit) })}`).then((r) => json<{ query: string; results: SearchResult[] }>(r)),
   history: (id: string) =>
     fetch(`/api/sessions/${encodeURIComponent(id)}/messages`).then((r) =>
       json<{ total: number; messages: HistoryMessage[]; info: { cwd?: string } | null }>(r),
     ),
 };
+
+export interface UsageTotals {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite5m: number;
+  cacheWrite1h: number;
+  /** What these tokens would cost on the API: an estimate, since a subscription bills differently. */
+  costUsd: number;
+  messages: number;
+}
+export interface SessionUsage extends UsageTotals {
+  byModel: Record<string, UsageTotals>;
+  unpricedModels: string[];
+  subagents: UsageTotals | null;
+  lastAt: number | null;
+}
+export interface SearchResult {
+  sessionId: string;
+  project: string;
+  cwd: string | null;
+  lastModified: number;
+  matchCount: number;
+  /** snippet is plain text: render it as text, never as HTML. */
+  hits: { uuid: string | null; role: "user" | "assistant"; timestamp: number | null; snippet: string }[];
+}
 
 export interface HistoryMessage {
   type: "user" | "assistant" | "system";

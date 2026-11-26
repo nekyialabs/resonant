@@ -1,12 +1,13 @@
 import { useMemo } from "react";
 import { shortPath, type ToolItem, type Transcript } from "../transcript";
+import { AppWindow, FileDiff as DiffIcon, FolderTree, Terminal, X } from "lucide-react";
 import { DiffView, diffForTool } from "./DiffView";
 
 export const PANELS = [
-  { id: "diff", label: "Diff" },
-  { id: "terminal", label: "Terminal" },
-  { id: "files", label: "Files", soon: true },
-  { id: "preview", label: "Preview", soon: true },
+  { id: "diff", label: "Diff", icon: DiffIcon },
+  { id: "terminal", label: "Terminal", icon: Terminal },
+  { id: "files", label: "Files", icon: FolderTree, soon: true },
+  { id: "preview", label: "Preview", icon: AppWindow, soon: true },
 ] as const;
 
 interface Props {
@@ -25,29 +26,27 @@ export function SidePanel({ transcript, version, cwd, panel, onPanel }: Props) {
 
   return (
     <aside className="panel" aria-label="Session details">
-      <div className="panel-tabs" role="tablist">
+      <div className="rp-tabs" role="toolbar" aria-label="Side panel">
         {PANELS.map((p) => (
           <button
             key={p.id}
-            role="tab"
-            className="tab"
-            aria-selected={panel === p.id}
+            className="rp-tab"
+            aria-pressed={panel === p.id}
             disabled={"soon" in p}
-            title={"soon" in p ? "Coming in milestone 2.4" : undefined}
+            title={"soon" in p ? "Coming soon" : undefined}
             onClick={() => onPanel(p.id)}
           >
+            <p.icon size={12} strokeWidth={1.75} aria-hidden="true" />
             {p.label}
             {p.id === "diff" && files.length > 0 && <span className="count">{files.length}</span>}
             {p.id === "terminal" && commands.length > 0 && <span className="count">{commands.length}</span>}
           </button>
         ))}
-        <button className="btn icon small close" aria-label="Close panel" onClick={() => onPanel(null)}>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
-            <path d="M6 6l12 12M18 6L6 18" />
-          </svg>
+        <button className="btn icon xs muted close" aria-label="Close panel" title="Close panel" onClick={() => onPanel(null)}>
+          <X size={14} strokeWidth={1.75} aria-hidden="true" />
         </button>
       </div>
-      <div className="panel-body" role="tabpanel">
+      <div className="panel-body">
         {panel === "diff" && (files.length ? files.map((f) => <FileDiff key={f.path} file={f} />) : <p className="panel-empty">No file changes in this session yet.</p>)}
         {panel === "terminal" &&
           (commands.length ? (

@@ -19,7 +19,7 @@ export type Item =
   | { kind: "assistant"; key: string; text: string }
   | { kind: "thinking"; key: string; text: string }
   | ToolItem
-  | { kind: "result"; key: string; ok: boolean; text: string }
+  | { kind: "result"; key: string; ok: boolean; text: string; durationMs: number | null }
   | { kind: "notice"; key: string; text: string };
 
 export interface ToolResult {
@@ -82,7 +82,7 @@ export class Transcript {
       if (!ok) parts.push(msg.errors?.join("; ") || msg.result || msg.subtype || "The turn ended with an error");
       if (msg.duration_ms) parts.push(formatDuration(msg.duration_ms));
       if (msg.total_cost_usd) parts.push(`$${msg.total_cost_usd.toFixed(2)}`);
-      this.items.push({ kind: "result", key: this.key(), ok, text: parts.join(" · ") });
+      this.items.push({ kind: "result", key: this.key(), ok, text: parts.join(" · "), durationMs: msg.duration_ms ?? null });
       return true;
     }
     return false;
@@ -207,7 +207,8 @@ function flatten(content: unknown): string {
 
 export function formatDuration(ms: number): string {
   const s = ms / 1000;
-  if (s < 60) return `${s.toFixed(1)}s`;
+  if (s < 10) return `${s.toFixed(1)}s`;
+  if (s < 60) return `${Math.round(s)}s`;
   const m = Math.floor(s / 60);
   return `${m}m ${Math.round(s - m * 60)}s`;
 }
@@ -235,4 +236,52 @@ export function toolSummary(name: string, input: unknown, cwd?: string | null): 
   if (typeof i.description === "string") return clip(i.description);
   for (const k of ["url", "query", "prompt", "skill", "subject"]) if (typeof i[k] === "string") return clip(i[k] as string);
   return "";
+}
+
+export type ResultItem = Extract<Item, { kind: "result" }>;
+
+/** What the timeline draws: single items, and each turn's work folded into one group. */
+export type TimelineBlock =
+  | { kind: "item"; item: Item }
+  | { kind: "work"; key: string; items: Item[]; result: ResultItem | null; live: boolean }
+  | { kind: "answer"; item: Extract<Item, { kind: "assistant" }>; edits: ToolItem[]; result: ResultItem | null };
+
+/**
+ * Splits the main thread into turns (a prompt and everything after it). In a finished turn,
+ * the tools, thinking and in-between text before Claude's last reply fold into one "work"
+ * group; the last reply stays on show. The turn still running stays open, in order.
+ */
+export function toBlocks(items: Item[], busy: boolean): TimelineBlock[] {
+  const blocks: TimelineBlock[] = [];
+  const segments: Item[][] = [[]];
+  for (const item of items) {
+    if (item.kind === "user") {
+      segments.push([item]);
+    } else segments[segments.length - 1].push(item);
+  }
+  segments.forEach((segment, index) => {
+    const isLast = index === segments.length - 1;
+    const live = isLast && busy;
+    const rest = segment[0]?.kind === "user" ? segment.slice(1) : segment;
+    if (segment[0]?.kind === "user") blocks.push({ kind: "item", item: segment[0] });
+    const notices = rest.filter((i) => i.kind === "notice");
+    const results = rest.filter((i): i is ResultItem => i.kind === "result");
+    const result = results[results.length - 1] ?? null;
+    const body = rest.filter((i) => i.kind !== "notice" && i.kind !== "result");
+    const last = body[body.length - 1];
+    const answer = !live && last?.kind === "assistant" ? last : null;
+    const work = answer ? body.slice(0, -1) : body;
+    if (work.length) blocks.push({ kind: "work", key: `w-${work[0].key}`, items: work, result, live });
+    if (answer) {
+      const edits: ToolItem[] = [];
+      const walk = (list: Item[]) => {
+        for (const i of list) if (i.kind === "tool") (EDIT_TOOLS.has(i.name) && !i.result?.isError && edits.push(i), walk(i.children));
+      };
+      walk(work);
+      blocks.push({ kind: "answer", item: answer, edits, result });
+    }
+    if (result && !result.ok) blocks.push({ kind: "item", item: result });
+    for (const n of notices) blocks.push({ kind: "item", item: n });
+  });
+  return blocks;
 }

@@ -39,11 +39,17 @@ Then open http://127.0.0.1:3199.
 
 Useful commands: `pm2 logs clod`, `pm2 restart clod` (after `npm run build`), `pm2 stop clod`.
 
-PM2 doesn't start itself when Windows boots. Two ways to fix that:
-- `npm install -g pm2-windows-startup` and then `pm2-startup install`, which runs `pm2 resurrect` at login, or
-- a Task Scheduler task "At log on" that runs `pm2 resurrect`.
+PM2 doesn't start itself when Windows boots. To start Clod when you log in, run this once yourself:
+
+```
+powershell -ExecutionPolicy Bypass -File scripts\install-autostart.ps1
+```
+
+It registers a scheduled task named "Clod" that runs `scripts\clod-autostart.cmd` at logon, as you, without admin rights. Remove it with `Unregister-ScheduledTask -TaskName Clod -Confirm:$false`.
 
 ## Develop
+
+`npm test` runs the server tests (usage, search and routes).
 
 ```powershell
 npm run dev        # server with reload on save

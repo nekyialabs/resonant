@@ -18,7 +18,8 @@ import {
   setSessionCookie,
 } from "./auth.js";
 import { Hub } from "./hub.js";
-import { isSessionId, listAllSessions, sessionHistory, sessionInfo } from "./sessions.js";
+import { registerExtras } from "./extras.js";
+import { isSessionId, listAllSessions, sessionHistory, sessionInfo, setArchived } from "./sessions.js";
 
 const hub = new Hub();
 const app = express();
@@ -85,6 +86,23 @@ app.get("/api/sessions/:id/messages", requireAuth, async (req, res, next) => {
     next(err);
   }
 });
+
+app.post("/api/sessions/:id/archive", requireAuth, async (req, res, next) => {
+  try {
+    const id = String(req.params.id);
+    if (!isSessionId(id)) {
+      res.status(404).json({ error: "Unknown session" });
+      return;
+    }
+    await setArchived(id, req.body?.archived !== false);
+    hub.notifySessionsChanged();
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+registerExtras(app);
 
 app.use("/api", (_req, res) => {
   res.status(404).json({ error: "Not found" });

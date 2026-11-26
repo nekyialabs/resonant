@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, Socket, type ServerMessage, type SessionSummary } from "./api";
-import { SessionView } from "./SessionView";
+import { api, Socket, type SearchResult, type ServerMessage, type SessionSummary } from "./api";
+import { Archive, ArchiveRestore, ChevronRight, GitBranch, LogOut, Monitor, Moon, Search, SquarePen, Sun } from "lucide-react";
+import { readTheme, setTheme, type ThemePref } from "./theme";
+import { SessionView, folderName } from "./SessionView";
 import { MenuButton } from "./components/MenuButton";
+import { STATE_LABEL, StatusLabel, stateOf, type State } from "./components/Status";
 
 export function App() {
   const [auth, setAuth] = useState<"checking" | "in" | "out">("checking");
@@ -48,12 +51,6 @@ function Login({ onDone }: { onDone: () => void }) {
   );
 }
 
-function folderName(cwd: string | null) {
-  if (!cwd) return "Unknown folder";
-  const parts = cwd.split(/[\\/]/).filter(Boolean);
-  return parts[parts.length - 1] || cwd;
-}
-
 export function ago(ms: number) {
   const s = Math.round((Date.now() - ms) / 1000);
   if (s < 60) return "just now";
@@ -88,6 +85,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
   const [selected, setSelected] = useState<string | null>(() => location.hash.slice(1) || null);
   const [newOpen, setNewOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [settledOpen, setSettledOpen] = useState(false);
   // The side panel starts closed on narrow screens, where it would cover the conversation.
   const [panel, setPanel] = useState<string | null>(() => (window.matchMedia("(max-width: 1100px)").matches ? null : readPref("clod.panel", "diff") || null));
   const refreshTimer = useRef<number | null>(null);
@@ -128,26 +126,73 @@ function Shell({ onLogout }: { onLogout: () => void }) {
     if (selected) history.replaceState(null, "", `#${selected}`);
   }, [selected]);
 
+  const open = (id: string) => {
+    setSelected(id);
+    setNewOpen(false);
+    setMenuOpen(false);
+  };
+
   const choosePanel = (p: string | null) => {
     setPanel(p);
     writePref("clod.panel", p ?? "");
   };
 
-  const groups = useMemo(() => {
+  const lists = useMemo(() => {
     const q = filter.trim().toLowerCase();
-    const map = new Map<string, SessionSummary[]>();
-    for (const s of sessions) {
-      if (q && !`${s.title} ${s.cwd ?? ""}`.toLowerCase().includes(q)) continue;
-      const key = s.cwd ?? "";
-      if (!map.has(key)) map.set(key, []);
-      map.get(key)!.push(s);
-    }
-    return [...map.entries()];
+    const shown = sessions
+      .filter((s) => !q || `${s.title} ${s.cwd ?? ""} ${s.gitBranch ?? ""}`.toLowerCase().includes(q))
+      .sort((a, b) => b.lastModified - a.lastModified);
+    const busy = (s: SessionSummary) => s.status === "running" || s.status === "waiting";
+    return {
+      working: shown.filter(busy),
+      recent: shown.filter((s) => !busy(s) && !s.archived),
+      settled: shown.filter((s) => !busy(s) && s.archived),
+    };
   }, [sessions, filter]);
+
+  // Full-text search through every message, once the query is long enough to be useful.
+  const [found, setFound] = useState<SearchResult[]>([]);
+  const [searching, setSearching] = useState(false);
+  useEffect(() => {
+    const q = filter.trim();
+    if (q.length < 3) {
+      setFound([]);
+      setSearching(false);
+      return;
+    }
+    setSearching(true);
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      api
+        .search(q, 20)
+        .then((r) => !cancelled && setFound(r.results))
+        .catch(() => !cancelled && setFound([]))
+        .finally(() => !cancelled && setSearching(false));
+    }, 300);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [filter]);
+  const byId = useMemo(() => new Map(sessions.map((s) => [s.sessionId, s])), [sessions]);
+
+  const settle = (s: SessionSummary) =>
+    api
+      .setArchived(s.sessionId, !s.archived)
+      .then(refresh)
+      .catch((err) => setListError(err.message));
 
   const current = sessions.find((s) => s.sessionId === selected) ?? null;
   const knownFolders = useMemo(() => [...new Set(sessions.map((s) => s.cwd).filter(Boolean) as string[])], [sessions]);
   const anyLive = sessions.some((s) => s.status === "running");
+
+  // The tab title follows the most urgent session, so a background tab still says when Claude needs you.
+  useEffect(() => {
+    const states = sessions.map((s) => stateOf(s.status, false)).filter(Boolean) as State[];
+    const top = (["approval", "working"] as State[]).find((st) => states.includes(st));
+    const n = top ? states.filter((st) => st === top).length : 0;
+    document.title = top ? `${n > 1 ? `${n} · ` : ""}${STATE_LABEL[top]} · Clod` : "Clod";
+  }, [sessions]);
   const showPanel = Boolean(panel && selected && !newOpen);
 
   return (
@@ -156,55 +201,93 @@ function Shell({ onLogout }: { onLogout: () => void }) {
         <div className="brand">
           <span className={`orb ${anyLive ? "live" : ""}`} aria-hidden="true" />
           <span className="brand-name">Clod</span>
-          <span className="brand-host" title={connected ? "Connected" : "Reconnecting"}>
-            <span className={`conn ${connected ? "on" : ""}`} />
-            {host}
-          </span>
+          <button
+            className="btn icon sm muted brand-new"
+            aria-label="New session"
+            title="New session"
+            onClick={() => {
+              setNewOpen(true);
+              setMenuOpen(false);
+            }}
+          >
+            <SquarePen size={16} strokeWidth={1.75} aria-hidden="true" />
+          </button>
         </div>
-        <button
-          className="btn soft"
-          onClick={() => {
-            setNewOpen(true);
-            setMenuOpen(false);
-          }}
-        >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
-            <path d="M12 5v14M5 12h14" />
-          </svg>
-          New session
-        </button>
-        <label>
+        <label className="sb-search">
+          <Search size={14} strokeWidth={1.75} aria-hidden="true" />
           <span className="sr-only">Search sessions</span>
-          <input className="field" placeholder="Search sessions" value={filter} onChange={(e) => setFilter(e.target.value)} />
+          <input placeholder="Search" value={filter} onChange={(e) => setFilter(e.target.value)} />
         </label>
-        {listError && <p className="error small">{listError}</p>}
+        {listError && <p className="error small sb-error">{listError}</p>}
         <nav className="sessions" aria-label="Sessions">
-          {groups.map(([cwd, list]) => (
-            <section key={cwd}>
-              <div className="group-label" title={cwd}>
-                {folderName(cwd || null)}
-              </div>
-              {list.map((s) => (
-                <button
-                  key={s.sessionId}
-                  className={`session-link ${s.sessionId === selected && !newOpen ? "active" : ""}`}
-                  aria-current={s.sessionId === selected ? "page" : undefined}
-                  onClick={() => {
-                    setSelected(s.sessionId);
-                    setNewOpen(false);
-                    setMenuOpen(false);
-                  }}
-                >
-                  <span className="session-title">{s.title}</span>
-                  <SessionMeta s={s} />
-                </button>
-              ))}
-            </section>
+          {lists.working.length > 0 && <div className="sb-group">Working</div>}
+          {lists.working.map((s) => (
+            <SessionRow key={s.sessionId} s={s} active={s.sessionId === selected && !newOpen} onOpen={open} onSettle={settle} />
           ))}
-          {!groups.length && !listError && <p className="muted small" style={{ padding: "0 10px" }}>No Claude Code sessions found yet.</p>}
+          {(lists.working.length > 0 || lists.settled.length > 0) && lists.recent.length > 0 && <div className="sb-group">Recent</div>}
+          {lists.recent.map((s) => (
+            <SessionRow key={s.sessionId} s={s} active={s.sessionId === selected && !newOpen} onOpen={open} onSettle={settle} />
+          ))}
+          {lists.settled.length > 0 && (
+            <button className="sb-group fold" aria-expanded={settledOpen || Boolean(filter)} onClick={() => setSettledOpen(!settledOpen)}>
+              <span>Settled</span>
+              <span>
+                {lists.settled.length}
+                <ChevronRight size={14} strokeWidth={1.75} aria-hidden="true" />
+              </span>
+            </button>
+          )}
+          {(settledOpen || filter) &&
+            lists.settled.map((s) => (
+              <SessionRow key={s.sessionId} s={s} active={s.sessionId === selected && !newOpen} onOpen={open} onSettle={settle} />
+            ))}
+          {filter.trim().length >= 3 && (found.length > 0 || searching) && (
+            <div className="sb-group">
+              <span>In messages</span>
+              <span>{searching ? "Searching…" : found.length}</span>
+            </div>
+          )}
+          {found.map((r) => {
+            const s = byId.get(r.sessionId);
+            const hit = r.hits[0];
+            return (
+              <div className="row-wrap" key={`found-${r.sessionId}`}>
+                <button className={`row ${r.sessionId === selected && !newOpen ? "active" : ""}`} onClick={() => open(r.sessionId)}>
+                  <span className="l1">
+                    <span className="mono-badge" aria-hidden="true">
+                      {monogram(r.cwd)}
+                    </span>
+                    <span className="folder">{folderName(r.cwd)}</span>
+                    <span className="right">
+                      <span className="time">
+                        {r.matchCount} {r.matchCount === 1 ? "match" : "matches"}
+                      </span>
+                    </span>
+                  </span>
+                  <span className="title">{s?.title ?? "Untitled session"}</span>
+                  {hit && (
+                    <span className="snippet">
+                      <span className="who">{hit.role === "user" ? "You" : "Claude"}:</span> {hit.snippet}
+                    </span>
+                  )}
+                </button>
+              </div>
+            );
+          })}
+          {!sessions.length && !listError && <p className="muted small sb-empty">No Claude Code sessions found yet.</p>}
+          {sessions.length > 0 && filter && !searching && !found.length && !lists.working.length && !lists.recent.length && !lists.settled.length && (
+            <p className="muted small sb-empty">Nothing matches “{filter}”.</p>
+          )}
         </nav>
-        <div className="sidebar-foot">
-          <button className="btn small" onClick={() => api.logout().then(onLogout)}>Sign out</button>
+        <div className="sb-foot">
+          <span className="host" role="status" title={connected ? `Connected to ${host}` : "Lost the connection. Trying again…"}>
+            <span className={`conn ${connected ? "on" : ""}`} aria-hidden="true" />
+            {connected ? host || "…" : <span className="conn-off">Reconnecting…</span>}
+          </span>
+          <ThemeSwitch />
+          <button className="btn icon sm muted" aria-label="Sign out" title="Sign out" onClick={() => api.logout().then(onLogout)}>
+            <LogOut size={16} strokeWidth={1.75} aria-hidden="true" />
+          </button>
         </div>
       </aside>
 
@@ -248,24 +331,83 @@ function Shell({ onLogout }: { onLogout: () => void }) {
   );
 }
 
-function SessionMeta({ s }: { s: SessionSummary }) {
-  if (s.status === "running")
-    return (
-      <span className="session-meta running">
-        <span className="pulse-dot" />
-        Working
-      </span>
-    );
-  if (s.status === "waiting")
-    return (
-      <span className="session-meta waiting">
-        <span className="pulse-dot" />
-        Needs you
-      </span>
-    );
-  if (s.live) return <span className="session-meta">Open here · {ago(s.lastModified)}</span>;
-  if (s.maybeOpenElsewhere) return <span className="session-meta">Maybe open in a terminal · {ago(s.lastModified)}</span>;
-  return <span className="session-meta">{ago(s.lastModified)}{s.gitBranch && s.gitBranch !== "HEAD" ? ` · ${s.gitBranch}` : ""}</span>;
+/** Two letters for a folder: "rose-notes" becomes "RN", "clod" becomes "CL". */
+function monogram(cwd: string | null) {
+  const name = folderName(cwd).replace(/[^\p{L}\p{N}\s._-]/gu, "");
+  const words = name.split(/[\s._-]+/).filter(Boolean);
+  const letters = words.length > 1 ? words[0][0] + words[1][0] : name.slice(0, 2);
+  return letters.toUpperCase() || "?";
+}
+
+function SessionRow({ s, active, onOpen, onSettle }: { s: SessionSummary; active: boolean; onOpen: (id: string) => void; onSettle: (s: SessionSummary) => void }) {
+  const state: State | null = stateOf(s.status, s.live);
+  const branch = s.gitBranch && s.gitBranch !== "HEAD" ? s.gitBranch : null;
+  const SettleIcon = s.archived ? ArchiveRestore : Archive;
+  return (
+    <div className={`row-wrap ${s.status === "running" && !active ? "recede" : ""}`}>
+      <button className={`row ${active ? "active" : ""}`} aria-current={active ? "page" : undefined} onClick={() => onOpen(s.sessionId)}>
+        <span className="l1">
+          <span className="mono-badge" aria-hidden="true">
+            {monogram(s.cwd)}
+          </span>
+          <span className="folder" title={s.cwd ?? undefined}>
+            {folderName(s.cwd)}
+          </span>
+          <span className="right">{state ? <StatusLabel state={state} /> : <span className="time">{ago(s.lastModified)}</span>}</span>
+        </span>
+        <span className="title">{s.title}</span>
+        {(branch || s.maybeOpenElsewhere) && (
+          <span className="l3">
+            {branch && (
+              <span className="branch">
+                <GitBranch size={11} strokeWidth={1.75} aria-hidden="true" />
+                {branch}
+              </span>
+            )}
+            {s.maybeOpenElsewhere && !s.live && <span className="elsewhere">maybe open in a terminal</span>}
+          </span>
+        )}
+      </button>
+      {!state && (
+        <button className="row-act" title={s.archived ? "Bring back" : "Settle: move to the Settled list"} onClick={() => onSettle(s)}>
+          <SettleIcon size={13} strokeWidth={1.75} aria-hidden="true" />
+          {s.archived ? "Restore" : "Settle"}
+        </button>
+      )}
+    </div>
+  );
+}
+
+const THEMES: { id: ThemePref; label: string; Icon: typeof Sun }[] = [
+  { id: "system", label: "System", Icon: Monitor },
+  { id: "light", label: "Light", Icon: Sun },
+  { id: "dark", label: "Dark", Icon: Moon },
+];
+
+function ThemeSwitch() {
+  const [pref, setPref] = useState<ThemePref>(readTheme);
+  return (
+    <div className="theme-switch" role="radiogroup" aria-label="Theme">
+      {THEMES.map(({ id, label, Icon }) => (
+        <label key={id} title={`Theme: ${label}`}>
+          <input
+            type="radio"
+            name="clod-theme"
+            value={id}
+            checked={pref === id}
+            aria-label={label}
+            onChange={() => {
+              setPref(id);
+              setTheme(id);
+            }}
+          />
+          <span>
+            <Icon size={14} strokeWidth={1.75} aria-hidden="true" />
+          </span>
+        </label>
+      ))}
+    </div>
+  );
 }
 
 function NewSession(props: { folders: string[]; socket: Socket; onStarted: (id: string) => void; onCancel: () => void; onMenu: () => void }) {
@@ -315,7 +457,7 @@ function NewSession(props: { folders: string[]; socket: Socket; onStarted: (id: 
             First message
             <textarea className="field" rows={6} value={text} onChange={(e) => setText(e.target.value)} />
           </label>
-          <div className="row">
+          <div className="actions">
             <button className="btn primary" disabled={busy || !cwd.trim() || !text.trim()}>{busy ? "Starting…" : "Start"}</button>
             <button type="button" className="btn" onClick={props.onCancel}>Cancel</button>
           </div>
