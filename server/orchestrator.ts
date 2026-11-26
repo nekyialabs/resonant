@@ -41,6 +41,8 @@ export interface Routine {
   waitingReason: string | null;
   /** A timer that has gone off. */
   done: boolean;
+  /** Made by Claude from a session (its routine tools), or by you on the page when absent. */
+  madeBy?: { kind: "claude"; sessionId: string | null } | null;
 }
 
 export type RunReason = "schedule" | "manual" | "retry";
@@ -87,6 +89,7 @@ export interface OrchestratorOptions {
 }
 
 const MAX_RUNS = 200;
+const MAX_ROUTINES = 100;
 const WAIT_LIMIT_MS = 6 * 60 * 60_000;
 const MISSED_LIMIT_MS = 12 * 60 * 60_000;
 const MIN_GAP_MS = 5 * 60_000;
@@ -155,7 +158,8 @@ export class Orchestrator {
     return this.routines.find((r) => r.id === id);
   }
 
-  create(body: unknown): Routine {
+  create(body: unknown, madeBy: Routine["madeBy"] = null): Routine {
+    if (this.routines.length >= MAX_ROUTINES) throw new Invalid(`There are already ${MAX_ROUTINES} routines. Delete some first.`);
     const fields = this.clean(body, null);
     const at = this.now().toISOString();
     const routine: Routine = {
@@ -168,6 +172,7 @@ export class Orchestrator {
       waitingSince: null,
       waitingReason: null,
       done: false,
+      madeBy,
     };
     this.routines.push(routine);
     this.schedule(routine);
@@ -402,7 +407,7 @@ export class Orchestrator {
         return { kind: "cron", cron };
       }
       case "once": {
-        const at = typeof s.at === "string" ? Date.parse(s.at) : NaN;
+        const at = typeof s.at === "string" ? parseTime(s.at, this.timeZone) : NaN;
         if (!Number.isFinite(at)) throw new Invalid("Pick a date and time for the timer.");
         const iso = new Date(at).toISOString();
         const unchanged = existing?.schedule.kind === "once" && existing.schedule.at === iso;
@@ -515,6 +520,38 @@ export function checkCron(expr: string, timeZone?: string): Date[] {
     if (next[i].getTime() - next[i - 1].getTime() < MIN_GAP_MS) throw new Invalid("A routine can run at most every 5 minutes.");
   }
   return next;
+}
+
+/**
+ * A moment from text. With an offset or Z it's exact; a bare "2026-11-27 09:00" (or with T)
+ * is read as local time in the given zone, the way a person or Claude would mean it.
+ */
+export function parseTime(text: string, timeZone: string): number {
+  const t = text.trim();
+  const local = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?$/.exec(t);
+  if (!local) return Date.parse(t);
+  const [y, mo, d, h, mi, se] = local.slice(1).map((v) => Number(v ?? 0));
+  const wall = Date.UTC(y, mo - 1, d, h, mi, se);
+  // Find the instant whose wall-clock time in the zone is `wall`: correct by the zone's offset, twice for DST edges.
+  let guess = wall;
+  for (let i = 0; i < 2; i++) guess = wall - zoneOffset(guess, timeZone);
+  return guess;
+}
+
+/** The zone's offset from UTC at an instant, in ms. */
+function zoneOffset(at: number, timeZone: string): number {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    hourCycle: "h23",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  }).formatToParts(new Date(at));
+  const n = (type: string) => Number(parts.find((p) => p.type === type)?.value);
+  return Date.UTC(n("year"), n("month") - 1, n("day"), n("hour"), n("minute"), n("second")) - Math.floor(at / 1000) * 1000;
 }
 
 function validZone(zone: string | undefined): string | undefined {
