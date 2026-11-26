@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
 import { ArrowUp, ChevronRight, Coins, FileDiff, GitBranch, PanelRight, ShieldAlert, ShieldCheck, Square } from "lucide-react";
 import { api, type ServerMessage, type SessionSummary, type SessionUsage, Socket } from "./api";
 import type { PermissionRequest, SessionStatus } from "../../server/protocol";
@@ -140,16 +140,21 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
   }, [sessionId, busy]);
 
   // One short line for screen readers per event, never the token stream.
-  const [announce, setAnnounce] = useState("");
+  const [announce, setAnnounceText] = useState("");
+  // Clear first, so the same line ("Claude replied") is announced again next time.
+  const setAnnounce = useCallback((text: string) => {
+    setAnnounceText("");
+    window.setTimeout(() => setAnnounceText(text), 50);
+  }, []);
   const wasBusy = useRef(busy);
   useEffect(() => {
     if (wasBusy.current && !busy) setAnnounce("Claude replied");
     wasBusy.current = busy;
-  }, [busy]);
+  }, [busy, setAnnounce]);
   const firstPermission = permissions[0];
   useEffect(() => {
     if (firstPermission) setAnnounce(`Needs approval: ${firstPermission.toolName}`);
-  }, [firstPermission]);
+  }, [firstPermission, setAnnounce]);
   const send = () => {
     if (!text.trim() || busy) return;
     setError("");
