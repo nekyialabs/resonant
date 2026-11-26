@@ -12,6 +12,7 @@
     "build:server": "tsc -p server/tsconfig.json",
     "build:web": "vite build web",
     "start": "node dist/server/index.js",
+    "pair": "node dist/server/pair.js",
     "dev": "tsx watch server/index.ts",
     "dev:web": "vite web",
     "check": "tsc -p server/tsconfig.json --noEmit && tsc -p web/tsconfig.json --noEmit",

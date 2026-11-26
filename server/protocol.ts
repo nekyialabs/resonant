@@ -18,6 +18,19 @@ export interface SessionSummary {
   archived: boolean;
 }
 
+/** A machine running Clod: this one ("local") or one paired with it. */
+export interface MachineInfo {
+  id: string;
+  name: string;
+  local: boolean;
+  online: boolean;
+  url?: string;
+  hostname?: string;
+  platform?: string;
+  /** Why it can't be reached. */
+  error?: string;
+}
+
 export interface PermissionRequest {
   requestId: string;
   toolName: string;

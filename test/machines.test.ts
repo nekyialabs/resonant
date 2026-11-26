@@ -1,0 +1,164 @@
+import { test, after } from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import { assistant, SESSION_A, user, writeSession } from "./helpers.ts";
+
+const express = (await import("express")).default;
+const { WebSocket, WebSocketServer } = await import("ws");
+const auth = await import("../server/auth.ts");
+const { registerExtras } = await import("../server/extras.ts");
+const machines = await import("../server/machines.ts");
+const peers = await import("../server/peers.ts");
+
+writeSession("C--work-machines", SESSION_A, [
+  user("machine test about otters"),
+  assistant("m1", "claude-sonnet-5-5", { output_tokens: 10 }, "otters hold hands"),
+]);
+
+// One app plays both sides: it pairs with itself over HTTP, which runs the same
+// code a second machine would. The data folder is shared, which is fine here.
+const app = express();
+app.use(express.json());
+app.post("/api/login", (req, res) => {
+  if (!auth.passwordMatches(req.body?.password)) {
+    res.status(401).json({ error: "Wrong password" });
+    return;
+  }
+  auth.setSessionCookie(req, res);
+  res.json({ ok: true });
+});
+app.get("/api/info", auth.requireAuth, (_req, res) => res.json({ hostname: "test-box", platform: "linux" }));
+registerExtras(app);
+machines.registerMachines(app);
+const server = http.createServer(app);
+const wss = new WebSocketServer({ noServer: true });
+server.on("upgrade", (req, socket, head) => {
+  const url = new URL(req.url ?? "/", "http://localhost");
+  if (!auth.isAuthenticated(req)) {
+    socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
+    socket.destroy();
+    return;
+  }
+  const machine = url.searchParams.get("machine");
+  if (machine && machine !== machines.LOCAL) {
+    if (peers.peerOf(req)) {
+      socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
+      socket.destroy();
+      return;
+    }
+    machines.bridgeSocket(wss, req, socket, head, machine);
+    return;
+  }
+  wss.handleUpgrade(req, socket, head, (ws) => {
+    ws.send(JSON.stringify({ type: "hello" }));
+    ws.on("message", (data) => ws.send(JSON.stringify({ type: "echo", data: String(data) })));
+  });
+});
+server.listen(0, "127.0.0.1");
+await new Promise((resolve) => server.once("listening", resolve));
+const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+after(() => server.close());
+
+const login = await fetch(`${base}/api/login`, {
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify({ password: "test-password" }),
+});
+const cookie = login.headers.get("set-cookie")!.split(";")[0]!;
+const owner = (p: string, init: RequestInit = {}) =>
+  fetch(base + p, { ...init, headers: { cookie, "content-type": "application/json", ...(init.headers as object) } });
+
+test("pairing links parse in the forms people paste", () => {
+  assert.deepEqual(machines.parsePairingLink("https://vps.tail1.ts.net/#pair=K7QX-M2PD"), { url: "https://vps.tail1.ts.net", code: "K7QX-M2PD" });
+  assert.deepEqual(machines.parsePairingLink("  vps.tail1.ts.net K7QXM2PD "), { url: "https://vps.tail1.ts.net", code: "K7QXM2PD" });
+  assert.deepEqual(machines.parsePairingLink("http://100.64.0.2:3199#pair=K7QX-M2PD"), { url: "http://100.64.0.2:3199", code: "K7QX-M2PD" });
+  assert.equal(machines.parsePairingLink("https://vps.tail1.ts.net/"), null);
+  assert.equal(machines.parsePairingLink("javascript:alert(1)#pair=K7QX-M2PD"), null);
+});
+
+test("a wrong pairing code gets no key", async () => {
+  const res = await fetch(`${base}/api/pair`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ code: "AAAA-AAAA", name: "intruder" }),
+  });
+  assert.equal(res.status, 401);
+  assert.equal(peers.peerKeys().length, 0);
+});
+
+test("machine management needs a login", async () => {
+  assert.equal((await fetch(`${base}/api/machines`)).status, 401);
+  assert.equal((await fetch(`${base}/api/m/x/search?q=otters`)).status, 401);
+});
+
+let machineId = "";
+
+test("adding a machine with its pairing link stores a key and shows it online", async () => {
+  const { code } = peers.createPairingCode();
+  const res = await owner("/api/machines", { method: "POST", body: JSON.stringify({ link: `${base}/#pair=${code}` }) });
+  const body = (await res.json()) as { machine: { id: string; online: boolean; hostname: string } };
+  assert.equal(res.status, 200, JSON.stringify(body));
+  assert.equal(body.machine.online, true);
+  assert.equal(body.machine.hostname, "test-box");
+  machineId = body.machine.id;
+  assert.equal(peers.peerKeys().length, 1);
+
+  // The code works once.
+  const again = await owner("/api/machines", { method: "POST", body: JSON.stringify({ link: `${base}/#pair=${code}` }) });
+  assert.equal(again.status, 502);
+
+  const list = (await (await owner("/api/machines")).json()) as { machines: { id: string; local: boolean; online: boolean }[] };
+  assert.deepEqual(
+    list.machines.map((m) => [m.id === machines.LOCAL, m.online]),
+    [
+      [true, true],
+      [false, true],
+    ],
+  );
+  // The key never reaches the page.
+  assert.ok(!JSON.stringify(list).includes("clodk_"));
+});
+
+test("requests to /api/m/:id/ reach that machine's API", async () => {
+  const res = await owner(`/api/m/${machineId}/search?q=otters&limit=5`);
+  const body = (await res.json()) as { results: { sessionId: string }[] };
+  assert.equal(res.status, 200);
+  assert.equal(body.results[0]?.sessionId, SESSION_A);
+  assert.equal((await owner(`/api/m/nope/search?q=otters`)).status, 404);
+});
+
+test("a peer key opens sessions but can't manage machines or relay further", async () => {
+  const key = (await import("node:fs")).readFileSync((await import("node:path")).join(process.env.DATA_DIR!, "machines.json"), "utf8");
+  const token = (JSON.parse(key) as { machines: { key: string }[] }).machines[0]!.key;
+  const headers = { authorization: `Bearer ${token}` };
+  assert.equal((await fetch(`${base}/api/search?q=otters`, { headers })).status, 200);
+  assert.equal((await fetch(`${base}/api/machines`, { headers })).status, 403);
+  assert.equal((await fetch(`${base}/api/m/${machineId}/search?q=otters`, { headers })).status, 403);
+  assert.equal((await fetch(`${base}/api/peers`, { headers })).status, 403);
+  assert.equal((await fetch(`${base}/api/search?q=otters`, { headers: { authorization: "Bearer clodk_wrong" } })).status, 401);
+});
+
+test("a page's WebSocket is piped through to the other machine", async () => {
+  const ws = new WebSocket(`${base.replace("http", "ws")}/ws?machine=${machineId}`, { headers: { cookie } });
+  const got: unknown[] = [];
+  await new Promise<void>((resolve, reject) => {
+    ws.on("message", (data) => {
+      got.push(JSON.parse(String(data)));
+      if (got.length === 1) ws.send("ping");
+      if (got.length === 2) resolve();
+    });
+    ws.on("error", reject);
+    setTimeout(() => reject(new Error("timed out")), 5000);
+  });
+  ws.close();
+  assert.deepEqual(got, [{ type: "hello" }, { type: "echo", data: "ping" }]);
+});
+
+test("forgetting a machine revokes its key there too", async () => {
+  const res = await owner(`/api/machines/${machineId}`, { method: "DELETE" });
+  assert.deepEqual(await res.json(), { ok: true, revoked: true });
+  assert.equal(peers.peerKeys().length, 0);
+  const list = (await (await owner("/api/machines")).json()) as { machines: unknown[] };
+  assert.equal(list.machines.length, 1);
+});

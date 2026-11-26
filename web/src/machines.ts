@@ -1,0 +1,122 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { api, apiFor, LOCAL, Socket, type MachineInfo, type SessionSummary } from "./api";
+
+/** A session and the machine it lives on. Session ids are unique across machines. */
+export type Row = SessionSummary & { machine: string };
+
+const PLACEHOLDER: MachineInfo = { id: LOCAL, name: "", local: true, online: true };
+
+/**
+ * Every machine this Clod reaches: one WebSocket and one session list each. The local
+ * machine is always there; a paired one joins while it's online and drops out when not.
+ */
+export function useMachines(onLogout: () => void) {
+  const [machines, setMachines] = useState<MachineInfo[]>([PLACEHOLDER]);
+  const socketsRef = useRef(new Map<string, Socket>());
+  const [sockets, setSockets] = useState<ReadonlyMap<string, Socket>>(new Map());
+  const [connected, setConnected] = useState<Record<string, boolean>>({});
+  const [everConnected, setEverConnected] = useState<Record<string, boolean>>({});
+  const [lists, setLists] = useState<Record<string, SessionSummary[]>>({});
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const timers = useRef(new Map<string, number>());
+
+  const refresh = useCallback(
+    (machine: string) => {
+      apiFor(machine)
+        .sessions()
+        .then((r) => {
+          setLists((l) => ({ ...l, [machine]: r.sessions }));
+          setErrors(({ [machine]: _, ...rest }) => rest);
+        })
+        .catch((err: Error) => {
+          if (machine === LOCAL && /signed in/i.test(err.message)) onLogout();
+          else setErrors((e) => ({ ...e, [machine]: err.message }));
+        });
+    },
+    [onLogout],
+  );
+
+  const refreshAll = useCallback(() => {
+    for (const id of socketsRef.current.keys()) refresh(id);
+  }, [refresh]);
+
+  const reloadMachines = useCallback(
+    () =>
+      api
+        .machines()
+        .then((r) => setMachines(r.machines))
+        .catch(() => {}),
+    [],
+  );
+
+  useEffect(() => {
+    void reloadMachines();
+    const timer = setInterval(reloadMachines, 30_000);
+    return () => clearInterval(timer);
+  }, [reloadMachines]);
+
+  // One socket per reachable machine, opened and closed as machines come and go.
+  useEffect(() => {
+    const map = socketsRef.current;
+    const wanted = new Set(machines.filter((m) => m.local || m.online).map((m) => m.id));
+    let changed = false;
+    for (const [id, socket] of map) {
+      if (wanted.has(id)) continue;
+      socket.close();
+      map.delete(id);
+      changed = true;
+    }
+    for (const id of wanted) {
+      if (map.has(id)) continue;
+      const socket = new Socket(id);
+      socket.onConnectionChange = (c) => {
+        setConnected((x) => ({ ...x, [id]: c }));
+        if (c) {
+          setEverConnected((x) => ({ ...x, [id]: true }));
+          refresh(id);
+        }
+      };
+      socket.on((msg) => {
+        if (msg.type !== "sessions_changed") return;
+        const pending = timers.current.get(id);
+        if (pending) clearTimeout(pending);
+        timers.current.set(id, window.setTimeout(() => refresh(id), 300));
+      });
+      socket.connect();
+      map.set(id, socket);
+      refresh(id);
+      changed = true;
+    }
+    if (changed) setSockets(new Map(map));
+  }, [machines, refresh]);
+
+  useEffect(() => {
+    const timer = setInterval(refreshAll, 30_000);
+    const map = socketsRef.current;
+    return () => {
+      clearInterval(timer);
+      for (const socket of map.values()) socket.close();
+      map.clear();
+    };
+  }, [refreshAll]);
+
+  const sessions = useMemo<Row[]>(
+    () => machines.filter((m) => sockets.has(m.id)).flatMap((m) => (lists[m.id] ?? []).map((s) => ({ ...s, machine: m.id }))),
+    [machines, sockets, lists],
+  );
+  const names = useMemo(() => new Map(machines.map((m) => [m.id, m.name])), [machines]);
+
+  return { machines, reloadMachines, sockets, connected, everConnected, sessions, errors, refresh, refreshAll, names };
+}
+
+/** "#<id>" for this machine's sessions, "#<machine>/<id>" for another's. */
+export function readHash(): { machine: string; id: string | null } {
+  const raw = decodeURIComponent(location.hash.slice(1));
+  const slash = raw.indexOf("/");
+  if (slash > 0) return { machine: raw.slice(0, slash), id: raw.slice(slash + 1) || null };
+  return { machine: LOCAL, id: raw || null };
+}
+
+export function writeHash(machine: string, id: string): void {
+  history.replaceState(null, "", `#${machine === LOCAL ? "" : `${encodeURIComponent(machine)}/`}${id}`);
+}
