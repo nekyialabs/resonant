@@ -14,6 +14,8 @@ This is step 1 of the plan: the server, session discovery, resume and fork, and 
 - **Mods and commands.** Plugins and mods installed in Claude Code load in every session. A mod's status line shows under the composer, its toasts float at the top right, and its log lines appear as dim rows in the transcript. Typing `/` opens a menu of the session's commands: mod and plugin commands first, then skills and your own, then Claude Code's. For a session that isn't open here yet, Clod starts Claude Code briefly in its folder (no prompt, nothing saved) to read the list, then keeps it for 10 minutes. `CLOD_PLUGIN_DIRS` in `.env` loads extra plugin or mod folders, which helps while writing one. A pane a mod opens (`$.ui.open`) becomes a tab in the side panel, with working buttons, fields and pickers; set `CLOD_MOD_PANES=off` to turn that off, since it uses an internal part of the Agent SDK.
 - **Hook reasons.** When a settings hook, an SDK hook or a mod refuses a tool call, the call's row says who stopped it and why. A Stop or other hook that fails shows as a warning line.
 - **Login.** Clod refuses to serve anything until `APP_PASSWORD` is set. Signing in sets a cookie that lasts 7 days. By default it only listens on `127.0.0.1`, so only this computer can open it.
+- **Keyboard.** `Ctrl K` (`⌘K` on a Mac) opens the command palette: sessions, new sessions in a folder, and every action. `Ctrl /` lists all the shortcuts. New session is `Ctrl Shift O`, because browsers keep `Ctrl N` for themselves.
+- **On a phone.** Open Clod at its https address (Tailscale) and add it to the home screen; it then opens in its own window and keeps its files on the phone, so it starts fast. The bell in the sidebar footer turns on notifications for that device: one when a session needs approval, finishes a turn, or stops with an error, even with Clod closed. A device that has the session on screen stays quiet. On iPhone, notifications only work once Clod is on the home screen. The keys for this live in `data/vapid.json`; deleting that file signs every device out of notifications.
 
 ## Requirements
 
@@ -70,11 +72,17 @@ server/
   hub.ts        WebSocket routing between pages and live sessions
   mods.ts       mod status lines and "/" command lists
   surface.ts    mod panes: the only file using the SDK's internal surface protocol
+  push.ts       web push: notifications for approvals and finished turns
   protocol.ts   message types shared with the page
 web/src/
   App.tsx           login, sidebar, new session
   SessionView.tsx   transcript, streaming, permissions, composer
   transcript.ts     turns saved and live messages into things to show
+  shortcuts.ts      keyboard shortcuts
+  pwa.ts            install, service worker and notifications on this device
+web/public/
+  sw.js             service worker: file cache and notifications
+  manifest.webmanifest, icons/   what a phone needs to install Clod
 ```
 
 ## Credits

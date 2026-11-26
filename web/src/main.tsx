@@ -9,9 +9,12 @@ import "@fontsource/lora/600.css";
 import "@fontsource/lora/400-italic.css";
 import "./styles.css";
 import "./theme";
+import { registerServiceWorker } from "./pwa";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <App />
   </StrictMode>,
 );
+
+registerServiceWorker();
