@@ -1,6 +1,29 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, apiFor, LOCAL, Socket, type MachineInfo, type SearchResult, type SessionSummary } from "./api";
-import { Archive, ArchiveRestore, ChartColumn, ChevronRight, GitBranch, LogOut, Monitor, Moon, Search, Server, SquarePen, Sun } from "lucide-react";
+import {
+  Archive,
+  ArchiveRestore,
+  ArrowLeft,
+  ArrowRight,
+  Bell,
+  BellOff,
+  ChartColumn,
+  ChevronRight,
+  Download,
+  FileDiff,
+  FolderPlus,
+  GitBranch,
+  Keyboard,
+  LogOut,
+  Monitor,
+  Moon,
+  PanelLeft,
+  PanelRight,
+  Search,
+  Server,
+  SquarePen,
+  Sun,
+} from "lucide-react";
 import { onThemeChange, readTheme, setTheme, type ThemePref } from "./theme";
 import { SessionView, folderName } from "./SessionView";
 import { MenuButton } from "./components/MenuButton";
@@ -8,6 +31,10 @@ import { UsageView } from "./components/Usage";
 import { MachinesView, MachineSwitch } from "./components/Machines";
 import { readHash, useMachines, writeHash, type Row } from "./machines";
 import { STATE_LABEL, StatusLabel, stateOf, type State } from "./components/Status";
+import { CommandPalette, ShortcutsDialog, type PaletteAction } from "./components/CommandPalette";
+import { DeviceButton } from "./components/DeviceCard";
+import { SHORTCUTS, comboKeys, focusNextRegion, useShortcuts } from "./shortcuts";
+import { disablePush, enablePush, onOpenSession, promptInstall, testPush, useInstallState, usePushState } from "./pwa";
 
 export function App() {
   const [auth, setAuth] = useState<"checking" | "in" | "out">("checking");
@@ -97,10 +124,10 @@ function Shell({ onLogout }: { onLogout: () => void }) {
   const [actionError, setListError] = useState("");
   const listError = actionError || Object.entries(m.errors).map(([id, e]) => (multi ? `${names.get(id) ?? id}: ${e}` : e))[0] || "";
   const [filter, setFilter] = useState("");
-  const [selected, setSelected] = useState<string | null>(() => readHash().id);
+  const [selected, setSelected] = useState<string | null>(() => (location.hash === "#new" ? null : readHash().id));
   const [selectedMachine, setSelectedMachine] = useState(() => readHash().machine);
   const [machinesOpen, setMachinesOpen] = useState(false);
-  const [newOpen, setNewOpen] = useState(false);
+  const [newOpen, setNewOpen] = useState(() => location.hash === "#new");
   const [menuOpen, setMenuOpen] = useState(false);
   const [settledOpen, setSettledOpen] = useState(false);
   const [newFolder, setNewFolder] = useState<string | null>(null);
@@ -142,6 +169,55 @@ function Shell({ onLogout }: { onLogout: () => void }) {
     setPanel(p);
     writePref("clod.panel", p ?? "");
   };
+
+  const startNew = (folder: string | null, machine?: string | null) => {
+    setNewFolder(folder);
+    // A folder named without a machine is on whichever machine has sessions there.
+    setNewMachine(machine ?? (folder ? (m.sessions.find((s) => s.cwd === folder)?.machine ?? null) : null));
+    setNewOpen(true);
+    setUsageOpen(false);
+    setMachinesOpen(false);
+    setMenuOpen(false);
+  };
+
+  // Ctrl B hides the sidebar on wide screens; on a phone the same key and the menu button
+  // slide it in and out.
+  const [sidebarHidden, setSidebarHidden] = useState(() => readPref("clod.sidebar", "") === "hidden");
+  const narrow = () => window.matchMedia("(max-width: 760px)").matches;
+  const toggleSidebar = () => {
+    if (narrow()) return setMenuOpen((m) => !m);
+    setSidebarHidden((h) => {
+      writePref("clod.sidebar", h ? "" : "hidden");
+      return !h;
+    });
+  };
+  const toggleMenu = () => (!narrow() && sidebarHidden ? toggleSidebar() : setMenuOpen(!menuOpen));
+
+  // Back and forward between the sessions opened here (Ctrl [ and Ctrl ]).
+  const trail = useRef<{ back: string[]; forward: string[]; moving: boolean; last: string | null }>({ back: [], forward: [], moving: false, last: selected });
+  useEffect(() => {
+    const t = trail.current;
+    if (!selected || selected === t.last) return;
+    if (!t.moving && t.last) {
+      t.back = [...t.back.filter((id) => id !== t.last), t.last].slice(-50);
+      t.forward = [];
+    }
+    t.moving = false;
+    t.last = selected;
+  }, [selected]);
+  const step = (dir: "back" | "forward") => {
+    const t = trail.current;
+    const from = dir === "back" ? t.back : t.forward;
+    const to = dir === "back" ? t.forward : t.back;
+    const id = from.pop();
+    if (!id) return;
+    if (t.last) to.push(t.last);
+    t.moving = true;
+    open(id);
+  };
+
+  // A tapped notification, while Clod is already open, shows its session.
+  useEffect(() => onOpenSession((id) => open(id)));
 
   const lists = useMemo(() => {
     const q = filter.trim().toLowerCase();
@@ -217,6 +293,95 @@ function Shell({ onLogout }: { onLogout: () => void }) {
   const tagFor = (s: Row) => (multi && shownMachine === "all" ? names.get(s.machine) : undefined);
   const anyLive = m.sessions.some((s) => s.status === "running");
 
+  // Command palette, shortcuts list, and the keys that open them.
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const push = usePushState();
+  const install = useInstallState();
+  const focusComposer = () =>
+    window.setTimeout(() => {
+      if (!window.matchMedia("(pointer: coarse)").matches) document.querySelector<HTMLTextAreaElement>(".composer textarea, .new-session textarea")?.focus();
+    }, 60);
+  const cycleTheme = () => {
+    const order: ThemePref[] = ["system", "light", "dark"];
+    setTheme(order[(order.indexOf(readTheme()) + 1) % order.length]);
+  };
+  useShortcuts({
+    palette: () => {
+      setHelpOpen(false);
+      setPaletteOpen((o) => !o);
+    },
+    newSession: () => {
+      startNew(current?.cwd ?? null, current?.machine);
+      focusComposer();
+    },
+    toggleSidebar,
+    togglePanel: () => inSession && choosePanel(panel ? null : "diff"),
+    back: () => step("back"),
+    forward: () => step("forward"),
+    cycleTheme,
+    help: () => {
+      setPaletteOpen(false);
+      setHelpOpen((o) => !o);
+    },
+    nextRegion: () => focusNextRegion(),
+  });
+  const closePalette = useCallback(() => setPaletteOpen(false), []);
+  const closeHelp = useCallback(() => setHelpOpen(false), []);
+  const keys = (id: keyof typeof SHORTCUTS) => comboKeys(SHORTCUTS[id].combo);
+  const inSession = Boolean(selected && !newOpen && !usageOpen && !machinesOpen);
+  const paletteActions: PaletteAction[] = [
+    { id: "new", label: "New session", Icon: SquarePen, keys: keys("newSession"), run: () => (startNew(null), focusComposer()) },
+    ...(current?.cwd
+      ? [{ id: "new-here", label: `New session in ${folderName(current.cwd)}`, Icon: FolderPlus, run: () => (startNew(current.cwd, current.machine), focusComposer()) }]
+      : []),
+    ...(inSession
+      ? [
+          { id: "panel", label: panel ? "Close the side panel" : "Open the side panel", Icon: PanelRight, keys: keys("togglePanel"), run: () => choosePanel(panel ? null : "diff") },
+          { id: "diff", label: "Show changes", keywords: "diff edits files", Icon: FileDiff, run: () => choosePanel("diff") },
+        ]
+      : []),
+    ...(current && current.status !== "running" && current.status !== "waiting"
+      ? [
+          {
+            id: "settle",
+            label: current.archived ? "Restore this session" : "Settle this session",
+            keywords: "archive",
+            Icon: current.archived ? ArchiveRestore : Archive,
+            run: () => settle(current),
+          },
+        ]
+      : []),
+    {
+      id: "search",
+      label: "Search in messages",
+      keywords: "find",
+      Icon: Search,
+      run: () => {
+        if (sidebarHidden && !narrow()) toggleSidebar();
+        setMenuOpen(true);
+        window.setTimeout(() => document.querySelector<HTMLInputElement>(".sb-search input")?.focus(), 60);
+      },
+    },
+    { id: "usage", label: "Usage across sessions", keywords: "tokens cost", Icon: ChartColumn, run: openUsage },
+    { id: "sidebar", label: "Show or hide the sidebar", Icon: PanelLeft, keys: keys("toggleSidebar"), run: toggleSidebar },
+    { id: "back", label: "Back to the previous session", Icon: ArrowLeft, keys: keys("back"), run: () => step("back") },
+    { id: "forward", label: "Forward again", Icon: ArrowRight, keys: keys("forward"), run: () => step("forward") },
+    { id: "theme-system", label: "Theme: System", keywords: "appearance auto", Icon: Monitor, run: () => setTheme("system") },
+    { id: "theme-light", label: "Theme: Light", keywords: "appearance", Icon: Sun, run: () => setTheme("light") },
+    { id: "theme-dark", label: "Theme: Dark", keywords: "appearance", Icon: Moon, run: () => setTheme("dark") },
+    ...(push === "off" ? [{ id: "push-on", label: "Turn on notifications", keywords: "alerts push", Icon: Bell, run: () => void enablePush().catch(() => {}) }] : []),
+    ...(push === "on"
+      ? [
+          { id: "push-test", label: "Send a test notification", keywords: "alerts push", Icon: Bell, run: () => void testPush().catch(() => {}) },
+          { id: "push-off", label: "Turn off notifications", keywords: "alerts push", Icon: BellOff, run: () => void disablePush().catch(() => {}) },
+        ]
+      : []),
+    ...(install === "ready" ? [{ id: "install", label: "Install Clod as an app", keywords: "pwa home screen", Icon: Download, run: () => void promptInstall() }] : []),
+    { id: "keys", label: "Keyboard shortcuts", Icon: Keyboard, keys: keys("help"), run: () => setHelpOpen(true) },
+    { id: "logout", label: "Sign out", Icon: LogOut, run: () => api.logout().then(onLogout) },
+  ];
+
   // The tab title follows the most urgent session, so a background tab still says when Claude needs you.
   useEffect(() => {
     const states = m.sessions.map((s) => stateOf(s.status, false)).filter(Boolean) as State[];
@@ -227,7 +392,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
   const showPanel = Boolean(panel && selected && !newOpen && !usageOpen && !machinesOpen);
 
   return (
-    <div className={`shell ${showPanel ? "with-panel" : ""} ${menuOpen ? "menu-open" : ""}`}>
+    <div className={`shell ${showPanel ? "with-panel" : ""} ${menuOpen ? "menu-open" : ""} ${sidebarHidden ? "sb-hidden" : ""}`}>
       <aside className="sidebar">
         <div className="brand">
           <span className={`orb ${anyLive ? "live" : ""}`} aria-hidden="true" />
@@ -236,14 +401,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
             className="btn icon sm muted brand-new"
             aria-label="New session"
             title="New session"
-            onClick={() => {
-              setNewFolder(null);
-              setNewMachine(shownMachine === "all" ? null : shownMachine);
-              setNewOpen(true);
-              setUsageOpen(false);
-              setMachinesOpen(false);
-              setMenuOpen(false);
-            }}
+            onClick={() => startNew(null, shownMachine === "all" ? null : shownMachine)}
           >
             <SquarePen size={16} strokeWidth={1.75} aria-hidden="true" />
           </button>
@@ -253,6 +411,13 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           <Search size={14} strokeWidth={1.75} aria-hidden="true" />
           <span className="sr-only">Search sessions</span>
           <input placeholder="Search" value={filter} onChange={(e) => setFilter(e.target.value)} />
+          <button type="button" className="sb-kbd" title="Command palette" aria-label="Open the command palette" onClick={() => setPaletteOpen(true)}>
+            {keys("palette").map((k) => (
+              <span className="kbd" key={k}>
+                {k}
+              </span>
+            ))}
+          </button>
         </label>
         {listError && <p className="error small sb-error">{listError}</p>}
         <nav className="sessions" aria-label="Sessions">
@@ -289,14 +454,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
                       className="folder-new"
                       aria-label={`New session in ${folderName(cwd)}`}
                       title={`New session in ${folderName(cwd)}`}
-                      onClick={() => {
-                        setNewFolder(cwd);
-                        setNewMachine(machine);
-                        setNewOpen(true);
-                        setUsageOpen(false);
-                        setMachinesOpen(false);
-                        setMenuOpen(false);
-                      }}
+                      onClick={() => startNew(cwd, machine)}
                     >
                       <SquarePen size={14} strokeWidth={1.75} aria-hidden="true" />
                     </button>
@@ -404,6 +562,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           >
             <Server size={16} strokeWidth={1.75} aria-hidden="true" />
           </button>
+          <DeviceButton />
           <ThemeSwitch />
           <button className="btn icon sm muted" aria-label="Sign out" title="Sign out" onClick={() => api.logout().then(onLogout)}>
             <LogOut size={16} strokeWidth={1.75} aria-hidden="true" />
@@ -419,7 +578,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           initialMachine={newMachine}
           initialFolder={newFolder}
           sockets={sockets}
-          onMenu={() => setMenuOpen(!menuOpen)}
+          onMenu={toggleMenu}
           onStarted={(id, machine) => {
             setNewOpen(false);
             setSelected(id);
@@ -429,17 +588,17 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           onCancel={() => setNewOpen(false)}
         />
       ) : machinesOpen ? (
-        <MachinesView machines={m.machines} onChanged={m.reloadMachines} onMenu={() => setMenuOpen(!menuOpen)} />
+        <MachinesView machines={m.machines} onChanged={m.reloadMachines} onMenu={toggleMenu} />
       ) : usageOpen ? (
         <UsageView
           sessions={sessions}
           machines={[...sockets.keys()].filter((id) => shownMachine === "all" || id === shownMachine)}
           onOpen={(id) => open(id)}
-          onMenu={() => setMenuOpen(!menuOpen)}
+          onMenu={toggleMenu}
         />
       ) : selected && !sockets.get(selectedMachine) ? (
         <section className="convo">
-          <MenuButton onClick={() => setMenuOpen(!menuOpen)} floating />
+          <MenuButton onClick={toggleMenu} floating />
           <div className="empty">
             <div>
               <Server size={28} strokeWidth={1.5} aria-hidden="true" />
@@ -457,7 +616,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           connected={Boolean(m.connected[selectedMachine])}
           panel={panel}
           onPanel={choosePanel}
-          onMenu={() => setMenuOpen(!menuOpen)}
+          onMenu={toggleMenu}
           onForked={(id) => {
             setSelected(id);
             setFocus(null);
@@ -467,7 +626,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
         />
       ) : (
         <section className="convo">
-          <MenuButton onClick={() => setMenuOpen(!menuOpen)} floating />
+          <MenuButton onClick={toggleMenu} floating />
           <div className="empty">
             <div>
               <span className="orb big" aria-hidden="true" style={{ display: "inline-block" }} />
@@ -477,6 +636,26 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           </div>
         </section>
       )}
+      {paletteOpen && (
+        <CommandPalette
+          sessions={sessions}
+          currentId={inSession ? selected : null}
+          actions={paletteActions}
+          onOpenSession={(id) => {
+            open(id);
+            focusComposer();
+          }}
+          onNewInFolder={(cwd) => {
+            startNew(cwd);
+            focusComposer();
+          }}
+          onClose={closePalette}
+          folderName={folderName}
+          monogram={monogram}
+          ago={ago}
+        />
+      )}
+      {helpOpen && <ShortcutsDialog onClose={closeHelp} />}
     </div>
   );
 }
