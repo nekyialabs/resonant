@@ -1,4 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { FolderIcon } from "./FolderIcon";
 import { Search, type LucideIcon } from "lucide-react";
 import type { SessionSummary } from "../api";
 import { StatusLabel, stateOf } from "./Status";
@@ -27,7 +28,6 @@ interface Props {
   onNewInFolder: (cwd: string) => void;
   onClose: () => void;
   folderName: (cwd: string | null) => string;
-  monogram: (cwd: string | null) => string;
   ago: (ms: number) => string;
 }
 
@@ -58,7 +58,7 @@ function score(haystack: string, q: string): number {
 }
 
 export function CommandPalette(props: Props) {
-  const { sessions, currentId, actions, onOpenSession, onNewInFolder, onClose, folderName, monogram, ago } = props;
+  const { sessions, currentId, actions, onOpenSession, onNewInFolder, onClose, folderName, ago } = props;
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const input = useRef<HTMLInputElement>(null);
@@ -79,9 +79,7 @@ export function CommandPalette(props: Props) {
         run: close(() => onOpenSession(s.sessionId)),
         render: (
           <>
-            <span className="mono-badge" aria-hidden="true">
-              {monogram(s.cwd)}
-            </span>
+            <FolderIcon cwd={s.cwd} machine={(s as { machine?: string }).machine} size={14} />
             <span className="cp-label">{s.title}</span>
             <span className="cp-meta">
               <span className="cp-folder">{folderName(s.cwd)}</span>
@@ -142,9 +140,7 @@ export function CommandPalette(props: Props) {
           run: close(() => onNewInFolder(cwd)),
           render: (
             <>
-              <span className="mono-badge" aria-hidden="true">
-                {monogram(cwd)}
-              </span>
+              <FolderIcon cwd={cwd} size={14} />
               <span className="cp-label">{folderName(cwd)}</span>
               <span className="cp-meta">
                 <span className="cp-path">{cwd}</span>
@@ -155,7 +151,7 @@ export function CommandPalette(props: Props) {
       },
     ];
     return out.filter((g) => g.items.length).sort((a, b) => a.best - b.best);
-  }, [q, sessions, currentId, actions, onOpenSession, onNewInFolder, onClose, folderName, monogram, ago]);
+  }, [q, sessions, currentId, actions, onOpenSession, onNewInFolder, onClose, folderName, ago]);
 
   const flat = useMemo(() => groups.flatMap((g) => g.items), [groups]);
   useEffect(() => setActive(0), [q]);

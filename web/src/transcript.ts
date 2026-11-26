@@ -15,7 +15,7 @@ export interface ToolItem {
 }
 
 export type Item =
-  | { kind: "user"; key: string; text: string; images: string[]; uuid?: string }
+  | { kind: "user"; key: string; text: string; images: string[]; files?: string[]; uuid?: string }
   | { kind: "assistant"; key: string; text: string; uuid?: string }
   | { kind: "thinking"; key: string; text: string }
   | ToolItem
@@ -40,6 +40,7 @@ export interface Blocked {
 interface Block {
   type: string;
   text?: string;
+  title?: string;
   thinking?: string;
   id?: string;
   name?: string;
@@ -231,6 +232,7 @@ export class Transcript {
     let changed = false;
     const texts: string[] = [];
     const images: string[] = [];
+    const files: string[] = [];
     for (const block of content as Block[]) {
       if (block.type === "tool_result" && block.tool_use_id) {
         const tool = this.tools.get(block.tool_use_id);
@@ -246,10 +248,12 @@ export class Transcript {
         texts.push(block.text);
       } else if (block.type === "image" && block.source?.type === "base64" && block.source.data) {
         images.push(`data:${block.source.media_type ?? "image/png"};base64,${block.source.data}`);
+      } else if (block.type === "document") {
+        files.push(block.title || "Attached file");
       }
     }
-    if (showPrompt && !nested && (texts.length || images.length)) {
-      changed = this.pushUser(target, texts.join("\n\n"), images, msg.uuid) || changed;
+    if (showPrompt && !nested && (texts.length || images.length || files.length)) {
+      changed = this.pushUser(target, texts.join("\n\n"), images, msg.uuid, files) || changed;
     }
     return changed;
   }
@@ -284,18 +288,19 @@ export class Transcript {
     return changed;
   }
 
-  private pushUser(target: Item[], raw: string, images: string[], uuid?: string): boolean {
+  private pushUser(target: Item[], raw: string, images: string[], uuid?: string, files: string[] = []): boolean {
     // Notes Clod put in front of the prompt (a revert, an edited artifact) show as dim lines.
     const { notes, text } = splitNotes(raw);
     const trimmed = text.trim();
     // Claude Code stores some internal notes as user messages; hide them.
-    if (!images.length && /^<(command-|local-command|system-reminder|bash-|task-notification)/.test(trimmed)) return false;
-    if (!trimmed && !images.length) return false;
+    const attached = images.length + files.length;
+    if (!attached && /^<(command-|local-command|system-reminder|bash-|task-notification)/.test(trimmed)) return false;
+    if (!trimmed && !attached) return false;
     // Opening a session mid-turn: the saved history may already hold this prompt.
-    if (target.slice(-8).some((i) => i.kind === "user" && i.text === text)) return false;
+    if (target.slice(-8).some((i) => i.kind === "user" && i.text === text && i.images.length === images.length)) return false;
     // Before the prompt, so they close the turn the person did them after.
     for (const say of notes) target.push({ kind: "notice", key: this.key(), text: say });
-    target.push({ kind: "user", key: this.key(), text, images, uuid });
+    target.push({ kind: "user", key: this.key(), text, images, files: files.length ? files : undefined, uuid });
     return true;
   }
 

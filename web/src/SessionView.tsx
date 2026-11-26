@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
-import { ArrowUp, FileDiff, GitBranch, Info, LoaderCircle, Palette, PanelRight, ShieldAlert, ShieldCheck, Square } from "lucide-react";
-import { apiFor, noteSessionMachine, type ServerMessage, type SessionSummary, type SessionUsage, Socket } from "./api";
-import type { ModStatus, PermissionRequest, SessionStatus, SlashCommandInfo } from "../../server/protocol";
+import { ClipboardList, FileDiff, GitBranch, Info, Palette, PanelRight, ShieldAlert } from "lucide-react";
+import { apiFor, newId, noteSessionMachine, type ServerMessage, type SessionSummary, type SessionUsage, Socket } from "./api";
+import type { ModStatus, PermissionMode, PermissionRequest, QueuedMessage, SessionStatus, SlashCommandInfo } from "../../server/protocol";
 import { Transcript, formatDuration, toolSummary } from "./transcript";
 import { Timeline } from "./components/Timeline";
 import { Markdown } from "./components/Markdown";
@@ -9,7 +9,7 @@ import { SidePanel } from "./components/SidePanel";
 import { MenuButton } from "./components/MenuButton";
 import { StatusLabel, stateOf } from "./components/Status";
 import { diffForTool } from "./components/DiffView";
-import { SlashMenu, useSlashMenu, type PickHandler } from "./components/SlashMenu";
+import { Composer, type SendRequest } from "./components/Composer";
 import { ModStatusStrip, Toasts, toastFrom, useToasts } from "./components/Mods";
 import { useModPanes } from "./components/ModPane";
 import { ModBand, ModSites, useModSiteState } from "./components/modSites";
@@ -17,7 +17,7 @@ import { useModTheme } from "./modTheme";
 import { UsageChip } from "./components/Usage";
 import { useJumpTo } from "./jump";
 import { folderName } from "./folders";
-import { ModelPicker, useSessionSettings } from "./components/ModelPicker";
+import { useSessionSettings } from "./components/ModelPicker";
 import { DetailsCard } from "./components/DetailsCard";
 import { WorkbenchProvider, useWorkbenchState } from "./workbench";
 
@@ -49,12 +49,14 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
   const [draft, setDraft] = useState("");
   const [permissions, setPermissions] = useState<PermissionRequest[]>([]);
   const [error, setError] = useState("");
-  const [text, setText] = useState("");
+  const [queue, setQueue] = useState<QueuedMessage[]>([]);
+  // The mode the running session reports; a closed one uses the last pick.
+  const [liveMode, setLiveMode] = useState<PermissionMode | null>(null);
+  const [restore, setRestore] = useState<{ text: string; at: number } | null>(null);
   const [fork, setFork] = useState(false);
   const [settings, setSettings] = useSessionSettings(sessionId);
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
-  const textarea = useRef<HTMLTextAreaElement>(null);
   // Mods: status lines, toasts, and the "/" command list (null until it arrives).
   const [modStatus, setModStatus] = useState<ModStatus[]>([]);
   const [commands, setCommands] = useState<SlashCommandInfo[] | null>(null);
@@ -81,6 +83,8 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
     setLoading(true);
     setModStatus([]);
     setCommands(null);
+    setQueue([]);
+    setLiveMode(null);
     commandsAsked.current = false;
     toasts.clear();
     api
@@ -120,6 +124,8 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
             setStatus(msg.status);
             setPermissions(msg.permissions);
             setModStatus(msg.modStatus ?? []);
+            setQueue(msg.queue ?? []);
+            if (msg.mode) setLiveMode(msg.mode);
             for (const m of msg.messages) t.add(m, true);
             rerender();
             break;
@@ -152,6 +158,14 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
             break;
           case "commands":
             setCommands(msg.commands);
+            break;
+          case "queue":
+            setQueue(msg.items);
+            break;
+          case "mode":
+            setLiveMode(msg.mode);
+            // Remember it, so the session resumes in the same mode later.
+            setSettingsRef.current(msg.mode);
             break;
           case "error":
             setError(msg.message);
@@ -222,42 +236,57 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
   useEffect(() => {
     if (firstPermission) setAnnounce(`Needs approval: ${firstPermission.toolName}`);
   }, [firstPermission, setAnnounce]);
-  const send = () => {
-    if (!text.trim() || busy || !connected) return;
+  const mode: PermissionMode = (summary?.live && liveMode) || settings.mode || "default";
+  // The settings as they stand, for the socket handler (which a mode change from Claude Code reaches).
+  const setSettingsRef = useRef<(m: PermissionMode) => void>(() => {});
+  setSettingsRef.current = (m: PermissionMode) => {
+    const want = m === "default" ? undefined : m;
+    if (settings.mode !== want) setSettings({ ...settings, mode: want });
+  };
+  const changeMode = (m: PermissionMode) => {
+    setSettingsRef.current(m);
+    if (summary?.live) {
+      setLiveMode(m);
+      socket.send({ type: "mode", sessionId, mode: m });
+    }
+  };
+
+  const send = (req: SendRequest) => {
+    if (!connected) return false;
     setError("");
     stick.current = true;
-    socket.send({ type: "send", sessionId, text, fork: fork && !summary?.live ? true : undefined, settings });
-    setText("");
+    socket.send({
+      type: "send",
+      sessionId,
+      text: req.text,
+      fork: fork && !summary?.live ? true : undefined,
+      settings,
+      attachments: req.attachments.length ? req.attachments : undefined,
+      when: req.when,
+      id: req.when ? newId() : undefined,
+    });
+    return true;
   };
   sendFromPanel.current = (prompt: string) => {
     if (!prompt.trim() || busy || !connected) return false;
-    setError("");
-    stick.current = true;
-    socket.send({ type: "send", sessionId, text: prompt, fork: fork && !summary?.live ? true : undefined, settings });
-    return true;
+    return send({ text: prompt, attachments: [] });
   };
-  // "/" menu. The list is asked for the first time the menu opens: for a session that isn't
-  // open here, the server starts Claude Code briefly to read it.
-  const slash = useSlashMenu(text, commands);
-  useEffect(() => {
-    if (!slash.open || commandsAsked.current) return;
+  // The "/" list is asked for the first time the menu opens: for a session that isn't open
+  // here, the server starts Claude Code briefly to read it.
+  const wantCommands = useCallback(() => {
+    if (commandsAsked.current) return;
     commandsAsked.current = true;
     socket.send({ type: "commands", sessionId });
-  }, [slash.open, socket, sessionId]);
-  const pickCommand: PickHandler = (command, run) => {
-    const line = `/${command.name}`;
-    if (run && !busy) {
-      setError("");
-      stick.current = true;
-      socket.send({ type: "send", sessionId, text: line, fork: fork && !summary?.live ? true : undefined });
-      setText("");
-      return;
-    }
-    setText(`${line} `);
-    textarea.current?.focus();
+  }, [socket, sessionId]);
+  // Stop drops messages waiting for the turn to end; put them back in the box.
+  const stop = () => {
+    const waiting = queue.filter((q) => q.when === "queue" && q.text.trim());
+    if (waiting.length) setRestore({ text: waiting.map((q) => q.text).join("\n\n"), at: Date.now() });
+    socket.send({ type: "interrupt", sessionId });
   };
 
-  const answer = (requestId: string, allow: boolean) => socket.send({ type: "permission", sessionId, requestId, allow });
+  const answer = (requestId: string, allow: boolean, next?: PermissionMode) =>
+    socket.send({ type: "permission", sessionId, requestId, allow, mode: next });
 
   const cwd = summary?.cwd ?? null;
   const t = transcript.current;
@@ -407,74 +436,70 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
             </label>
           )}
 
-          {pending && (
-            <div className="banner approval-banner">
+          {pending && pending.toolName === "ExitPlanMode" ? (
+            <div className="banner approval-banner plan-banner">
               <span className="what">
-                <ShieldAlert size={16} strokeWidth={1.75} aria-hidden="true" />
-                <span>{pending.title ?? `Claude wants to use ${pending.toolName}`}</span>
-                <code>{toolSummary(pending.toolName, pending.input, cwd)}</code>
+                <ClipboardList size={16} strokeWidth={1.75} aria-hidden="true" />
+                <span>The plan is ready. Start building?</span>
               </span>
+              {typeof pending.input.plan === "string" && pending.input.plan.trim() && (
+                <div className="plan-text a-prose">
+                  <Markdown text={pending.input.plan} />
+                </div>
+              )}
               <span className="acts">
-                <button className="btn sm danger" onClick={() => answer(pending.requestId, false)}>
-                  Deny
+                <button className="btn sm" onClick={() => answer(pending.requestId, false)} title="Tell Claude to keep planning">
+                  Keep planning
                 </button>
-                <button className="btn sm primary" onClick={() => answer(pending.requestId, true)}>
-                  Allow
+                <button className="btn sm" onClick={() => answer(pending.requestId, true, "default")} title="Claude asks before each edit">
+                  Build, asking first
+                </button>
+                <button className="btn sm primary" onClick={() => answer(pending.requestId, true, "acceptEdits")} title="Claude edits files without asking">
+                  Build and accept edits
                 </button>
               </span>
             </div>
+          ) : (
+            pending && (
+              <div className="banner approval-banner">
+                <span className="what">
+                  <ShieldAlert size={16} strokeWidth={1.75} aria-hidden="true" />
+                  <span>{pending.title ?? `Claude wants to use ${pending.toolName}`}</span>
+                  <code>{toolSummary(pending.toolName, pending.input, cwd)}</code>
+                </span>
+                <span className="acts">
+                  <button className="btn sm danger" onClick={() => answer(pending.requestId, false)}>
+                    Deny
+                  </button>
+                  <button className="btn sm primary" onClick={() => answer(pending.requestId, true)}>
+                    Allow
+                  </button>
+                </span>
+              </div>
+            )
           )}
 
-          <form
-            className={`composer ${pending ? "attached" : ""}`}
-            onSubmit={(e) => {
-              e.preventDefault();
-              send();
-            }}
-          >
-            <SlashMenu menu={slash} loading={commands === null} onPick={pickCommand} />
-            <label>
-              <span className="sr-only">Message</span>
-              <textarea
-                ref={textarea}
-                {...slash.inputProps}
-                rows={2}
-                value={text}
-                placeholder={summary?.live ? "Reply to Claude" : "Message Claude to pick this session up here"}
-                onChange={(e) => setText(e.target.value)}
-                onKeyDown={(e) => {
-                  if (slash.handleKey(e, pickCommand)) return;
-                  if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                    e.preventDefault();
-                    send();
-                  }
-                }}
-              />
-            </label>
-            <div className="bar">
-              <ModelPicker settings={settings} onChange={setSettings} machine={socket.machine} />
-              <span className="chip-model" title="Claude asks before editing files or running commands">
-                <ShieldCheck size={14} strokeWidth={1.75} aria-hidden="true" />
-                Asks before acting
-              </span>
-              <span className="push">
-                {busy ? (
-                  <button type="button" className="btn stop" aria-label="Stop" title="Stop" onClick={() => socket.send({ type: "interrupt", sessionId })}>
-                    <Square size={12} strokeWidth={0} fill="currentColor" aria-hidden="true" />
-                  </button>
-                ) : (
-                  <button
-                    className="btn send"
-                    aria-label={connected ? "Send" : "Connecting…"}
-                    title={connected ? "Send" : "Connecting…"}
-                    disabled={!text.trim() || !connected}
-                  >
-                    {connected ? <ArrowUp size={16} strokeWidth={2} aria-hidden="true" /> : <LoaderCircle className="spin" size={16} strokeWidth={2} aria-hidden="true" />}
-                  </button>
-                )}
-              </span>
-            </div>
-          </form>
+          <Composer
+            draftKey={sessionId}
+            machine={socket.machine}
+            cwd={cwd}
+            label="Message"
+            placeholder={summary?.live ? "Reply to Claude" : "Message Claude to pick this session up here"}
+            connected={connected}
+            working={busy}
+            attached={Boolean(pending)}
+            commands={commands}
+            onWantCommands={wantCommands}
+            settings={settings}
+            onSettings={setSettings}
+            mode={mode}
+            onMode={changeMode}
+            queue={queue}
+            onUnqueue={(id) => socket.send({ type: "unqueue", sessionId, id })}
+            onSend={send}
+            onStop={stop}
+            restore={restore}
+          />
           {summary?.live && <ModStatusStrip items={modStatus} />}
         </div>
         <Toasts toasts={toasts.toasts} onDismiss={toasts.dismiss} />

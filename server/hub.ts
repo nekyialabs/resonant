@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import type { WebSocket } from "ws";
 import { forkSession } from "@anthropic-ai/claude-agent-sdk";
-import { cleanSettings } from "./models.js";
+import { cleanSettings, isMode } from "./models.js";
+import { cleanAttachments } from "./prompt.js";
 import { config } from "./config.js";
 import { commandsForFolder } from "./mods.js";
 import { readAct, readAddress, readClientEvent } from "./surface.js";
@@ -35,6 +36,15 @@ export class Hub {
         this.subscribe(starter.socket, sessionId);
         this.send(starter.socket, { type: "session_started", sessionId, clientRef: starter.clientRef });
       }
+      this.broadcast({ type: "sessions_changed" });
+    },
+    onSessionSwitch: (_runner, from, to) => {
+      // Pages on the old conversation follow it to the new one, as they do after a fork.
+      for (const socket of this.subscriptions.get(from) ?? []) {
+        this.subscribe(socket, to);
+        this.send(socket, { type: "session_started", sessionId: to, forkedFrom: from });
+      }
+      this.subscriptions.delete(from);
       this.broadcast({ type: "sessions_changed" });
     },
     onExit: (runner, error) => {
@@ -133,6 +143,8 @@ export class Hub {
             modStatus: [...runner.modStatus].map(([plugin, text]) => ({ plugin, text })),
             modPanes: runner.surface.state,
             modTheme: runner.surface.theme,
+            mode: runner.mode,
+            queue: runner.queue,
           });
         }
         return;
@@ -142,10 +154,17 @@ export class Hub {
         return;
       case "send": {
         if (!isSessionId(msg.sessionId)) throw new Error("Unknown session");
-        const text = cleanText(msg.text);
+        const attachments = cleanAttachments(msg.attachments);
+        const text = cleanText(msg.text, attachments.length > 0);
         const settings = cleanSettings(msg.settings);
         let runner = this.registry.get(msg.sessionId);
         if (runner && msg.fork) throw new Error("This session is already open here, so there is nothing to fork from.");
+        // Full access needs Claude Code started in it: reopen an idle session that wasn't.
+        if (runner && settings.mode === "bypassPermissions" && !runner.canBypass && runner.status === "idle") {
+          runner.close();
+          await runner.closed;
+          runner = undefined;
+        }
         if (!runner) {
           const info = await sessionInfo(msg.sessionId);
           if (!info) throw new Error("Session not found");
@@ -160,17 +179,34 @@ export class Hub {
           }
           this.broadcast({ type: "sessions_changed" });
         }
-        if (runner.status !== "idle") throw new Error("Claude is still working. Stop it first, or wait for the turn to finish.");
-        await runner.send(text, settings);
+        await runner.send(text, settings, { attachments, when: msg.when, id: msg.id });
         return;
       }
       case "start": {
         const cwd = checkDir(msg.cwd);
-        const text = cleanText(msg.text);
+        const attachments = cleanAttachments(msg.attachments);
+        const text = cleanText(msg.text, attachments.length > 0);
         const settings = cleanSettings(msg.settings);
         const runner = this.registry.create(cwd, null, settings);
         this.starters.set(runner, { socket, clientRef: String(msg.clientRef) });
-        await runner.send(text, settings);
+        await runner.send(text, settings, { attachments });
+        return;
+      }
+      case "mode": {
+        if (!isMode(msg.mode)) throw new Error("Unknown permission mode");
+        // A session that isn't open here takes the mode with its next message.
+        const runner = this.registry.get(msg.sessionId);
+        if (!runner) return;
+        if (msg.mode === "bypassPermissions" && !runner.canBypass) {
+          // Claude Code takes Full access only at start: it reopens with the next message.
+          if (runner.status !== "idle") throw new Error("Full access starts after this turn ends.");
+          return;
+        }
+        await runner.setMode(msg.mode);
+        return;
+      }
+      case "unqueue": {
+        this.registry.get(msg.sessionId)?.unqueue(String(msg.id));
         return;
       }
       case "interrupt": {
@@ -179,7 +215,7 @@ export class Hub {
       }
       case "permission": {
         const runner = this.registry.get(msg.sessionId);
-        if (!runner?.resolvePermission(msg.requestId, Boolean(msg.allow))) {
+        if (!runner?.resolvePermission(msg.requestId, Boolean(msg.allow), isMode(msg.mode) ? msg.mode : undefined)) {
           throw new Error("That request is no longer waiting.");
         }
         return;
@@ -298,8 +334,9 @@ export class Hub {
   }
 }
 
-function cleanText(text: unknown): string {
-  if (typeof text !== "string" || !text.trim()) throw new Error("Write a message first.");
+function cleanText(text: unknown, hasFiles = false): string {
+  if (typeof text !== "string") throw new Error("Write a message first.");
+  if (!text.trim() && !hasFiles) throw new Error("Write a message first.");
   return text;
 }
 

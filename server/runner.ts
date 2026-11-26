@@ -10,10 +10,20 @@ import { ARTIFACT_SERVER, ARTIFACT_TOOL, artifactServer } from "./artifacts.js";
 import { ROUTINE_SERVER, ROUTINE_TOOLS, routineServer } from "./routine-tools.js";
 import { config } from "./config.js";
 import { syncSession, takeNotes } from "./library.js";
-import { rememberModels, toModelOptions } from "./models.js";
+import { isMode, rememberModels, toModelOptions } from "./models.js";
+import { toContent, withNotes, type ContentBlock } from "./prompt.js";
 import { extraPlugins, noteTerminalCommands, readModStatus, rememberCommands, statusList, toCommandInfo } from "./mods.js";
 import { ModSurface } from "./surface.js";
-import type { PermissionRequest, ServerMessage, SessionSettings, SessionStatus, SlashCommandInfo } from "./protocol.js";
+import type {
+  Attachment,
+  PermissionMode,
+  PermissionRequest,
+  QueuedMessage,
+  ServerMessage,
+  SessionSettings,
+  SessionStatus,
+  SlashCommandInfo,
+} from "./protocol.js";
 
 /** A push-based prompt stream: the session stays open between turns. */
 class InputQueue implements AsyncIterable<SDKUserMessage> {
@@ -21,13 +31,14 @@ class InputQueue implements AsyncIterable<SDKUserMessage> {
   private waiting: ((r: IteratorResult<SDKUserMessage>) => void) | null = null;
   private closed = false;
 
-  push(text: string): void {
+  push(content: string | ContentBlock[], extra: { priority?: "next" | "later"; uuid?: string; shouldQuery?: false } = {}): void {
     if (this.closed) throw new Error("Session input is closed");
-    const msg: SDKUserMessage = {
+    const msg = {
       type: "user",
-      message: { role: "user", content: text },
+      message: { role: "user", content },
       parent_tool_use_id: null,
       origin: { kind: "human" },
+      ...extra,
     } as SDKUserMessage;
     if (this.waiting) {
       const resolve = this.waiting;
@@ -64,9 +75,31 @@ interface PendingPermission {
   resolve: (result: PermissionResult) => void;
 }
 
+/** "Full access" needs Claude Code started in it: the session has to be reopened. */
+export class NeedsRestart extends Error {
+  constructor() {
+    super("Full access starts when the session reopens.");
+  }
+}
+
+/** A message sent while Claude works, waiting to go in. */
+interface Waiting extends QueuedMessage {
+  content: string | ContentBlock[];
+  settings?: SessionSettings;
+}
+
+export interface SendOptions {
+  attachments?: Attachment[];
+  /** While Claude works: in at the next step, or after the turn. */
+  when?: "steer" | "queue";
+  id?: string;
+}
+
 export interface RunnerEvents {
   /** Called once the session id is known (immediately for resumed sessions). */
   onSessionId(runner: Runner, sessionId: string): void;
+  /** /clear started a fresh conversation, which Claude Code keeps under a new id. */
+  onSessionSwitch(runner: Runner, from: string, to: string): void;
   emit(sessionId: string, message: ServerMessage): void;
   onExit(runner: Runner, error: Error | null): void;
 }
@@ -91,10 +124,20 @@ export class Runner {
   private themeAsked = false;
 
   private readonly input = new InputQueue();
+  private markClosed!: () => void;
+  /** Resolves once the Claude Code process has gone. */
+  readonly closed = new Promise<void>((resolve) => (this.markClosed = resolve));
+  private startedBypass = false;
+  /** /clear ran: the next new session id is this conversation's. */
+  private cleared = false;
   private readonly q: Query;
   private exited = false;
   /** The model and effort the process runs with now. */
   private applied: SessionSettings;
+  /** Claude Code's permission mode now. */
+  mode: PermissionMode;
+  /** Sent while Claude worked: steered ones until Claude takes them in, queued ones until the turn ends. */
+  private waiting: Waiting[] = [];
 
   constructor(
     readonly cwd: string,
@@ -104,6 +147,8 @@ export class Runner {
   ) {
     this.sessionId = resumeId;
     this.applied = { ...settings };
+    this.mode = settings.mode ?? "default";
+    this.startedBypass = this.mode === "bypassPermissions";
     this.q = query({
       prompt: this.input,
       options: {
@@ -116,11 +161,13 @@ export class Runner {
         systemPrompt: { type: "preset", preset: "claude_code" },
         settingSources: ["user", "project", "local"],
         plugins: extraPlugins(),
-        permissionMode: "default",
+        permissionMode: this.mode,
+        // Claude Code only takes "Full access" when the process starts with it (and never as root).
+        allowDangerouslySkipPermissions: this.mode === "bypassPermissions" ? true : undefined,
         model: settings.model,
         effort: settings.effort,
         // The artifact tool only draws in this page, so it never needs asking about. The
-        // routine tools are allowed too: Robin wants Claude in full control of its routines.
+        // routine tools are allowed too, so Claude can manage its own routines without asking.
         mcpServers: {
           [ARTIFACT_SERVER]: artifactServer(),
           [ROUTINE_SERVER]: routineServer({ sessionId: () => this.sessionId, cwd }),
@@ -152,22 +199,107 @@ export class Runner {
     return !this.exited;
   }
 
-  /** Send a prompt, first switching model or effort if the page picked different ones. */
-  async send(text: string, settings?: SessionSettings): Promise<void> {
+  /**
+   * Send a prompt, first switching model, effort or mode if the page picked different ones.
+   * While Claude works, a steered prompt goes in at its next step and a queued one waits.
+   */
+  async send(text: string, settings?: SessionSettings, opts: SendOptions = {}): Promise<void> {
     this.lastActivity = Date.now();
+    const content = toContent(text, opts.attachments ?? []);
+    if (this.status !== "idle") {
+      const id = opts.id && /^[\w-]{8,64}$/.test(opts.id) ? opts.id : crypto.randomUUID();
+      const when = opts.when === "queue" ? "queue" : "steer";
+      this.waiting.push({ id, text, when, files: opts.attachments?.length ?? 0, content, settings });
+      this.emitQueue();
+      // Claude Code folds a "next" message into the running turn between tool calls.
+      if (when === "steer") this.input.push(content, { priority: "next", uuid: id });
+      return;
+    }
+    await this.begin(content, settings);
+  }
+
+  /** Start a turn with this prompt, after anything the person did in the side panel since. */
+  private async begin(content: string | ContentBlock[], settings?: SessionSettings): Promise<void> {
+    this.setStatus("running");
+    const notes = await takeNotes(this.sessionId).catch(() => "");
+    const prompt = withNotes(notes, content);
+    this.startTurn(prompt.content);
+    if (settings) await this.applySettings(settings);
+    if (prompt.before) this.input.push(prompt.before, { shouldQuery: false });
+    this.input.push(prompt.content);
+  }
+
+  /** Take back a queued message that hasn't gone in yet. */
+  unqueue(id: string): boolean {
+    const i = this.waiting.findIndex((w) => w.id === id && w.when === "queue");
+    if (i < 0) return false;
+    this.waiting.splice(i, 1);
+    this.emitQueue();
+    return true;
+  }
+
+  get queue(): QueuedMessage[] {
+    return this.waiting.map(({ id, text, when, files }) => ({ id, text, when, files }));
+  }
+
+  /** The process started in "Full access", so it can switch to it and back. */
+  get canBypass(): boolean {
+    return this.startedBypass;
+  }
+
+  /** Switch the permission mode now. Claude Code says which mode it took. */
+  async setMode(mode: PermissionMode): Promise<void> {
+    if (mode === "bypassPermissions" && !this.startedBypass) throw new NeedsRestart();
+    const res = await this.q.setPermissionMode(mode);
+    this.noteMode(isMode(res?.mode) ? res.mode : mode);
+  }
+
+  private noteMode(mode: PermissionMode): void {
+    if (mode === this.mode) return;
+    this.mode = mode;
+    this.applied.mode = mode;
+    this.emit({ type: "mode", sessionId: this.sessionId!, mode });
+  }
+
+  /** A new turn: replay starts here, and pages see the prompt at once. */
+  private startTurn(content: string | ContentBlock[]): void {
     this.turnMessages = [];
-    // What the person did in the side panel since (a revert, an edited artifact) goes first.
-    text = (await takeNotes(this.sessionId).catch(() => "")) + text;
-    // Echo the prompt to every page watching, marked so pages can tell it from SDK replays.
-    const echo = { type: "user", local: true, message: { role: "user", content: text }, parent_tool_use_id: null };
+    this.echo(content);
+    this.setStatus("running");
+  }
+
+  /** Show the prompt to every page watching, marked so pages can tell it from SDK replays. */
+  private echo(content: string | ContentBlock[]): void {
+    const echo = { type: "user", local: true, message: { role: "user", content }, parent_tool_use_id: null };
     this.turnMessages.push(echo);
     this.emit({ type: "sdk", sessionId: this.sessionId!, message: echo });
-    this.setStatus("running");
-    if (settings) await this.applySettings(settings);
-    this.input.push(text);
+  }
+
+  private emitQueue(): void {
+    this.emit({ type: "queue", sessionId: this.sessionId!, items: this.queue });
+  }
+
+  /** The turn ended: start the next queued message, if any. Returns true when one started. */
+  private drain(): boolean {
+    const next = this.waiting.shift();
+    if (!next) return false;
+    this.emitQueue();
+    void this.begin(next.content, next.settings);
+    return true;
   }
 
   private async applySettings(next: SessionSettings): Promise<void> {
+    if (next.mode && next.mode !== this.mode) {
+      try {
+        await this.setMode(next.mode);
+      } catch (err) {
+        const message =
+          err instanceof NeedsRestart
+            ? "This message went without Full access. Full access starts after this turn ends."
+            : `Couldn't switch permission mode: ${err instanceof Error ? err.message : String(err)}`;
+        this.emit({ type: "error", sessionId: this.sessionId!, message });
+      }
+    }
     try {
       if (next.model !== this.applied.model) {
         await this.q.setModel(next.model);
@@ -184,7 +316,12 @@ export class Runner {
     }
   }
 
+  /** Stop the turn. Queued messages are dropped; the page that pressed Stop puts them back in its box. */
   async interrupt(): Promise<void> {
+    if (this.waiting.some((w) => w.when === "queue")) {
+      this.waiting = this.waiting.filter((w) => w.when === "steer");
+      this.emitQueue();
+    }
     for (const [id, pending] of this.permissions) {
       pending.resolve({ behavior: "deny", message: "Interrupted by the user", interrupt: true });
       this.permissions.delete(id);
@@ -193,13 +330,18 @@ export class Runner {
     await this.q.interrupt();
   }
 
-  resolvePermission(requestId: string, allow: boolean): boolean {
+  /** Answer a permission request. mode: switch to it as well (approving a plan into "accept edits"). */
+  resolvePermission(requestId: string, allow: boolean, mode?: PermissionMode): boolean {
     const pending = this.permissions.get(requestId);
     if (!pending) return false;
     this.permissions.delete(requestId);
     pending.resolve(
       allow
-        ? { behavior: "allow", updatedInput: pending.request.input }
+        ? {
+            behavior: "allow",
+            updatedInput: pending.request.input,
+            ...(mode ? { updatedPermissions: [{ type: "setMode", mode, destination: "session" }] } : {}),
+          }
         : { behavior: "deny", message: "The user declined this action." },
     );
     this.emit({ type: "permission_resolved", sessionId: this.sessionId!, requestId });
@@ -246,17 +388,30 @@ export class Runner {
     try {
       for await (const message of this.q as AsyncIterable<SDKMessage>) {
         this.lastActivity = Date.now();
-        if (!this.sessionId && "session_id" in message && typeof message.session_id === "string") {
-          this.sessionId = message.session_id;
+        const sid = "session_id" in message && typeof message.session_id === "string" ? message.session_id : null;
+        if (!this.sessionId && sid) {
+          this.sessionId = sid;
           this.events.onSessionId(this, this.sessionId);
+        } else if (sid && this.sessionId && sid !== this.sessionId && this.cleared) {
+          // After /clear, Claude Code carries on under a new session id.
+          const from = this.sessionId;
+          this.sessionId = sid;
+          this.cleared = false;
+          this.turnMessages = [];
+          this.events.onSessionSwitch(this, from, sid);
         }
+        if ((message as { type: string }).type === "conversation_reset") this.cleared = true;
+        if (this.onLifecycle(message)) continue;
         this.turnMessages.push(message);
         this.emit({ type: "sdk", sessionId: this.sessionId!, message });
         if (message.type === "system") this.onSystem(message);
         if (message.type === "result") {
-          this.setStatus("idle");
           // Copy this turn's kept artifacts into the library, so it lists them across sessions.
           if (this.sessionId) syncSession(this.sessionId).catch(() => {});
+          // A steered message that missed the turn runs as a turn of its own; queued ones wait for it.
+          const more = (message as { queued_turn_count?: number }).queued_turn_count ?? 0;
+          const steering = this.waiting.some((w) => w.when === "steer");
+          if ((steering || !this.drain()) && !more) this.setStatus("idle");
         }
       }
     } catch (err) {
@@ -272,11 +427,31 @@ export class Runner {
       if (this.surface.theme) this.emit({ type: "mod_theme", sessionId: this.sessionId!, theme: null });
       if (this.sessionId) this.setStatus("idle");
       this.events.onExit(this, error);
+      this.markClosed();
     }
   }
 
+  /** A steered message going in (or not): show it in the transcript where Claude took it. */
+  private onLifecycle(message: SDKMessage): boolean {
+    const m = message as { type: string; command_uuid?: string; state?: string };
+    if (m.type !== "command_lifecycle") return false;
+    const i = this.waiting.findIndex((w) => w.id === m.command_uuid);
+    if (i < 0) return true;
+    if (m.state === "started") {
+      const [w] = this.waiting.splice(i, 1);
+      this.emitQueue();
+      if (this.status === "idle") this.startTurn(w.content);
+      else this.echo(w.content);
+    } else if (m.state === "cancelled" || m.state === "completed") {
+      this.waiting.splice(i, 1);
+      this.emitQueue();
+    }
+    return true;
+  }
+
   private onSystem(message: SDKMessage): void {
-    const m = message as { subtype?: string; commands?: unknown; terminal_slash_commands?: unknown };
+    const m = message as { subtype?: string; commands?: unknown; terminal_slash_commands?: unknown; permissionMode?: unknown };
+    if ((m.subtype === "init" || m.subtype === "status") && isMode(m.permissionMode)) this.noteMode(m.permissionMode);
     const mod = readModStatus(message);
     if (this.surface.notePanes(message)) return;
     if (m.subtype === "init" && !this.themeAsked) {
@@ -325,10 +500,7 @@ export class RunnerRegistry {
   /** When each session was last closed here, so our own writes don't look like a terminal. */
   readonly closedAt = new Map<string, number>();
 
-  constructor(private readonly events: Omit<RunnerEvents, "onSessionId" | "onExit"> & {
-    onSessionId(runner: Runner, sessionId: string): void;
-    onExit(runner: Runner, error: Error | null): void;
-  }) {
+  constructor(private readonly events: RunnerEvents) {
     setInterval(() => this.closeIdle(), 60_000).unref();
   }
 
@@ -347,6 +519,12 @@ export class RunnerRegistry {
       onSessionId: (r, id) => {
         this.bySession.set(id, r);
         this.events.onSessionId(r, id);
+      },
+      onSessionSwitch: (r, from, to) => {
+        if (this.bySession.get(from) === r) this.bySession.delete(from);
+        this.closedAt.set(from, Date.now());
+        this.bySession.set(to, r);
+        this.events.onSessionSwitch(r, from, to);
       },
       onExit: (r, err) => {
         if (r.sessionId) {

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Check, ChevronRight, Copy, FileDiff, Pin, ShieldAlert } from "lucide-react";
+import { Check, ChevronRight, Copy, FileDiff, FileText, Pin, ShieldAlert } from "lucide-react";
 import type { PermissionRequest } from "../../../server/protocol";
 import { formatDuration, isArtifact, toBlocks, toolSummary, type TimelineBlock as Block, type Item, type ToolItem } from "../transcript";
 import { ArtifactBlock } from "./Artifacts";
@@ -88,6 +88,16 @@ function BlockView({
           {item.images.map((src, i) => (
             <img key={i} src={src} alt="Attached image" className="msg-image" />
           ))}
+          {item.files && (
+            <div className="msg-files">
+              {item.files.map((name, i) => (
+                <span key={i} className="msg-file">
+                  <FileText size={13} strokeWidth={1.75} aria-hidden="true" />
+                  {name}
+                </span>
+              ))}
+            </div>
+          )}
           {item.text && <div className="u-bub">{item.text}</div>}
           {item.text && (
             <div className="msg-tools">

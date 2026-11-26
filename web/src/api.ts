@@ -1,4 +1,5 @@
-import type { ClientMessage, MachineInfo, ModelOption, ServerMessage, SessionSettings, SessionSummary } from "../../server/protocol";
+import type { ClientMessage, MachineInfo, ModelOption, ServerMessage, SessionSettings, SessionSummary, SlashCommandInfo } from "../../server/protocol";
+export type { Attachment, PermissionMode, QueuedMessage } from "../../server/protocol";
 
 export type { ClientMessage, MachineInfo, ServerMessage, SessionSummary };
 
@@ -38,6 +39,18 @@ export function apiFor(machine: string) {
     usageOverview: (days: number) => fetch(`${base}/usage?days=${days}`).then((r) => json<UsageOverview>(r)),
     search: (q: string, limit = 20) =>
       fetch(`${base}/search?${new URLSearchParams({ q, limit: String(limit) })}`).then((r) => json<{ query: string; results: SearchResult[] }>(r)),
+    setPinned: (id: string, pinned: boolean) =>
+      fetch(`${base}/sessions/${encodeURIComponent(id)}/pin`, post({ pinned })).then((r) => json<{ ok: true }>(r)),
+    /** A folder's subfolders and git branch; home when no path is given. */
+    folder: (path?: string) => fetch(`${base}/folder${path ? `?${new URLSearchParams({ path })}` : ""}`).then((r) => json<FolderListing>(r)),
+    /** Files and folders in a project matching q, for @ mentions. */
+    folderFiles: (cwd: string, q: string, signal?: AbortSignal) =>
+      fetch(`${base}/folder/files?${new URLSearchParams({ cwd, q })}`, { signal }).then((r) => json<{ files: { path: string; dir: boolean }[] }>(r)),
+    /** The "/" commands a new session in that folder would have. */
+    folderCommands: (cwd: string) =>
+      fetch(`${base}/folder/commands?${new URLSearchParams({ cwd })}`).then((r) => json<{ commands: SlashCommandInfo[] }>(r)),
+    /** The address of a folder's own icon (204 when it has none). */
+    folderIconUrl: (cwd: string) => `${base}/folder/icon?${new URLSearchParams({ cwd })}`,
     /** The models that machine's Claude Code offers, and its default model and effort. */
     models: () => fetch(`${base}/models`).then((r) => json<{ models: ModelOption[]; defaults: SessionSettings }>(r)),
     history: (id: string) =>
@@ -63,6 +76,16 @@ export const api = {
   peers: () => fetch("/api/peers").then((r) => json<{ peers: PeerInfo[] }>(r)),
   revokePeer: (id: string) => fetch(`/api/peers/${encodeURIComponent(id)}`, { method: "DELETE" }).then((r) => json<{ ok: true }>(r)),
 };
+
+export interface FolderListing {
+  path: string;
+  parent: string | null;
+  home: string;
+  sep: string;
+  dirs: string[];
+  more: number;
+  branch: string | null;
+}
 
 export interface PeerInfo {
   id: string;
@@ -162,4 +185,14 @@ export class Socket {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   }
+}
+
+/** A random UUID, also where crypto.randomUUID is missing (a page served over plain http). */
+export function newId(): string {
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const h = [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }

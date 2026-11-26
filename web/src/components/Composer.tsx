@@ -1,0 +1,455 @@
+import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent } from "react";
+import { ArrowUp, Clock3, CornerDownRight, FileText, LoaderCircle, Paperclip, Pencil, Square, X } from "lucide-react";
+import type { Attachment, Effort, PermissionMode, QueuedMessage, SessionSettings, SlashCommandInfo } from "../../../server/protocol";
+import { LOCAL } from "../api";
+import { SlashMenu, useSlashMenu, type PickHandler } from "./SlashMenu";
+import { MentionMenu, mentionText, useMentionMenu, type MentionPick } from "./MentionMenu";
+import { ModelPicker, useModels } from "./ModelPicker";
+import { ModePicker, nextMode } from "./ModePicker";
+
+// The message box, shared by a session and the New session page: a draft kept per session,
+// "/" commands, "@" files, attached and pasted files, the model, effort and permission mode,
+// and, while Claude works, sending at its next step (Enter) or after the turn (Ctrl+Enter).
+
+export interface SendRequest {
+  text: string;
+  attachments: Attachment[];
+  /** Only while Claude works. */
+  when?: "steer" | "queue";
+}
+
+interface Props {
+  /** Whose draft this is: a session id, or "new". */
+  draftKey: string;
+  machine?: string;
+  /** The folder "@" lists files from. */
+  cwd: string | null;
+  label: string;
+  placeholder: string;
+  rows?: number;
+  autoFocus?: boolean;
+  connected: boolean;
+  /** Claude is working: Stop shows, and a message goes in at its next step or waits. */
+  working?: boolean;
+  /** Why sending can't happen now (no folder yet), or null. */
+  blocked?: string | null;
+  /** Waiting for the session to start. */
+  starting?: boolean;
+  /** An approval banner sits on top. */
+  attached?: boolean;
+  commands: SlashCommandInfo[] | null;
+  /** The "/" menu opened: time to fetch the command list. */
+  onWantCommands?: () => void;
+  settings: SessionSettings;
+  onSettings: (s: SessionSettings) => void;
+  mode: PermissionMode;
+  onMode: (m: PermissionMode) => void;
+  queue?: QueuedMessage[];
+  onUnqueue?: (id: string) => void;
+  /** Returns false when the message couldn't go, so the box keeps it. */
+  onSend: (req: SendRequest) => boolean;
+  onStop?: () => void;
+  /** Text to put back in the box (queued messages, after Stop). */
+  restore?: { text: string; at: number } | null;
+  sendLabel?: string;
+}
+
+interface Pending extends Attachment {
+  id: string;
+  size: number;
+  /** A preview for images. */
+  url?: string;
+}
+
+const MAX_FILES = 10;
+const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+const TEXT_EXT = /\.(txt|md|markdown|json|jsonl|csv|tsv|ya?ml|toml|ini|cfg|conf|env\.example|xml|html?|css|scss|less|js|jsx|mjs|cjs|ts|tsx|py|rb|go|rs|java|kt|swift|c|h|cpp|hpp|cs|php|sh|bash|zsh|ps1|bat|sql|log|diff|patch|svg|vue|svelte|lua|r|dart|ex|exs|clj|gradle|properties)$/i;
+const LIMIT = { image: 5 * 1024 * 1024, pdf: 20 * 1024 * 1024, text: 512 * 1024 };
+
+const draftKeyOf = (key: string) => `clod.draft.${key}`;
+function readDraft(key: string): string {
+  try {
+    return localStorage.getItem(draftKeyOf(key)) ?? "";
+  } catch {
+    return "";
+  }
+}
+function writeDraft(key: string, text: string) {
+  try {
+    if (text.trim()) localStorage.setItem(draftKeyOf(key), text);
+    else localStorage.removeItem(draftKeyOf(key));
+  } catch {
+    // private window: the draft lasts this visit
+  }
+}
+
+const EFFORTS: Effort[] = ["low", "medium", "high", "xhigh", "max"];
+
+function readAs(file: File, how: "base64" | "text"): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onerror = () => reject(r.error);
+    r.onload = () => {
+      const out = String(r.result ?? "");
+      resolve(how === "base64" ? out.slice(out.indexOf(",") + 1) : out);
+    };
+    if (how === "base64") r.readAsDataURL(file);
+    else r.readAsText(file);
+  });
+}
+
+/** Turn a picked, pasted or dropped file into something Claude can read, or say why not. */
+async function toPending(file: File): Promise<Pending> {
+  const name = file.name || (file.type.startsWith("image/") ? "pasted image" : "file");
+  const id = Math.random().toString(36).slice(2);
+  if (IMAGE_TYPES.includes(file.type)) {
+    if (file.size > LIMIT.image) throw new Error(`${name} is over 5 MB, the most Claude takes for an image.`);
+    return { id, kind: "image", name, mediaType: file.type, data: await readAs(file, "base64"), size: file.size, url: URL.createObjectURL(file) };
+  }
+  if (file.type === "application/pdf" || /\.pdf$/i.test(name)) {
+    if (file.size > LIMIT.pdf) throw new Error(`${name} is over 20 MB.`);
+    return { id, kind: "pdf", name, mediaType: "application/pdf", data: await readAs(file, "base64"), size: file.size };
+  }
+  if (file.type.startsWith("image/")) throw new Error(`${name}: Claude reads PNG, JPEG, GIF and WebP images.`);
+  const texty = file.type.startsWith("text/") || /json|xml|javascript|typescript|yaml|toml|x-sh/.test(file.type) || TEXT_EXT.test(name);
+  if (file.size > LIMIT.text) {
+    throw new Error(texty ? `${name} is over 512 KB. Mention it with @ instead, so Claude reads it from disk.` : `Claude can't read ${name}.`);
+  }
+  const text = await readAs(file, "text");
+  if (!texty && (text.includes("\u0000") || text.includes("�"))) throw new Error(`Claude can't read ${name}.`);
+  return { id, kind: "text", name, mediaType: "text/plain", data: text, size: file.size };
+}
+
+export function Composer(props: Props) {
+  const {
+    draftKey,
+    machine = LOCAL,
+    cwd,
+    connected,
+    working = false,
+    blocked = null,
+    starting = false,
+    commands,
+    settings,
+    mode,
+    queue = [],
+  } = props;
+
+  // The draft belongs to one session: switching sessions swaps it.
+  const [draft, setDraft] = useState(() => ({ key: draftKey, text: readDraft(draftKey) }));
+  if (draft.key !== draftKey) setDraft({ key: draftKey, text: readDraft(draftKey) });
+  const text = draft.key === draftKey ? draft.text : "";
+  const setText = (next: string | ((prev: string) => string)) =>
+    setDraft((d) => ({ key: d.key, text: typeof next === "function" ? next(d.text) : next }));
+  useEffect(() => {
+    const t = window.setTimeout(() => writeDraft(draft.key, draft.text), 250);
+    return () => window.clearTimeout(t);
+  }, [draft]);
+
+  const [files, setFiles] = useState<Pending[]>([]);
+  const [note, setNote] = useState("");
+  const [dragging, setDragging] = useState(false);
+  const [caret, setCaret] = useState(0);
+  const [pickerRequest, setPickerRequest] = useState(0);
+  const textarea = useRef<HTMLTextAreaElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const caretAfter = useRef<number | null>(null);
+  const models = useModels(machine);
+
+  // Files belong to the draft too, but only for this visit.
+  useEffect(() => {
+    setFiles((list) => {
+      for (const f of list) if (f.url) URL.revokeObjectURL(f.url);
+      return [];
+    });
+    setNote("");
+  }, [draftKey]);
+
+  useEffect(() => {
+    if (!props.restore) return;
+    const back = props.restore.text;
+    setText((prev) => [back, prev].filter((s) => s.trim()).join("\n\n"));
+    textarea.current?.focus();
+    // Only a new restore (a new `at`) puts text back.
+  }, [props.restore?.at]);
+
+  const slash = useSlashMenu(text, commands);
+  const mention = useMentionMenu(text, caret, cwd, machine);
+  useEffect(() => {
+    if (slash.open) props.onWantCommands?.();
+  }, [slash.open]);
+
+  const addFiles = async (list: File[]) => {
+    if (!list.length) return;
+    setNote("");
+    const room = MAX_FILES - files.length;
+    if (room <= 0) return setNote(`Attach up to ${MAX_FILES} files at a time.`);
+    const results = await Promise.allSettled(list.slice(0, room).map(toPending));
+    const ok = results.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
+    const bad = results.flatMap((r) => (r.status === "rejected" ? [r.reason instanceof Error ? r.reason.message : String(r.reason)] : []));
+    if (list.length > room) bad.push(`Attach up to ${MAX_FILES} files at a time.`);
+    setFiles((prev) => [...prev, ...ok]);
+    if (bad.length) setNote(bad.join(" "));
+    textarea.current?.focus();
+  };
+  const removeFile = (id: string) =>
+    setFiles((list) =>
+      list.filter((f) => {
+        if (f.id === id && f.url) URL.revokeObjectURL(f.url);
+        return f.id !== id;
+      }),
+    );
+
+  /** /model and /effort change the pickers here, so the box and the session agree. */
+  const clientCommand = (line: string): boolean => {
+    const m = /^\/(model|effort)(?:\s+(\S+))?\s*$/i.exec(line);
+    if (!m) return false;
+    const [, cmd, arg] = m;
+    if (!arg) {
+      setPickerRequest((n) => n + 1);
+      return true;
+    }
+    const want = arg.toLowerCase();
+    if (cmd.toLowerCase() === "effort") {
+      if (!EFFORTS.includes(want as Effort)) return false;
+      props.onSettings({ ...settings, effort: want as Effort });
+      setNote(`Effort set to ${want} from your next message.`);
+      return true;
+    }
+    const model = models?.models.find(
+      (x) => x.value.toLowerCase() === want || x.displayName.toLowerCase() === want || x.description.toLowerCase().startsWith(want),
+    );
+    if (!model) return false;
+    props.onSettings({ ...settings, model: model.value === models?.defaults.model ? undefined : model.value });
+    setNote(`Model set to ${model.displayName} from your next message.`);
+    return true;
+  };
+
+  const canSend = connected && !blocked && !starting;
+  const submit = (line: string = text, when?: "steer" | "queue") => {
+    if (!line.trim() && !files.length) return;
+    if (!files.length && clientCommand(line.trim())) {
+      setText("");
+      return;
+    }
+    if (!canSend) return;
+    const sent = props.onSend({
+      text: line,
+      attachments: files.map(({ kind, name, mediaType, data }) => ({ kind, name, mediaType, data })),
+      when: working ? (when ?? "steer") : undefined,
+    });
+    if (!sent) return;
+    setNote("");
+    if (line === text) setText("");
+    for (const f of files) if (f.url) URL.revokeObjectURL(f.url);
+    setFiles([]);
+  };
+
+  const pickCommand: PickHandler = (command, run) => {
+    const line = `/${command.name}`;
+    if (run) {
+      setText("");
+      submit(line);
+      return;
+    }
+    setText(`${line} `);
+    textarea.current?.focus();
+  };
+
+  const pickFile: MentionPick = (f) => {
+    const token = mention.token;
+    if (!token) return;
+    const insert = mentionText(f.path, f.dir);
+    const next = text.slice(0, token.start) + insert + text.slice(caret);
+    const at = token.start + insert.length;
+    setText(next);
+    setCaret(at);
+    caretAfter.current = at;
+  };
+  // Put the caret after an inserted mention as soon as the new text is on screen.
+  useLayoutEffect(() => {
+    const at = caretAfter.current;
+    const el = textarea.current;
+    if (at === null || !el) return;
+    caretAfter.current = null;
+    el.focus();
+    el.setSelectionRange(at, at);
+  }, [text]);
+
+  const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
+    const list = [...e.clipboardData.files];
+    if (!list.length) return;
+    e.preventDefault();
+    void addFiles(list);
+  };
+  const hasFiles = (e: DragEvent) => [...e.dataTransfer.types].includes("Files");
+
+  const showSend = !working || Boolean(text.trim() || files.length);
+  const placeholder = working ? "Claude is working. Enter: it reads this at its next step. Ctrl+Enter: after this turn." : props.placeholder;
+  const sendTitle = !connected
+    ? "Connecting…"
+    : blocked
+      ? blocked
+      : starting
+        ? "Starting…"
+        : working
+          ? "Send now: Claude reads it at its next step"
+          : (props.sendLabel ?? "Send");
+  const comboProps = mention.inputProps ?? slash.inputProps;
+
+  return (
+    <form
+      className={`composer ${props.attached ? "attached" : ""} ${dragging ? "dragging" : ""}`}
+      onSubmit={(e) => {
+        e.preventDefault();
+        submit();
+      }}
+      onDragOver={(e) => {
+        if (!hasFiles(e)) return;
+        e.preventDefault();
+        setDragging(true);
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragging(false);
+      }}
+      onDrop={(e) => {
+        if (!hasFiles(e)) return;
+        e.preventDefault();
+        setDragging(false);
+        void addFiles([...e.dataTransfer.files]);
+      }}
+    >
+      <SlashMenu menu={slash} loading={commands === null} onPick={pickCommand} />
+      <MentionMenu menu={mention} onPick={pickFile} />
+      {queue.length > 0 && (
+        <ul className="queue-list" aria-label="Waiting to go in">
+          {queue.map((q) => (
+            <li key={q.id} className={`queue-item ${q.when}`}>
+              {q.when === "steer" ? (
+                <CornerDownRight size={14} strokeWidth={1.75} aria-hidden="true" />
+              ) : (
+                <Clock3 size={14} strokeWidth={1.75} aria-hidden="true" />
+              )}
+              <span className="queue-when">{q.when === "steer" ? "At the next step" : "After this turn"}</span>
+              <span className="queue-text">{q.text.trim() || `${q.files} ${q.files === 1 ? "file" : "files"}`}</span>
+              {q.when === "queue" && props.onUnqueue && (
+                <span className="queue-acts">
+                  <button
+                    type="button"
+                    className="btn icon xs muted"
+                    aria-label="Edit this message"
+                    title="Edit: take it back into the box"
+                    onClick={() => {
+                      props.onUnqueue!(q.id);
+                      setText((prev) => [q.text, prev].filter((s) => s.trim()).join("\n\n"));
+                      textarea.current?.focus();
+                    }}
+                  >
+                    <Pencil size={13} strokeWidth={1.75} aria-hidden="true" />
+                  </button>
+                  <button type="button" className="btn icon xs muted" aria-label="Don't send this message" title="Don't send" onClick={() => props.onUnqueue!(q.id)}>
+                    <X size={14} strokeWidth={1.75} aria-hidden="true" />
+                  </button>
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {files.length > 0 && (
+        <ul className="attachments" aria-label="Attached files">
+          {files.map((f) => (
+            <li key={f.id} className={`attachment ${f.kind}`} title={f.name}>
+              {f.url ? <img src={f.url} alt="" /> : <FileText size={16} strokeWidth={1.75} aria-hidden="true" />}
+              {!f.url && <span className="attachment-name">{f.name}</span>}
+              <button type="button" className="attachment-x" aria-label={`Remove ${f.name}`} onClick={() => removeFile(f.id)}>
+                <X size={12} strokeWidth={2} aria-hidden="true" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {note && (
+        <p className="composer-note" role="status">
+          {note}
+        </p>
+      )}
+      <label>
+        <span className="sr-only">{props.label}</span>
+        <textarea
+          ref={textarea}
+          {...slash.inputProps}
+          {...comboProps}
+          rows={props.rows ?? 2}
+          autoFocus={props.autoFocus}
+          value={text}
+          placeholder={placeholder}
+          onChange={(e) => {
+            setText(e.target.value);
+            setCaret(e.target.selectionStart ?? e.target.value.length);
+          }}
+          onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
+          onPaste={onPaste}
+          onKeyDown={(e) => {
+            if (mention.handleKey(e, pickFile)) return;
+            if (slash.handleKey(e, pickCommand)) return;
+            if (e.key === "Tab" && e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
+              e.preventDefault();
+              props.onMode(nextMode(mode));
+              return;
+            }
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              submit(text, working && (e.ctrlKey || e.metaKey) ? "queue" : "steer");
+            }
+          }}
+        />
+      </label>
+      <div className="bar">
+        <input
+          ref={fileInput}
+          type="file"
+          multiple
+          hidden
+          accept="image/png,image/jpeg,image/gif,image/webp,application/pdf,text/*,.md,.json,.csv,.yaml,.yml,.toml,.ts,.tsx,.js,.jsx,.py,.sh,.ps1,.sql,.log,.xml,.html,.css"
+          onChange={(e) => {
+            void addFiles([...(e.target.files ?? [])]);
+            e.target.value = "";
+          }}
+        />
+        <button
+          type="button"
+          className="btn icon sm muted"
+          aria-label="Attach files"
+          title="Attach images, PDFs or text files (or paste or drop them here)"
+          onClick={() => fileInput.current?.click()}
+        >
+          <Paperclip size={16} strokeWidth={1.75} aria-hidden="true" />
+        </button>
+        <ModelPicker settings={settings} onChange={props.onSettings} machine={machine} openRequest={pickerRequest} />
+        <ModePicker mode={mode} onChange={props.onMode} />
+        <span className="push">
+          {working && props.onStop && (
+            <button type="button" className="btn stop" aria-label="Stop" title="Stop" onClick={props.onStop}>
+              <Square size={12} strokeWidth={0} fill="currentColor" aria-hidden="true" />
+            </button>
+          )}
+          {showSend && (
+            <button className="btn send" aria-label={sendTitle} title={sendTitle} disabled={!canSend || !(text.trim() || files.length)}>
+              {!connected || starting ? (
+                <LoaderCircle className="spin" size={16} strokeWidth={2} aria-hidden="true" />
+              ) : (
+                <ArrowUp size={16} strokeWidth={2} aria-hidden="true" />
+              )}
+            </button>
+          )}
+        </span>
+      </div>
+      {dragging && (
+        <div className="drop-hint" aria-hidden="true">
+          Drop files to attach them
+        </div>
+      )}
+    </form>
+  );
+}

@@ -279,7 +279,7 @@ export function bridgeSocket(wss: WebSocketServer, req: IncomingMessage, socket:
   }
   wss.handleUpgrade(req, socket, head, (page) => {
     const target = machine.url.replace(/^http/, "ws") + "/ws";
-    const remote = new WebSocket(target, { headers: { authorization: `Bearer ${machine.key}` }, handshakeTimeout: 8000, maxPayload: 4 * 1024 * 1024 });
+    const remote = new WebSocket(target, { headers: { authorization: `Bearer ${machine.key}` }, handshakeTimeout: 8000, maxPayload: 32 * 1024 * 1024 });
     const pending: string[] = [];
     page.on("message", (data) => {
       const text = String(data);

@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { query, type ModelInfo, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { extraPlugins } from "./mods.js";
-import type { Effort, ModelOption, SessionSettings } from "./protocol.js";
+import type { Effort, ModelOption, PermissionMode, SessionSettings } from "./protocol.js";
 
 const EFFORTS: Effort[] = ["low", "medium", "high", "xhigh", "max"];
 const FRESH_MS = 30 * 60_000;
@@ -15,13 +15,19 @@ export function isEffort(value: unknown): value is Effort {
   return typeof value === "string" && (EFFORTS as string[]).includes(value);
 }
 
-/** Keep only a model name and effort level the page could have offered. */
+const MODES: PermissionMode[] = ["default", "acceptEdits", "plan", "bypassPermissions"];
+export function isMode(value: unknown): value is PermissionMode {
+  return typeof value === "string" && (MODES as string[]).includes(value);
+}
+
+/** Keep only a model name, effort level and permission mode the page could have offered. */
 export function cleanSettings(raw: unknown): SessionSettings {
   if (!raw || typeof raw !== "object") return {};
-  const { model, effort } = raw as { model?: unknown; effort?: unknown };
+  const { model, effort, mode } = raw as { model?: unknown; effort?: unknown; mode?: unknown };
   const out: SessionSettings = {};
   if (typeof model === "string" && /^[\w.:\-\[\]]{1,80}$/.test(model)) out.model = model;
   if (isEffort(effort)) out.effort = effort;
+  if (isMode(mode)) out.mode = mode;
   return out;
 }
 

@@ -1,10 +1,13 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { ArrowUp, FolderPlus, LoaderCircle, Monitor, ShieldCheck } from "lucide-react";
-import { LOCAL, type MachineInfo, type Socket } from "../api";
+import { ChevronLeft, CornerDownLeft, Folder, FolderOpen, FolderPlus, GitBranch, LoaderCircle, Monitor } from "lucide-react";
+import { LOCAL, apiFor, type FolderListing, type MachineInfo, type Socket } from "../api";
+import type { SlashCommandInfo } from "../../../server/protocol";
 import type { Row } from "../machines";
-import { folderName, monogram } from "../folders";
+import { folderName } from "../folders";
 import { MenuButton } from "./MenuButton";
-import { ModelPicker, saveSettings, useSessionSettings } from "./ModelPicker";
+import { saveSettings, useSessionSettings } from "./ModelPicker";
+import { Composer, type SendRequest } from "./Composer";
+import { FolderIcon } from "./FolderIcon";
 
 interface Props {
   /** The machines a session can start on: this one and the paired ones that are online. */
@@ -32,13 +35,28 @@ export function NewSession({ machines, sessions, initialMachine, initialFolder, 
   const socket = sockets.get(machine);
   const connected = Boolean(socket && online[machine]);
   const [cwd, setCwd] = useState(initialFolder ?? folders[0] ?? "");
-  const [text, setText] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const ref = useRef(`new-${Math.random().toString(36).slice(2)}`);
-  const textarea = useRef<HTMLTextAreaElement>(null);
   // The last pick for a new session, carried over to the session it starts.
   const [settings, setSettings] = useSessionSettings("new");
+  const focusBox = () => document.querySelector<HTMLTextAreaElement>(".hero .composer textarea")?.focus();
+
+  // The chosen folder's git branch, from the machine it's on.
+  const [branch, setBranch] = useState<string | null>(null);
+  useEffect(() => {
+    setBranch(null);
+    const folder = cwd.trim();
+    if (!folder) return;
+    let cancelled = false;
+    apiFor(machine)
+      .folder(folder)
+      .then((f) => !cancelled && setBranch(f.branch))
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [cwd, machine]);
 
   useEffect(
     () =>
@@ -55,12 +73,36 @@ export function NewSession({ machines, sessions, initialMachine, initialFolder, 
     [socket, onStarted, settings, machine],
   );
 
-  const ready = Boolean(cwd.trim() && text.trim() && connected && !busy);
-  const start = () => {
-    if (!ready) return;
+  // "/" commands for the chosen folder, fetched when the menu first opens.
+  const [commands, setCommands] = useState<SlashCommandInfo[] | null>(null);
+  const commandsFor = useRef<string | null>(null);
+  useEffect(() => {
+    setCommands(null);
+    commandsFor.current = null;
+  }, [cwd, machine]);
+  const wantCommands = () => {
+    const folder = cwd.trim();
+    if (!folder || commandsFor.current === folder) return;
+    commandsFor.current = folder;
+    apiFor(machine)
+      .folderCommands(folder)
+      .then((r) => commandsFor.current === folder && setCommands(r.commands))
+      .catch(() => commandsFor.current === folder && setCommands([]));
+  };
+
+  const start = (req: SendRequest) => {
+    if (!socket || !cwd.trim() || !connected || busy) return false;
     setBusy(true);
     setError("");
-    socket?.send({ type: "start", clientRef: ref.current, cwd: cwd.trim(), text, settings });
+    socket.send({
+      type: "start",
+      clientRef: ref.current,
+      cwd: cwd.trim(),
+      text: req.text,
+      settings,
+      attachments: req.attachments.length ? req.attachments : undefined,
+    });
+    return true;
   };
 
   return (
@@ -72,60 +114,34 @@ export function NewSession({ machines, sessions, initialMachine, initialFolder, 
             {cwd ? (
               <>
                 What should we build in{" "}
-                <FolderPicker folders={folders} value={cwd} onChange={(f) => (setCwd(f), textarea.current?.focus())} />?
+                <FolderPicker folders={folders} value={cwd} machine={machine} onChange={(f) => (setCwd(f), focusBox())} />?
               </>
             ) : (
               <>
-                <FolderPicker folders={folders} value="" onChange={(f) => (setCwd(f), textarea.current?.focus())} /> to start
+                <FolderPicker folders={folders} value="" machine={machine} onChange={(f) => (setCwd(f), focusBox())} /> to start
               </>
             )}
           </h1>
-          <form
-            className="composer"
-            onSubmit={(e) => {
-              e.preventDefault();
-              start();
-            }}
-          >
-            <label>
-              <span className="sr-only">First message</span>
-              <textarea
-                ref={textarea}
-                rows={3}
-                autoFocus
-                value={text}
-                placeholder="Describe what you want Claude to do"
-                onChange={(e) => setText(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                    e.preventDefault();
-                    start();
-                  }
-                }}
-              />
-            </label>
-            <div className="bar">
-              <ModelPicker settings={settings} onChange={setSettings} machine={machine} />
-              <span className="chip-model" title="Claude asks before editing files or running commands">
-                <ShieldCheck size={14} strokeWidth={1.75} aria-hidden="true" />
-                Asks before acting
-              </span>
-              <span className="push">
-                <button
-                  className="btn send"
-                  aria-label={busy ? "Starting…" : connected ? "Start session" : "Connecting…"}
-                  title={busy ? "Starting…" : connected ? (cwd ? "Start session" : "Pick a folder first") : "Connecting…"}
-                  disabled={!ready}
-                >
-                  {busy || !connected ? (
-                    <LoaderCircle className="spin" size={16} strokeWidth={2} aria-hidden="true" />
-                  ) : (
-                    <ArrowUp size={16} strokeWidth={2} aria-hidden="true" />
-                  )}
-                </button>
-              </span>
-            </div>
-          </form>
+          <Composer
+            draftKey="new"
+            machine={machine}
+            cwd={cwd.trim() || null}
+            label="First message"
+            placeholder="Describe what you want Claude to do"
+            rows={3}
+            autoFocus
+            connected={connected}
+            blocked={cwd.trim() ? null : "Pick a folder first"}
+            starting={busy}
+            commands={commands}
+            onWantCommands={wantCommands}
+            settings={settings}
+            onSettings={setSettings}
+            mode={settings.mode ?? "default"}
+            onMode={(m) => setSettings({ ...settings, mode: m === "default" ? undefined : m })}
+            onSend={start}
+            sendLabel="Start session"
+          />
           {(cwd || machines.length > 1) && (
             <p className="hero-path">
               {machines.length > 1 && (
@@ -154,6 +170,12 @@ export function NewSession({ machines, sessions, initialMachine, initialFolder, 
                   {`\u200e${cwd}\u200e`}
                 </span>
               )}
+              {cwd && branch && (
+                <span className="heading-branch hero-branch" title="Git branch">
+                  <GitBranch size={11} strokeWidth={1.75} aria-hidden="true" />
+                  {branch}
+                </span>
+              )}
             </p>
           )}
           {error && <p className="banner error hero-error">{error}</p>}
@@ -163,9 +185,13 @@ export function NewSession({ machines, sessions, initialMachine, initialFolder, 
   );
 }
 
-/** The folder name inside the question: click to pick another known folder or paste a path. */
-function FolderPicker({ folders, value, onChange }: { folders: string[]; value: string; onChange: (folder: string) => void }) {
+/**
+ * The folder name inside the question: click to pick a known folder, paste a path, or
+ * browse the machine's folders one level at a time.
+ */
+function FolderPicker({ folders, value, machine, onChange }: { folders: string[]; value: string; machine: string; onChange: (folder: string) => void }) {
   const [open, setOpen] = useState(false);
+  const [browsing, setBrowsing] = useState(false);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const wrap = useRef<HTMLSpanElement>(null);
@@ -177,14 +203,15 @@ function FolderPicker({ folders, value, onChange }: { folders: string[]; value: 
   const options = useMemo(() => {
     const needle = q.toLowerCase();
     const list = folders.filter((f) => !needle || f.toLowerCase().includes(needle));
-    const rows = list.map((f) => ({ value: f, typed: false }));
-    if (looksLikePath && !folders.includes(q)) rows.push({ value: q, typed: true });
+    const rows: { value: string; kind: "known" | "typed" | "browse" }[] = list.map((f) => ({ value: f, kind: "known" }));
+    if (looksLikePath && !folders.includes(q)) rows.push({ value: q, kind: "typed" });
+    rows.push({ value: "", kind: "browse" });
     return rows;
   }, [folders, q, looksLikePath]);
 
   useEffect(() => setActive(0), [q]);
   useEffect(() => {
-    if (!open) return;
+    if (!open) return setBrowsing(false);
     const away = (e: PointerEvent) => {
       if (!wrap.current?.contains(e.target as Node)) setOpen(false);
     };
@@ -196,6 +223,10 @@ function FolderPicker({ folders, value, onChange }: { folders: string[]; value: 
     onChange(folder);
     setOpen(false);
     setQuery("");
+  };
+  const close = () => {
+    setOpen(false);
+    button.current?.focus();
   };
 
   return (
@@ -211,7 +242,10 @@ function FolderPicker({ folders, value, onChange }: { folders: string[]; value: 
       >
         {value ? folderName(value) : "Choose a folder"}
       </button>
-      {open && (
+      {open && browsing && (
+        <FolderBrowser machine={machine} start={value || null} onPick={pick} onBack={() => setBrowsing(false)} onClose={close} />
+      )}
+      {open && !browsing && (
         <span className="folder-pop" role="dialog" aria-label="Choose a folder">
           <input
             className="folder-search"
@@ -232,40 +266,193 @@ function FolderPicker({ folders, value, onChange }: { folders: string[]; value: 
                 setActive((i) => Math.max(i - 1, 0));
               } else if (e.key === "Enter") {
                 e.preventDefault();
-                if (options[active]) pick(options[active].value);
+                const o = options[active];
+                if (o?.kind === "browse") setBrowsing(true);
+                else if (o) pick(o.value);
               } else if (e.key === "Escape") {
                 e.preventDefault();
-                setOpen(false);
-                button.current?.focus();
+                close();
               }
             }}
           />
           <span className="folder-list" role="listbox" id={`${ids}-list`} aria-label="Folders">
             {options.map((o, i) => (
               <span
-                key={o.value + o.typed}
+                key={o.kind + o.value}
                 id={`${ids}-${i}`}
                 role="option"
                 aria-selected={i === active}
-                className={`folder-opt ${o.value === value ? "current" : ""}`}
+                className={`folder-opt ${o.kind} ${o.kind === "known" && o.value === value ? "current" : ""}`}
                 onPointerMove={() => setActive(i)}
-                onClick={() => pick(o.value)}
+                onClick={() => (o.kind === "browse" ? setBrowsing(true) : pick(o.value))}
               >
-                {o.typed ? (
+                {o.kind === "typed" ? (
                   <FolderPlus className="folder-opt-ic" size={16} strokeWidth={1.75} aria-hidden="true" />
+                ) : o.kind === "browse" ? (
+                  <FolderOpen className="folder-opt-ic" size={16} strokeWidth={1.75} aria-hidden="true" />
                 ) : (
-                  <span className="mono-badge" aria-hidden="true">
-                    {monogram(o.value)}
-                  </span>
+                  <FolderIcon cwd={o.value} machine={machine} />
                 )}
-                <span className="folder-opt-name">{o.typed ? "Use this folder" : folderName(o.value)}</span>
-                <span className="folder-opt-path">{o.value}</span>
+                <span className="folder-opt-name">{o.kind === "typed" ? "Use this folder" : o.kind === "browse" ? "Browse folders…" : folderName(o.value)}</span>
+                {o.kind !== "browse" && <span className="folder-opt-path">{o.value}</span>}
               </span>
             ))}
-            {!options.length && <span className="folder-none">No folder matches. Paste its full path to use it.</span>}
           </span>
         </span>
       )}
     </span>
   );
+}
+
+/** One folder's subfolders: open one to go in, go up, or use the folder shown. */
+function FolderBrowser({
+  machine,
+  start,
+  onPick,
+  onBack,
+  onClose,
+}: {
+  machine: string;
+  start: string | null;
+  onPick: (folder: string) => void;
+  onBack: () => void;
+  onClose: () => void;
+}) {
+  // Open on the chosen folder's parent, so its neighbours show.
+  const [at, setAt] = useState<string | null>(() => (start ? parentOf(start) : null));
+  const [listing, setListing] = useState<FolderListing | null>(null);
+  const [error, setError] = useState("");
+  const [filter, setFilter] = useState("");
+  const [active, setActive] = useState(0);
+  const ids = useId();
+
+  useEffect(() => {
+    let cancelled = false;
+    setError("");
+    apiFor(machine)
+      .folder(at ?? undefined)
+      .then((l) => {
+        if (cancelled) return;
+        setListing(l);
+        setFilter("");
+        setActive(0);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        // A folder that's gone: start from home instead.
+        if (at) setAt(null);
+        else setError(err instanceof Error ? err.message : String(err));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [at, machine]);
+
+  const shown = useMemo(() => {
+    const needle = filter.trim().toLowerCase();
+    const dirs = listing?.dirs ?? [];
+    return needle ? dirs.filter((d) => d.toLowerCase().includes(needle)) : dirs.filter((d) => !d.startsWith("."));
+  }, [listing, filter]);
+  const join = (name: string) => (listing ? listing.path.replace(/[\\/]+$/, "") + listing.sep + name : name);
+
+  return (
+    <span className="folder-pop folder-browser" role="dialog" aria-label="Browse folders">
+      <span className="fb-head">
+        <button
+          type="button"
+          className="btn icon xs muted"
+          aria-label={listing?.parent ? "Up one folder" : "Back to the folder list"}
+          title={listing?.parent ? "Up one folder" : "Back"}
+          onClick={() => (listing?.parent ? setAt(listing.parent) : onBack())}
+        >
+          <ChevronLeft size={16} strokeWidth={1.75} aria-hidden="true" />
+        </button>
+        <span className="fb-path" title={listing?.path}>
+          {listing ? `‎${listing.path}‎` : "Loading…"}
+        </span>
+        {listing?.branch && (
+          <span className="heading-branch" title="Git branch">
+            <GitBranch size={11} strokeWidth={1.75} aria-hidden="true" />
+            {listing.branch}
+          </span>
+        )}
+      </span>
+      <input
+        className="folder-search"
+        autoFocus
+        value={filter}
+        placeholder="Filter, or type a folder name"
+        role="combobox"
+        aria-expanded="true"
+        aria-controls={`${ids}-list`}
+        aria-activedescendant={shown[active] ? `${ids}-${active}` : undefined}
+        onChange={(e) => {
+          setFilter(e.target.value);
+          setActive(0);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowDown") {
+            e.preventDefault();
+            setActive((i) => Math.min(i + 1, shown.length - 1));
+          } else if (e.key === "ArrowUp") {
+            e.preventDefault();
+            setActive((i) => Math.max(i - 1, 0));
+          } else if (e.key === "Enter") {
+            e.preventDefault();
+            if (e.ctrlKey || e.metaKey) {
+              if (listing) onPick(listing.path);
+            } else if (shown[active]) setAt(join(shown[active]));
+          } else if (e.key === "Backspace" && !filter && listing?.parent) {
+            e.preventDefault();
+            setAt(listing.parent);
+          } else if (e.key === "Escape") {
+            e.preventDefault();
+            onClose();
+          }
+        }}
+      />
+      <span className="folder-list" role="listbox" id={`${ids}-list`} aria-label="Folders inside">
+        {!listing && !error && (
+          <span className="folder-none">
+            <LoaderCircle className="spin" size={14} strokeWidth={1.75} aria-hidden="true" /> Loading…
+          </span>
+        )}
+        {error && <span className="folder-none">{error}</span>}
+        {listing &&
+          shown.map((d, i) => (
+            <span
+              key={d}
+              id={`${ids}-${i}`}
+              role="option"
+              aria-selected={i === active}
+              className="folder-opt fb-row"
+              onPointerMove={() => setActive(i)}
+              onClick={() => setAt(join(d))}
+            >
+              <Folder className="folder-ic" size={16} strokeWidth={1.75} aria-hidden="true" />
+              <span className="folder-opt-name">{d}</span>
+            </span>
+          ))}
+        {listing && !shown.length && <span className="folder-none">{filter ? "No folder matches." : "No folders inside."}</span>}
+        {listing && listing.more > 0 && !filter && <span className="folder-none">{listing.more} more: type to filter.</span>}
+      </span>
+      <span className="fb-foot">
+        <span className="fb-hint">
+          <kbd>Enter</kbd> open · <kbd>Ctrl</kbd>
+          <kbd>Enter</kbd> use
+        </span>
+        <button type="button" className="btn sm primary" disabled={!listing} onClick={() => listing && onPick(listing.path)}>
+          <CornerDownLeft size={14} strokeWidth={1.75} aria-hidden="true" />
+          Use {listing ? folderName(listing.path) : "this folder"}
+        </button>
+      </span>
+    </span>
+  );
+}
+
+/** The folder above a path: "C:\\AI" for "C:\\AI\\clod", "/" for "/home". */
+function parentOf(p: string): string {
+  const up = p.replace(/[\\/]+$/, "").replace(/[\\/][^\\/]*$/, "");
+  if (/^[a-z]:$/i.test(up)) return `${up}\\`;
+  return up || "/";
 }

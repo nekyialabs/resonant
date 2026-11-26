@@ -9,6 +9,7 @@ import {
   type SessionMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 import { config } from "./config.js";
+import { pins } from "./pins.js";
 import type { RunnerRegistry } from "./runner.js";
 import type { SessionSummary } from "./protocol.js";
 
@@ -21,6 +22,7 @@ export const isSessionId = (value: unknown): value is string => typeof value ===
 export async function listAllSessions(registry: RunnerRegistry): Promise<SessionSummary[]> {
   const infos = await listSessions({ limit: 500, includeProgrammatic: true });
   const liveCutoff = Date.now() - config.liveWindowMinutes * 60_000;
+  const pinned = pins();
   return infos
     .map((info) => {
       const runner = registry.get(info.sessionId);
@@ -36,6 +38,7 @@ export async function listAllSessions(registry: RunnerRegistry): Promise<Session
         status: runner?.status ?? null,
         maybeOpenElsewhere: !runner && info.lastModified > liveCutoff && info.lastModified > closedHere + 5_000,
         archived: Boolean(info.archived),
+        pinnedAt: pinned[info.sessionId] ?? null,
       };
     })
     .sort((a, b) => b.lastModified - a.lastModified);

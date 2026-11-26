@@ -20,6 +20,8 @@ import {
   Moon,
   PanelLeft,
   PanelRight,
+  Pin,
+  PinOff,
   Search,
   Server,
   SquarePen,
@@ -30,7 +32,7 @@ import { SessionView, folderName } from "./SessionView";
 import { MenuButton } from "./components/MenuButton";
 import { UsageView } from "./components/Usage";
 import { NewSession } from "./components/NewSession";
-import { monogram } from "./folders";
+import { FolderIcon } from "./components/FolderIcon";
 import { MachinesView, MachineSwitch } from "./components/Machines";
 import { readHash, useMachines, writeHash, type Row } from "./machines";
 import { RoutinesView } from "./components/Routines";
@@ -256,7 +258,9 @@ function Shell({ onLogout }: { onLogout: () => void }) {
       .filter((s) => !q || `${s.title} ${s.cwd ?? ""} ${s.gitBranch ?? ""}`.toLowerCase().includes(q))
       .sort((a, b) => b.lastModified - a.lastModified);
     const busy = (s: SessionSummary) => s.status === "running" || s.status === "waiting";
-    const open = shown.filter((s) => busy(s) || !s.archived);
+    // Pinned sessions sit at the top, in the order they were pinned, and leave their folder.
+    const pinned = shown.filter((s) => s.pinnedAt && !s.archived).sort((a, b) => (a.pinnedAt ?? 0) - (b.pinnedAt ?? 0));
+    const open = shown.filter((s) => (busy(s) || !s.archived) && !(s.pinnedAt && !s.archived));
     // The same path on two machines is two folders. This machine's keep their old key,
     // so folders folded before machines existed stay folded.
     const byFolder = new Map<string, { cwd: string; machine: string; list: Row[] }>();
@@ -267,6 +271,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
       byFolder.get(key)!.list.push(s);
     }
     return {
+      pinned,
       folders: [...byFolder.entries()].map(([key, f]) => ({ key, ...f })),
       settled: shown.filter((s) => !busy(s) && s.archived),
     };
@@ -317,6 +322,11 @@ function Shell({ onLogout }: { onLogout: () => void }) {
   const settle = (s: Row) =>
     apiFor(s.machine)
       .setArchived(s.sessionId, !s.archived)
+      .then(() => refresh(s.machine))
+      .catch((err) => setListError(err.message));
+  const pin = (s: Row) =>
+    apiFor(s.machine)
+      .setPinned(s.sessionId, !s.pinnedAt)
       .then(() => refresh(s.machine))
       .catch((err) => setListError(err.message));
 
@@ -384,6 +394,17 @@ function Shell({ onLogout }: { onLogout: () => void }) {
             keywords: "archive",
             Icon: current.archived ? ArchiveRestore : Archive,
             run: () => settle(current),
+          },
+        ]
+      : []),
+    ...(current && !current.archived
+      ? [
+          {
+            id: "pin",
+            label: current.pinnedAt ? "Unpin this session" : "Pin this session to the top",
+            keywords: "pin favourite favorite sidebar",
+            Icon: current.pinnedAt ? PinOff : Pin,
+            run: () => pin(current),
           },
         ]
       : []),
@@ -459,6 +480,30 @@ function Shell({ onLogout }: { onLogout: () => void }) {
         </label>
         {listError && <p className="error small sb-error">{listError}</p>}
         <nav className="sessions" aria-label="Sessions">
+          {lists.pinned.length > 0 && (
+            <section className="pinned" aria-label="Pinned">
+              <div className="sb-group">
+                <span>Pinned</span>
+                <span>{lists.pinned.length}</span>
+              </div>
+              {lists.pinned.map((s) => (
+                <SessionRow
+                  key={s.sessionId}
+                  s={s}
+                  active={s.sessionId === selected && !newOpen && !usageOpen && !machinesOpen && !routinesOpen}
+                  onOpen={open}
+                  onSettle={settle}
+                  onPin={pin}
+                  machineName={tagFor(s)}
+                />
+              ))}
+            </section>
+          )}
+          {lists.pinned.length > 0 && lists.folders.length > 0 && (
+            <div className="sb-group">
+              <span>Folders</span>
+            </div>
+          )}
           {lists.folders.map(({ key, cwd, machine, list }) => {
             const closed = closedFolders.has(key) && !filter;
             const limit = expandedFolders.has(key) || filter ? list.length : 5;
@@ -474,9 +519,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
                 <div className="folder-head">
                   <button className="folder-toggle" aria-expanded={!closed} title={tag ? `${cwd} on ${tag}` : cwd || undefined} onClick={() => toggleFolder(key)}>
                     <ChevronRight className="folder-chev" size={14} strokeWidth={1.75} aria-hidden="true" />
-                    <span className="mono-badge" aria-hidden="true">
-                      {monogram(cwd || null)}
-                    </span>
+                    <FolderIcon cwd={cwd || null} machine={machine} />
                     <span className="folder-name">{folderName(cwd || null)}</span>
                     {tag && <span className="machine-tag">{tag}</span>}
                     {hiddenWorking > 0 && (
@@ -499,7 +542,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
                   )}
                 </div>
                 {visible.map((s) => (
-                  <SessionRow key={s.sessionId} s={s} active={isActive(s)} onOpen={open} onSettle={settle} inFolder />
+                  <SessionRow key={s.sessionId} s={s} active={isActive(s)} onOpen={open} onSettle={settle} onPin={pin} inFolder />
                 ))}
                 {extra > 0 && (
                   <button className="folder-more" onClick={() => setExpandedFolders(new Set(expandedFolders).add(key))}>
@@ -551,9 +594,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
                   onClick={() => open(r.sessionId, hit?.uuid, r.machine)}
                 >
                   <span className="l1">
-                    <span className="mono-badge" aria-hidden="true">
-                      {monogram(r.cwd)}
-                    </span>
+                    <FolderIcon cwd={r.cwd} machine={r.machine} size={14} />
                     <span className="folder">{folderName(r.cwd)}</span>
                     {multi && shownMachine === "all" && <span className="machine-tag">{names.get(r.machine)}</span>}
                     <span className="right">
@@ -700,7 +741,6 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           }}
           onClose={closePalette}
           folderName={folderName}
-          monogram={monogram}
           ago={ago}
         />
       )}
@@ -709,12 +749,12 @@ function Shell({ onLogout }: { onLogout: () => void }) {
   );
 }
 
-/** Two letters for a folder: "rose-notes" becomes "RN", "clod" becomes "CL". */
 function SessionRow({
   s,
   active,
   onOpen,
   onSettle,
+  onPin,
   inFolder,
   machineName,
 }: {
@@ -722,6 +762,7 @@ function SessionRow({
   active: boolean;
   onOpen: (id: string) => void;
   onSettle: (s: Row) => void;
+  onPin?: (s: Row) => void;
   inFolder?: boolean;
   /** Shown when the list mixes machines. */
   machineName?: string;
@@ -729,6 +770,11 @@ function SessionRow({
   const state: State | null = stateOf(s.status, s.live);
   const branch = s.gitBranch && s.gitBranch !== "HEAD" ? s.gitBranch : null;
   const SettleIcon = s.archived ? ArchiveRestore : Archive;
+  const pinButton = onPin && !s.archived && (
+    <button className="row-act icon" aria-label={s.pinnedAt ? "Unpin" : "Pin to the top"} title={s.pinnedAt ? "Unpin" : "Pin to the top"} onClick={() => onPin(s)}>
+      {s.pinnedAt ? <PinOff size={13} strokeWidth={1.75} aria-hidden="true" /> : <Pin size={13} strokeWidth={1.75} aria-hidden="true" />}
+    </button>
+  );
   if (inFolder) {
     return (
       <div className={`row-wrap in-folder ${s.status === "running" && !active ? "recede" : ""}`}>
@@ -744,12 +790,15 @@ function SessionRow({
             )}
           </span>
         </button>
-        {!state && (
-          <button className="row-act" title="Settle: move to the Settled list" onClick={() => onSettle(s)}>
-            <SettleIcon size={13} strokeWidth={1.75} aria-hidden="true" />
-            Settle
-          </button>
-        )}
+        <span className="row-acts">
+          {pinButton}
+          {!state && (
+            <button className="row-act" title="Settle: move to the Settled list" onClick={() => onSettle(s)}>
+              <SettleIcon size={13} strokeWidth={1.75} aria-hidden="true" />
+              Settle
+            </button>
+          )}
+        </span>
       </div>
     );
   }
@@ -757,9 +806,7 @@ function SessionRow({
     <div className={`row-wrap ${s.status === "running" && !active ? "recede" : ""}`}>
       <button className={`row ${active ? "active" : ""}`} aria-current={active ? "page" : undefined} onClick={() => onOpen(s.sessionId)}>
         <span className="l1">
-          <span className="mono-badge" aria-hidden="true">
-            {monogram(s.cwd)}
-          </span>
+          <FolderIcon cwd={s.cwd} machine={s.machine} size={14} />
           <span className="folder" title={s.cwd ?? undefined}>
             {folderName(s.cwd)}
           </span>
@@ -779,12 +826,15 @@ function SessionRow({
           </span>
         )}
       </button>
-      {!state && (
-        <button className="row-act" title={s.archived ? "Bring back" : "Settle: move to the Settled list"} onClick={() => onSettle(s)}>
-          <SettleIcon size={13} strokeWidth={1.75} aria-hidden="true" />
-          {s.archived ? "Restore" : "Settle"}
-        </button>
-      )}
+      <span className="row-acts">
+        {pinButton}
+        {!state && !s.pinnedAt && (
+          <button className="row-act" title={s.archived ? "Bring back" : "Settle: move to the Settled list"} onClick={() => onSettle(s)}>
+            <SettleIcon size={13} strokeWidth={1.75} aria-hidden="true" />
+            {s.archived ? "Restore" : "Settle"}
+          </button>
+        )}
+      </span>
     </div>
   );
 }

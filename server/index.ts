@@ -24,6 +24,8 @@ import { sessionEnv } from "./runner.js";
 import { LOCAL, bridgeSocket, registerMachines } from "./machines.js";
 import { peerOf } from "./peers.js";
 import { registerWorkbench } from "./workbench.js";
+import { registerFolders } from "./folders.js";
+import { setPinned } from "./pins.js";
 import { Orchestrator } from "./orchestrator.js";
 import { registerRoutines } from "./routines-routes.js";
 import { setRoutineBackend } from "./routine-tools.js";
@@ -118,6 +120,17 @@ app.post("/api/sessions/:id/archive", requireAuth, async (req, res, next) => {
   }
 });
 
+app.post("/api/sessions/:id/pin", requireAuth, (req, res) => {
+  const id = String(req.params.id);
+  if (!isSessionId(id)) {
+    res.status(404).json({ error: "Unknown session" });
+    return;
+  }
+  setPinned(id, req.body?.pinned !== false);
+  hub.notifySessionsChanged();
+  res.json({ ok: true });
+});
+
 app.get("/api/models", requireAuth, async (_req, res, next) => {
   try {
     res.json({ models: await listModels(sessionEnv()), defaults: defaultSettings() });
@@ -130,6 +143,7 @@ registerExtras(app);
 registerMachines(app);
 registerRoutines(app, orchestrator);
 registerWorkbench(app);
+registerFolders(app);
 registerPush(app, {
   resolvePermission: (sessionId, requestId, allow) => hub.registry.get(sessionId)?.resolvePermission(requestId, allow) ?? false,
   needsYou: () => hub.registry.all().filter((r) => r.permissions.size > 0).length,
@@ -162,7 +176,7 @@ app.use((err: unknown, _req: express.Request, res: express.Response, _next: expr
 });
 
 const server = http.createServer(app);
-const wss = new WebSocketServer({ noServer: true, maxPayload: 4 * 1024 * 1024 });
+const wss = new WebSocketServer({ noServer: true, maxPayload: 32 * 1024 * 1024 });
 
 server.on("upgrade", (req, socket, head) => {
   const url = new URL(req.url ?? "/", "http://localhost");

@@ -16,6 +16,8 @@ export interface SessionSummary {
   maybeOpenElsewhere: boolean;
   /** "Settled": archived in Claude Code's own session list. */
   archived: boolean;
+  /** When it was pinned to the top of the sidebar, or null. */
+  pinnedAt: number | null;
 }
 
 /** A machine running Clod: this one ("local") or one paired with it. */
@@ -142,33 +144,63 @@ export interface ModelOption {
   efforts: Effort[];
 }
 
-/** The model and effort for the next message. A missing key means Claude Code's own default. */
+/** How much Claude may do without asking, as Claude Code names its permission modes. */
+export type PermissionMode = "default" | "acceptEdits" | "plan" | "bypassPermissions";
+
+/** The model, effort and permission mode for the next message. A missing key means Claude Code's own default. */
 export interface SessionSettings {
   model?: string;
   effort?: Effort;
+  mode?: PermissionMode;
+}
+
+/** A file sent with a message: an image, a PDF, or a text file. data is base64, or the text itself. */
+export interface Attachment {
+  kind: "image" | "pdf" | "text";
+  name: string;
+  mediaType: string;
+  data: string;
+}
+
+/**
+ * A message sent while Claude was working. "steer" goes in at Claude's next step;
+ * "queue" waits for the turn to end and can still be taken back.
+ */
+export interface QueuedMessage {
+  id: string;
+  text: string;
+  when: "steer" | "queue";
+  /** How many files go with it. */
+  files: number;
 }
 
 export type ClientMessage =
   | { type: "subscribe"; sessionId: string }
   | { type: "unsubscribe"; sessionId: string }
-  /** Send a prompt to an existing session. fork: copy it first and continue the copy. */
+  /**
+   * Send a prompt to an existing session. fork: copy it first and continue the copy.
+   * While Claude works, when says whether it goes in at the next step ("steer", the default)
+   * or waits for the turn to end ("queue"). id names it in "queue" messages.
+   */
   | {
       type: "send";
       sessionId: string;
       text: string;
       fork?: boolean;
       settings?: SessionSettings;
+      attachments?: Attachment[];
+      when?: "steer" | "queue";
+      id?: string;
     }
   /** Start a brand-new session in a folder. clientRef lets the page match the reply. */
-  | {
-      type: "start";
-      clientRef: string;
-      cwd: string;
-      text: string;
-      settings?: SessionSettings;
-    }
+  | { type: "start"; clientRef: string; cwd: string; text: string; settings?: SessionSettings; attachments?: Attachment[] }
+  /** Switch a running session's permission mode now. */
+  | { type: "mode"; sessionId: string; mode: PermissionMode }
+  /** Take back a message still waiting for the turn to end. */
+  | { type: "unqueue"; sessionId: string; id: string }
   | { type: "interrupt"; sessionId: string }
-  | { type: "permission"; sessionId: string; requestId: string; allow: boolean }
+  /** Answer a permission request. mode: also switch to this permission mode (used when approving a plan). */
+  | { type: "permission"; sessionId: string; requestId: string; allow: boolean; mode?: PermissionMode }
   /** Ask for the session's "/" commands. Answered with a "commands" message. */
   | { type: "commands"; sessionId: string }
   /**
@@ -235,6 +267,8 @@ export type ServerMessage =
       modStatus: ModStatus[];
       modPanes: ModPanes;
       modTheme: ModTheme | null;
+      mode: PermissionMode;
+      queue: QueuedMessage[];
     }
   | {
       type: "permission_request";
@@ -242,13 +276,15 @@ export type ServerMessage =
       request: PermissionRequest;
     }
   | { type: "permission_resolved"; sessionId: string; requestId: string }
-  /** A fork or a new session got its real id. */
-  | {
-      type: "session_started";
-      sessionId: string;
-      clientRef?: string;
-      forkedFrom?: string;
-    }
+  /**
+   * A fork or a new session got its real id. forkedFrom: the session it continues, which the
+   * page should leave for this one (a fork, or /clear starting a fresh conversation).
+   */
+  | { type: "session_started"; sessionId: string; clientRef?: string; forkedFrom?: string }
+  /** The session's permission mode now (changed from the page, by a command, or by Claude leaving plan mode). */
+  | { type: "mode"; sessionId: string; mode: PermissionMode }
+  /** Messages sent while Claude works that it hasn't taken in yet. */
+  | { type: "queue"; sessionId: string; items: QueuedMessage[] }
   | { type: "sessions_changed" }
   /** A routine, timer or watcher changed, or one ran. */
   | { type: "routines_changed" }

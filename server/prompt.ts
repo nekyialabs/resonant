@@ -1,0 +1,82 @@
+import type { Attachment } from "./protocol.js";
+
+// What a person sends: their words plus any files, turned into the content of one user message.
+
+const IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
+/** The API takes images up to 5 MB and PDFs up to 32 MB; stay under both. */
+const MAX_IMAGE = 5 * 1024 * 1024;
+const MAX_PDF = 20 * 1024 * 1024;
+const MAX_TEXT = 512 * 1024;
+const MAX_TOTAL = 24 * 1024 * 1024;
+export const MAX_FILES = 10;
+
+/** Bytes in a base64 string. */
+const decodedSize = (b64: string) => Math.floor((b64.length * 3) / 4) - (b64.endsWith("==") ? 2 : b64.endsWith("=") ? 1 : 0);
+
+/** Check the files a page sent. Throws a message for the person when one can't go. */
+export function cleanAttachments(raw: unknown): Attachment[] {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw)) throw new Error("Bad attachments");
+  if (raw.length > MAX_FILES) throw new Error(`Attach up to ${MAX_FILES} files at a time.`);
+  let total = 0;
+  return raw.map((a: unknown) => {
+    const { kind, name, mediaType, data } = (a ?? {}) as Record<string, unknown>;
+    if (typeof data !== "string" || typeof mediaType !== "string") throw new Error("Bad attachment");
+    const label = typeof name === "string" && name.trim() ? name.trim().slice(0, 200) : "file";
+    let size: number;
+    if (kind === "image") {
+      if (!IMAGE_TYPES.has(mediaType)) throw new Error(`${label}: Claude reads PNG, JPEG, GIF and WebP images.`);
+      if (!/^[A-Za-z0-9+/]*={0,2}$/.test(data)) throw new Error(`${label}: the image didn't arrive whole.`);
+      size = decodedSize(data);
+      if (size > MAX_IMAGE) throw new Error(`${label} is over 5 MB, the most Claude takes for an image.`);
+    } else if (kind === "pdf") {
+      if (mediaType !== "application/pdf") throw new Error(`${label}: not a PDF.`);
+      if (!/^[A-Za-z0-9+/]*={0,2}$/.test(data)) throw new Error(`${label}: the PDF didn't arrive whole.`);
+      size = decodedSize(data);
+      if (size > MAX_PDF) throw new Error(`${label} is over 20 MB.`);
+    } else if (kind === "text") {
+      size = Buffer.byteLength(data);
+      if (size > MAX_TEXT) throw new Error(`${label} is over 512 KB. Mention it with @ instead, so Claude reads it from disk.`);
+    } else {
+      throw new Error(`${label}: Claude can't read this kind of file.`);
+    }
+    total += size;
+    if (total > MAX_TOTAL) throw new Error("These files are over 24 MB together. Send fewer at a time.");
+    return { kind, name: label, mediaType: kind === "text" ? "text/plain" : mediaType, data };
+  });
+}
+
+/** Content blocks the Messages API takes in a user message. */
+export type ContentBlock =
+  | { type: "text"; text: string }
+  | { type: "image"; source: { type: "base64"; media_type: string; data: string } }
+  | { type: "document"; source: { type: "base64"; media_type: "application/pdf"; data: string } | { type: "text"; media_type: "text/plain"; data: string }; title?: string };
+
+/**
+ * The prompt as Claude Code takes it. Plain text stays a string, so "/" commands and
+ * @file mentions work as in the terminal; files make it a list of blocks, words first.
+ */
+export function toContent(text: string, files: Attachment[]): string | ContentBlock[] {
+  if (!files.length) return text;
+  const blocks: ContentBlock[] = [];
+  if (text.trim()) blocks.push({ type: "text", text });
+  for (const f of files) {
+    if (f.kind === "image") blocks.push({ type: "image", source: { type: "base64", media_type: f.mediaType, data: f.data } });
+    else if (f.kind === "pdf") blocks.push({ type: "document", source: { type: "base64", media_type: "application/pdf", data: f.data }, title: f.name });
+    else blocks.push({ type: "document", source: { type: "text", media_type: "text/plain", data: f.data }, title: f.name });
+  }
+  return blocks;
+}
+
+/**
+ * Put side panel notes ahead of a prompt. A "/" command must stay first to run, so its notes
+ * go as a message of their own just before it, which Claude Code merges into the command's turn.
+ */
+export function withNotes(notes: string, content: string | ContentBlock[]): { before: string | null; content: string | ContentBlock[] } {
+  if (!notes) return { before: null, content };
+  const first = typeof content === "string" ? content : content[0]?.type === "text" ? content[0].text : "";
+  if (first.trimStart().startsWith("/")) return { before: notes.trimEnd(), content };
+  if (typeof content === "string") return { before: null, content: notes + content };
+  if (content[0]?.type === "text") return { before: null, content: [{ type: "text", text: notes + content[0].text }, ...content.slice(1)] };
+  return { before: null, content: [{ type: "text", text: notes.trimEnd() }, ...content] };
+}

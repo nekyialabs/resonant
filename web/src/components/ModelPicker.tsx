@@ -49,7 +49,7 @@ const KEY = (id: string) => `clod.model.${id}`;
 function readSettings(id: string): SessionSettings {
   try {
     const raw = JSON.parse(localStorage.getItem(KEY(id)) ?? "{}") as SessionSettings;
-    return typeof raw === "object" && raw ? { model: raw.model, effort: raw.effort } : {};
+    return typeof raw === "object" && raw ? { model: raw.model, effort: raw.effort, mode: raw.mode } : {};
   } catch {
     return {};
   }
@@ -57,7 +57,7 @@ function readSettings(id: string): SessionSettings {
 
 export function saveSettings(id: string, settings: SessionSettings) {
   try {
-    if (settings.model || settings.effort) localStorage.setItem(KEY(id), JSON.stringify(settings));
+    if (settings.model || settings.effort || settings.mode) localStorage.setItem(KEY(id), JSON.stringify(settings));
     else localStorage.removeItem(KEY(id));
   } catch {
     // private window: keep it for this visit only
@@ -96,11 +96,14 @@ export function ModelPicker({
   settings,
   onChange,
   machine = LOCAL,
+  openRequest = 0,
 }: {
   settings: SessionSettings;
   onChange: (s: SessionSettings) => void;
   /** Whose Claude Code to ask for models: this machine or a paired one. */
   machine?: string;
+  /** Opens the picker each time it changes (the /model command). */
+  openRequest?: number;
 }) {
   const list = useModels(machine);
   const [open, setOpen] = useState(false);
@@ -109,6 +112,10 @@ export function ModelPicker({
   const ids = useId();
   const now = effective(settings, list);
   const defaultModel = list?.defaults.model ?? "default";
+
+  useEffect(() => {
+    if (openRequest) setOpen(true);
+  }, [openRequest]);
 
   useEffect(() => {
     if (!open) return;
@@ -138,7 +145,7 @@ export function ModelPicker({
     // Picking the model Claude Code would use anyway clears the pick, so settings changes still apply.
     const model = value === defaultModel ? undefined : value;
     const effort = settings.effort && next?.efforts.includes(settings.effort) ? settings.effort : undefined;
-    onChange({ model, effort });
+    onChange({ ...settings, model, effort });
   };
   const pickEffort = (value: string) => {
     const effort = value === "" || value === list.defaults.effort ? undefined : (value as Effort);
