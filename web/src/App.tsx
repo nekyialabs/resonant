@@ -7,6 +7,7 @@ import {
   ArrowRight,
   Bell,
   BellOff,
+  CalendarClock,
   ChartColumn,
   ChevronRight,
   Download,
@@ -29,6 +30,8 @@ import { MenuButton } from "./components/MenuButton";
 import { UsageView } from "./components/Usage";
 import { NewSession } from "./components/NewSession";
 import { monogram } from "./folders";
+import { RoutinesView } from "./components/Routines";
+import { usePresence } from "./presence";
 import { STATE_LABEL, StatusLabel, stateOf, type State } from "./components/Status";
 import { CommandPalette, ShortcutsDialog, type PaletteAction } from "./components/CommandPalette";
 import { DeviceButton } from "./components/DeviceCard";
@@ -162,6 +165,8 @@ function Shell({ onLogout }: { onLogout: () => void }) {
   }, [selected]);
 
   const [usageOpen, setUsageOpen] = useState(false);
+  const [routinesOpen, setRoutinesOpen] = useState(false);
+  usePresence(socket);
   // A message to scroll to after opening a session from a search hit.
   const [focus, setFocus] = useState<{ uuid: string; at: number } | null>(null);
 
@@ -170,10 +175,18 @@ function Shell({ onLogout }: { onLogout: () => void }) {
     setFocus(uuid ? { uuid, at: Date.now() } : null);
     setNewOpen(false);
     setUsageOpen(false);
+    setRoutinesOpen(false);
     setMenuOpen(false);
   };
   const openUsage = () => {
     setUsageOpen(true);
+    setRoutinesOpen(false);
+    setNewOpen(false);
+    setMenuOpen(false);
+  };
+  const openRoutines = () => {
+    setRoutinesOpen(true);
+    setUsageOpen(false);
     setNewOpen(false);
     setMenuOpen(false);
   };
@@ -187,6 +200,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
     setNewFolder(folder);
     setNewOpen(true);
     setUsageOpen(false);
+    setRoutinesOpen(false);
     setMenuOpen(false);
   };
 
@@ -316,7 +330,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
       focusComposer();
     },
     toggleSidebar,
-    togglePanel: () => selected && !newOpen && !usageOpen && choosePanel(panel ? null : "diff"),
+    togglePanel: () => selected && !newOpen && !usageOpen && !routinesOpen && choosePanel(panel ? null : "diff"),
     back: () => step("back"),
     forward: () => step("forward"),
     cycleTheme,
@@ -329,7 +343,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
   const closePalette = useCallback(() => setPaletteOpen(false), []);
   const closeHelp = useCallback(() => setHelpOpen(false), []);
   const keys = (id: keyof typeof SHORTCUTS) => comboKeys(SHORTCUTS[id].combo);
-  const inSession = Boolean(selected && !newOpen && !usageOpen);
+  const inSession = Boolean(selected && !newOpen && !usageOpen && !routinesOpen);
   const paletteActions: PaletteAction[] = [
     { id: "new", label: "New session", Icon: SquarePen, keys: keys("newSession"), run: () => (startNew(null), focusComposer()) },
     ...(current?.cwd
@@ -364,6 +378,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
       },
     },
     { id: "usage", label: "Usage across sessions", keywords: "tokens cost", Icon: ChartColumn, run: openUsage },
+    { id: "routines", label: "Routines, timers and watchers", keywords: "schedule cron reminder timer watcher orchestrator", Icon: CalendarClock, run: openRoutines },
     { id: "sidebar", label: "Show or hide the sidebar", Icon: PanelLeft, keys: keys("toggleSidebar"), run: toggleSidebar },
     { id: "back", label: "Back to the previous session", Icon: ArrowLeft, keys: keys("back"), run: () => step("back") },
     { id: "forward", label: "Forward again", Icon: ArrowRight, keys: keys("forward"), run: () => step("forward") },
@@ -389,7 +404,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
     const n = top ? states.filter((st) => st === top).length : 0;
     document.title = top ? `${n > 1 ? `${n} · ` : ""}${STATE_LABEL[top]} · Clod` : "Clod";
   }, [sessions]);
-  const showPanel = Boolean(panel && selected && !newOpen && !usageOpen);
+  const showPanel = Boolean(panel && selected && !newOpen && !usageOpen && !routinesOpen);
 
   return (
     <div className={`shell ${showPanel ? "with-panel" : ""} ${menuOpen ? "menu-open" : ""} ${sidebarHidden ? "sb-hidden" : ""}`}>
@@ -423,7 +438,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           {lists.folders.map(({ cwd, list }) => {
             const closed = closedFolders.has(cwd) && !filter;
             const limit = expandedFolders.has(cwd) || filter ? list.length : 5;
-            const isActive = (s: SessionSummary) => s.sessionId === selected && !newOpen && !usageOpen;
+            const isActive = (s: SessionSummary) => s.sessionId === selected && !newOpen && !usageOpen && !routinesOpen;
             // A closed or shortened folder still shows the open session and anything that needs you.
             const pinned = (s: SessionSummary) => isActive(s) || s.status === "waiting";
             const visible = closed ? list.filter(pinned) : list.filter((s, i) => i < limit || pinned(s));
@@ -491,7 +506,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           )}
           {(settledOpen || filter) &&
             lists.settled.map((s) => (
-              <SessionRow key={s.sessionId} s={s} active={s.sessionId === selected && !newOpen && !usageOpen} onOpen={open} onSettle={settle} />
+              <SessionRow key={s.sessionId} s={s} active={s.sessionId === selected && !newOpen && !usageOpen && !routinesOpen} onOpen={open} onSettle={settle} />
             ))}
           {filter.trim().length >= 3 && (found.length > 0 || searching) && (
             <div className="sb-group">
@@ -505,7 +520,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
             return (
               <div className="row-wrap" key={`found-${r.sessionId}`}>
                 <button
-                  className={`row ${r.sessionId === selected && !newOpen && !usageOpen ? "active" : ""}`}
+                  className={`row ${r.sessionId === selected && !newOpen && !usageOpen && !routinesOpen ? "active" : ""}`}
                   title={hit?.uuid ? "Open at this message" : undefined}
                   onClick={() => open(r.sessionId, hit?.uuid)}
                 >
@@ -549,6 +564,15 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           >
             <ChartColumn size={16} strokeWidth={1.75} aria-hidden="true" />
           </button>
+          <button
+            className="btn icon sm muted"
+            aria-label="Routines"
+            aria-pressed={routinesOpen}
+            title="Routines, timers and watchers"
+            onClick={() => (routinesOpen ? setRoutinesOpen(false) : openRoutines())}
+          >
+            <CalendarClock size={16} strokeWidth={1.75} aria-hidden="true" />
+          </button>
           <DeviceButton />
           <ThemeSwitch />
           <button className="btn icon sm muted" aria-label="Sign out" title="Sign out" onClick={() => api.logout().then(onLogout)}>
@@ -571,6 +595,8 @@ function Shell({ onLogout }: { onLogout: () => void }) {
             refresh();
           }}
         />
+      ) : routinesOpen ? (
+        <RoutinesView socket={socket} sessions={sessions} folders={knownFolders} onOpen={(id) => open(id)} onMenu={toggleMenu} />
       ) : usageOpen ? (
         <UsageView sessions={sessions} onOpen={(id) => open(id)} onMenu={toggleMenu} />
       ) : selected ? (

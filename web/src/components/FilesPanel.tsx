@@ -1,0 +1,222 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { ArrowLeft, ChevronRight, Code, ExternalLink, File, Folder, FolderOpen, RefreshCw } from "lucide-react";
+import { workbenchApi, type FileContent } from "../workbenchApi";
+import { Markdown } from "./Markdown";
+import { ArtifactFrame } from "./Artifacts";
+
+// The Files tab: the session's folder as a tree, and a viewer for the file you pick:
+// code with line numbers, Markdown read or as source, HTML and SVG drawn in the same
+// sandbox as artifacts, images as images. Files the session changed carry a dot.
+
+interface Props {
+  sessionId: string;
+  /** Paths the session changed, relative to its folder with "/" separators. */
+  changed: Set<string>;
+  /** A file to show, e.g. from "Open in Files". */
+  initial?: string | null;
+}
+
+export function FilesPanel({ sessionId, changed, initial }: Props) {
+  const [selected, setSelected] = useState<string | null>(initial ?? null);
+  useEffect(() => {
+    if (initial) setSelected(initial);
+  }, [initial]);
+  const [tick, setTick] = useState(0);
+  // Folders with something changed inside them, so the dot shows on the way down.
+  const changedDirs = useMemo(() => {
+    const out = new Set<string>();
+    for (const p of changed) {
+      const parts = p.split("/");
+      for (let i = 1; i < parts.length; i++) out.add(parts.slice(0, i).join("/"));
+    }
+    return out;
+  }, [changed]);
+
+  if (selected) return <FileViewer sessionId={sessionId} path={selected} onBack={() => setSelected(null)} />;
+  return (
+    <div className="files">
+      <div className="files-bar">
+        <span className="files-root">Folder</span>
+        <button className="btn icon xs muted" aria-label="Refresh" title="Refresh" onClick={() => setTick((n) => n + 1)}>
+          <RefreshCw size={13} strokeWidth={1.75} aria-hidden="true" />
+        </button>
+      </div>
+      <ul className="tree" role="tree" aria-label="Files">
+        <Dir key={tick} sessionId={sessionId} path="" depth={0} changed={changed} changedDirs={changedDirs} onPick={setSelected} />
+      </ul>
+    </div>
+  );
+}
+
+function Dir({
+  sessionId,
+  path,
+  depth,
+  changed,
+  changedDirs,
+  onPick,
+}: {
+  sessionId: string;
+  path: string;
+  depth: number;
+  changed: Set<string>;
+  changedDirs: Set<string>;
+  onPick: (path: string) => void;
+}) {
+  const [entries, setEntries] = useState<{ name: string; dir: boolean }[] | null>(null);
+  const [more, setMore] = useState(0);
+  const [error, setError] = useState("");
+  const [open, setOpen] = useState<Set<string>>(() => new Set());
+  useEffect(() => {
+    let cancelled = false;
+    workbenchApi
+      .list(sessionId, path)
+      .then((r) => !cancelled && (setEntries(r.entries), setMore(r.more)))
+      .catch((err) => !cancelled && setError(err.message));
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionId, path]);
+  const toggle = useCallback((name: string) => {
+    setOpen((s) => {
+      const next = new Set(s);
+      if (next.has(name)) next.delete(name);
+      else next.add(name);
+      return next;
+    });
+  }, []);
+  const pad = { paddingLeft: 8 + depth * 14 };
+  if (error) return <li className="tree-note" style={pad}>{error}</li>;
+  if (!entries) return <li className="tree-note" style={pad}>Loading…</li>;
+  if (!entries.length && depth === 0) return <li className="tree-note">This folder is empty.</li>;
+  return (
+    <>
+      {entries.map((e) => {
+        const p = path ? `${path}/${e.name}` : e.name;
+        const isOpen = open.has(e.name);
+        const mark = e.dir ? changedDirs.has(p) : changed.has(p);
+        return (
+          <li key={e.name} role="treeitem" aria-expanded={e.dir ? isOpen : undefined}>
+            <button className="tree-row" style={pad} onClick={() => (e.dir ? toggle(e.name) : onPick(p))}>
+              {e.dir ? (
+                <>
+                  <ChevronRight className={`chev ${isOpen ? "open" : ""}`} size={12} strokeWidth={1.75} aria-hidden="true" />
+                  {isOpen ? <FolderOpen size={14} strokeWidth={1.75} aria-hidden="true" /> : <Folder size={14} strokeWidth={1.75} aria-hidden="true" />}
+                </>
+              ) : (
+                <>
+                  <span className="chev-space" />
+                  <File size={14} strokeWidth={1.75} aria-hidden="true" />
+                </>
+              )}
+              <span className="tree-name">{e.name}</span>
+              {mark && (
+                <span className="tree-dot" title="Changed in this session">
+                  <span className="sr-only">changed in this session</span>
+                </span>
+              )}
+            </button>
+            {e.dir && isOpen && (
+              <ul role="group">
+                <Dir sessionId={sessionId} path={p} depth={depth + 1} changed={changed} changedDirs={changedDirs} onPick={onPick} />
+              </ul>
+            )}
+          </li>
+        );
+      })}
+      {more > 0 && <li className="tree-note" style={pad}>{more} more not shown</li>}
+    </>
+  );
+}
+
+const RENDERED = /\.(md|markdown|mdx|html?|svg)$/i;
+
+function FileViewer({ sessionId, path, onBack }: { sessionId: string; path: string; onBack: () => void }) {
+  const [file, setFile] = useState<FileContent | null>(null);
+  const [error, setError] = useState("");
+  const [source, setSource] = useState(false);
+  const [openError, setOpenError] = useState("");
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    let cancelled = false;
+    setError("");
+    workbenchApi
+      .file(sessionId, path)
+      .then((f) => !cancelled && setFile(f))
+      .catch((err) => !cancelled && setError(err.message));
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionId, path, tick]);
+  const canRender = RENDERED.test(path);
+  const ext = path.split(".").pop()?.toLowerCase() ?? "";
+  return (
+    <div className="viewer">
+      <div className="viewer-bar">
+        <button className="btn icon xs muted" aria-label="Back to the folder" title="Back to the folder" onClick={onBack}>
+          <ArrowLeft size={14} strokeWidth={1.75} aria-hidden="true" />
+        </button>
+        <span className="viewer-path" title={path}>
+          {`‎${path}‎`}
+        </span>
+        {canRender && file?.kind === "text" && (
+          <button className="btn icon xs muted" aria-pressed={source} aria-label="Show source" title="Show source" onClick={() => setSource(!source)}>
+            <Code size={13} strokeWidth={1.75} aria-hidden="true" />
+          </button>
+        )}
+        <button className="btn icon xs muted" aria-label="Reload" title="Reload" onClick={() => setTick((n) => n + 1)}>
+          <RefreshCw size={13} strokeWidth={1.75} aria-hidden="true" />
+        </button>
+        <button
+          className="btn xs"
+          disabled={!file}
+          onClick={() => file && workbenchApi.open(sessionId, file.full).then(() => setOpenError("")).catch((err) => setOpenError(err.message))}
+        >
+          <ExternalLink size={13} strokeWidth={1.75} aria-hidden="true" />
+          Open in editor
+        </button>
+      </div>
+      {openError && <p className="wb-note error">{openError}</p>}
+      <div className="viewer-body">
+        {error ? (
+          <p className="panel-empty">{error}</p>
+        ) : !file ? (
+          <p className="panel-empty">Loading…</p>
+        ) : file.kind === "image" ? (
+          <div className="viewer-image">
+            <img src={workbenchApi.rawUrl(sessionId, path, file.mtimeMs)} alt={path} />
+          </div>
+        ) : file.kind === "binary" ? (
+          <p className="panel-empty">This file isn't text.</p>
+        ) : file.kind === "large" ? (
+          <p className="panel-empty">This file is too big to show here ({Math.round(file.size / 1024)} KB).</p>
+        ) : canRender && !source && (ext === "md" || ext === "markdown" || ext === "mdx") ? (
+          <div className="ap-prose">
+            <Markdown text={file.text ?? ""} />
+          </div>
+        ) : canRender && !source ? (
+          <ArtifactFrame artifact={{ type: ext === "svg" ? "svg" : "html", content: file.text ?? "", title: path, toolId: `file:${path}:${file.mtimeMs}` }} />
+        ) : (
+          <Numbered text={file.text ?? ""} />
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Numbered({ text }: { text: string }) {
+  const lines = useMemo(() => text.replace(/\r\n/g, "\n").replace(/\n$/, "").split("\n"), [text]);
+  return (
+    <pre className="art-code numbered viewer-code">
+      {lines.map((l, i) => (
+        <span key={i} className="code-line">
+          <span className="code-no" aria-hidden="true">
+            {i + 1}
+          </span>
+          {l || " "}
+          {"\n"}
+        </span>
+      ))}
+    </pre>
+  );
+}

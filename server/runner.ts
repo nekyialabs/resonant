@@ -6,6 +6,7 @@ import {
   type SDKMessage,
   type SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
+import { ARTIFACT_SERVER, ARTIFACT_TOOL, artifactServer } from "./artifacts.js";
 import { config } from "./config.js";
 import { rememberModels, toModelOptions } from "./models.js";
 import { extraPlugins, noteTerminalCommands, readModStatus, rememberCommands, statusList, toCommandInfo } from "./mods.js";
@@ -110,6 +111,9 @@ export class Runner {
         permissionMode: "default",
         model: settings.model,
         effort: settings.effort,
+        // The artifact tool only draws in this page, so it never needs asking about.
+        mcpServers: { [ARTIFACT_SERVER]: artifactServer() },
+        allowedTools: [ARTIFACT_TOOL],
         canUseTool: (toolName, input, opts) => this.askPermission(toolName, input, opts),
         stderr: (data) => process.stderr.write(`[claude ${this.sessionId ?? "new"}] ${data}`),
         env: sessionEnv(),
