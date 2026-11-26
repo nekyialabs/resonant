@@ -7,7 +7,9 @@ import { ChangesPanel } from "./ChangesPanel";
 import { FileViewer, FilesPanel } from "./FilesPanel";
 import { LibraryPanel } from "./LibraryPanel";
 import { PreviewPanel } from "./PreviewPanel";
+import { attachThumb } from "./ui/thumb";
 import "../workbench.css";
+import { Empty } from "./ui/Empty";
 
 // The side panel (mockup C, the Workbench): small tabs like a browser's for the
 // session's changes, commands, files, preview and the artifact library, then what's
@@ -93,7 +95,12 @@ export function SidePanel({ transcript, version, sessionId, cwd, busy, panel, on
   const extra = extraTabs.find((t) => t.id === active);
   const refreshKey = `${edits.length}:${busy ? 1 : 0}`;
   // Bring the chosen tab into view when the strip scrolls.
-  const strip = useRef<HTMLDivElement>(null);
+  const strip = useRef<HTMLDivElement | null>(null);
+  // The highlight slides between tabs (polish #11).
+  const stripRef = useCallback((el: HTMLDivElement | null) => {
+    strip.current = el;
+    return el ? attachThumb(el) : undefined;
+  }, []);
   useEffect(() => {
     strip.current?.querySelector<HTMLElement>('[aria-pressed="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [active]);
@@ -102,7 +109,7 @@ export function SidePanel({ transcript, version, sessionId, cwd, busy, panel, on
     <aside className="panel" aria-label="Side panel">
       <PanelResizer />
       <div className="rp-tabs" role="toolbar" aria-label="Side panel tabs">
-        <div className="rp-scroll" ref={strip}>
+        <div className="rp-scroll" ref={stripRef}>
           {PANELS.map((p) => (
             <button key={p.id} className="rp-tab" aria-pressed={active === p.id} onClick={() => onPanel(p.id)}>
               <p.icon size={12} strokeWidth={1.75} aria-hidden="true" />
@@ -181,9 +188,13 @@ export function SidePanel({ transcript, version, sessionId, cwd, busy, panel, on
               </div>
             ))
           ) : (
-            <p className="panel-empty">No commands run in this session yet.</p>
+            <Empty compact Icon={Terminal} title="No commands yet">
+              Commands Claude runs in this session show up here, with their output.
+            </Empty>
           ))}
-        {active === "files" && (cwd ? <FilesPanel sessionId={sessionId} changed={changed} /> : <p className="panel-empty">This session has no folder.</p>)}
+        {active === "files" && (cwd ? <FilesPanel sessionId={sessionId} changed={changed} /> : <Empty compact Icon={FolderTree} title="No folder">
+              This session didn't start in a folder, so there are no files to show.
+            </Empty>)}
         {active === "preview" && <PreviewPanel items={transcript.items} version={version} />}
         {active === "library" && <LibraryPanel />}
         {active.startsWith(ARTIFACT_TAB) && <ArtifactPanel key={active} refId={active.slice(ARTIFACT_TAB.length)} />}

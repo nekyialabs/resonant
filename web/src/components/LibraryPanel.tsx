@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
-import { Code, File, FileCode, FileText, Image, MessageSquare, Pin, PinOff, Search, User } from "lucide-react";
+import { Code, File, FileCode, FileText, Image, MessageSquare, Pin, PinOff, Search, User, Library } from "lucide-react";
 import { folderName } from "../folders";
 import { ARTIFACT_TAB, FILE_TAB, useWorkbench } from "../workbench";
 import { pinKey, workbenchApi, type LibSummary, type Pin as PinT } from "../workbenchApi";
+import { ListSkeleton } from "./ui/Skeleton";
+import { Empty } from "./ui/Empty";
 
 // The Library tab: what's pinned, then every kept artifact on this computer, from every
 // session, newest first. Replies pinned in this conversation come first; click one to
@@ -101,11 +103,17 @@ export function LibraryPanel() {
         {error && !list ? (
           <p className="panel-empty">Couldn't read the library: {error}</p>
         ) : !list ? (
-          <p className="panel-empty">Reading the library…</p>
+          <ListSkeleton label="Reading the library" rows={4} />
         ) : !shown.length ? (
-          <p className="panel-empty">
-            {needle ? "Nothing matches." : "Nothing kept yet. When Claude keeps an artifact, or you keep one it showed, it's listed here for every session."}
-          </p>
+          needle ? (
+            <Empty compact Icon={Search} title="Nothing matches">
+              No kept artifact has “{needle}” in its title.
+            </Empty>
+          ) : (
+            <Empty compact Icon={Library} title="Nothing kept yet">
+              When Claude keeps an artifact, or you keep one it showed, it lands here for every session.
+            </Empty>
+          )
         ) : (
           shown.map((a) => {
             const Icon = TYPE_ICON[a.type];

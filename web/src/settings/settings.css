@@ -8,7 +8,7 @@
 .st-nav-group { display: grid; gap: 1px; }
 .st-nav-group + .st-nav-group { margin-top: 12px; }
 .st-nav-label { padding: 0 8px 4px; font: 500 11px var(--sans); letter-spacing: 0.02em; color: var(--text-3); }
-.st-nav-item { display: flex; align-items: center; gap: 9px; height: 32px; padding: 0 8px; border: 0; border-radius: var(--r-control); background: transparent; color: var(--text-2); font: 13.5px var(--sans); text-align: left; cursor: pointer; transition: background 150ms, color 150ms; }
+.st-nav-item { display: flex; align-items: center; gap: 9px; height: 32px; padding: 0 8px; border: 0; border-radius: var(--r-control); background: transparent; color: var(--text-2); font: 13px var(--sans); text-align: left; cursor: pointer; transition: background 150ms, color 150ms; }
 .st-nav-item svg { flex: none; color: var(--text-3); }
 .st-nav-item span:not(.st-dot) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .st-nav-item:hover { background: var(--hover); color: var(--text); }
@@ -23,18 +23,18 @@
 .st-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .st-content { display: grid; gap: 22px; padding: 20px 24px 28px; max-width: 40rem; }
 
-.st-lead { margin: 0; font-size: 13.5px; line-height: 1.6; color: var(--text-2); }
-.st-note { margin: 0; font-size: 12.5px; color: var(--text-3); }
+.st-lead { margin: 0; font-size: 13px; line-height: 1.6; color: var(--text-2); }
+.st-note { margin: 0; font-size: 12px; color: var(--text-3); }
 .st-lead code, .st-row-hint code, .st-warn code { font: 12px var(--mono); color: var(--text); }
 
 .st-group { display: grid; gap: 8px; min-width: 0; }
-.st-group-h { display: flex; align-items: center; gap: 8px; margin: 0; font: 500 12.5px var(--sans); color: var(--text-2); }
+.st-group-h { display: flex; align-items: center; gap: 8px; margin: 0; font: 500 12px var(--sans); color: var(--text-2); }
 .st-card { display: grid; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--bg-2); overflow: hidden; }
 .st-card > * + * { border-top: 1px solid var(--line); }
 
 .st-row { display: flex; align-items: center; gap: 16px; min-height: 52px; padding: 10px 14px; }
 .st-row-text { flex: 1; min-width: 0; display: grid; gap: 3px; }
-.st-row-title { font-size: 13.5px; color: var(--text); }
+.st-row-title { font-size: 13px; color: var(--text); }
 .st-row-hint { font-size: 12px; line-height: 1.5; color: var(--text-3); }
 .st-row-ctl { flex: none; display: flex; gap: 6px; }
 
@@ -42,13 +42,13 @@
 .seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: var(--r-control); background: var(--input); border: 1px solid var(--line); }
 .seg label { position: relative; display: inline-grid; }
 .seg input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
-.seg span { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 6px; font-size: 12.5px; color: var(--text-3); transition: background 150ms, color 150ms; }
+.seg span { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: var(--r-sm); font-size: 12px; color: var(--text-3); transition: background 150ms, color 150ms; }
 .seg label:hover span { color: var(--text); }
 .seg input:checked + span { background: var(--surface); color: var(--text); box-shadow: var(--shadow-sm), inset 0 0 0 1px var(--line-2); }
 .seg input:focus-visible + span { outline: 2px solid var(--amber); outline-offset: 1px; }
 
 /* Notifications and app: the footer's old popover card, laid flat. */
-.st-device .device-card { position: static; z-index: auto; max-height: none; padding: 0; border: 0; border-radius: 0; background: transparent; backdrop-filter: none; box-shadow: none; animation: none; font-size: 13.5px; }
+.st-device .device-card { position: static; z-index: auto; max-height: none; padding: 0; border: 0; border-radius: 0; background: transparent; backdrop-filter: none; box-shadow: none; animation: none; font-size: 13px; }
 .st-device .device-card section { padding: 12px 14px; }
 
 /* Machines */
@@ -57,7 +57,7 @@
 .settings .mv-row + .mv-row { border-top: 1px solid var(--line); }
 .mv-acts { flex: none; display: flex; gap: 2px; }
 .mv-rename { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; }
-.mv-rename .field { height: 32px; font-size: 13.5px; }
+.mv-rename .field { height: 32px; font-size: 13px; }
 .mv-pair { display: flex; gap: 8px; }
 .mv-pair label { flex: 1; min-width: 0; }
 .mv-pair .field { font: 13px var(--mono); }
@@ -68,13 +68,13 @@
 .st-warn > div { min-width: 0; display: grid; gap: 8px; }
 .st-warn p { margin: 0; }
 .st-copy { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 4px 4px 10px; border: 1px solid var(--line); border-radius: var(--r-control); background: var(--input); }
-.st-copy-label { flex: none; font-size: 11.5px; color: var(--text-3); }
+.st-copy-label { flex: none; font-size: 12px; color: var(--text-3); }
 .st-copy code { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; font: 12px var(--mono); font-variant-ligatures: none; scrollbar-width: none; }
 
 /* The machine an "Each machine" section shows. */
 .st-head-gap { flex: 1; }
 .st-machine { position: relative; display: inline-flex; align-items: center; gap: 6px; min-width: 0; height: 30px; padding: 0 8px 0 10px; border: 1px solid var(--line-2); border-radius: 999px; background: var(--input); color: var(--text-2); }
-.st-machine select { min-width: 0; max-width: 12rem; border: 0; background: transparent; color: var(--text); font: 500 12.5px var(--sans); appearance: auto; cursor: pointer; }
+.st-machine select { min-width: 0; max-width: 12rem; border: 0; background: transparent; color: var(--text); font: 500 12px var(--sans); appearance: auto; cursor: pointer; }
 .st-machine select:focus { outline: none; }
 .st-machine:focus-within { outline: 2px solid var(--amber); outline-offset: 1px; }
 
@@ -87,12 +87,12 @@
 .st-group-h .st-open { font-weight: 400; }
 .st-saved { min-height: 1.2em; margin: -12px 0 0; font-size: 12px; color: var(--text-3); }
 .st-paths { display: grid; gap: 2px; }
-.st-paths code { font: 11.5px var(--mono); color: var(--text-2); overflow-wrap: anywhere; }
-.st-minutes { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-3); }
+.st-paths code { font: 12px var(--mono); color: var(--text-2); overflow-wrap: anywhere; }
+.st-minutes { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-3); }
 .st-minutes .field { width: 5.5rem; min-width: 0; height: 32px; font: 13px var(--mono); text-align: right; }
 .st-form { padding: 14px; gap: 12px; }
 .st-card.st-form > * + * { border-top: 0; }
-.st-form label { display: grid; gap: 6px; font-size: 12.5px; color: var(--text-2); }
+.st-form label { display: grid; gap: 6px; font-size: 12px; color: var(--text-2); }
 .st-form .field { height: 36px; }
 .st-form-acts { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 
@@ -110,16 +110,16 @@
 .st-ver { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
 .st-ver-num { font: 13px var(--mono); color: var(--text); font-variant-ligatures: none; }
 .st-ver-new { font-size: 12px; color: var(--amber-text); }
-.st-ver-ok { font-size: 11.5px; color: var(--text-3); }
+.st-ver-ok { font-size: 12px; color: var(--text-3); }
 .st-job { display: grid; gap: 8px; padding: 10px 14px; }
-.st-job-state { margin: 0; font-size: 12.5px; color: var(--text-2); }
+.st-job-state { margin: 0; font-size: 12px; color: var(--text-2); }
 .st-job-state.bad { color: var(--st-failed); }
 .st-job summary { cursor: pointer; font-size: 12px; color: var(--text-3); }
-.st-job pre { margin: 6px 0 0; max-height: 14rem; overflow: auto; padding: 10px 12px; border-radius: var(--r-control); background: var(--input); border: 1px solid var(--line); font: 11.5px/1.5 var(--mono); color: var(--text-2); white-space: pre-wrap; word-break: break-word; }
+.st-job pre { margin: 6px 0 0; max-height: 14rem; overflow: auto; padding: 10px 12px; border-radius: var(--r-control); background: var(--input); border: 1px solid var(--line); font: 12px/1.5 var(--mono); color: var(--text-2); white-space: pre-wrap; word-break: break-word; }
 
 /* Routines: which machine they run on. */
 .rt-machine { display: inline-flex; align-items: center; }
-.rt-machine .field { width: auto; height: 30px; padding: 0 28px 0 10px; font-size: 12.5px; }
+.rt-machine .field { width: auto; height: 30px; padding: 0 28px 0 10px; font-size: 12px; }
 
 @media (max-width: 640px) {
   .st-backdrop { padding: 0; align-items: stretch; }

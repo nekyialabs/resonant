@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ChevronRight, ExternalLink, Folder, ListTree, MessageSquare, RotateCcw, Send, Trash2, TriangleAlert } from "lucide-react";
+import { ChevronRight, ExternalLink, Folder, ListTree, MessageSquare, RotateCcw, Send, Trash2, TriangleAlert, FileDiff } from "lucide-react";
 import { shortPath, type ToolItem } from "../transcript";
 import { workbenchApi, type FileChange } from "../workbenchApi";
 import { useWorkbench } from "../workbench";
 import { DiffView } from "./DiffView";
 import { PatchRows, firstChangedLine, patchRows, type Row } from "./PatchView";
+import { ListSkeleton } from "./ui/Skeleton";
+import { Empty } from "./ui/Empty";
 
 // The Diff tab: a tree of the files the session changed, then each file as one diff from
 // before the session to the file on disk now, with real line numbers. Revert puts a file
@@ -83,8 +85,13 @@ export function ChangesPanel({ sessionId, cwd, edits, refreshKey, onNotice }: Pr
   const toolsById = useMemo(() => new Map(edits.map((e) => [e.id, e])), [edits]);
 
   if (error && !files) return <p className="panel-empty">Couldn't read the changes: {error}</p>;
-  if (!files) return edits.length ? <p className="panel-empty">Reading the changes…</p> : <p className="panel-empty">No file changes in this session yet.</p>;
-  if (!files.length) return <p className="panel-empty">No file changes in this session yet.</p>;
+  const none = (
+    <Empty compact Icon={FileDiff} title="No changes yet">
+      Files Claude edits in this session show up here, ready to review.
+    </Empty>
+  );
+  if (!files) return edits.length ? <ListSkeleton label="Reading the changes" rows={4} /> : none;
+  if (!files.length) return none;
 
   let added = 0;
   let removed = 0;
@@ -446,7 +453,7 @@ function FileBlock({
                 <button className="btn xs" onClick={() => setConfirm(null)} disabled={busy}>
                   Cancel
                 </button>
-                <button className="btn xs danger" onClick={() => revert(confirm === "drifted")} disabled={busy}>
+                <button className="btn xs danger" onClick={() => revert(confirm === "drifted")} disabled={busy} data-busy={busy || undefined}>
                   {created ? "Delete file" : "Revert file"}
                 </button>
               </span>

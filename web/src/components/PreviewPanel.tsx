@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ExternalLink, Globe, RefreshCw } from "lucide-react";
 import type { Item } from "../transcript";
+import { Empty } from "./ui/Empty";
 
 // The Preview tab: a small browser for the dev server a session started. The page loads
 // in your own browser, so "localhost" means the device you're reading this on.
@@ -83,11 +84,9 @@ export function PreviewPanel({ items, version }: { items: Item[]; version: numbe
       )}
       <div className="preview-body">
         {!url ? (
-          <p className="panel-empty">
-            Start a dev server in this session, or type an address above.
-            <br />
-            The page loads in your browser, so localhost means this device.
-          </p>
+          <Empty compact Icon={Globe} title="Nothing to preview yet">
+            Start a dev server in this session, or type an address above. The page loads in your browser, so localhost means this device.
+          </Empty>
         ) : sameOrigin ? (
           <p className="panel-empty">That's Clod itself. Open it in a new tab instead.</p>
         ) : blocked ? (

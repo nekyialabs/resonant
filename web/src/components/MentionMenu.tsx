@@ -1,6 +1,7 @@
 import { useEffect, useId, useState, type KeyboardEvent } from "react";
 import { FileText, Folder } from "lucide-react";
 import { LOCAL, apiFor } from "../api";
+import { ListSkeleton } from "./ui/Skeleton";
 
 // The "@" menu: typing @ in the message lists files and folders in the session's folder.
 // Picking one writes @path, which Claude Code reads in for Claude (as in the terminal).
@@ -122,7 +123,11 @@ export function MentionMenu({ menu, onPick }: { menu: MentionMenuState; onPick: 
   return (
     <div className="slash-menu mention-menu">
       {menu.items.length === 0 ? (
-        <p className="slash-empty">{menu.loading ? "Looking…" : "No matching files"}</p>
+        menu.loading ? (
+          <ListSkeleton label="Looking for files" rows={3} />
+        ) : (
+          <p className="slash-empty">No matching files</p>
+        )
       ) : (
         <div id={menu.listId} role="listbox" aria-label="Files" className="slash-list">
           {menu.items.map((f, i) => {

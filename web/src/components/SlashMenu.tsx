@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useState, type KeyboardEvent } from "react";
-import { Puzzle, SquareSlash } from "lucide-react";
 import type { SlashCommandInfo } from "../../../server/protocol";
+import { ListSkeleton } from "./ui/Skeleton";
 
 // The "/" menu above the composer. Typing "/" at the start of the message opens it, filled
 // from the session's own command list (Claude Code's, skills, and commands plugins or mods
@@ -160,7 +160,11 @@ export function SlashMenu({ menu, loading, onPick }: Props) {
   return (
     <div className="slash-menu">
       {menu.items.length === 0 ? (
-        <p className="slash-empty">{loading ? "Loading commands…" : "No matching commands"}</p>
+        loading ? (
+          <ListSkeleton label="Loading commands" rows={3} />
+        ) : (
+          <p className="slash-empty">No matching commands</p>
+        )
       ) : (
         <div id={menu.listId} role="listbox" aria-label="Commands" className="slash-list">
           {menu.items.map((c, i) => {
@@ -184,17 +188,11 @@ export function SlashMenu({ menu, loading, onPick }: Props) {
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => onPick(c, false)}
                 >
-                  {c.plugin ? (
-                    <Puzzle size={16} strokeWidth={1.75} aria-hidden="true" className="slash-ic mod" />
-                  ) : (
-                    <SquareSlash size={16} strokeWidth={1.75} aria-hidden="true" className="slash-ic" />
-                  )}
-                  <span className="slash-name">
-                    /{c.name}
-                    {c.argumentHint && <span className="slash-hint"> {c.argumentHint}</span>}
-                  </span>
+                  <span className="slash-name">/{c.name}</span>
                   <span className="slash-desc">{c.description}</span>
                   {c.plugin && <span className="slash-plugin">{c.plugin}</span>}
+                  {/* Arguments only on the highlighted row, so descriptions keep their room (polish #14). */}
+                  {i === menu.active && c.argumentHint && <span className="slash-args">{c.argumentHint}</span>}
                 </div>
               </div>
             );

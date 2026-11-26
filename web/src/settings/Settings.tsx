@@ -3,6 +3,7 @@ import { LogOut, Server, X } from "lucide-react";
 import { LOCAL, type MachineInfo } from "../api";
 import { GROUP_LABEL, SETTINGS_SECTIONS, SettingsContext, type SettingsContextValue } from "./sections";
 import "./settings.css";
+import { Select } from "../components/ui/Select";
 
 /**
  * Settings, as a dialog over the page: a menu of sections on the left (a row of tabs on a
@@ -93,17 +94,15 @@ export function Settings({
           <header className="st-head">
             <h2 id="st-title">{current.label}</h2>
             {current.group === "machine" && reachable.length > 1 && (
-              <label className="st-machine">
-                <Server size={14} strokeWidth={1.75} aria-hidden="true" />
-                <span className="sr-only">Machine</span>
-                <select value={machine} onChange={(e) => setPicked(e.target.value)}>
-                  {reachable.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name || "This computer"}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <Select
+                variant="bare"
+                className="st-machine-select"
+                label="Machine"
+                icon={<Server size={14} strokeWidth={1.75} aria-hidden="true" />}
+                value={machine}
+                onChange={setPicked}
+                options={reachable.map((m) => ({ value: m.id, label: m.name || "This computer" }))}
+              />
             )}
             <span className="st-head-gap" />
             <button className="btn icon sm muted" aria-label="Close settings" title="Close (Esc)" onClick={onClose}>

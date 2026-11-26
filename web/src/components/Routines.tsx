@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlarmClock, ArrowUpRight, Eye, Pencil, Play, Plus, Repeat, Sparkles, Trash2 } from "lucide-react";
+import { AlarmClock, ArrowUpRight, Eye, Pencil, Play, Plus, Repeat, Server, Sparkles, Trash2 } from "lucide-react";
 import type { MachineInfo, ServerMessage, SessionSummary, Socket } from "../api";
 import { folderName } from "../SessionView";
 import { MenuButton } from "./MenuButton";
@@ -14,6 +14,9 @@ import {
   type Schedule,
   type Weekday,
 } from "../routines-api";
+import { thumbRef } from "./ui/thumb";
+import { Select } from "./ui/Select";
+import { ListSkeleton } from "./ui/Skeleton";
 
 // Resonant's orchestrator, for Claude Code: prompts that run on a schedule (routines),
 // once at a set time (timers), or when something is true (watchers).
@@ -120,17 +123,17 @@ export function RoutinesView({
           <h1 className="crumb-title">Routines</h1>
         </div>
         {machines.length > 1 && onMachine && (
-          <label className="rt-machine" title="Each machine runs its own routines">
-            <span className="sr-only">Machine</span>
-            <select className="field" value={machine} onChange={(e) => onMachine(e.target.value)}>
-              {machines.map((m) => (
-                <option key={m.id} value={m.id} disabled={!m.online}>
-                  {m.name}
-                  {m.online ? "" : " (offline)"}
-                </option>
-              ))}
-            </select>
-          </label>
+          <span className="rt-machine" title="Each machine runs its own routines">
+            <Select
+              variant="bare"
+              className="align-end"
+              label="Machine"
+              icon={<Server size={14} strokeWidth={1.75} aria-hidden="true" />}
+              value={machine ?? ""}
+              onChange={onMachine}
+              options={machines.map((m) => ({ value: m.id, label: m.name, sub: m.online ? undefined : "offline", disabled: !m.online, dot: m.online ? ("on" as const) : ("off" as const) }))}
+            />
+          </span>
         )}
         <button className="btn primary" onClick={() => startNew("cron")}>
           <Plus size={15} strokeWidth={2} aria-hidden="true" />
@@ -140,7 +143,7 @@ export function RoutinesView({
       <div className="scroll">
         <div className="column routines-view">
           {error && <p className="banner error">{error}</p>}
-          {!data && !error && <p className="history-note">Loading…</p>}
+          {!data && !error && <ListSkeleton label="Loading routines" rows={4} />}
           {data && routines.length === 0 && (
             <div className="rt-empty">
               <h2>Let Claude pick things up on its own</h2>
@@ -285,7 +288,7 @@ function RoutineCard({
         {confirming ? (
           <span className="rt-confirm" role="group" aria-label="Delete this?">
             Delete?
-            <button className="btn sm danger" disabled={busy} onClick={() => act(routinesApi.remove(r.id))}>
+            <button className="btn sm danger" disabled={busy} data-busy={busy || undefined} onClick={() => act(routinesApi.remove(r.id))}>
               Delete
             </button>
             <button className="btn sm muted" onClick={() => setConfirming(false)}>
@@ -550,7 +553,7 @@ function RoutineForm({
           .finally(() => setBusy(false));
       }}
     >
-      <div className="seg rt-kind" role="radiogroup" aria-label="Kind">
+      <div className="seg rt-kind" role="radiogroup" aria-label="Kind" ref={thumbRef}>
         {KINDS.map(({ id, label }) => (
           <button type="button" key={id} role="radio" aria-checked={s.kind === id} onClick={() => set("kind", id)}>
             {label}
@@ -572,7 +575,7 @@ function RoutineForm({
 
       <fieldset className="rt-fs">
         <legend>Where it goes</legend>
-        <div className="seg" role="radiogroup" aria-label="Where it goes">
+        <div className="seg" role="radiogroup" aria-label="Where it goes" ref={thumbRef}>
           <button type="button" role="radio" aria-checked={s.where === "new"} onClick={() => set("where", "new")}>
             A new session
           </button>
@@ -593,14 +596,13 @@ function RoutineForm({
         ) : (
           <label>
             Session
-            <select className="field" value={s.sessionId} onChange={(e) => set("sessionId", e.target.value)}>
-              <option value="">Pick a session…</option>
-              {recent.map((x) => (
-                <option key={x.sessionId} value={x.sessionId}>
-                  {folderName(x.cwd)} · {x.title.slice(0, 80)}
-                </option>
-              ))}
-            </select>
+            <Select
+              label="Session"
+              placeholder="Pick a session…"
+              value={s.sessionId}
+              onChange={(v) => set("sessionId", v)}
+              options={recent.map((x) => ({ value: x.sessionId, label: x.title.slice(0, 80), sub: folderName(x.cwd) }))}
+            />
           </label>
         )}
       </fieldset>
@@ -610,13 +612,18 @@ function RoutineForm({
         {s.kind === "cron" && (
           <>
             <div className="rt-row">
-              <select className="field" aria-label="Repeat" value={s.repeat} onChange={(e) => set("repeat", e.target.value as RepeatKind)}>
-                <option value="daily">Every day</option>
-                <option value="weekdays">Weekdays</option>
-                <option value="days">On certain days</option>
-                <option value="hours">Every few hours</option>
-                <option value="custom">Custom (cron)</option>
-              </select>
+              <Select
+                label="Repeat"
+                value={s.repeat}
+                onChange={(v) => set("repeat", v as RepeatKind)}
+                options={[
+                  { value: "daily", label: "Every day" },
+                  { value: "weekdays", label: "Weekdays" },
+                  { value: "days", label: "On certain days" },
+                  { value: "hours", label: "Every few hours" },
+                  { value: "custom", label: "Custom (cron)" },
+                ]}
+              />
               {(s.repeat === "daily" || s.repeat === "weekdays" || s.repeat === "days") && (
                 <label className="rt-inline">
                   at
@@ -651,15 +658,26 @@ function RoutineForm({
         {s.kind === "when" && (
           <>
             <div className="rt-row">
-              <select className="field" aria-label="Watch for" value={s.watch} onChange={(e) => set("watch", e.target.value as Watch)}>
-                <option value="away">I've been away for</option>
-                <option value="back">I come back after</option>
-              </select>
+              <Select
+                label="Watch for"
+                value={s.watch}
+                onChange={(v) => set("watch", v as Watch)}
+                options={[
+                  { value: "away", label: "I've been away for" },
+                  { value: "back", label: "I come back after" },
+                ]}
+              />
               <input className="field rt-num" type="number" min={1} aria-label="How long" value={s.amount} onChange={(e) => set("amount", Number(e.target.value))} />
-              <select className="field rt-unit" aria-label="Unit" value={s.unit} onChange={(e) => set("unit", e.target.value as FormState["unit"])}>
-                <option value="minutes">minutes</option>
-                <option value="hours">hours</option>
-              </select>
+              <Select
+                className="rt-unit"
+                label="Unit"
+                value={s.unit}
+                onChange={(v) => set("unit", v as FormState["unit"])}
+                options={[
+                  { value: "minutes", label: "minutes" },
+                  { value: "hours", label: "hours" },
+                ]}
+              />
               {s.watch === "back" && <span className="rt-inline">away</span>}
             </div>
             <p className="rt-hint">“Away” means no Clod page has seen a key, click or tap from you.</p>
@@ -691,8 +709,8 @@ function RoutineForm({
       </label>
 
       <div className="actions">
-        <button className="btn primary" disabled={busy || !s.prompt.trim()}>
-          {busy ? "Saving…" : initial ? "Save" : "Add"}
+        <button className="btn primary" disabled={busy || !s.prompt.trim()} data-busy={busy || undefined}>
+          {initial ? "Save" : "Add"}
         </button>
         <button type="button" className="btn" onClick={onDone}>
           Cancel

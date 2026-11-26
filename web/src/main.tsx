@@ -8,6 +8,7 @@ import "@fontsource/lora/500.css";
 import "@fontsource/lora/600.css";
 import "@fontsource/lora/400-italic.css";
 import "./styles.css";
+import "./ui.css";
 import "./theme";
 import { registerServiceWorker } from "./pwa";
 

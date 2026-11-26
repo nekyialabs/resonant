@@ -4,6 +4,8 @@ import { pinKey, workbenchApi, type FileContent } from "../workbenchApi";
 import { useWorkbench } from "../workbench";
 import { Markdown } from "./Markdown";
 import { ArtifactFrame } from "./Artifacts";
+import { CodeSkeleton, ListSkeleton, Skeleton } from "./ui/Skeleton";
+import { Empty } from "./ui/Empty";
 
 // The Files tab: the session's folder as a tree, and a viewer for the file you pick:
 // code with line numbers, Markdown read or as source, HTML and SVG drawn in the same
@@ -88,8 +90,22 @@ function Dir({
   }, []);
   const pad = { paddingLeft: 8 + depth * 14 };
   if (error) return <li className="tree-note" style={pad}>{error}</li>;
-  if (!entries) return <li className="tree-note" style={pad}>Loading…</li>;
-  if (!entries.length && depth === 0) return <li className="tree-note">This folder is empty.</li>;
+  if (!entries)
+    return depth === 0 ? (
+      <li>
+        <ListSkeleton label="Loading files" rows={6} />
+      </li>
+    ) : (
+      <li className="tree-note" style={pad}>
+        <Skeleton w="40%" h={9} />
+      </li>
+    );
+  if (!entries.length && depth === 0)
+    return (
+      <li>
+        <Empty compact Icon={FolderOpen} title="This folder is empty" />
+      </li>
+    );
   return (
     <>
       {entries.map((e) => {
@@ -202,7 +218,7 @@ export function FileViewer({ sessionId, path, onBack, pinned }: { sessionId: str
         {error ? (
           <p className="panel-empty">{error}</p>
         ) : !file ? (
-          <p className="panel-empty">Loading…</p>
+          <CodeSkeleton label="Loading the file" />
         ) : file.kind === "image" ? (
           <div className="viewer-image">
             <img src={pinned ? workbenchApi.pinnedRawUrl(sessionId, path, file.mtimeMs) : workbenchApi.rawUrl(sessionId, path, file.mtimeMs)} alt={path} />

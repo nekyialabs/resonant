@@ -12,6 +12,8 @@ import {
   ChartColumn,
   ChevronRight,
   Download,
+  Eye,
+  EyeOff,
   FileDiff,
   FolderPlus,
   GitBranch,
@@ -23,7 +25,9 @@ import {
   PanelRight,
   Pin,
   PinOff,
+  MessagesSquare,
   Search,
+  SearchX,
   Server,
   Settings as SettingsIcon,
   Sparkles,
@@ -33,6 +37,10 @@ import {
 import { readTheme, setTheme, type ThemePref } from "./theme";
 import { SessionView, folderName } from "./SessionView";
 import { MenuButton } from "./components/MenuButton";
+import { TooltipLayer } from "./components/ui/Tooltip";
+import { Toaster, toast } from "./components/ui/toast";
+import { Empty } from "./components/ui/Empty";
+import { useFocusTrap } from "./components/ui/focusTrap";
 import { UsageView } from "./components/Usage";
 import { NewSession } from "./components/NewSession";
 import { FolderIcon } from "./components/FolderIcon";
@@ -73,34 +81,55 @@ function Login({ onDone }: { onDone: () => void }) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [show, setShow] = useState(false);
+  // A prettier front door (polish, phase 3): a card on a warm glow, the orb, and a
+  // password field you can reveal.
   return (
-    <form
-      className="login"
-      onSubmit={async (e) => {
-        e.preventDefault();
-        setBusy(true);
-        setError("");
-        try {
-          await api.login(password);
-          onDone();
-        } catch (err) {
-          setError((err as Error).message);
-        } finally {
-          setBusy(false);
-        }
-      }}
-    >
-      <h1>
-        <span className="orb big" aria-hidden="true" />
-        Clod
-      </h1>
-      <label>
-        <span className="sr-only">Password</span>
-        <input className="field" type="password" autoFocus placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} />
-      </label>
-      <button className="btn primary" disabled={busy || !password}>Sign in</button>
-      {error && <p className="error">{error}</p>}
-    </form>
+    <main className="login-page">
+      <form
+        className={`login ${error ? "failed" : ""}`}
+        onSubmit={async (e) => {
+          e.preventDefault();
+          setBusy(true);
+          setError("");
+          try {
+            await api.login(password);
+            onDone();
+          } catch (err) {
+            setError((err as Error).message);
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        <span className="orb big live login-orb" aria-hidden="true" />
+        <h1>Clod</h1>
+        <p className="login-sub">Sign in to pick up where you left off.</p>
+        <label className="login-field">
+          <span className="sr-only">Password</span>
+          <input
+            className="field"
+            type={show ? "text" : "password"}
+            autoFocus
+            autoComplete="current-password"
+            placeholder="Password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+          />
+          <button type="button" className="login-eye" aria-label={show ? "Hide password" : "Show password"} aria-pressed={show} onClick={() => setShow(!show)}>
+            {show ? <EyeOff size={16} strokeWidth={1.75} aria-hidden="true" /> : <Eye size={16} strokeWidth={1.75} aria-hidden="true" />}
+          </button>
+        </label>
+        <button className="btn primary" disabled={!password} data-busy={busy || undefined}>
+          Sign in
+        </button>
+        {error && (
+          <p className="login-error" role="alert">
+            {error}
+          </p>
+        )}
+      </form>
+    </main>
   );
 }
 
@@ -153,6 +182,9 @@ function Shell({ onLogout }: { onLogout: () => void }) {
   const [settingsSection, setSettingsSection] = useState<string | null>(null);
   const [newOpen, setNewOpen] = useState(() => location.hash === "#new");
   const [menuOpen, setMenuOpen] = useState(false);
+  useFocusTrap();
+  // Phone drawer: swipe it left to close (polish #18).
+  const swipe = useRef<{ x: number; y: number } | null>(null);
   const [settledOpen, setSettledOpen] = useState(false);
   const [newFolder, setNewFolder] = useState<string | null>(null);
   const [newMachine, setNewMachine] = useState<string | null>(null);
@@ -320,11 +352,28 @@ function Shell({ onLogout }: { onLogout: () => void }) {
   }, [filter, sockets, shownMachine]);
   const byId = useMemo(() => new Map(m.sessions.map((s) => [s.sessionId, s])), [m.sessions]);
 
+  // Settle or bring back, with a toast that can undo it (polish #10).
   const settle = (s: Row) =>
     apiFor(s.machine)
       .setArchived(s.sessionId, !s.archived)
-      .then(() => refresh(s.machine))
-      .catch((err) => setListError(err.message));
+      .then(() => {
+        refresh(s.machine);
+        toast({
+          text: s.archived ? "Brought back" : "Settled",
+          action: {
+            label: "Undo",
+            run: () =>
+              void apiFor(s.machine)
+                .setArchived(s.sessionId, Boolean(s.archived))
+                .then(() => refresh(s.machine))
+                .catch((err) => setListError(err.message)),
+          },
+        });
+      })
+      .catch((err) => {
+        setListError(err.message);
+        throw err;
+      });
   const pin = (s: Row) =>
     apiFor(s.machine)
       .setPinned(s.sessionId, !s.pinnedAt)
@@ -407,7 +456,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
             label: current.archived ? "Restore this session" : "Settle this session",
             keywords: "archive",
             Icon: current.archived ? ArchiveRestore : Archive,
-            run: () => settle(current),
+            run: () => void settle(current).catch(() => {}),
           },
         ]
       : []),
@@ -469,7 +518,18 @@ function Shell({ onLogout }: { onLogout: () => void }) {
 
   return (
     <div className={`shell ${showPanel ? "with-panel" : ""} ${menuOpen ? "menu-open" : ""} ${sidebarHidden ? "sb-hidden" : ""}`}>
-      <aside className="sidebar">
+      <aside
+        className="sidebar"
+        onTouchStart={(e) => (swipe.current = { x: e.touches[0].clientX, y: e.touches[0].clientY })}
+        onTouchEnd={(e) => {
+          const from = swipe.current;
+          swipe.current = null;
+          if (!from || !menuOpen) return;
+          const dx = e.changedTouches[0].clientX - from.x;
+          const dy = e.changedTouches[0].clientY - from.y;
+          if (dx < -60 && Math.abs(dy) < Math.abs(dx)) setMenuOpen(false);
+        }}
+      >
         <div className="brand">
           <span className={`orb ${anyLive ? "live" : ""}`} aria-hidden="true" />
           <span className="brand-name">Clod</span>
@@ -477,6 +537,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
             className="btn icon sm muted brand-new"
             aria-label="New session"
             title="New session"
+            data-shortcut="newSession"
             onClick={() => startNew(null, shownMachine === "all" ? null : shownMachine)}
           >
             <SquarePen size={16} strokeWidth={1.75} aria-hidden="true" />
@@ -496,7 +557,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           </button>
         </label>
         {listError && <p className="error small sb-error">{listError}</p>}
-        <nav className="sessions" aria-label="Sessions">
+        <nav className="sessions" aria-label="Sessions" onKeyDown={arrowThroughList}>
           {lists.pinned.length > 0 && (
             <section className="pinned" aria-label="Pinned">
               <div className="sb-group">
@@ -630,9 +691,15 @@ function Shell({ onLogout }: { onLogout: () => void }) {
               </div>
             );
           })}
-          {!sessions.length && !listError && <p className="muted small sb-empty">No Claude Code sessions found yet.</p>}
+          {!sessions.length && !listError && (
+            <Empty compact Icon={MessagesSquare} title="No sessions yet">
+              Sessions you start here or in a terminal show up in this list.
+            </Empty>
+          )}
           {sessions.length > 0 && filter && !searching && !found.length && !lists.folders.length && !lists.settled.length && (
-            <p className="muted small sb-empty">Nothing matches “{filter}”.</p>
+            <Empty compact Icon={SearchX} title="Nothing matches">
+              No session titles or messages contain “{filter}”.
+            </Empty>
           )}
         </nav>
         <div className="sb-foot">
@@ -678,6 +745,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           </button>
         </div>
       </aside>
+      <div className={`scrim ${menuOpen ? "on" : ""}`} aria-hidden="true" onClick={() => setMenuOpen(false)} />
 
       {newOpen ? (
         <NewSession
@@ -753,6 +821,16 @@ function Shell({ onLogout }: { onLogout: () => void }) {
               <span className="orb big" aria-hidden="true" style={{ display: "inline-block" }} />
               <h2>Pick up where you left off</h2>
               <p>Choose a session on the left, or start a new one.</p>
+              <dl className="home-keys">
+                <div>
+                  <dt>New session</dt>
+                  <dd>{keys("newSession").map((k) => <kbd key={k}>{k}</kbd>)}</dd>
+                </div>
+                <div>
+                  <dt>Find anything</dt>
+                  <dd>{keys("palette").map((k) => <kbd key={k}>{k}</kbd>)}</dd>
+                </div>
+              </dl>
             </div>
           </div>
         </section>
@@ -788,8 +866,24 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           initialMachine={shownMachine === "all" ? LOCAL : shownMachine}
         />
       )}
+      <TooltipLayer />
+      <Toaster />
     </div>
   );
+}
+
+// Up and Down move between sessions and folders in the sidebar, Home and End jump to the
+// ends (polish #17). Tab still reaches the row buttons as before.
+function arrowThroughList(e: React.KeyboardEvent<HTMLElement>) {
+  if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key) || e.altKey || e.ctrlKey || e.metaKey) return;
+  const items = [...e.currentTarget.querySelectorAll<HTMLElement>(".row, .folder-toggle, .sb-group.fold, .folder-more")].filter((el) => el.offsetParent);
+  const at = items.indexOf(document.activeElement as HTMLElement);
+  if (at < 0 && !(document.activeElement as HTMLElement | null)?.closest(".row-acts, .folder-head")) return;
+  e.preventDefault();
+  const from = at >= 0 ? at : items.findIndex((el) => el.closest(".row-wrap, .folder-head")?.contains(document.activeElement));
+  const next = e.key === "Home" ? 0 : e.key === "End" ? items.length - 1 : Math.min(items.length - 1, Math.max(0, from + (e.key === "ArrowDown" ? 1 : -1)));
+  items[next]?.focus();
+  items[next]?.scrollIntoView({ block: "nearest" });
 }
 
 function SessionRow({
@@ -804,7 +898,7 @@ function SessionRow({
   s: Row;
   active: boolean;
   onOpen: (id: string) => void;
-  onSettle: (s: Row) => void;
+  onSettle: (s: Row) => Promise<unknown>;
   onPin?: (s: Row) => void;
   inFolder?: boolean;
   /** Shown when the list mixes machines. */
@@ -813,6 +907,12 @@ function SessionRow({
   const state: State | null = stateOf(s.status, s.live);
   const branch = s.gitBranch && s.gitBranch !== "HEAD" ? s.gitBranch : null;
   const SettleIcon = s.archived ? ArchiveRestore : Archive;
+  // The row slides away before it moves lists (polish #10); it comes back if that fails.
+  const [leaving, setLeaving] = useState(false);
+  const settleRow = () => {
+    setLeaving(true);
+    setTimeout(() => onSettle(s).catch(() => setLeaving(false)), 160);
+  };
   const pinButton = onPin && !s.archived && (
     <button className="row-act icon" aria-label={s.pinnedAt ? "Unpin" : "Pin to the top"} title={s.pinnedAt ? "Unpin" : "Pin to the top"} onClick={() => onPin(s)}>
       {s.pinnedAt ? <PinOff size={13} strokeWidth={1.75} aria-hidden="true" /> : <Pin size={13} strokeWidth={1.75} aria-hidden="true" />}
@@ -820,7 +920,7 @@ function SessionRow({
   );
   if (inFolder) {
     return (
-      <div className={`row-wrap in-folder ${s.status === "running" && !active ? "recede" : ""}`}>
+      <div className={`row-wrap in-folder ${s.status === "running" && !active ? "recede" : ""} ${leaving ? "leaving" : ""}`}>
         <button className={`row ${active ? "active" : ""}`} aria-current={active ? "page" : undefined} onClick={() => onOpen(s.sessionId)}>
           <span className="title">{s.title}</span>
           <span className="l3">
@@ -836,7 +936,7 @@ function SessionRow({
         <span className="row-acts">
           {pinButton}
           {!state && (
-            <button className="row-act" title="Settle: move to the Settled list" onClick={() => onSettle(s)}>
+            <button className="row-act" title="Settle: move to the Settled list" onClick={settleRow}>
               <SettleIcon size={13} strokeWidth={1.75} aria-hidden="true" />
               Settle
             </button>
@@ -846,7 +946,7 @@ function SessionRow({
     );
   }
   return (
-    <div className={`row-wrap ${s.status === "running" && !active ? "recede" : ""}`}>
+    <div className={`row-wrap ${s.status === "running" && !active ? "recede" : ""} ${leaving ? "leaving" : ""}`}>
       <button className={`row ${active ? "active" : ""}`} aria-current={active ? "page" : undefined} onClick={() => onOpen(s.sessionId)}>
         <span className="l1">
           <FolderIcon cwd={s.cwd} machine={s.machine} size={14} />
@@ -872,7 +972,7 @@ function SessionRow({
       <span className="row-acts">
         {pinButton}
         {!state && !s.pinnedAt && (
-          <button className="row-act" title={s.archived ? "Bring back" : "Settle: move to the Settled list"} onClick={() => onSettle(s)}>
+          <button className="row-act" title={s.archived ? "Bring back" : "Settle: move to the Settled list"} onClick={settleRow}>
             <SettleIcon size={13} strokeWidth={1.75} aria-hidden="true" />
             {s.archived ? "Restore" : "Settle"}
           </button>

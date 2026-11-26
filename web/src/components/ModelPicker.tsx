@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Check, ChevronDown } from "lucide-react";
 import { LOCAL, apiFor } from "../api";
 import type { Effort, ModelOption, SessionSettings } from "../../../server/protocol";
+import { thumbRef } from "./ui/thumb";
 
 const EFFORT_LABEL: Record<Effort, string> = {
   low: "Low",
@@ -204,7 +205,7 @@ export function ModelPicker({
           {efforts.length > 0 && (
             <fieldset className="picker-efforts">
               <legend>Effort</legend>
-              <div className="seg">
+              <div className="seg" ref={thumbRef}>
                 {efforts.map((level) => (
                   <label key={level} className={level === now.effort ? "on" : ""}>
                     <input type="radio" name={`${ids}-effort`} value={level} checked={level === now.effort} onChange={() => pickEffort(level)} />

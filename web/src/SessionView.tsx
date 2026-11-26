@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
-import { ClipboardList, FileDiff, GitBranch, Info, Palette, PanelRight, Puzzle, ShieldAlert } from "lucide-react";
+import { ArrowDown, ClipboardList, FileDiff, GitBranch, Info, Palette, PanelRight, Puzzle, ShieldAlert } from "lucide-react";
 import { apiFor, newId, noteSessionMachine, type ServerMessage, type SessionSummary, type SessionUsage, Socket } from "./api";
 import type { ModStatus, PermissionMode, PermissionRequest, QueuedMessage, SessionStatus, SlashCommandInfo } from "../../server/protocol";
 import { Transcript, formatDuration, toolSummary } from "./transcript";
@@ -21,6 +21,7 @@ import { folderName } from "./folders";
 import { useSessionSettings } from "./components/ModelPicker";
 import { DetailsCard } from "./components/DetailsCard";
 import { WorkbenchProvider, useWorkbenchState } from "./workbench";
+import { HistorySkeleton } from "./components/ui/Skeleton";
 
 interface Props {
   sessionId: string;
@@ -58,6 +59,8 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
   const [settings, setSettings] = useSessionSettings(sessionId);
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
+  // Scrolled up from the bottom: show the "Latest" pill (polish #16).
+  const [away, setAway] = useState(false);
   // Mods: status lines, toasts, and the "/" command list (null until it arrives).
   const [modStatus, setModStatus] = useState<ModStatus[]>([]);
   const [commands, setCommands] = useState<SlashCommandInfo[] | null>(null);
@@ -414,10 +417,11 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
           onScroll={(e) => {
             const el = e.currentTarget;
             stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+            setAway(el.scrollHeight - el.scrollTop - el.clientHeight > 240);
           }}
         >
           <div className="column">
-            {loading && <p className="history-note">Loading history…</p>}
+            {loading && !t.items.length && <HistorySkeleton />}
             {olderCount > 0 && <p className="history-note">{olderCount} earlier messages not shown</p>}
             {jump.missed && <p className="history-note">{jump.missed}</p>}
             <Timeline
@@ -454,6 +458,19 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
         </div>
 
         <div className="composer-wrap">
+          {away && (
+            <button
+              type="button"
+              className="jump-latest"
+              onClick={() => {
+                stick.current = true;
+                scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: "smooth" });
+              }}
+            >
+              <ArrowDown size={14} strokeWidth={2} aria-hidden="true" />
+              {busy ? "Latest, still working" : "Latest"}
+            </button>
+          )}
           {summary?.live && <ModBand />}
           {summary?.live && <ModDialogs layout={mods} />}
           {summary?.live && <ModWidgets layout={mods} />}

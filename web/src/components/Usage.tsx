@@ -2,6 +2,9 @@ import { useEffect, useId, useRef, useState } from "react";
 import { ChartColumn, ChevronRight, Coins } from "lucide-react";
 import { apiFor, type SessionSummary, type SessionUsage, type UsageOverview, type UsageTotals } from "../api";
 import { MenuButton } from "./MenuButton";
+import { thumbRef } from "./ui/thumb";
+import { ListSkeleton } from "./ui/Skeleton";
+import { Empty } from "./ui/Empty";
 
 // Token use and what it would cost on the API. Robin is on a subscription, so the dollar
 // figure is a yardstick ("API-equivalent estimate"), never a bill.
@@ -155,7 +158,7 @@ export function UsageView({
         <div className="crumb">
           <h1 className="crumb-title">Usage</h1>
         </div>
-        <div className="seg" role="radiogroup" aria-label="Period">
+        <div className="seg" role="radiogroup" aria-label="Period" ref={thumbRef}>
           {RANGES.map((d) => (
             <button key={d} role="radio" aria-checked={days === d} onClick={() => (setDays(d), setShowAll(false))}>
               {d} days
@@ -166,7 +169,7 @@ export function UsageView({
       <div className="scroll">
         <div className="column usage-view">
           {error && <p className="banner error">{error}</p>}
-          {!fresh && !error && <p className="history-note">Adding up your sessions…</p>}
+          {!fresh && !error && <ListSkeleton label="Adding up your sessions" rows={5} />}
           {t && (
             <>
               <div className="uv-total">
@@ -227,7 +230,9 @@ export function UsageView({
                   )}
                 </>
               ) : (
-                <p className="history-note">No sessions with replies in the last {days} days.</p>
+                <Empty Icon={ChartColumn} title="Quiet stretch">
+                  No sessions with replies in the last {days} days.
+                </Empty>
               )}
             </>
           )}

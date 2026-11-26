@@ -2,7 +2,7 @@
    Kept apart from styles.css so it can change without touching the main sheet.
    Floating surfaces get the same glass as the "/" menu and toasts. */
 
-.kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 5px; background: var(--active); color: var(--text-2); font: 500 11.5px/1 var(--sans); }
+.kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: var(--r-xs); background: var(--active); color: var(--text-2); font: 500 12px/1 var(--sans); }
 
 .cp-backdrop { position: fixed; inset: 0; z-index: 60; display: flex; justify-content: center; align-items: flex-start; padding: 12vh 16px 16px; background: rgba(8, 7, 6, 0.45); animation: cp-fade 150ms var(--curve); }
 :root[data-theme="light"] .cp-backdrop { background: rgba(43, 36, 28, 0.32); }
@@ -17,19 +17,19 @@
 
 .cp-list { overflow-y: auto; padding: 4px; overscroll-behavior: contain; }
 .cp-group { padding: 10px 10px 4px; font: 500 11px var(--sans); letter-spacing: 0.02em; color: var(--text-3); }
-.cp-row { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 4px 10px; border-radius: var(--r-control); cursor: pointer; font-size: 13.5px; color: var(--text); }
+.cp-row { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 4px 10px; border-radius: var(--r-control); cursor: pointer; font-size: 13px; color: var(--text); }
 .cp-row[aria-selected="true"] { background: var(--active); }
 .cp-ic { flex: none; color: var(--text-3); }
 .cp-row[aria-selected="true"] .cp-ic { color: var(--text-2); }
 .cp-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cp-meta { flex: none; display: inline-flex; align-items: center; gap: 10px; max-width: 50%; min-width: 0; font-size: 12px; color: var(--text-3); }
 .cp-folder, .cp-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cp-path { direction: rtl; text-align: left; font: 11.5px var(--mono); }
+.cp-path { direction: rtl; text-align: left; font: 12px var(--mono); }
 .cp-time { white-space: nowrap; }
 .cp-keys { flex: none; display: inline-flex; gap: 3px; }
 .cp-empty { margin: 0; padding: 16px 14px; font-size: 13px; color: var(--text-2); }
 .cp-foot { flex: none; display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 7px 14px; border-top: 1px solid var(--line); font-size: 11px; color: var(--text-3); }
-.cp-foot kbd { font: 500 10.5px var(--mono); padding: 0 4px; margin-right: 2px; border-radius: 4px; border: 1px solid var(--line-2); background: var(--soft-fill); }
+.cp-foot kbd { font: 500 10.5px var(--mono); padding: 0 4px; margin-right: 2px; border-radius: var(--r-xs); border: 1px solid var(--line-2); background: var(--soft-fill); }
 
 /* Shortcuts list */
 .cp.cp-help { width: min(30rem, 100%); }
@@ -105,11 +105,11 @@ body { box-sizing: border-box; padding: env(safe-area-inset-top) env(safe-area-i
 .device-prefs { display: grid; gap: 2px; }
 .device-check { display: flex; align-items: flex-start; gap: 10px; padding: 5px 0; cursor: pointer; color: var(--text); line-height: 1.4; }
 .device-check input { margin: 2px 0 0; width: 15px; height: 15px; accent-color: var(--amber); flex: none; }
-.device-check small { display: block; margin-top: 1px; font-size: 11.5px; color: var(--text-3); }
+.device-check small { display: block; margin-top: 1px; font-size: 12px; color: var(--text-3); }
 .device-card { grid-template-columns: minmax(0, 1fr); }
 .device-times { display: flex; flex-wrap: wrap; gap: 8px 10px; margin: 4px 0 2px 25px; }
 .device-times label { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-2); }
-.device-times .field { width: 7.5rem; min-width: 0; height: 30px; padding: 0 8px; font-size: 12.5px; }
+.device-times .field { width: 7.5rem; min-width: 0; height: 30px; padding: 0 8px; font-size: 12px; }
 .device-times[aria-disabled="true"] { opacity: 0.5; }
 @media (pointer: coarse) {
   .device-check { padding: 9px 0; }
@@ -121,7 +121,7 @@ body { box-sizing: border-box; padding: env(safe-area-inset-top) env(safe-area-i
 .offline { display: grid; place-items: center; min-height: 100%; padding: 24px 16px; }
 .offline-card { max-width: 25rem; display: grid; gap: 12px; justify-items: start; }
 .offline-orb { filter: grayscale(0.7); opacity: 0.6; box-shadow: none; }
-.offline h1 { margin: 6px 0 0; font: 500 26px var(--serif); }
+.offline h1 { margin: 6px 0 0; font: 500 22px var(--serif); }
 .offline p { margin: 0; color: var(--text-2); line-height: 1.6; }
 .offline ul { margin: 0; padding-left: 18px; color: var(--text-2); line-height: 1.7; font-size: 14px; }
 .offline-acts { margin-top: 6px; }

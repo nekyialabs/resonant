@@ -8,6 +8,7 @@ import { MenuButton } from "./MenuButton";
 import { saveSettings, useModels, useSessionSettings } from "./ModelPicker";
 import { Composer, type SendRequest } from "./Composer";
 import { FolderIcon } from "./FolderIcon";
+import { Select } from "./ui/Select";
 
 interface Props {
   /** The machines a session can start on: this one and the paired ones that are online. */
@@ -147,25 +148,19 @@ export function NewSession({ machines, sessions, initialMachine, initialFolder, 
           {(cwd || machines.length > 1) && (
             <p className="hero-path">
               {machines.length > 1 && (
-                <label className="hero-machine">
-                  <span className="sr-only">Machine</span>
-                  <Monitor size={12} strokeWidth={1.75} aria-hidden="true" />
-                  <select
-                    value={machine}
-                    disabled={busy}
-                    onChange={(e) => {
-                      setMachine(e.target.value);
-                      setCwd("");
-                    }}
-                  >
-                    {machines.map((x) => (
-                      <option key={x.id} value={x.id}>
-                        {x.name || "This computer"}
-                        {x.local ? " (this one)" : ""}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                <Select
+                  variant="bare"
+                  className="hero-machine-select"
+                  label="Machine"
+                  icon={<Monitor size={12} strokeWidth={1.75} aria-hidden="true" />}
+                  value={machine}
+                  disabled={busy}
+                  onChange={(v) => {
+                    setMachine(v);
+                    setCwd("");
+                  }}
+                  options={machines.map((x) => ({ value: x.id, label: x.name || "This computer", sub: x.local ? "this one" : undefined }))}
+                />
               )}
               {cwd && (
                 <span className="heading-dir" title={cwd}>

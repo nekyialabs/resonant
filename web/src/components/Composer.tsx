@@ -429,6 +429,11 @@ export function Composer(props: Props) {
         <ModelPicker settings={settings} onChange={props.onSettings} machine={machine} openRequest={pickerRequest} />
         <ModePicker mode={mode} onChange={props.onMode} />
         <span className="push">
+          {!text && !files.length && !working && (
+            <span className="composer-hint" aria-hidden="true">
+              <kbd>/</kbd> commands <kbd>@</kbd> files
+            </span>
+          )}
           {working && props.onStop && (
             <button type="button" className="btn stop" aria-label="Stop" title="Stop" onClick={props.onStop}>
               <Square size={12} strokeWidth={0} fill="currentColor" aria-hidden="true" />

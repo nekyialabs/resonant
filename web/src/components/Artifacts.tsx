@@ -5,6 +5,8 @@ import { useWorkbench } from "../workbench";
 import { pinKey } from "../workbenchApi";
 import { Markdown } from "./Markdown";
 import { PatchView, patchRows } from "./PatchView";
+import { thumbRef } from "./ui/thumb";
+import { Select } from "./ui/Select";
 
 // Artifacts in two kinds. "Show" draws inline in the conversation, T3 Code's way;
 // "Keep" is a card in the conversation that opens as a side panel tab with versions,
@@ -172,21 +174,20 @@ export function ArtifactPanel({ refId }: { refId: string }) {
         <span className="type-pill">{TYPE_PILL[a.type]}</span>
         <span className="push">
           {latest > 1 ? (
-            <label className="ver">
-              <span className="sr-only">Version</span>
-              <select value={shown} disabled={editing} onChange={(e) => wb.pinVersion(refId, Number(e.target.value) === latest ? null : Number(e.target.value))}>
-                {versions.map((v) => (
-                  <option key={v.version} value={v.version}>
-                    v{v.version} of {latest}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <Select
+              variant="bare"
+              className="ver-select align-end"
+              label="Version"
+              value={String(shown)}
+              disabled={editing}
+              onChange={(v) => wb.pinVersion(refId, Number(v) === latest ? null : Number(v))}
+              options={versions.map((v) => ({ value: String(v.version), label: `v${v.version} of ${latest}`, sub: v.version === latest ? "latest" : undefined }))}
+            />
           ) : (
             <span className="ver static">v1</span>
           )}
           {readable && !editing && (
-            <span className="seg" role="group" aria-label="View">
+            <span className="seg" role="group" aria-label="View" ref={thumbRef}>
               <button aria-pressed={mode === "read"} onClick={() => setMode("read")}>
                 Read
               </button>
