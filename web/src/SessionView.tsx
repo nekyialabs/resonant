@@ -1,11 +1,14 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
+import { ArrowUp, ChevronRight, FileDiff, GitBranch, PanelRight, ShieldAlert, ShieldCheck, Square } from "lucide-react";
 import { api, type ServerMessage, type SessionSummary, Socket } from "./api";
 import type { PermissionRequest, SessionStatus } from "../../server/protocol";
-import { Transcript, toolSummary } from "./transcript";
-import { ItemList } from "./components/ItemList";
+import { Transcript, formatDuration, toolSummary } from "./transcript";
+import { Timeline } from "./components/Timeline";
 import { Markdown } from "./components/Markdown";
 import { SidePanel } from "./components/SidePanel";
 import { MenuButton } from "./components/MenuButton";
+import { StatusLabel, stateOf } from "./components/Status";
+import { diffForTool } from "./components/DiffView";
 
 interface Props {
   sessionId: string;
@@ -16,6 +19,12 @@ interface Props {
   panel: string | null;
   onPanel: (p: string | null) => void;
   onMenu: () => void;
+}
+
+export function folderName(cwd: string | null) {
+  if (!cwd) return "Unknown folder";
+  const parts = cwd.split(/[\\/]/).filter(Boolean);
+  return parts[parts.length - 1] || cwd;
 }
 
 export function SessionView({ sessionId, summary, socket, connected, onForked, panel, onPanel, onMenu }: Props) {
@@ -114,6 +123,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
   });
 
   const busy = status !== "idle";
+  const elapsed = useElapsed(busy);
   const send = () => {
     if (!text.trim() || busy) return;
     setError("");
@@ -121,33 +131,61 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
     socket.send({ type: "send", sessionId, text, fork: fork && !summary?.live ? true : undefined });
     setText("");
   };
+  const answer = (requestId: string, allow: boolean) => socket.send({ type: "permission", sessionId, requestId, allow });
 
   const cwd = summary?.cwd ?? null;
   const t = transcript.current;
-  const changedFiles = new Set(t.edits().map((e) => String(e.input.file_path ?? e.input.notebook_path ?? ""))).size;
-  const statusLabel = status === "waiting" ? "Needs you" : status === "running" ? "Working" : summary?.live ? "Open here" : "";
+  const edits = t.edits();
+  let added = 0;
+  let removed = 0;
+  for (const e of edits) {
+    const d = diffForTool(e.name, e.input);
+    added += d.added;
+    removed += d.removed;
+  }
+  const state = stateOf(status === "idle" ? null : status, Boolean(summary?.live));
+  const branch = summary?.gitBranch && summary.gitBranch !== "HEAD" ? summary.gitBranch : null;
+  const pending = permissions[0];
 
   return (
     <>
       <section className="convo">
-        <header className="convo-head">
+        <header className="topbar">
           <MenuButton onClick={onMenu} />
-          <div className="titles">
-            <h1 className="convo-title">{summary?.title ?? "Session"}</h1>
-            <div className="convo-path" title={cwd ?? undefined}>
-              {cwd}
-              {summary?.gitBranch && summary.gitBranch !== "HEAD" ? ` · ${summary.gitBranch}` : ""}
-            </div>
-          </div>
-          {statusLabel && (
-            <span className={`status-chip ${status}`}>
-              {status !== "idle" && <span className="pulse-dot" />}
-              {statusLabel}
+          <div className="crumb">
+            <span className="crumb-folder" title={cwd ?? undefined}>
+              {folderName(cwd)}
             </span>
-          )}
-          <button className="btn small" aria-pressed={panel === "diff"} onClick={() => onPanel(panel === "diff" ? null : "diff")}>
-            Changes{changedFiles ? ` · ${changedFiles}` : ""}
-          </button>
+            <ChevronRight className="crumb-sep" size={14} strokeWidth={1.75} aria-hidden="true" />
+            <h1 className="crumb-title" title={summary?.title}>
+              {summary?.title ?? "Session"}
+            </h1>
+            {branch && (
+              <span className="crumb-branch" title={`Branch ${branch}`}>
+                <GitBranch size={12} strokeWidth={1.75} aria-hidden="true" />
+                {branch}
+              </span>
+            )}
+          </div>
+          {state && <StatusLabel state={state} />}
+          <div className="top-tools">
+            {edits.length > 0 && (
+              <button className="btn xs muted" aria-pressed={panel === "diff"} title="Changes in this session" onClick={() => onPanel(panel === "diff" ? null : "diff")}>
+                <FileDiff size={14} strokeWidth={1.75} aria-hidden="true" />
+                <span className="add-n">+{added}</span>
+                <span className="del-n">−{removed}</span>
+              </button>
+            )}
+            <button
+              className="btn icon sm muted"
+              aria-pressed={Boolean(panel)}
+              aria-label={panel ? "Close side panel" : "Open side panel"}
+              title={panel ? "Close side panel" : "Open side panel"}
+              onClick={() => onPanel(panel ? null : "diff")}
+            >
+              <PanelRight size={16} strokeWidth={1.75} aria-hidden="true" />
+            </button>
+          </div>
         </header>
 
         <div
@@ -161,51 +199,62 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
           <div className="column">
             {loading && <p className="history-note">Loading history…</p>}
             {olderCount > 0 && <p className="history-note">{olderCount} earlier messages not shown</p>}
-            <ItemList items={t.items} cwd={cwd} latestTodoId={t.latestTodoId} />
+            <Timeline
+              items={t.items}
+              busy={busy}
+              cwd={cwd}
+              latestTodoId={t.latestTodoId}
+              permissions={permissions}
+              onPermission={answer}
+              onOpenDiff={() => onPanel("diff")}
+            />
             {draft && (
-              <div className="msg assistant streaming">
+              <div className="a-prose streaming">
                 <Markdown text={draft} />
               </div>
             )}
             {busy && !draft && !permissions.length && (
               <div className="working">
-                <span className="orb live" aria-hidden="true" />
-                Claude is working
+                <span className="orb small live" aria-hidden="true" />
+                <span className="shine">Working{elapsed >= 1000 ? ` for ${formatDuration(elapsed)}` : ""}</span>
               </div>
             )}
-            {permissions.map((p) => (
-              <div className="permission" key={p.requestId} role="alert">
-                <div className="permission-title">{p.title ?? `Claude wants to use ${p.toolName}`}</div>
-                <pre>{toolSummary(p.toolName, p.input, cwd) || JSON.stringify(p.input, null, 2)}</pre>
-                {p.reason && <p className="muted small" style={{ margin: 0 }}>{p.reason}</p>}
-                <div className="actions">
-                  <button className="btn primary" onClick={() => socket.send({ type: "permission", sessionId, requestId: p.requestId, allow: true })}>
-                    Allow
-                  </button>
-                  <button className="btn" onClick={() => socket.send({ type: "permission", sessionId, requestId: p.requestId, allow: false })}>
-                    Deny
-                  </button>
-                </div>
-              </div>
-            ))}
           </div>
         </div>
 
-        {error && <p className="banner error">{error}</p>}
-
-        {summary?.maybeOpenElsewhere && !summary.live && (
-          <label className="banner warn">
-            <input type="checkbox" checked={fork} onChange={(e) => setFork(e.target.checked)} />
-            <span>
-              This session changed in the last few minutes, so it may still be open in a terminal. Continue in a copy (a fork) so
-              the two don't overwrite each other.
-            </span>
-          </label>
-        )}
-
         <div className="composer-wrap">
+          {error && <p className="banner error">{error}</p>}
+
+          {summary?.maybeOpenElsewhere && !summary.live && (
+            <label className="banner warn">
+              <input type="checkbox" checked={fork} onChange={(e) => setFork(e.target.checked)} />
+              <span>
+                This session changed in the last few minutes, so it may still be open in a terminal. Continue in a copy (a fork) so the two
+                don't overwrite each other.
+              </span>
+            </label>
+          )}
+
+          {pending && (
+            <div className="banner approval-banner" role="alert">
+              <span className="what">
+                <ShieldAlert size={16} strokeWidth={1.75} aria-hidden="true" />
+                <span>{pending.title ?? `Claude wants to use ${pending.toolName}`}</span>
+                <code>{toolSummary(pending.toolName, pending.input, cwd)}</code>
+              </span>
+              <span className="acts">
+                <button className="btn sm danger" onClick={() => answer(pending.requestId, false)}>
+                  Deny
+                </button>
+                <button className="btn sm primary" onClick={() => answer(pending.requestId, true)}>
+                  Allow
+                </button>
+              </span>
+            </div>
+          )}
+
           <form
-            className="composer"
+            className={`composer ${pending ? "attached" : ""}`}
             onSubmit={(e) => {
               e.preventDefault();
               send();
@@ -226,18 +275,22 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
                 }}
               />
             </label>
-            <div className="composer-bar">
-              <span className="chip">Asks before acting</span>
-              <span className="grow" />
-              {busy ? (
-                <button type="button" className="btn danger small" onClick={() => socket.send({ type: "interrupt", sessionId })}>
-                  Stop
-                </button>
-              ) : (
-                <button className="btn primary small" disabled={!text.trim()}>
-                  Send
-                </button>
-              )}
+            <div className="bar">
+              <span className="chip-model" title="Claude asks before editing files or running commands">
+                <ShieldCheck size={14} strokeWidth={1.75} aria-hidden="true" />
+                Asks before acting
+              </span>
+              <span className="push">
+                {busy ? (
+                  <button type="button" className="btn stop" aria-label="Stop" title="Stop" onClick={() => socket.send({ type: "interrupt", sessionId })}>
+                    <Square size={12} strokeWidth={0} fill="currentColor" aria-hidden="true" />
+                  </button>
+                ) : (
+                  <button className="btn send" aria-label="Send" title="Send" disabled={!text.trim()}>
+                    <ArrowUp size={16} strokeWidth={2} aria-hidden="true" />
+                  </button>
+                )}
+              </span>
             </div>
           </form>
         </div>
@@ -245,4 +298,17 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
       {panel && <SidePanel transcript={t} version={version} cwd={cwd} panel={panel} onPanel={onPanel} />}
     </>
   );
+}
+
+/** Milliseconds since `on` last turned true, ticking once a second. */
+function useElapsed(on: boolean) {
+  const [start, setStart] = useState<number | null>(null);
+  const [, tick] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => {
+    if (!on) return setStart(null);
+    setStart(Date.now());
+    const id = setInterval(tick, 1000);
+    return () => clearInterval(id);
+  }, [on]);
+  return start ? Date.now() - start : 0;
 }

@@ -58,6 +58,10 @@ export class Hub {
     });
   }
 
+  notifySessionsChanged(): void {
+    this.broadcast({ type: "sessions_changed" });
+  }
+
   shutdown(): void {
     this.registry.closeAll();
   }

@@ -14,6 +14,8 @@ export interface SessionSummary {
   status: SessionStatus | null;
   /** Written to recently by something else, so it may still be open in a terminal. */
   maybeOpenElsewhere: boolean;
+  /** "Settled": archived in Claude Code's own session list. */
+  archived: boolean;
 }
 
 export interface PermissionRequest {

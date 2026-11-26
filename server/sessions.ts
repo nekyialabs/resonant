@@ -1,4 +1,4 @@
-import { getSessionInfo, getSessionMessages, listSessions } from "@anthropic-ai/claude-agent-sdk";
+import { archiveSession, getSessionInfo, getSessionMessages, listSessions, unarchiveSession } from "@anthropic-ai/claude-agent-sdk";
 import { config } from "./config.js";
 import type { RunnerRegistry } from "./runner.js";
 import type { SessionSummary } from "./protocol.js";
@@ -13,7 +13,6 @@ export async function listAllSessions(registry: RunnerRegistry): Promise<Session
   const infos = await listSessions({ limit: 500, includeProgrammatic: true });
   const liveCutoff = Date.now() - config.liveWindowMinutes * 60_000;
   return infos
-    .filter((info) => !info.archived)
     .map((info) => {
       const runner = registry.get(info.sessionId);
       const closedHere = registry.closedAt.get(info.sessionId) ?? 0;
@@ -27,6 +26,7 @@ export async function listAllSessions(registry: RunnerRegistry): Promise<Session
         live: Boolean(runner),
         status: runner?.status ?? null,
         maybeOpenElsewhere: !runner && info.lastModified > liveCutoff && info.lastModified > closedHere + 5_000,
+        archived: Boolean(info.archived),
       };
     })
     .sort((a, b) => b.lastModified - a.lastModified);
@@ -40,4 +40,12 @@ export async function sessionInfo(sessionId: string) {
 export async function sessionHistory(sessionId: string, cwd: string | undefined, limit = 300) {
   const all = await getSessionMessages(sessionId, { dir: cwd });
   return { total: all.length, messages: all.slice(-limit) };
+}
+
+/** Settle (archive) or unsettle a session. Claude Code's own /resume list follows this too. */
+export async function setArchived(sessionId: string, archived: boolean) {
+  const info = await getSessionInfo(sessionId);
+  if (!info) throw new Error("Session not found");
+  if (archived) await archiveSession(sessionId, { dir: info.cwd });
+  else await unarchiveSession(sessionId, { dir: info.cwd });
 }

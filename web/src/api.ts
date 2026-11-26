@@ -19,6 +19,12 @@ export const api = {
   logout: () => fetch("/api/logout", { method: "POST" }).then((r) => json<{ ok: true }>(r)),
   info: () => fetch("/api/info").then((r) => json<{ hostname: string; platform: string }>(r)),
   sessions: () => fetch("/api/sessions").then((r) => json<{ sessions: SessionSummary[] }>(r)),
+  setArchived: (id: string, archived: boolean) =>
+    fetch(`/api/sessions/${encodeURIComponent(id)}/archive`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ archived }),
+    }).then((r) => json<{ ok: true }>(r)),
   history: (id: string) =>
     fetch(`/api/sessions/${encodeURIComponent(id)}/messages`).then((r) =>
       json<{ total: number; messages: HistoryMessage[]; info: { cwd?: string } | null }>(r),

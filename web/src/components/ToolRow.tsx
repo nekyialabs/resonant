@@ -1,0 +1,240 @@
+import { useState, type ComponentType } from "react";
+import {
+  BookOpen,
+  Bot,
+  Brain,
+  ChevronRight,
+  Eye,
+  FilePlus,
+  FolderSearch,
+  Globe,
+  Hammer,
+  ListTodo,
+  Search,
+  Sparkles,
+  SquarePen,
+  Terminal,
+  Wrench,
+  type LucideProps,
+} from "lucide-react";
+import { EDIT_TOOLS, toolSummary, type Item, type ToolItem } from "../transcript";
+import { DiffView, diffForTool } from "./DiffView";
+import { Markdown } from "./Markdown";
+
+type Icon = ComponentType<LucideProps>;
+
+const ICONS: Record<string, Icon> = {
+  Bash: Terminal,
+  PowerShell: Terminal,
+  BashOutput: Terminal,
+  Read: Eye,
+  Edit: SquarePen,
+  MultiEdit: SquarePen,
+  Write: FilePlus,
+  NotebookEdit: BookOpen,
+  Grep: Search,
+  Glob: FolderSearch,
+  WebFetch: Globe,
+  WebSearch: Globe,
+  TodoWrite: ListTodo,
+  Agent: Bot,
+  Task: Bot,
+  Skill: Sparkles,
+};
+
+export function toolIcon(name: string): Icon {
+  return ICONS[name] ?? (name.startsWith("mcp__") ? Hammer : Wrench);
+}
+
+const VERBS: Record<string, [done: string, running: string]> = {
+  Bash: ["Ran", "Running"],
+  PowerShell: ["Ran", "Running"],
+  Read: ["Read", "Reading"],
+  Edit: ["Edited", "Editing"],
+  MultiEdit: ["Edited", "Editing"],
+  Write: ["Wrote", "Writing"],
+  NotebookEdit: ["Edited", "Editing"],
+  Grep: ["Searched", "Searching"],
+  Glob: ["Listed", "Listing"],
+  WebFetch: ["Fetched", "Fetching"],
+  WebSearch: ["Searched the web", "Searching the web"],
+  TodoWrite: ["Updated the plan", "Updating the plan"],
+  Agent: ["Agent", "Agent"],
+  Task: ["Agent", "Agent"],
+  Skill: ["Used skill", "Using skill"],
+};
+
+function verbFor(name: string, running: boolean) {
+  const v = VERBS[name];
+  if (v) return running ? v[1] : v[0];
+  return name.replace(/^mcp__([^_]+(?:_[^_]+)*)__/, "$1 · ");
+}
+
+/** A short outcome on the right of a row, e.g. "12 lines" or "+6 −2". */
+function outcome(tool: ToolItem): { text: string; tone?: "add" | "fail" } | null {
+  const r = tool.result;
+  if (EDIT_TOOLS.has(tool.name) && !r?.isError) {
+    const d = diffForTool(tool.name, tool.input);
+    return { text: `+${d.added} −${d.removed}`, tone: "add" };
+  }
+  if (!r) return null;
+  if (r.isError) return { text: "failed", tone: "fail" };
+  if (tool.name === "Agent" || tool.name === "Task") {
+    const n = tool.children.filter((c) => c.kind === "tool").length;
+    return n ? { text: `${n} steps` } : null;
+  }
+  if (tool.name === "Read") return { text: `${r.text.split("\n").length} lines` };
+  if (tool.name === "Grep" || tool.name === "Glob") {
+    const n = r.text.trim() ? r.text.trim().split("\n").length : 0;
+    return { text: n === 0 ? "nothing found" : `${n} found` };
+  }
+  return null;
+}
+
+/** The rows of a turn's work: one muted line per tool, thought or aside. */
+export function WorkList({ items, cwd, latestTodoId, live }: { items: Item[]; cwd: string | null; latestTodoId?: string | null; live?: boolean }) {
+  return (
+    <div className="work">
+      {items.map((item) => {
+        switch (item.kind) {
+          case "tool":
+            if (item.name === "TodoWrite" && item.id === latestTodoId) return <PlanCard key={item.key} todos={item.input.todos} />;
+            return <ToolRow key={item.key} tool={item} cwd={cwd} />;
+          case "thinking":
+            return <ThoughtRow key={item.key} text={item.text} />;
+          case "assistant":
+            return (
+              <div key={item.key} className={live ? "a-prose" : "w-prose"}>
+                <Markdown text={item.text} />
+              </div>
+            );
+          case "notice":
+            return (
+              <p key={item.key} className="notice">
+                {item.text}
+              </p>
+            );
+          default:
+            return null;
+        }
+      })}
+    </div>
+  );
+}
+
+function ToolRow({ tool, cwd }: { tool: ToolItem; cwd: string | null }) {
+  const [open, setOpen] = useState(false);
+  const running = !tool.result;
+  const failed = Boolean(tool.result?.isError);
+  const Icon = toolIcon(tool.name);
+  const summary = tool.name === "Agent" || tool.name === "Task" ? String(tool.input.description ?? "") || toolSummary(tool.name, tool.input, cwd) : toolSummary(tool.name, tool.input, cwd);
+  const out = outcome(tool);
+  return (
+    <div className={`w-item ${failed ? "fail" : ""}`}>
+      <button className="w-row" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Icon className="w-icon" size={16} strokeWidth={1.75} aria-hidden="true" />
+        <span className="lab">
+          <b className={running ? "shine" : undefined}>{verbFor(tool.name, running)}</b>
+          {summary && <code>{summary}</code>}
+        </span>
+        {out && <span className={`w-out ${out.tone ?? ""}`}>{out.tone === "add" ? <DiffStat text={out.text} /> : out.text}</span>}
+        <ChevronRight className="chev" size={14} strokeWidth={1.75} aria-hidden="true" />
+      </button>
+      {open && <ToolBody tool={tool} cwd={cwd} />}
+    </div>
+  );
+}
+
+function DiffStat({ text }: { text: string }) {
+  const [a, d] = text.split(" ");
+  return (
+    <>
+      <span className="add-n">{a}</span> <span className="del-n">{d}</span>
+    </>
+  );
+}
+
+function ThoughtRow({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const first = text.trim().split("\n").find((l) => l.trim()) ?? "";
+  return (
+    <div className="w-item">
+      <button className="w-row" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Brain className="w-icon" size={16} strokeWidth={1.75} aria-hidden="true" />
+        <span className="lab">
+          <b>Thought</b>
+          <span className="w-preview">{first.replace(/[*_`#]/g, "")}</span>
+        </span>
+        <ChevronRight className="chev" size={14} strokeWidth={1.75} aria-hidden="true" />
+      </button>
+      {open && <div className="w-thought">{text}</div>}
+    </div>
+  );
+}
+
+function ToolBody({ tool, cwd }: { tool: ToolItem; cwd: string | null }) {
+  const r = tool.result;
+  if (EDIT_TOOLS.has(tool.name)) {
+    return (
+      <div className="w-body flush">
+        <DiffView name={tool.name} input={tool.input} />
+        {r?.isError && <pre className="w-out-text error">{r.text}</pre>}
+      </div>
+    );
+  }
+  if (tool.name === "Agent" || tool.name === "Task") {
+    return (
+      <div className="w-body agent">
+        {typeof tool.input.prompt === "string" && <p className="agent-brief">{tool.input.prompt}</p>}
+        {tool.children.length > 0 && <WorkList items={tool.children} cwd={cwd} />}
+        {r && <pre className={`w-out-text ${r.isError ? "error" : ""}`}>{clip(r.text, 4000)}</pre>}
+      </div>
+    );
+  }
+  if (tool.name === "Bash" || tool.name === "PowerShell") {
+    return (
+      <div className="w-body">
+        <pre className="w-cmd">{String(tool.input.command ?? "")}</pre>
+        {r && <pre className={`w-out-text ${r.isError ? "error" : ""}`}>{tail(r.text, 200) || "(no output)"}</pre>}
+      </div>
+    );
+  }
+  if (tool.name === "Read") {
+    return <div className="w-body">{r ? <pre className="w-out-text">{clip(r.text, 6000)}</pre> : <p className="muted small">Reading…</p>}</div>;
+  }
+  return (
+    <div className="w-body">
+      <pre className="w-cmd">{JSON.stringify(tool.input, null, 2)}</pre>
+      {r && <pre className={`w-out-text ${r.isError ? "error" : ""}`}>{clip(r.text, 6000)}</pre>}
+    </div>
+  );
+}
+
+function PlanCard({ todos }: { todos: unknown }) {
+  const list = Array.isArray(todos) ? (todos as { content: string; status: string; activeForm?: string }[]) : [];
+  const done = list.filter((t) => t.status === "completed").length;
+  return (
+    <div className="plan">
+      <div className="plan-head">
+        <ListTodo size={14} strokeWidth={1.75} aria-hidden="true" />
+        Plan · {done} of {list.length} done
+      </div>
+      <ul>
+        {list.map((t, i) => (
+          <li key={i} className={`plan-item ${t.status}`}>
+            <span className="plan-mark" aria-hidden="true">{t.status === "completed" ? "✓" : t.status === "in_progress" ? "›" : "○"}</span>
+            {t.status === "in_progress" && t.activeForm ? t.activeForm : t.content}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function clip(s: string, n: number) {
+  return s.length > n ? s.slice(0, n) + `\n… ${s.length - n} more characters` : s;
+}
+function tail(s: string, lines: number) {
+  const all = s.split("\n");
+  return all.length > lines ? `… ${all.length - lines} earlier lines\n` + all.slice(-lines).join("\n") : s;
+}

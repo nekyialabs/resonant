@@ -47,7 +47,8 @@ export function diffForTool(name: string, input: Record<string, unknown>): { lin
 }
 
 function ensureNl(s: string) {
-  return s.endsWith("\n") ? s : s + "\n";
+  // An empty "before" (a new file) stays empty, so it doesn't count as one removed line.
+  return s === "" || s.endsWith("\n") ? s : s + "\n";
 }
 
 export const DiffView = memo(function DiffView({ name, input, maxLines = 400 }: { name: string; input: Record<string, unknown>; maxLines?: number }) {

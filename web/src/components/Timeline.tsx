@@ -1,0 +1,155 @@
+import { useState } from "react";
+import { Check, ChevronRight, Copy, FileDiff, ShieldAlert } from "lucide-react";
+import type { PermissionRequest } from "../../../server/protocol";
+import { formatDuration, toBlocks, toolSummary, type TimelineBlock as Block, type Item, type ToolItem } from "../transcript";
+import { diffForTool } from "./DiffView";
+import { Markdown } from "./Markdown";
+import { WorkList } from "./ToolRow";
+
+interface Props {
+  items: Item[];
+  busy: boolean;
+  cwd: string | null;
+  latestTodoId: string | null;
+  permissions: PermissionRequest[];
+  onPermission: (requestId: string, allow: boolean) => void;
+  onOpenDiff: () => void;
+}
+
+/** The conversation: prompts, Claude's replies, and each turn's work folded into one line. */
+// Not memoised: the transcript updates items in place, so every render must look again.
+export function Timeline({ items, busy, cwd, latestTodoId, permissions, onPermission, onOpenDiff }: Props) {
+  const blocks = toBlocks(items, busy);
+  return (
+    <>
+      {blocks.map((b) => (
+        <BlockView key={b.kind === "work" ? b.key : b.item.key} block={b} cwd={cwd} latestTodoId={latestTodoId} onOpenDiff={onOpenDiff} />
+      ))}
+      {permissions.map((p) => (
+        <div className="approval" key={p.requestId} role="alert">
+          <span className="wait">
+            <ShieldAlert size={14} strokeWidth={1.75} aria-hidden="true" />
+            Waiting for approval
+          </span>
+          <code className="approval-what">{p.title ?? (toolSummary(p.toolName, p.input, cwd) || p.toolName)}</code>
+          <span className="sep" aria-hidden="true">·</span>
+          <button className="inline-btn" onClick={() => onPermission(p.requestId, true)}>
+            Allow
+          </button>
+          <span className="sep" aria-hidden="true">·</span>
+          <button className="inline-btn muted" onClick={() => onPermission(p.requestId, false)}>
+            Deny
+          </button>
+        </div>
+      ))}
+    </>
+  );
+}
+
+function BlockView({ block, cwd, latestTodoId, onOpenDiff }: { block: Block; cwd: string | null; latestTodoId: string | null; onOpenDiff: () => void }) {
+  if (block.kind === "work") return <WorkGroup block={block} cwd={cwd} latestTodoId={latestTodoId} />;
+  if (block.kind === "answer") {
+    return (
+      <div className="a-msg">
+        <div className="a-prose">
+          <Markdown text={block.item.text} />
+        </div>
+        {block.edits.length > 0 && <ChangedFiles edits={block.edits} onOpen={onOpenDiff} />}
+        <div className="msg-tools">
+          <CopyButton text={block.item.text} />
+        </div>
+      </div>
+    );
+  }
+  const item = block.item;
+  switch (item.kind) {
+    case "user":
+      return (
+        <div className="u-msg">
+          {item.images.map((src, i) => (
+            <img key={i} src={src} alt="Attached image" className="msg-image" />
+          ))}
+          {item.text && <div className="u-bub">{item.text}</div>}
+          {item.text && (
+            <div className="msg-tools">
+              <CopyButton text={item.text} />
+            </div>
+          )}
+        </div>
+      );
+    case "result":
+      return <p className="turn-failed">{item.text}</p>;
+    case "notice":
+      return <p className="notice">{item.text}</p>;
+    case "assistant":
+      return (
+        <div className="a-prose">
+          <Markdown text={item.text} />
+        </div>
+      );
+    default:
+      return null;
+  }
+}
+
+function WorkGroup({ block, cwd, latestTodoId }: { block: Extract<Block, { kind: "work" }>; cwd: string | null; latestTodoId: string | null }) {
+  const [open, setOpen] = useState(false);
+  if (block.live) return <WorkList items={block.items} cwd={cwd} latestTodoId={latestTodoId} live />;
+  const steps = block.items.filter((i) => i.kind === "tool").length;
+  const label = block.result?.durationMs
+    ? `Worked for ${formatDuration(block.result.durationMs)}`
+    : steps
+      ? `Worked · ${steps} ${steps === 1 ? "step" : "steps"}`
+      : "Thought it over";
+  return (
+    <div className="work-group">
+      <button className="worked" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <ChevronRight size={14} strokeWidth={1.75} aria-hidden="true" />
+        {label}
+      </button>
+      {open && <WorkList items={block.items} cwd={cwd} latestTodoId={latestTodoId} />}
+    </div>
+  );
+}
+
+function ChangedFiles({ edits, onOpen }: { edits: ToolItem[]; onOpen: () => void }) {
+  const files = new Set(edits.map((e) => String(e.input.file_path ?? e.input.notebook_path ?? "")));
+  let added = 0;
+  let removed = 0;
+  for (const e of edits) {
+    const d = diffForTool(e.name, e.input);
+    added += d.added;
+    removed += d.removed;
+  }
+  return (
+    <button className="changed" onClick={onOpen}>
+      <FileDiff size={14} strokeWidth={1.75} aria-hidden="true" />
+      Changed {files.size} {files.size === 1 ? "file" : "files"}
+      <span className="add-n">+{added}</span>
+      <span className="del-n">−{removed}</span>
+      <span className="changed-view">View</span>
+    </button>
+  );
+}
+
+function CopyButton({ text }: { text: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <button
+      className="btn icon xs muted"
+      aria-label={done ? "Copied" : "Copy"}
+      title={done ? "Copied" : "Copy"}
+      onClick={() => {
+        navigator.clipboard
+          ?.writeText(text)
+          .then(() => {
+            setDone(true);
+            setTimeout(() => setDone(false), 1500);
+          })
+          .catch(() => {});
+      }}
+    >
+      {done ? <Check size={14} strokeWidth={1.75} /> : <Copy size={14} strokeWidth={1.75} />}
+    </button>
+  );
+}
