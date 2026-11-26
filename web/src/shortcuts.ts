@@ -1,0 +1,98 @@
+import { useEffect, useRef } from "react";
+
+// Keyboard shortcuts. Ctrl on Windows and Linux, ⌘ on a Mac. Keys are matched by their
+// position (event.code), so Alt and Option combinations still work.
+//
+// Browsers keep a few keys for themselves (Ctrl+N, Ctrl+T, Ctrl+W), so "new session" is
+// Ctrl+Shift+O, as in other chat apps, rather than the Ctrl+N in the design reference.
+
+export const isMac = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent);
+
+export interface Combo {
+  mod?: boolean;
+  shift?: boolean;
+  alt?: boolean;
+  /** KeyboardEvent.code, like "KeyK" or "BracketLeft". */
+  code: string;
+}
+
+export type ShortcutId = "palette" | "newSession" | "toggleSidebar" | "togglePanel" | "back" | "forward" | "cycleTheme" | "help" | "nextRegion";
+
+export const SHORTCUTS: Record<ShortcutId, { combo: Combo; label: string }> = {
+  palette: { combo: { mod: true, code: "KeyK" }, label: "Command palette" },
+  newSession: { combo: { mod: true, shift: true, code: "KeyO" }, label: "New session" },
+  toggleSidebar: { combo: { mod: true, code: "KeyB" }, label: "Show or hide the sidebar" },
+  togglePanel: { combo: { mod: true, alt: true, code: "KeyB" }, label: "Show or hide the side panel" },
+  back: { combo: { mod: true, code: "BracketLeft" }, label: "Back to the previous session" },
+  forward: { combo: { mod: true, code: "BracketRight" }, label: "Forward again" },
+  cycleTheme: { combo: { mod: true, shift: true, code: "KeyL" }, label: "Next theme: System, Light, Dark" },
+  help: { combo: { mod: true, code: "Slash" }, label: "Keyboard shortcuts" },
+  nextRegion: { combo: { code: "F6" }, label: "Move between sidebar, conversation and panel" },
+};
+
+/** Other keys worth knowing, shown in the shortcuts list but handled where they live. */
+export const OTHER_KEYS: { keys: string[]; label: string }[] = [
+  { keys: ["Enter"], label: "Send" },
+  { keys: ["Shift", "Enter"], label: "New line" },
+  { keys: ["/"], label: "Commands, at the start of a message" },
+  { keys: ["Esc"], label: "Close a menu or dialog" },
+];
+
+const CODE_LABEL: Record<string, string> = { BracketLeft: "[", BracketRight: "]", Slash: "/", F6: "F6" };
+
+/** The keys of a combo as they're printed on the keyboard: ["Ctrl", "Shift", "O"] or ["⌘", "⇧", "O"]. */
+export function comboKeys(c: Combo): string[] {
+  const keys: string[] = [];
+  if (c.mod) keys.push(isMac ? "⌘" : "Ctrl");
+  if (c.alt) keys.push(isMac ? "⌥" : "Alt");
+  if (c.shift) keys.push(isMac ? "⇧" : "Shift");
+  keys.push(CODE_LABEL[c.code] ?? c.code.replace(/^Key|^Digit/, ""));
+  return keys;
+}
+
+export function matches(e: KeyboardEvent, c: Combo): boolean {
+  const mod = isMac ? e.metaKey : e.ctrlKey;
+  const otherMod = isMac ? e.ctrlKey : e.metaKey;
+  return e.code === c.code && Boolean(c.mod) === mod && !otherMod && Boolean(c.shift) === e.shiftKey && Boolean(c.alt) === e.altKey;
+}
+
+/**
+ * Listens for the shortcuts above anywhere on the page, including inside the message box,
+ * since none of them type a character. Handlers are read fresh on every key press.
+ */
+export function useShortcuts(handlers: Partial<Record<ShortcutId, () => void>>, enabled = true) {
+  const ref = useRef(handlers);
+  ref.current = handlers;
+  useEffect(() => {
+    if (!enabled) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing || e.repeat) return;
+      for (const id of Object.keys(SHORTCUTS) as ShortcutId[]) {
+        const fn = ref.current[id];
+        if (fn && matches(e, SHORTCUTS[id].combo)) {
+          e.preventDefault();
+          e.stopPropagation();
+          fn();
+          return;
+        }
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [enabled]);
+}
+
+/** F6: move focus to the next big area of the page, the way desktop apps do. */
+export function focusNextRegion(backwards = false) {
+  const regions = [".sidebar", ".convo", ".panel"]
+    .map((s) => document.querySelector<HTMLElement>(s))
+    .filter((el): el is HTMLElement => Boolean(el && el.offsetParent !== null));
+  if (!regions.length) return;
+  const at = regions.findIndex((r) => r.contains(document.activeElement));
+  const next = regions[(at + (backwards ? regions.length - 1 : 1) + regions.length) % regions.length];
+  // The message box in the conversation, the first control elsewhere.
+  const target =
+    next.querySelector<HTMLElement>(".composer textarea") ??
+    next.querySelector<HTMLElement>('[aria-current="page"], button:not([disabled]), input, textarea, [tabindex]:not([tabindex="-1"])');
+  (target ?? next).focus();
+}
