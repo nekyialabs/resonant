@@ -21,6 +21,7 @@ import { Hub } from "./hub.js";
 import { registerExtras } from "./extras.js";
 import { defaultSettings, listModels } from "./models.js";
 import { sessionEnv } from "./runner.js";
+import { registerPush } from "./push.js";
 import { isSessionId, listAllSessions, sessionHistory, sessionInfo, setArchived } from "./sessions.js";
 
 const hub = new Hub();
@@ -113,13 +114,22 @@ app.get("/api/models", requireAuth, async (_req, res, next) => {
 });
 
 registerExtras(app);
+registerPush(app);
 
 app.use("/api", (_req, res) => {
   res.status(404).json({ error: "Not found" });
 });
 
 if (fs.existsSync(path.join(config.webDir, "index.html"))) {
-  app.use(express.static(config.webDir, { index: false }));
+  app.use(
+    express.static(config.webDir, {
+      index: false,
+      // Built files have a content hash in their name, so a phone can keep them for good.
+      setHeaders: (res, file) => {
+        if (file.includes(`${path.sep}assets${path.sep}`)) res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+      },
+    }),
+  );
   app.get(/.*/, (_req, res) => res.sendFile(path.join(config.webDir, "index.html")));
 } else {
   app.get(/.*/, (_req, res) => {

@@ -5,6 +5,7 @@ import { cleanSettings } from "./models.js";
 import { commandsForFolder } from "./mods.js";
 import { RunnerRegistry, sessionEnv, type Runner } from "./runner.js";
 import { isSessionId, sessionInfo } from "./sessions.js";
+import { observeForPush } from "./push.js";
 import type { ClientMessage, ServerMessage } from "./protocol.js";
 
 /** Routes WebSocket traffic between pages and the sessions loaded in this server. */
@@ -15,7 +16,10 @@ export class Hub {
   private readonly starters = new Map<Runner, { socket: WebSocket; clientRef: string }>();
 
   readonly registry = new RunnerRegistry({
-    emit: (sessionId, message) => this.publish(sessionId, message),
+    emit: (sessionId, message) => {
+      this.publish(sessionId, message);
+      observeForPush(sessionId, message);
+    },
     onSessionId: (runner, sessionId) => {
       const starter = this.starters.get(runner);
       if (starter) {
