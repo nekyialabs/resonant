@@ -29,6 +29,8 @@ import { onThemeChange, readTheme, setTheme, type ThemePref } from "./theme";
 import { SessionView, folderName } from "./SessionView";
 import { MenuButton } from "./components/MenuButton";
 import { UsageView } from "./components/Usage";
+import { NewSession } from "./components/NewSession";
+import { monogram } from "./folders";
 import { MachinesView, MachineSwitch } from "./components/Machines";
 import { readHash, useMachines, writeHash, type Row } from "./machines";
 import { RoutinesView } from "./components/Routines";
@@ -610,6 +612,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           initialMachine={newMachine}
           initialFolder={newFolder}
           sockets={sockets}
+          connected={m.connected}
           onMenu={toggleMenu}
           onStarted={(id, machine) => {
             setNewOpen(false);
@@ -617,7 +620,6 @@ function Shell({ onLogout }: { onLogout: () => void }) {
             setSelectedMachine(machine);
             refresh(machine);
           }}
-          onCancel={() => setNewOpen(false)}
         />
       ) : machinesOpen ? (
         <MachinesView machines={m.machines} onChanged={m.reloadMachines} onMenu={toggleMenu} />
@@ -695,13 +697,6 @@ function Shell({ onLogout }: { onLogout: () => void }) {
 }
 
 /** Two letters for a folder: "rose-notes" becomes "RN", "clod" becomes "CL". */
-function monogram(cwd: string | null) {
-  const name = folderName(cwd).replace(/[^\p{L}\p{N}\s._-]/gu, "");
-  const words = name.split(/[\s._-]+/).filter(Boolean);
-  const letters = words.length > 1 ? words[0][0] + words[1][0] : name.slice(0, 2);
-  return letters.toUpperCase() || "?";
-}
-
 function SessionRow({
   s,
   active,
@@ -811,103 +806,5 @@ function ThemeSwitch() {
         </label>
       ))}
     </div>
-  );
-}
-
-function NewSession(props: {
-  /** The machines a session can start on: this one and the paired ones that are online. */
-  machines: MachineInfo[];
-  sessions: Row[];
-  initialMachine: string | null;
-  initialFolder: string | null;
-  sockets: ReadonlyMap<string, Socket>;
-  onStarted: (id: string, machine: string) => void;
-  onCancel: () => void;
-  onMenu: () => void;
-}) {
-  const [machine, setMachine] = useState(() => props.machines.find((x) => x.id === props.initialMachine)?.id ?? LOCAL);
-  // Folders already used on that machine, newest first.
-  const folders = useMemo(
-    () => [...new Set(props.sessions.filter((s) => s.machine === machine && s.cwd).sort((a, b) => b.lastModified - a.lastModified).map((s) => s.cwd!))],
-    [props.sessions, machine],
-  );
-  const [cwd, setCwd] = useState(props.initialFolder ?? folders[0] ?? "");
-  const [text, setText] = useState("");
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const ref = useRef(`new-${Math.random().toString(36).slice(2)}`);
-  const { onStarted } = props;
-  const socket = props.sockets.get(machine);
-  const here = props.machines.find((x) => x.id === machine);
-  const windows = here?.platform ? here.platform === "win32" : machine === LOCAL && /Win/.test(navigator.platform);
-
-  useEffect(
-    () =>
-      socket?.on((msg) => {
-        if (msg.type === "session_started" && msg.clientRef === ref.current) onStarted(msg.sessionId, machine);
-        if (msg.type === "error" && msg.clientRef === ref.current) {
-          setError(msg.message);
-          setBusy(false);
-        }
-      }),
-    [socket, onStarted, machine],
-  );
-
-  return (
-    <section className="convo">
-      <MenuButton onClick={props.onMenu} floating />
-      <div className="scroll">
-        <form
-          className="new-session"
-          onSubmit={(e) => {
-            e.preventDefault();
-            setBusy(true);
-            setError("");
-            socket?.send({ type: "start", clientRef: ref.current, cwd: cwd.trim(), text });
-          }}
-        >
-          <h2>New session</h2>
-          {props.machines.length > 1 && (
-            <label>
-              Machine
-              <select
-                className="field"
-                value={machine}
-                disabled={busy}
-                onChange={(e) => {
-                  setMachine(e.target.value);
-                  setCwd("");
-                }}
-              >
-                {props.machines.map((x) => (
-                  <option key={x.id} value={x.id}>
-                    {x.name || "This computer"}
-                    {x.local ? " (this one)" : ""}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          <label>
-            {props.machines.length > 1 ? `Folder on ${here?.name || "this computer"}` : "Folder on this computer"}
-            <input className="field" list="folders" value={cwd} onChange={(e) => setCwd(e.target.value)} placeholder={windows ? "C:\\path\\to\\project" : "/home/you/project"} />
-            <datalist id="folders">
-              {folders.map((f) => (
-                <option key={f} value={f} />
-              ))}
-            </datalist>
-          </label>
-          <label>
-            First message
-            <textarea className="field" rows={6} value={text} onChange={(e) => setText(e.target.value)} />
-          </label>
-          <div className="actions">
-            <button className="btn primary" disabled={busy || !socket || !cwd.trim() || !text.trim()}>{busy ? "Starting…" : "Start"}</button>
-            <button type="button" className="btn" onClick={props.onCancel}>Cancel</button>
-          </div>
-          {error && <p className="error">{error}</p>}
-        </form>
-      </div>
-    </section>
   );
 }

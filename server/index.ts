@@ -19,6 +19,8 @@ import {
 } from "./auth.js";
 import { Hub } from "./hub.js";
 import { registerExtras } from "./extras.js";
+import { defaultSettings, listModels } from "./models.js";
+import { sessionEnv } from "./runner.js";
 import { LOCAL, bridgeSocket, registerMachines } from "./machines.js";
 import { peerOf } from "./peers.js";
 import { registerWorkbench } from "./workbench.js";
@@ -114,6 +116,14 @@ app.post("/api/sessions/:id/archive", requireAuth, async (req, res, next) => {
   }
 });
 
+app.get("/api/models", requireAuth, async (_req, res, next) => {
+  try {
+    res.json({ models: await listModels(sessionEnv()), defaults: defaultSettings() });
+  } catch (err) {
+    next(err);
+  }
+});
+
 registerExtras(app);
 registerMachines(app);
 registerRoutines(app, orchestrator);
@@ -173,6 +183,8 @@ server.on("upgrade", (req, socket, head) => {
 
 server.listen(config.port, config.host, () => {
   console.log(`Clod is listening on http://${config.host}:${config.port}`);
+  // Warm the model list so the composer's picker is ready on the first page load.
+  listModels(sessionEnv()).catch(() => {});
   if (!config.password) console.warn("APP_PASSWORD is not set, so every request will be refused. Add it to .env.");
   orchestrator.start();
 });

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
-import { ArrowUp, FileDiff, GitBranch, Info, PanelRight, ShieldAlert, ShieldCheck, Square } from "lucide-react";
+import { ArrowUp, FileDiff, GitBranch, Info, LoaderCircle, PanelRight, ShieldAlert, ShieldCheck, Square } from "lucide-react";
 import { apiFor, noteSessionMachine, type ServerMessage, type SessionSummary, type SessionUsage, Socket } from "./api";
 import type { ModStatus, PermissionRequest, SessionStatus, SlashCommandInfo } from "../../server/protocol";
 import { Transcript, formatDuration, toolSummary } from "./transcript";
@@ -13,6 +13,8 @@ import { SlashMenu, useSlashMenu, type PickHandler } from "./components/SlashMen
 import { ModStatusStrip, Toasts, toastFrom, useToasts } from "./components/Mods";
 import { UsageChip } from "./components/Usage";
 import { useJumpTo } from "./jump";
+import { folderName } from "./folders";
+import { ModelPicker, useSessionSettings } from "./components/ModelPicker";
 import { DetailsCard } from "./components/DetailsCard";
 import { WorkbenchProvider, useWorkbenchState } from "./workbench";
 
@@ -30,11 +32,7 @@ interface Props {
   onOpenUsage: () => void;
 }
 
-export function folderName(cwd: string | null) {
-  if (!cwd) return "Unknown folder";
-  const parts = cwd.split(/[\\/]/).filter(Boolean);
-  return parts[parts.length - 1] || cwd;
-}
+export { folderName };
 
 export function SessionView({ sessionId, summary, socket, connected, onForked, panel, onPanel, onMenu, focus, onOpenUsage }: Props) {
   // Each machine answers for its own sessions; the socket says which one this is.
@@ -50,6 +48,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
   const [error, setError] = useState("");
   const [text, setText] = useState("");
   const [fork, setFork] = useState(false);
+  const [settings, setSettings] = useSessionSettings(sessionId);
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const textarea = useRef<HTMLTextAreaElement>(null);
@@ -193,10 +192,10 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
     if (firstPermission) setAnnounce(`Needs approval: ${firstPermission.toolName}`);
   }, [firstPermission, setAnnounce]);
   const send = () => {
-    if (!text.trim() || busy) return;
+    if (!text.trim() || busy || !connected) return;
     setError("");
     stick.current = true;
-    socket.send({ type: "send", sessionId, text, fork: fork && !summary?.live ? true : undefined });
+    socket.send({ type: "send", sessionId, text, fork: fork && !summary?.live ? true : undefined, settings });
     setText("");
   };
   // "/" menu. The list is asked for the first time the menu opens: for a session that isn't
@@ -399,6 +398,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
               />
             </label>
             <div className="bar">
+              <ModelPicker settings={settings} onChange={setSettings} machine={socket.machine} />
               <span className="chip-model" title="Claude asks before editing files or running commands">
                 <ShieldCheck size={14} strokeWidth={1.75} aria-hidden="true" />
                 Asks before acting
@@ -409,8 +409,13 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
                     <Square size={12} strokeWidth={0} fill="currentColor" aria-hidden="true" />
                   </button>
                 ) : (
-                  <button className="btn send" aria-label="Send" title="Send" disabled={!text.trim()}>
-                    <ArrowUp size={16} strokeWidth={2} aria-hidden="true" />
+                  <button
+                    className="btn send"
+                    aria-label={connected ? "Send" : "Connecting…"}
+                    title={connected ? "Send" : "Connecting…"}
+                    disabled={!text.trim() || !connected}
+                  >
+                    {connected ? <ArrowUp size={16} strokeWidth={2} aria-hidden="true" /> : <LoaderCircle className="spin" size={16} strokeWidth={2} aria-hidden="true" />}
                   </button>
                 )}
               </span>

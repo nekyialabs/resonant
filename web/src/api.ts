@@ -1,4 +1,4 @@
-import type { ClientMessage, MachineInfo, ServerMessage, SessionSummary } from "../../server/protocol";
+import type { ClientMessage, MachineInfo, ModelOption, ServerMessage, SessionSettings, SessionSummary } from "../../server/protocol";
 
 export type { ClientMessage, MachineInfo, ServerMessage, SessionSummary };
 
@@ -38,6 +38,8 @@ export function apiFor(machine: string) {
     usageOverview: (days: number) => fetch(`${base}/usage?days=${days}`).then((r) => json<UsageOverview>(r)),
     search: (q: string, limit = 20) =>
       fetch(`${base}/search?${new URLSearchParams({ q, limit: String(limit) })}`).then((r) => json<{ query: string; results: SearchResult[] }>(r)),
+    /** The models that machine's Claude Code offers, and its default model and effort. */
+    models: () => fetch(`${base}/models`).then((r) => json<{ models: ModelOption[]; defaults: SessionSettings }>(r)),
     history: (id: string) =>
       fetch(`${base}/sessions/${encodeURIComponent(id)}/messages`).then((r) =>
         json<{ total: number; messages: HistoryMessage[]; subagents?: HistoryMessage[]; info: { cwd?: string } | null }>(r),
