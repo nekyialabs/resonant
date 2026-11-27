@@ -419,7 +419,8 @@ interface FormState {
   daysOn: boolean;
   restHours: number;
   enabled: boolean;
-  mode: PermissionMode;
+  /** Null until the picker is used: runs keep "as the session would have it" (see Routine.mode). */
+  mode: PermissionMode | null;
 }
 
 function initialState(r: Routine | null, kind: Kind, folders: string[]): FormState {
@@ -445,10 +446,10 @@ function initialState(r: Routine | null, kind: Kind, folders: string[]): FormSta
     daysOn: false,
     restHours: 4,
     enabled: true,
-    mode: "default",
+    mode: null,
   };
   if (!r) return s;
-  s.mode = r.mode ?? "default";
+  s.mode = r.mode ?? null;
   s.kind = r.schedule.kind;
   s.name = r.name;
   s.prompt = r.prompt;
@@ -647,8 +648,8 @@ function RoutineForm({
 
       <fieldset className="rt-fs rt-mode">
         <legend>Permission mode</legend>
-        <ModePicker mode={s.mode} onChange={(m) => set("mode", m)} forRoutine />
-        <p className="rt-hint">{modeHint(s.mode, s.where, agent)}</p>
+        <ModePicker mode={s.mode ?? "default"} onChange={(m) => set("mode", m)} forRoutine />
+        <p className="rt-hint">{modeHint(s.mode ?? "default", s.where, agent)}</p>
       </fieldset>
 
       <fieldset className="rt-fs">

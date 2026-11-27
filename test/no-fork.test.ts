@@ -282,3 +282,40 @@ test("helpers: elapsed times and parent chains", () => {
   assert.ok(!lp.startedBy(3, 9, parents));
   assert.ok(!lp.startedBy(5, 1, parents), "a loop ends");
 });
+
+// ---- two messages at once ----
+
+test("two messages sent at once to a session not open here start one Claude Code, not two", async () => {
+  const id = "66666666-6666-4666-8666-666666666666";
+  saved(id, "a quiet session");
+  running = [];
+  // A lookup that takes a moment, as PowerShell does on Windows.
+  lp.setProcessLister(async () => {
+    await new Promise((r) => setTimeout(r, 150));
+    return { hits: [], parents: new Map() };
+  });
+  const create = hub.registry.create.bind(hub.registry);
+  let opened = 0;
+  hub.registry.create = (cwd, resumeId, ...rest) => {
+    if (resumeId === id) opened++;
+    return create(cwd, resumeId, ...rest);
+  };
+  try {
+    const a = await page();
+    const b = await page();
+    a.send({ type: "subscribe", sessionId: id });
+    a.send({ type: "send", sessionId: id, text: "from the phone" });
+    b.send({ type: "send", sessionId: id, text: "from the desk" });
+    const routine = hub.sendFromServer(id, "from a routine");
+    await a.next((m) => said(m, "You said: from the phone"), "the first reply");
+    await routine;
+    await quiet();
+    assert.equal(opened, 1, "one Claude Code on the session");
+  } finally {
+    hub.registry.create = create;
+    lp.setProcessLister(async (sid) => ({
+      hits: running.filter((r) => r.commandLine.includes(sid)),
+      parents: new Map(running.map((r) => [r.pid, r.ppid])),
+    }));
+  }
+});

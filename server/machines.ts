@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { Readable, type Duplex } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import type { IncomingMessage } from "node:http";
 import type { Express, Request, Response } from "express";
 import { WebSocket, type WebSocketServer } from "ws";
@@ -301,7 +302,9 @@ async function relay(req: Request, res: Response): Promise<void> {
         if (v) res.setHeader(h, v);
       }
       if (!upstream.body) res.end();
-      else Readable.fromWeb(upstream.body as import("node:stream/web").ReadableStream).on("error", () => res.destroy()).pipe(res);
+      // pipeline, not pipe: when the page lets go (the viewer closes, audio seeks), the download
+      // from the other machine stops too, instead of running on until its timeout.
+      else pipeline(Readable.fromWeb(upstream.body as import("node:stream/web").ReadableStream), res).catch(() => {});
       return;
     }
     res.send(Buffer.from(await upstream.arrayBuffer()));

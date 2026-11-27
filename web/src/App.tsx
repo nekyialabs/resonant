@@ -211,6 +211,8 @@ function PasskeyOffer({ onDone }: { onDone: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const make = async () => {
+    // A second tap while the browser asks would start a second request, which it refuses with an error.
+    if (busy) return;
     setBusy(true);
     setError("");
     try {

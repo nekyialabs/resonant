@@ -42,8 +42,9 @@ export function ElsewhereBanner({
   // What's running changed: whatever was being confirmed was something else.
   useEffect(() => {
     setConfirm(false);
-    setChecking(false);
   }, [key]);
+  // Every answer from the server ends a check, even one that finds the same app still running.
+  useEffect(() => setChecking(false), [processes]);
   const many = processes.length > 1;
   const names = processes.map((p) => `${p.name || "Claude Code"} (PID ${p.pid})`).join(" and ");
 

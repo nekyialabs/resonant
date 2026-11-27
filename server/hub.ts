@@ -192,6 +192,8 @@ export class Hub {
       const { cwd, settings } = runner;
       runner.close();
       await runner.closed;
+      // Opened again while it closed (a message from the page): that run goes first.
+      if (this.registry.get(sessionId)) return busy;
       runner = this.registry.create(cwd, sessionId, { ...settings, mode });
     }
     if (!runner) {
@@ -206,6 +208,9 @@ export class Hub {
       if (info.lastModified > recent && info.lastModified > closedHere + 5_000) {
         return { wait: "The session may be open in a terminal." };
       }
+      // Opened here while this looked (a message from the page): that run goes first, and
+      // this one tries again in a minute. One Claude Code per session.
+      if (this.registry.get(sessionId)) return busy;
       runner = this.registry.create(checkDir(info.cwd), sessionId, mode ? { mode } : undefined);
       this.broadcast({ type: "sessions_changed" });
     }
@@ -275,6 +280,7 @@ export class Hub {
           }
           throw err;
         }
+        if (this.registry.get(msg.sessionId)) throw new Error("This session is already open here.");
         const { model, effort } = clodDefaults();
         this.registry.create(cwd, msg.sessionId, { model, effort, ...cleanSettings(msg.settings) });
         this.publish(msg.sessionId, { type: "elsewhere", sessionId: msg.sessionId, processes: [] });
@@ -325,7 +331,9 @@ export class Hub {
             this.subscribe(socket, forked.sessionId);
             this.send(socket, { type: "session_started", sessionId: forked.sessionId, forkedFrom: msg.sessionId });
           } else {
-            runner = this.registry.create(cwd, msg.sessionId, settings);
+            // Opened here while this looked (a second message, another page, a routine):
+            // use that one, since two Claude Codes on one session would split it.
+            runner = this.registry.get(msg.sessionId) ?? this.registry.create(cwd, msg.sessionId, settings);
           }
           this.broadcast({ type: "sessions_changed" });
         }
@@ -378,6 +386,8 @@ export class Hub {
           this.broadcast({ type: "sessions_changed" });
           return;
         }
+        // Opened here meanwhile (a message sent while this looked): that turn goes first.
+        if (this.registry.get(msg.sessionId)) throw new Error(`${agentName()} is working. Regenerate once this turn ends.`);
         const runner = this.registry.create(cwd, msg.sessionId, settings, { at: turn.parent, drops: turn.prompt });
         this.rewinding.add(runner);
         this.publish(msg.sessionId, { type: "rewound", sessionId: msg.sessionId });

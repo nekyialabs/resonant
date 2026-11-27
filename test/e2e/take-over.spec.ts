@@ -34,6 +34,16 @@ test("a session open in another app says so, and Cancel closes nothing", async (
   await expect(page.getByText("This session is open in another app")).toBeVisible();
 });
 
+test("Check again, with the other app still running, answers and can be pressed again", async ({ page }) => {
+  await signIn(page);
+  await page.getByRole("navigation", { name: "Sessions" }).getByText("Sketch the greenhouse layout").click();
+  await expect(page.getByText("This session is open in another app")).toBeVisible();
+  await page.getByRole("button", { name: "Check again" }).click();
+  // The same app is still there: the banner stays, and the button comes back.
+  await expect(page.getByRole("button", { name: "Check again" })).toBeEnabled();
+  await expect(page.getByText(/claude\.exe, PID 26656/)).toBeVisible();
+});
+
 test("Take over, confirmed, opens it here and it answers", async ({ page }) => {
   await signIn(page);
   await page.getByRole("navigation", { name: "Sessions" }).getByText("Sketch the greenhouse layout").click();
