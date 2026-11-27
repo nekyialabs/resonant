@@ -44,10 +44,12 @@ test("an approval waiting in a session can be answered from Command", async ({ p
   await page.getByRole("navigation", { name: "Sessions" }).getByText("Plan the tomato beds").click();
   await expect(composer(page)).toBeVisible();
   const ran = page.getByText("Ran it: hello from the fake.");
-  const before = await ran.count();
   await composer(page).fill("Water them now, permission?");
   await composer(page).press("Enter");
   await expect(page.getByRole("button", { name: "Allow", exact: true }).first()).toBeVisible();
+  // Count once the session's history is surely in (the new turn comes after it): an earlier
+  // test may have left a "Ran it" there, and counting before it loads made this flaky.
+  const before = await ran.count();
 
   await page.locator(".home-nav", { hasText: "Command" }).click();
   const row = page.locator(".nrow", { hasText: "Run a command" });
