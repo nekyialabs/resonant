@@ -215,6 +215,13 @@
   .ext-add-url { grid-template-columns: 1fr; }
 }
 
+/* General › Tell the agent about Clod: a link in the hint, and what the agent reads. */
+.st-link { background: none; border: 0; padding: 0; color: var(--amber-text); font: inherit; cursor: pointer; text-decoration: underline; text-decoration-color: var(--amber-line); text-underline-offset: 2px; }
+.st-link:hover { text-decoration-color: currentColor; }
+.st-orientation { padding: 0 14px 12px; display: grid; gap: 8px; }
+.st-orientation pre { margin: 0; max-height: 26rem; overflow: auto; padding: 12px 14px; border-radius: var(--r-control); background: var(--input); border: 1px solid var(--line); font: 12px/1.6 var(--mono); color: var(--text-2); white-space: pre-wrap; word-break: break-word; }
+.st-card > .st-orientation { border-top: 0; }
+
 /* Home sessions (Settings › General) */
 .st-home-row .st-row-hint code { font: 11px var(--mono); color: var(--text-3); overflow-wrap: anywhere; }
 .st-row .field.st-home-add { flex: 1; min-width: 0; height: 32px; font: 12px var(--mono); }

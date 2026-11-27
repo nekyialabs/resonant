@@ -547,6 +547,8 @@ export interface ClodSettings {
   pluginDirs: string[];
   /** What the agent on this machine is called on the page and in notifications. */
   agentName: string;
+  /** Sessions here start with Clod's "your space" orientation. Missing from a Clod older than it. */
+  tellAgent?: boolean;
   /** Home sessions: run by another app, so Clod shows them but never opens them. */
   noResume: string[];
 }

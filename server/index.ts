@@ -26,6 +26,7 @@ import { LOCAL, bridgeSocket, localName, onMachineCard, registerMachines, startW
 import { CardSync } from "./card-sync.js";
 import { clodCommit, registerVersions } from "./versions.js";
 import { confirmSdkStart } from "./sdk.js";
+import { registerAgentSpace } from "./agent-space.js";
 import { adoptAgentName, agentName, onSettingsChange, registerSettings, sessionDefaults, updateSettings } from "./clod-settings.js";
 import { peerOf } from "./peers.js";
 import { registerWorkbench } from "./workbench.js";
@@ -218,6 +219,7 @@ app.get("/api/models", requireAuth, async (_req, res, next) => {
 registerExtras(app);
 registerMachines(app);
 registerSettings(app);
+registerAgentSpace(app);
 registerVersions(app, { busy: () => hub.registry.all().some((r) => r.status !== "idle"), name: localName });
 // Notifications for sessions on paired machines reach your devices through this one.
 startWatchers((machine, notice) => void sendPush({ ...notice, machine: machine.id, title: notice.title && `${notice.title} · ${machine.name}` }));

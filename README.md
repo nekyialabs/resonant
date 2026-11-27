@@ -116,6 +116,10 @@ Clod refuses to serve anything until `APP_PASSWORD` is set. Signing in sets a co
 
 Claude can't hear, so Clod listens for it: audio sent in chat and audio notes on Home go through Clod's built-in ears (Google's YAMNet sound model, run on the machine), which name the sounds, voices and instruments in them and when they happen. Claude gets those words, and you see them under the file. When someone talks, Whisper writes down what they say, on the machine, so Claude reads the words too. Music also gets a picture (waveform, spectrogram, notes) that Claude can look at. Nothing to install: the models download once on first start. See [docs/hearing.md](docs/hearing.md).
 
+## What the agent knows about Clod
+
+A session Clod starts gets a short guide to Clod at the end of Claude Code's system prompt: which machine it's on, how you see the chat, what Clod's notes in a message mean, and which of Clod's tools to use when. Each of Clod's tool servers carries its own guide too, and the `space` tool tells the agent what's connected right now. It's read once per session, never per turn. Settings › General turns it off per machine and shows what the agent reads. See [docs/agents.md](docs/agents.md).
+
 ## Requirements
 
 - Node.js 20.12 or newer (`node --version`)
@@ -262,6 +266,7 @@ docs/machines.md     more than one machine
 docs/workbench.md    the side panel, Preview and the preview check
 docs/home.md         Home and Command, and Claude's home tools
 docs/hearing.md      how Clod listens to audio for Claude (built-in YAMNet, Whisper for words)
+docs/agents.md       what the agent is told about Clod: Your space, tool guides, the space tool
 ```
 
 ## Credits

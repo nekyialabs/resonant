@@ -4,6 +4,7 @@ import {
   Bot,
   Brain,
   ChevronRight,
+  Compass,
   Eye,
   FilePlus,
   FolderSearch,
@@ -20,7 +21,7 @@ import {
   X,
   type LucideProps,
 } from "lucide-react";
-import { ARTIFACT_TOOL, EDIT_TOOLS, PREVIEW_TOOL, SEND_FILE_TOOL, groupPictures, toolSummary, type Blocked, type Item, type ToolItem } from "../transcript";
+import { ARTIFACT_TOOL, EDIT_TOOLS, PREVIEW_TOOL, SEND_FILE_TOOL, SPACE_TOOL, groupPictures, toolSummary, type Blocked, type Item, type ToolItem } from "../transcript";
 import { ArtifactBlock } from "./Artifacts";
 import { SentFileBlock, SentPictures } from "./SentFile";
 import { DiffView, diffForTool } from "./DiffView";
@@ -49,6 +50,7 @@ const ICONS: Record<string, Icon> = {
   Task: Bot,
   Skill: Sparkles,
   [PREVIEW_TOOL]: MonitorCheck,
+  [SPACE_TOOL]: Compass,
 };
 
 export function toolIcon(name: string): Icon {
@@ -72,6 +74,7 @@ const VERBS: Record<string, [done: string, running: string]> = {
   Task: ["Agent", "Agent"],
   Skill: ["Used skill", "Using skill"],
   [PREVIEW_TOOL]: ["Checked", "Checking"],
+  [SPACE_TOOL]: ["Looked around", "Looking around"],
 };
 
 function verbFor(name: string, running: boolean) {

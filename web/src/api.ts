@@ -51,6 +51,8 @@ export function apiFor(machine: string) {
     versions: () => fetch(`${base}/versions`).then((r) => json<VersionInfo>(r)),
     /** That machine's own Clod settings (Settings › Defaults, Mods, General). */
     settings: () => fetch(`${base}/settings`).then((r) => json<ClodSettings>(r)),
+    /** What a session on that machine starts with at the end of its system prompt (Settings › General). */
+    agentOrientation: () => fetch(`${base}/agent-orientation`).then((r) => json<{ on: boolean; text: string }>(r)),
     updateSettings: (patch: Partial<Omit<ClodSettings, "claudeDefaults" | "timeZone" | "pluginDirs">> | Record<string, unknown>) =>
       fetch(`${base}/settings`, { ...post(patch), method: "PATCH" }).then((r) => json<ClodSettings>(r)),
     /** builtin: a newer SDK installed beside Clod (force: even if mod panes may break). repo: back to the repository's. */

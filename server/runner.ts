@@ -1,11 +1,13 @@
 import crypto from "node:crypto";
 import type { ElicitationRequest, ElicitationResult, PermissionResult, Query, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { query } from "./sdk.js";
-import { ARTIFACT_SERVER, ARTIFACT_TOOL, PREVIEW_TOOL, REACT_TOOL, SEND_FILE_TOOL, artifactServer, type ReactArgs } from "./artifacts.js";
+import { ARTIFACT_SERVER, artifactServer, type ReactArgs } from "./artifacts.js";
+import { CLOD_TOOLS } from "./clod-tools.js";
+import { orientationNow, spaceReport } from "./agent-space.js";
 import { cleanEmoji, excerpt, findPrompt, promptText, savedPrompts, setReaction, type Prompt } from "./reactions.js";
 import { rememberContext, toContextInfo } from "./context.js";
-import { ROUTINE_SERVER, ROUTINE_TOOLS, routineServer } from "./routine-tools.js";
-import { HOME_SERVER, HOME_TOOLS, homeServer } from "./home-tools.js";
+import { ROUTINE_SERVER, routineServer } from "./routine-tools.js";
+import { HOME_SERVER, homeServer } from "./home-tools.js";
 import { config } from "./config.js";
 import { syncSession, takeNotes } from "./library.js";
 import { isMode, rememberModels, toModelOptions } from "./models.js";
@@ -196,7 +198,9 @@ export class Runner {
         // hook_started / hook_response messages, so a hook that fails or pushes back shows up.
         includeHookEvents: true,
         // Behave like the Claude Code CLI: its system prompt, settings, and CLAUDE.md files.
-        systemPrompt: { type: "preset", preset: "claude_code" },
+        // Plus, unless this machine turned it off, Clod's "your space" orientation at the end
+        // (agent-guide.ts): read once when the session starts, never per turn.
+        systemPrompt: systemPrompt(),
         settingSources: ["user", "project", "local"],
         plugins: extraPlugins(),
         permissionMode: this.mode,
@@ -210,11 +214,11 @@ export class Runner {
         // routine tools are allowed too, so Claude can manage its own routines without asking,
         // and so are the home tools, which only change this machine's Home and Command pages.
         mcpServers: {
-          [ARTIFACT_SERVER]: artifactServer({ cwd, react: (args) => this.react(args), sessionId: () => this.sessionId }),
+          [ARTIFACT_SERVER]: artifactServer({ cwd, react: (args) => this.react(args), sessionId: () => this.sessionId, space: () => this.space() }),
           [ROUTINE_SERVER]: routineServer({ sessionId: () => this.sessionId, cwd }),
           [HOME_SERVER]: homeServer({ sessionId: () => this.sessionId, cwd }),
         },
-        allowedTools: [ARTIFACT_TOOL, PREVIEW_TOOL, REACT_TOOL, SEND_FILE_TOOL, ...ROUTINE_TOOLS, ...HOME_TOOLS],
+        allowedTools: CLOD_TOOLS,
         canUseTool: (toolName, input, opts) => this.askPermission(toolName, input, opts),
         // An MCP server asking the person something: a sign-in page, or a short form.
         onElicitation: (request, opts) => this.askElicitation(request, opts.signal),
@@ -239,6 +243,25 @@ export class Runner {
       .then((list) => rememberModels(toModelOptions(list)))
       .catch(() => {});
     void this.refreshMcp();
+  }
+
+  // ---- Where the agent is (the space tool) ----
+
+  /** What the space tool tells the agent: this session's own view, plus the machine's. */
+  private async space(): Promise<string> {
+    // Asked fresh, without touching the page's own polling.
+    const mcp = await this.q
+      .mcpServerStatus()
+      .then((list) => list.map(toMcpInfo))
+      .catch(() => this.mcp);
+    return spaceReport({
+      sessionId: this.sessionId,
+      cwd: this.cwd,
+      mode: this.mode,
+      model: this.applied.model ?? null,
+      mcp,
+      commands: this.commands,
+    });
   }
 
   // ---- MCP servers, skills and plugins ----
@@ -824,6 +847,12 @@ export function sessionEnv(source: NodeJS.ProcessEnv = process.env): Record<stri
     env[key] = value;
   }
   return env;
+}
+
+/** Claude Code's own system prompt, with Clod's orientation at the end unless it's turned off. */
+function systemPrompt(): { type: "preset"; preset: "claude_code"; append?: string } {
+  const append = orientationNow();
+  return append ? { type: "preset", preset: "claude_code", append } : { type: "preset", preset: "claude_code" };
 }
 
 const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));

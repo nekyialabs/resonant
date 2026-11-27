@@ -4,6 +4,7 @@ import { api, apiFor, LOCAL } from "../api";
 import { useSettings } from "./sections";
 import { MinutesField, SavedNote, SettingsGroup, SettingsRow } from "./ui";
 import { agentRenamed, DEFAULT_AGENT } from "../agent";
+import { Switch } from "./ext";
 import { useMachineSettings } from "./useMachineSettings";
 import { PasskeysGroup } from "./Passkeys";
 
@@ -28,6 +29,14 @@ export function GeneralSection() {
             }}
           />
         </SettingsRow>
+        <TellAgentRow
+          machine={machine}
+          machineName={name}
+          agent={settings?.agentName || DEFAULT_AGENT}
+          on={settings ? settings.tellAgent !== false : undefined}
+          supported={!settings || settings.tellAgent !== undefined}
+          onChange={(on) => void save({ tellAgent: on })}
+        />
         <SettingsRow
           title="Close idle sessions after"
           hint="A session open in Clod keeps its Claude Code process running between messages. It closes after this long with nothing happening, and picks up again from where it was."
@@ -60,6 +69,91 @@ export function GeneralSection() {
         </>
       ) : (
         <p className="st-note">To change {name}'s password, open its own Clod. Paired machines can't change each other's.</p>
+      )}
+    </>
+  );
+}
+
+/**
+ * Whether sessions on a machine start with Clod's "your space" guide at the end of Claude Code's
+ * system prompt, and a look at what it says.
+ */
+function TellAgentRow({
+  machine,
+  machineName,
+  agent,
+  on,
+  supported,
+  onChange,
+}: {
+  machine: string;
+  machineName: string;
+  agent: string;
+  on: boolean | undefined;
+  supported: boolean;
+  onChange: (on: boolean) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState<string | null>(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    setOpen(false);
+    setText(null);
+    setError("");
+  }, [machine]);
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    setError("");
+    apiFor(machine)
+      .agentOrientation()
+      .then((r) => !cancelled && setText(r.text))
+      .catch((err: Error) => !cancelled && setError(err.message));
+    return () => {
+      cancelled = true;
+    };
+  }, [open, machine, agent]);
+
+  if (!supported) {
+    return (
+      <SettingsRow
+        title={`Tell ${agent} about Clod`}
+        hint={`${machineName}'s Clod is older than this setting. Update it from Settings › Claude Code there to give ${agent} a guide to Clod.`}
+      />
+    );
+  }
+  return (
+    <>
+      <SettingsRow
+        title={`Tell ${agent} about Clod`}
+        hint={
+          <>
+            When a session starts on {machineName}, {agent} reads a short guide at the end of Claude Code's system prompt: which machine this is, how you see the
+            chat, what Clod's notes in a message mean, and which of Clod's tools to use when. Read once per session, never per turn. Sessions that are already
+            open keep what they started with.{" "}
+            <button type="button" className="st-link" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+              {open ? "Hide it" : `See what ${agent} reads`}
+            </button>
+          </>
+        }
+      >
+        <Switch checked={on ?? true} disabled={on === undefined} label={`Tell ${agent} about Clod`} onChange={onChange} />
+      </SettingsRow>
+      {open && (
+        <div className="st-orientation">
+          {error ? (
+            <p className="error small">{error}</p>
+          ) : text === null ? (
+            <p className="st-note">Loading…</p>
+          ) : (
+            <>
+              {on === false && <p className="st-note">Off on {machineName}. This is what {agent} would read with it on.</p>}
+              <pre>{text}</pre>
+            </>
+          )}
+        </div>
       )}
     </>
   );

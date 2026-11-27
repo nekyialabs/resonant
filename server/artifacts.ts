@@ -1,6 +1,7 @@
 import { createSdkMcpServer, tool } from "./sdk.js";
 import { z } from "zod";
 import { runPreviewCheck } from "./preview-check.js";
+import { serverInstructions } from "./agent-guide.js";
 import { MAX_SENT_BYTES, SendError, formatBytes, sendFile, sentResultText } from "./sent-files.js";
 
 // The artifact tool Clod gives every session it runs. Claude calls it to put something in
@@ -17,6 +18,7 @@ export const ARTIFACT_TOOL = `mcp__${ARTIFACT_SERVER}__artifact`;
 export const PREVIEW_TOOL = `mcp__${ARTIFACT_SERVER}__preview`;
 export const REACT_TOOL = `mcp__${ARTIFACT_SERVER}__react`;
 export const SEND_FILE_TOOL = `mcp__${ARTIFACT_SERVER}__send_file`;
+export const SPACE_TOOL = `mcp__${ARTIFACT_SERVER}__space`;
 
 const SEND_FILE_DESCRIPTION = `Send the person a real file from this computer, as an attachment in the conversation: a PDF, a picture, a song or voice memo, a video, a zip, a Word document, a spreadsheet, anything. They see a card they can open or download, on their phone too. Pictures show inline and open full screen (they can save them to their photos), audio and video play in place, PDFs open.
 
@@ -27,6 +29,8 @@ To send several pictures together, call it once per picture, one right after ano
 path: the file, absolute or relative to this session's folder. A folder can't be sent: zip it first. At most ${formatBytes(MAX_SENT_BYTES)}. Clod keeps its own copy, so later changes to the file don't change what they got.
 name: what to call it, if not its own file name.
 note: one line shown with it, in your voice, if it needs one.`;
+
+const SPACE_DESCRIPTION = `See what's here right now: this machine and the other machines Clod can reach (and whether they're up), this session (folder, mode, model), every MCP server with its state and tool count, your skills and commands and the plugins and mods that added theirs, Home and routines at a glance, and where Clod keeps its files. Call it when you're not sure what you have, or before telling the person something can't be done here.`;
 
 const REACT_DESCRIPTION = `React to one of the person's messages with an emoji, as in a chat app. They see it on their message in Clod. The person can react to your replies too; you hear about those in a note with their next message.
 
@@ -62,12 +66,20 @@ device "phone" checks a 390px-wide phone view. full_page captures the whole page
 The person sees each check, with its screenshot, in the conversation.`;
 
 export function artifactServer(
-  ctx: { cwd: string | null; react?: (args: ReactArgs) => Promise<string>; sessionId?: () => string | null; sentRoot?: string } = { cwd: null },
+  ctx: {
+    cwd: string | null;
+    react?: (args: ReactArgs) => Promise<string>;
+    sessionId?: () => string | null;
+    sentRoot?: string;
+    /** The space tool's answer, from the running session. */
+    space?: () => Promise<string>;
+  } = { cwd: null },
 ) {
   return createSdkMcpServer({
     name: ARTIFACT_SERVER,
     version: "1.0.0",
     alwaysLoad: true,
+    instructions: serverInstructions("clod"),
     tools: [
       tool(
         "artifact",
@@ -159,6 +171,14 @@ export function artifactServer(
           }
         },
       ),
+      tool("space", SPACE_DESCRIPTION, {}, async () => {
+        try {
+          if (!ctx.space) throw new Error("This session can't look around yet.");
+          return { content: [{ type: "text", text: await ctx.space() }] };
+        } catch (err) {
+          return { content: [{ type: "text", text: (err as Error).message || String(err) }], isError: true };
+        }
+      }),
     ],
   });
 }

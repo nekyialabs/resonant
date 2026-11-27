@@ -1,4 +1,5 @@
 import { createSdkMcpServer, tool } from "./sdk.js";
+import { serverInstructions } from "./agent-guide.js";
 import { z } from "zod";
 import type { Condition, Weekday } from "./conditions.js";
 import { Invalid, NotFound, type Orchestrator, type Routine, type RoutineView, type Schedule, type Target } from "./orchestrator.js";
@@ -76,6 +77,7 @@ export function routineServer(ctx: ToolContext) {
   return createSdkMcpServer({
     name: ROUTINE_SERVER,
     version: "1.0.0",
+    instructions: serverInstructions("routines"),
     tools: [
       tool(
         "list",
@@ -287,4 +289,16 @@ function local(iso: string, timeZone: string): string {
     minute: "2-digit",
     hourCycle: "h23",
   });
+}
+
+/** Routines in a line or two, for the space tool. Null when routines aren't running here. */
+export function routinesGlance(sessionId: string | null): string | null {
+  if (!backend) return null;
+  const { routines } = backend.overview();
+  if (!routines.length) return "none yet";
+  const here = routines.filter((r) => r.target.kind === "session" && r.target.sessionId === sessionId);
+  const on = routines.filter((r) => r.enabled && !r.done).length;
+  const lines = [`${routines.length} in Clod, ${on} on; ${here.length} come back to this session.`];
+  for (const r of here) lines.push(`- ${describe(r, backend)}`);
+  return lines.join("\n");
 }

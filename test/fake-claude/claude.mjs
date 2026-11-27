@@ -9,6 +9,7 @@
 //   "send file(s) <paths>" calls Clod's send_file tool once per path (through the SDK, as Claude Code calls an
 //                          in-process MCP server), so the page shows the file
 //   "clod-tool <server> <tool> <json>"  calls any of Clod's in-process tools with those arguments
+//   "what were you told?"  replies with what Clod added to the system prompt, or that it added nothing
 //   anything else          replies "You said: <prompt>"
 // It writes the conversation to a transcript under CLAUDE_CONFIG_DIR, as Claude Code does,
 // keeping a prompt's own uuid when the page gave one, and starting a resumed session at
@@ -71,6 +72,8 @@ if (fs.existsSync(file)) {
 const resumeAt = flag("--resume-session-at");
 if (resumeAt) lastUuid = resumeAt;
 let turns = 0;
+/** What the SDK asked to add to the end of the system prompt, from initialize. */
+let appended = null;
 function record(entry, own) {
   const uuid = own || crypto.randomUUID();
   const line = { parentUuid: lastUuid, isSidechain: false, cwd, sessionId, version: "2.1.0", timestamp: new Date().toISOString(), uuid, ...entry };
@@ -128,6 +131,12 @@ async function turn(text, uuid, content = text) {
     out({ ...boundary, uuid: record({ type: "system", subtype: "compact_boundary", compactMetadata: { trigger: "manual", preTokens: 182000 } }) });
     record({ type: "user", isCompactSummary: true, isVisibleInTranscriptOnly: true, message: { role: "user", content: "This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.\n\nSummary: the person and Claude planned tomato beds." } });
     out({ type: "system", subtype: "status", status: null, compact_result: "success", session_id: sessionId, uuid: crypto.randomUUID() });
+  }
+  if (/^what were you told\?$/i.test(text.trim())) {
+    const said = appended ? `Clod told me:\n\n${appended}` : "Clod added nothing to my system prompt.";
+    assistant([{ type: "text", text: said }]);
+    result(said);
+    return;
   }
   if (/permission/i.test(text)) {
     const id = `toolu_${crypto.randomUUID().slice(0, 8)}`;
@@ -217,6 +226,7 @@ rl.on("line", (line) => {
     const r = msg.request || {};
     switch (r.subtype) {
       case "initialize":
+        appended = typeof r.appendSystemPrompt === "string" ? r.appendSystemPrompt : null;
         reply(msg.request_id, {
           commands: [{ name: "compact", description: "Compact the conversation", argumentHint: "" }],
           agents: [], output_style: "default", available_output_styles: ["default"],

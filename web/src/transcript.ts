@@ -544,6 +544,8 @@ export function groupPictures<T extends Item>(items: T[]): (T | ToolItem[])[] {
 
 /** A file Claude sent the person (server/sent-files.ts); it shows like an artifact. */
 export const SEND_FILE_TOOL = "mcp__clod__send_file";
+/** The agent asking Clod what this machine has (server/agent-space.ts). */
+export const SPACE_TOOL = "mcp__clod__space";
 const isShown = (item: Item): item is ToolItem => item.kind === "tool" && (item.name === ARTIFACT_TOOL || item.name === SEND_FILE_TOOL);
 
 export interface ArtifactVersion {

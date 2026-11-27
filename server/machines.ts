@@ -118,7 +118,8 @@ function reason(err: unknown): string {
   return String(err);
 }
 
-async function probe(machine: Machine): Promise<MachineInfo> {
+/** Ask a paired machine whether it's up, and what it is. */
+export async function probe(machine: Pick<Machine, "id" | "name" | "url" | "key">): Promise<MachineInfo> {
   const base = { id: machine.id, name: machine.name, url: machine.url, local: false };
   try {
     const res = await call(machine, "/api/info", {}, 4000);

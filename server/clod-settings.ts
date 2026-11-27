@@ -9,7 +9,7 @@ import type { ClodSettings, SessionSettings } from "./protocol.js";
 // Settings this machine's Clod keeps for itself, changed from Settings on the page.
 //
 //   GET   /api/settings           what's set now
-//   PATCH /api/settings           { defaults?, idleCloseMinutes?, liveWindowMinutes?, modPanes?, agentName?, noResume? }
+//   PATCH /api/settings           { defaults?, idleCloseMinutes?, liveWindowMinutes?, modPanes?, agentName?, tellAgent?, noResume? }
 //   POST  /api/settings/password  { current, next }  (signed-in owner only, never a peer key)
 //
 // They live in data/settings.json and win over the matching lines in .env. Defaults are
@@ -22,6 +22,8 @@ type Stored = {
   liveWindowMinutes?: number;
   modPanes?: boolean;
   agentName?: string;
+  /** false: sessions don't get Clod's "your space" orientation (agent-guide.ts). On unless turned off. */
+  tellAgent?: boolean;
   noResume?: string[];
 };
 
@@ -68,6 +70,9 @@ export const agentName = (): string => stored.agentName || DEFAULT_AGENT_NAME;
 
 /** A line written with "Claude" in it (like Claude Code's approval titles), with the agent's name. */
 export const withAgentName = (text: string): string => (agentName() === DEFAULT_AGENT_NAME ? text : text.replace(/\bClaude\b(?! Code)/g, agentName()));
+
+/** Whether sessions here start with Clod's orientation at the end of the system prompt. */
+export const tellAgent = (): boolean => stored.tellAgent !== false;
 
 const listeners = new Set<() => void>();
 /** Hear about a change to the settings, such as a new agent name. */
@@ -131,6 +136,7 @@ export function currentSettings(): ClodSettings {
     timeZone: process.env.CLOD_TIMEZONE || Intl.DateTimeFormat().resolvedOptions().timeZone,
     pluginDirs: config.pluginDirs,
     agentName: agentName(),
+    tellAgent: tellAgent(),
     noResume: noResume(),
   };
 }
@@ -151,6 +157,10 @@ export function updateSettings(body: Record<string, unknown>): ClodSettings {
     else if (v !== undefined) next[key] = v;
   }
   if (typeof body.modPanes === "boolean") next.modPanes = body.modPanes;
+  if (typeof body.tellAgent === "boolean") {
+    if (body.tellAgent) delete next.tellAgent;
+    else next.tellAgent = false;
+  }
   if ("agentName" in body) {
     const name = cleanAgentName(body.agentName);
     if (name) next.agentName = name;

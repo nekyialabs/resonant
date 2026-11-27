@@ -1,0 +1,9 @@
+import { ARTIFACT_TOOL, PREVIEW_TOOL, REACT_TOOL, SEND_FILE_TOOL, SPACE_TOOL } from "./artifacts.js";
+import { HOME_TOOLS } from "./home-tools.js";
+import { ROUTINE_TOOLS } from "./routine-tools.js";
+
+/**
+ * Every tool Clod gives a session, allowed without asking. Each needs a line in
+ * agent-guide.ts (test/agent-guide.test.ts checks), so the agent knows when to use it.
+ */
+export const CLOD_TOOLS = [ARTIFACT_TOOL, PREVIEW_TOOL, REACT_TOOL, SEND_FILE_TOOL, SPACE_TOOL, ...ROUTINE_TOOLS, ...HOME_TOOLS];

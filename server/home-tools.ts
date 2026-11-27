@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import { createSdkMcpServer, tool } from "./sdk.js";
+import { serverInstructions } from "./agent-guide.js";
 import { heardText, isHeard } from "./hearing.js";
 import { sendFile, sentInfo, type SentFile } from "./sent-files.js";
 import {
@@ -63,6 +64,7 @@ export function homeServer(ctx: HomeToolContext) {
   return createSdkMcpServer({
     name: HOME_SERVER,
     version: "1.0.0",
+    instructions: serverInstructions("home"),
     tools: [
       tool("look", `See the whole Home page as the person sees it, with ids, and the time.\n\n${ABOUT}`, {}, async () => answer(() => {
         const s = need();
@@ -348,4 +350,20 @@ function heardLine(n: Note, file: string | null): string {
   if (!isHeard(n.heard)) return `${where} heard: (couldn't listen: ${n.heard.error})`;
   const picture = n.heard.picture && fs.existsSync(n.heard.picture) ? ` picture of the sound: ${n.heard.picture} (Read it to see it)` : "";
   return `${where} heard: ${JSON.stringify(heardText(n.heard).replace(/^What Clod heard[^:]*: /, ""))}${picture}`;
+}
+
+/** Home in a line or two, for the space tool. Null when Home isn't running here. */
+export function homeGlance(): string | null {
+  if (!store) return null;
+  const h = store.get();
+  const theirs = h.notes.filter((n) => n.from === "you");
+  const latest = theirs.at(-1);
+  const needs = h.pins.filter((p) => p.kind === "needs-you").length;
+  return [
+    `${theirs.length} note${theirs.length === 1 ? "" : "s"} from them on the wall${latest ? ` (latest ${ago(latest.createdAt)})` : ""}, ${h.notes.length - theirs.length} from you`,
+    `${h.countdowns.length} countdown${h.countdowns.length === 1 ? "" : "s"}`,
+    `${h.made.length} made for them`,
+    `${h.pins.length} Command card${h.pins.length === 1 ? "" : "s"}${needs ? ` (${needs} needing them)` : ""}`,
+    `mantel changed ${ago(h.mantel.updatedAt) || "never"}`,
+  ].join("; ");
 }
