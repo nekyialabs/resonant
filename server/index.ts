@@ -47,7 +47,8 @@ import { setHomeBackend } from "./home-tools.js";
 import { PlanLimits, registerHome } from "./home-routes.js";
 import { registerPush, sendPush } from "./push.js";
 import { hasPasskeys, registerPasskeys } from "./passkeys.js";
-import { isSessionId, listAllSessions, sessionHistory, sessionInfo, setArchived, setTitle } from "./sessions.js";
+import { agentSteps, isSessionId, listAllSessions, sessionHistory, sessionInfo, setArchived, setTitle } from "./sessions.js";
+import { agentFacts } from "./agent-facts.js";
 
 const hub = new Hub();
 const orchestrator = new Orchestrator({
@@ -157,8 +158,31 @@ app.get("/api/sessions/:id/messages", requireAuth, async (req, res, next) => {
       return;
     }
     const info = await sessionInfo(id);
-    const history = await sessionHistory(id, info?.cwd);
-    res.json({ info: info ?? null, ...history });
+    const [history, agents] = await Promise.all([sessionHistory(id, info?.cwd), agentFacts(id).catch(() => [])]);
+    res.json({ info: info ?? null, ...history, agents });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// One subagent's steps so far, and what the transcript knows about it: for an agent row
+// opened while the agent works in the background, whose steps don't stream to the page.
+app.get("/api/sessions/:id/agents/:toolUseId", requireAuth, async (req, res, next) => {
+  try {
+    const id = String(req.params.id);
+    const toolUseId = String(req.params.toolUseId);
+    if (!isSessionId(id) || !/^[\w-]{1,128}$/.test(toolUseId)) {
+      res.status(404).json({ error: "Unknown agent" });
+      return;
+    }
+    const facts = (await agentFacts(id)).find((f) => f.toolUseId === toolUseId) ?? null;
+    if (!facts?.agentId || !/^[\w-]{1,128}$/.test(facts.agentId)) {
+      res.json({ facts, messages: [] });
+      return;
+    }
+    const info = await sessionInfo(id);
+    const messages = await agentSteps(id, info?.cwd, facts.agentId, toolUseId).catch(() => []);
+    res.json({ facts, messages });
   } catch (err) {
     next(err);
   }

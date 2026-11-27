@@ -4,6 +4,7 @@
 // started it.
 
 import { isSentPicture } from "./sentFiles";
+import { AGENT_TOOLS, factsFromToolResult, isLaunchNote, type AgentFacts } from "./agents";
 
 export interface ToolItem {
   kind: "tool";
@@ -14,6 +15,8 @@ export interface ToolItem {
   result: ToolResult | null;
   /** Subagent messages, for Agent/Task calls. */
   children: Item[];
+  /** For Agent/Task calls: what Claude Code saved about the agent (type, model, report, cost). */
+  facts?: AgentFacts;
 }
 
 /** The message a prompt answers (the person picked Reply on it). */
@@ -37,7 +40,12 @@ export type Item =
    * Claude Code compacted the conversation: a summary took the place of what came before.
    * Token counts come with the live event only; active while it's still compacting.
    */
-  | { kind: "compact"; key: string; before?: number; after?: number; auto?: boolean; active?: boolean; failed?: string; at?: number };
+  | { kind: "compact"; key: string; before?: number; after?: number; auto?: boolean; active?: boolean; failed?: string; at?: number }
+  /**
+   * A background agent reported back. boundary: it came between turns, so what Claude says
+   * next is a turn of its own (one nobody typed), starting at this line.
+   */
+  | { kind: "agent_back"; key: string; toolId: string; tool: ToolItem; description: string; status: "completed" | "failed" | "stopped"; boundary: boolean; at?: number };
 
 export interface ToolResult {
   text: string;
@@ -98,6 +106,7 @@ interface RawMessage {
   errors?: string[];
   duration_ms?: number;
   total_cost_usd?: number;
+  tool_use_result?: unknown;
 }
 
 export class Transcript {
@@ -114,9 +123,62 @@ export class Transcript {
   /** Each main-thread message's last item: where a row a mod placed after that message goes. */
   readonly anchors = new Map<string, string>();
 
+  /** Agents that reported back, waiting for their place in saved history (by time). */
+  private backs: { toolId: string; at: number; status: "completed" | "failed" | "stopped" }[] = [];
+  private backed = new Set<string>();
+
+  /**
+   * What Claude Code saved about the session's agents. Call before adding saved history, so
+   * each "reported back" line lands between the messages it came between.
+   */
+  setAgentFacts(list: AgentFacts[]): boolean {
+    let changed = false;
+    for (const f of list) {
+      const tool = this.tools.get(f.toolUseId);
+      if (tool) (tool.facts = { ...tool.facts, ...f }), (changed = true);
+      else this.pendingFacts.set(f.toolUseId, f);
+      if (f.backAt && f.status && !this.backed.has(f.toolUseId)) {
+        const at = Date.parse(f.backAt);
+        if (Number.isFinite(at)) this.backs.push({ toolId: f.toolUseId, at, status: f.status });
+      }
+    }
+    this.backs.sort((a, b) => a.at - b.at);
+    return changed;
+  }
+  private pendingFacts = new Map<string, AgentFacts>();
+
+  /** Saved history is all in: lines for agents that reported back after the last message. */
+  flushAgentBacks(): boolean {
+    let changed = false;
+    for (const b of this.backs.splice(0)) changed = this.agentBack(b.toolId, b.status, b.at) || changed;
+    return changed;
+  }
+
+  /** A background agent reported back: a line in the conversation, once. */
+  agentBack(toolId: string, status: "completed" | "failed" | "stopped", at?: number): boolean {
+    const tool = this.tools.get(toolId);
+    if (!tool || this.backed.has(toolId)) return false;
+    this.backed.add(toolId);
+    tool.facts = { ...tool.facts, toolUseId: toolId, background: true, status: tool.facts?.status ?? status };
+    // Between turns when Claude had finished: its last word was a reply or the turn's end.
+    const last = this.items[this.items.length - 1];
+    const boundary = !last || last.kind === "assistant" || last.kind === "result" || last.kind === "agent_back";
+    this.items.push({ kind: "agent_back", key: this.key(), toolId, tool, description: String(tool.input.description ?? "") || "Subagent", status, boundary, at });
+    return true;
+  }
+
   /** Add one message. Returns true if anything visible changed. */
   add(raw: unknown, live: boolean): boolean {
-    const changed = this.take(raw, live);
+    const m = raw as RawMessage;
+    let placed = false;
+    if (!live && this.backs.length && m && !m.parent_tool_use_id && m.timestamp) {
+      const at = Date.parse(m.timestamp);
+      while (this.backs.length && this.backs[0].at <= at) {
+        const b = this.backs.shift()!;
+        placed = this.agentBack(b.toolId, b.status, b.at) || placed;
+      }
+    }
+    const changed = this.take(raw, live) || placed;
     const msg = raw as RawMessage;
     if (msg?.uuid && !msg.parent_tool_use_id && !this.anchors.has(msg.uuid)) this.anchors.set(msg.uuid, this.items[this.items.length - 1]?.key ?? "");
     return changed;
@@ -324,6 +386,10 @@ export class Transcript {
           const text = flatten(block.content);
           const isError = Boolean(block.is_error);
           tool.result = { text, isError };
+          if (AGENT_TOOLS.has(tool.name)) {
+            const facts = factsFromToolResult(tool.id, msg.tool_use_result);
+            if (facts || isLaunchNote(text)) tool.facts = { ...tool.facts, toolUseId: tool.id, ...(facts ?? { background: true }) };
+          }
           const shots = resultImages(block.content);
           if (shots.length) tool.result.images = shots;
           const blocked = isError ? blockedBy(text, this.plugins) : null;
@@ -370,6 +436,8 @@ export class Transcript {
           result: null,
           children: [],
         };
+        const facts = this.pendingFacts.get(block.id);
+        if (facts) (tool.facts = facts), this.pendingFacts.delete(block.id);
         this.tools.set(block.id, tool);
         if (tool.name === "TodoWrite" && target === this.items) this.latestTodoId = tool.id;
         target.push(tool);
@@ -671,23 +739,25 @@ export type TimelineBlock =
 export function toBlocks(items: Item[], busy: boolean, opts: { hideThinking?: boolean } = {}): TimelineBlock[] {
   const blocks: TimelineBlock[] = [];
   const segments: Item[][] = [[]];
+  const starts = (i: Item | undefined) => i?.kind === "user" || (i?.kind === "agent_back" && i.boundary);
   for (const item of items) {
-    if (item.kind === "user") {
+    if (starts(item)) {
       segments.push([item]);
     } else segments[segments.length - 1].push(item);
   }
   segments.forEach((segment, index) => {
     const isLast = index === segments.length - 1;
     const live = isLast && busy;
-    const rest = segment[0]?.kind === "user" ? segment.slice(1) : segment;
-    if (segment[0]?.kind === "user") blocks.push({ kind: "item", item: segment[0] });
-    const notices = rest.filter((i) => i.kind === "notice" || i.kind === "compact");
+    const rest = starts(segment[0]) ? segment.slice(1) : segment;
+    if (starts(segment[0])) blocks.push({ kind: "item", item: segment[0] });
+    const notices = rest.filter((i) => i.kind === "notice" || i.kind === "compact" || i.kind === "agent_back");
     const results = rest.filter((i): i is ResultItem => i.kind === "result");
     const result = results[results.length - 1] ?? null;
     const body = rest.filter(
       (i) =>
         i.kind !== "notice" &&
         i.kind !== "compact" &&
+        i.kind !== "agent_back" &&
         i.kind !== "result" &&
         !(i.kind === "tool" && i.name === REACT_TOOL) &&
         !(opts.hideThinking && i.kind === "thinking"),

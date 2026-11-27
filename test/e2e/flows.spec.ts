@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { composer, signIn } from "./helpers";
+import { composer, signIn, savedSession } from "./helpers";
 
 // The everyday flows, in order, on one server: sign in, open a saved session, send, approve a
 // tool, start a new session, and find things with the palette. Claude Code is the stand-in from
@@ -19,12 +19,12 @@ test("signing in lists saved sessions by folder", async ({ page }) => {
   await signIn(page);
   const sessions = page.getByRole("navigation", { name: "Sessions" });
   await expect(sessions.getByText("garden-app")).toBeVisible();
-  await expect(sessions.getByText("Plan the tomato beds")).toBeVisible();
+  await expect(await savedSession(page, "Plan the tomato beds")).toBeVisible();
 });
 
 test("a saved session opens with its history, and answers a new message", async ({ page }) => {
   await signIn(page);
-  await page.getByRole("navigation", { name: "Sessions" }).getByText("Plan the tomato beds").click();
+  await (await savedSession(page, "Plan the tomato beds")).click();
   await expect(page.getByText("Three beds, south facing.")).toBeVisible();
   await composer(page).fill("What about basil?");
   await composer(page).press("Enter");
@@ -33,7 +33,7 @@ test("a saved session opens with its history, and answers a new message", async 
 
 test("a tool waits for approval, and Allow runs it", async ({ page }) => {
   await signIn(page);
-  await page.getByRole("navigation", { name: "Sessions" }).getByText("Plan the tomato beds").click();
+  await (await savedSession(page, "Plan the tomato beds")).click();
   await composer(page).fill("Run the check, permission granted?");
   await composer(page).press("Enter");
   const allow = page.getByRole("button", { name: "Allow", exact: true }).first();
@@ -46,7 +46,7 @@ test("a tool waits for approval, and Allow runs it", async ({ page }) => {
 
 test("Deny tells Claude no", async ({ page }) => {
   await signIn(page);
-  await page.getByRole("navigation", { name: "Sessions" }).getByText("Plan the tomato beds").click();
+  await (await savedSession(page, "Plan the tomato beds")).click();
   await composer(page).fill("permission to try again?");
   await composer(page).press("Enter");
   await page.getByRole("button", { name: "Deny", exact: true }).first().click();

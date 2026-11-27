@@ -17,6 +17,7 @@ import { extraPlugins, noteTerminalCommands, readModStatus, rememberCommands, st
 import { ModSurface } from "./surface.js";
 import { sameMcp, toMcpInfo } from "./mcp-info.js";
 import { agentName, contextNote } from "./clod-settings.js";
+import { AgentTasks } from "./agent-tasks.js";
 import type {
   Attachment,
   ContextInfo,
@@ -155,6 +156,8 @@ export class Runner {
   private readonly subagents = new Map<string, { type: string | null; description: string | null }>();
   /** Questions MCP servers asked that the person hasn't answered. */
   readonly elicitations = new Map<string, PendingElicitation>();
+  /** Subagents this process started: live status for the agent rows and the "working" strip. */
+  readonly agents = new AgentTasks();
   /** A reload asked for while Claude worked: it runs when the turn ends. */
   private reloadAfterTurn = false;
   /** A routine ran this turn in a mode of its own: the mode to go back to when it ends. */
@@ -596,6 +599,12 @@ export class Runner {
     await this.q.interrupt();
   }
 
+  /** Stop one subagent. Claude Code says so with a task_notification ("stopped"). */
+  async stopAgent(taskId: string): Promise<void> {
+    if (!this.agents.has(taskId)) throw new Error("That agent isn't running here.");
+    await this.q.stopTask(taskId);
+  }
+
   /**
    * Answer a permission request. mode: switch to it as well (approving a plan into "accept
    * edits"). extras: "Allow always", what to tell Claude on a Deny, or answers to its questions.
@@ -680,8 +689,14 @@ export class Runner {
         }
         if ((message as { type: string }).type === "conversation_reset") this.cleared = true;
         if (this.onLifecycle(message)) continue;
+        // A background agent reported back and Claude answers it on its own: a turn nobody typed.
+        if (this.status === "idle" && (message.type === "assistant" || message.type === "stream_event") && !message.parent_tool_use_id) {
+          this.turnMessages = [];
+          this.setStatus("running");
+        }
         this.turnMessages.push(message);
         this.emit({ type: "sdk", sessionId: this.sessionId!, message });
+        if (this.agents.note(message)) this.emitAgents();
         if (message.type === "system") this.onSystem(message);
         if (message.type === "result") {
           // Copy this turn's kept artifacts into the library, so it lists them across sessions.
@@ -701,6 +716,7 @@ export class Runner {
       error = err instanceof Error ? err : new Error(String(err));
     } finally {
       this.exited = true;
+      if (this.agents.stopAll()) this.emitAgents();
       for (const pending of this.permissions.values()) {
         pending.resolve({ behavior: "deny", message: "Session closed" });
       }
@@ -796,6 +812,10 @@ export class Runner {
     this.emit({ type: "status", sessionId: this.sessionId!, status });
   }
 
+  private emitAgents(): void {
+    this.emit({ type: "agents", sessionId: this.sessionId!, agents: this.agents.list() });
+  }
+
   private emit(message: ServerMessage): void {
     if (this.sessionId) this.events.emit(this.sessionId, message);
   }
@@ -870,7 +890,8 @@ export class RunnerRegistry {
   private closeIdle(): void {
     const cutoff = Date.now() - config.idleCloseMinutes * 60_000;
     for (const runner of this.all()) {
-      if (runner.status === "idle" && runner.lastActivity < cutoff) runner.close();
+      // Closing would stop agents still working in the background.
+      if (runner.status === "idle" && runner.lastActivity < cutoff && !runner.agents.running.length) runner.close();
     }
   }
 }

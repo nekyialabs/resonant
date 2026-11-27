@@ -14,8 +14,9 @@ import type {
   VersionInfo,
 } from "../../server/protocol";
 export type { AvailablePlugin, ElicitationAsk, ExtensionsInfo, McpServerInfo, PluginInfo, SkillInfo, SkillState } from "../../server/protocol";
+export type { AgentFacts, AgentTask } from "../../server/protocol";
 export type { Attachment, ContextInfo, MessageReactions, PermissionMode, PermissionRequest, QueuedMessage, ReplyTo } from "../../server/protocol";
-import type { ContextInfo, MessageReactions } from "../../server/protocol";
+import type { AgentFacts, ContextInfo, MessageReactions } from "../../server/protocol";
 
 export type { ClodSettings, ClaudeUpdateJob, ClientMessage, MachineInfo, ServerMessage, SessionSummary, VersionInfo };
 
@@ -115,7 +116,12 @@ export function apiFor(machine: string) {
     context: (id: string) => fetch(`${base}/sessions/${encodeURIComponent(id)}/context`).then((r) => json<{ context: ContextInfo | null }>(r)),
     history: (id: string) =>
       fetch(`${base}/sessions/${encodeURIComponent(id)}/messages`).then((r) =>
-        json<{ total: number; messages: HistoryMessage[]; subagents?: HistoryMessage[]; info: { cwd?: string } | null }>(r),
+        json<{ total: number; messages: HistoryMessage[]; subagents?: HistoryMessage[]; agents?: AgentFacts[]; info: { cwd?: string } | null }>(r),
+      ),
+    /** One subagent's steps so far (from its own file) and what the transcript knows about it. */
+    agentSteps: (id: string, toolUseId: string) =>
+      fetch(`${base}/sessions/${encodeURIComponent(id)}/agents/${encodeURIComponent(toolUseId)}`).then((r) =>
+        json<{ facts: AgentFacts | null; messages: HistoryMessage[] }>(r),
       ),
   };
 }

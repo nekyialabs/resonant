@@ -8,6 +8,8 @@ import { FileShowToggle, fileKind } from "./FileShow";
 import { Markdown } from "./Markdown";
 import { ModToolSite } from "./modSites";
 import { useAgentName } from "../agent";
+import { AGENT_TOOLS } from "../agents";
+import { AgentRow } from "./AgentRow";
 
 type Icon = ComponentType<LucideProps>;
 
@@ -74,10 +76,6 @@ function outcome(tool: ToolItem): { text: string; tone?: "add" | "fail" } | null
   if (!r) return null;
   if (r.blocked) return { text: "blocked", tone: "fail" };
   if (r.isError) return { text: "failed", tone: "fail" };
-  if (tool.name === "Agent" || tool.name === "Task") {
-    const n = tool.children.filter((c) => c.kind === "tool").length;
-    return n ? { text: `${n} steps` } : null;
-  }
   if (tool.name === "Read") return { text: `${r.text.split("\n").length} lines` };
   if (tool.name === PREVIEW_TOOL) {
     const n = previewProblems(r.text);
@@ -101,6 +99,12 @@ export function WorkList({ items, cwd, latestTodoId, live }: { items: Item[]; cw
             if (item.name === "TodoWrite" && item.id === latestTodoId) return <PlanCard key={item.key} todos={item.input.todos} />;
             if (item.name === ARTIFACT_TOOL) return <ArtifactBlock key={item.key} tool={item} />;
             if (item.name === SEND_FILE_TOOL) return <SentFileBlock key={item.key} tool={item} />;
+            if (AGENT_TOOLS.has(item.name))
+              return (
+                <ModToolSite key={item.key} tool={item}>
+                  <AgentRow tool={item} cwd={cwd} />
+                </ModToolSite>
+              );
             return <ToolRow key={item.key} tool={item} cwd={cwd} />;
           case "thinking":
             return <ThoughtRow key={item.key} text={item.text} />;
@@ -129,12 +133,7 @@ function ToolRow({ tool, cwd }: { tool: ToolItem; cwd: string | null }) {
   const running = !tool.result;
   const failed = Boolean(tool.result?.isError);
   const Icon = toolIcon(tool.name);
-  const summary =
-    tool.name === "Agent" || tool.name === "Task"
-      ? String(tool.input.description ?? "") || toolSummary(tool.name, tool.input, cwd)
-      : tool.name === PREVIEW_TOOL
-        ? previewSummary(tool.input)
-        : toolSummary(tool.name, tool.input, cwd);
+  const summary = tool.name === PREVIEW_TOOL ? previewSummary(tool.input) : toolSummary(tool.name, tool.input, cwd);
   const out = outcome(tool);
   const blocked = tool.result?.blocked;
   return (
@@ -252,15 +251,6 @@ function ToolBody({ tool, cwd }: { tool: ToolItem; cwd: string | null }) {
           diff
         )}
         {r?.isError && <pre className="w-out-text error">{r.text}</pre>}
-      </div>
-    );
-  }
-  if (tool.name === "Agent" || tool.name === "Task") {
-    return (
-      <div className="w-body agent">
-        {typeof tool.input.prompt === "string" && <p className="agent-brief">{tool.input.prompt}</p>}
-        {tool.children.length > 0 && <WorkList items={tool.children} cwd={cwd} />}
-        {r && <pre className={`w-out-text ${r.isError ? "error" : ""}`}>{clip(r.text, 4000)}</pre>}
       </div>
     );
   }

@@ -10,6 +10,8 @@ import { sessionApiBase } from "../api";
 import { diffForTool } from "./DiffView";
 import { Markdown } from "./Markdown";
 import { WorkList } from "./ToolRow";
+import { AgentBackLine } from "./AgentRow";
+import { OPEN_AGENT_EVENT } from "../agents";
 import { CompactRow, KeepReplyButton, MoreButton, MsgTime, ReactButton, ReactionChips, RegenerateButton, ReplyButton, ReplyQuote } from "./MessageActions";
 import { useWorkbench } from "../workbench";
 import { pinKey } from "../workbenchApi";
@@ -209,6 +211,8 @@ function BlockView({
       return <p className="turn-failed">{item.text}</p>;
     case "compact":
       return <CompactRow item={item} />;
+    case "agent_back":
+      return <AgentBackLine tool={item.tool} description={item.description} status={item.status} />;
     case "notice":
       return item.source ? (
         <p className="notice mod-log">
@@ -245,6 +249,16 @@ function WorkGroup({
   useEffect(() => {
     if (holdsFocus) setOpen(true);
   }, [holdsFocus, focusUuid]);
+  // The agent strip's View: unfold the turn that holds that agent.
+  useEffect(() => {
+    const on = (e: Event) => {
+      const id = (e as CustomEvent<string>).detail;
+      const holds = (list: Item[]): boolean => list.some((i) => i.kind === "tool" && (i.id === id || holds(i.children)));
+      if (holds(block.items)) setOpen(true);
+    };
+    window.addEventListener(OPEN_AGENT_EVENT, on);
+    return () => window.removeEventListener(OPEN_AGENT_EVENT, on);
+  }, [block.items]);
   if (block.live) return <WorkList items={block.items} cwd={cwd} latestTodoId={latestTodoId} live />;
   const steps = block.items.filter((i) => i.kind === "tool").length;
   const label = block.result?.durationMs

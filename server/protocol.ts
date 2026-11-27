@@ -1,5 +1,9 @@
 // The messages that travel over the WebSocket between the web page and the server.
 
+import type { AgentTask } from "./agent-tasks.js";
+export type { AgentTask } from "./agent-tasks.js";
+export type { AgentFacts } from "./agent-facts.js";
+
 export type SessionStatus = "idle" | "running" | "waiting";
 
 export interface SessionSummary {
@@ -397,6 +401,8 @@ export type ClientMessage =
   /** Take back a message still waiting for the turn to end. */
   | { type: "unqueue"; sessionId: string; id: string }
   | { type: "interrupt"; sessionId: string }
+  /** Stop one subagent (its task id); the rest of the session carries on. */
+  | { type: "stop_agent"; sessionId: string; taskId: string }
   /** Answer a permission request. mode: also switch to this permission mode (used when approving a plan). */
   | {
       type: "permission";
@@ -506,7 +512,11 @@ export type ServerMessage =
       mcp?: McpServerInfo[];
       elicitations?: ElicitationAsk[];
       context?: ContextInfo | null;
+      /** Subagents started in this process: running ones, and ones that ended a moment ago. */
+      agents?: AgentTask[];
     }
+  /** The session's subagents changed: one started, made progress, or ended. */
+  | { type: "agents"; sessionId: string; agents: AgentTask[] }
   /** The context window after a turn. */
   | { type: "context"; sessionId: string; context: ContextInfo }
   /** Reactions on one message changed (uuid is the message's id in the transcript). */

@@ -34,6 +34,9 @@ import type { ElicitationAsk, McpServerInfo } from "./api";
 import { WorkbenchProvider, useWorkbenchState } from "./workbench";
 import { HistorySkeleton } from "./components/ui/Skeleton";
 import { useAgentName } from "./agent";
+import { AgentsProvider, type AgentsContext } from "./agents";
+import { useAgentTasks } from "./useAgentTasks";
+import { AgentStrip } from "./components/AgentRow";
 
 interface Props {
   sessionId: string;
@@ -162,9 +165,12 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
       .history(sessionId)
       .then((h) => {
         if (cancelled) return;
+        // What Claude Code saved about each agent; first, so "reported back" lines land in place.
+        t.setAgentFacts(h.agents ?? []);
         for (const m of h.messages) t.add(m, false);
         // Subagent work, from its own files: nests under the Agent call that started it.
         for (const m of h.subagents ?? []) t.add(m, false);
+        t.flushAgentBacks();
         setOlderCount(h.total - h.messages.length);
         historyIn.current = true;
         setLoading(false);
@@ -303,6 +309,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
   });
 
   const busy = status !== "idle";
+  const agentTasks = useAgentTasks({ sessionId, socket, api, transcript, rerender, busy });
   const elapsed = useElapsed(busy);
   // The side panel sends prompts too (comments on a diff); `send` is defined further down.
   const sendFromPanel = useRef<(text: string) => boolean>(() => false);
@@ -522,7 +529,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
   const pending = permissions[0];
 
   return (
-    <Providers workbench={workbench} mods={modSites} chat={chat}>
+    <Providers workbench={workbench} mods={modSites} chat={chat} agents={agentTasks.ctx}>
       <section className="convo">
         <header className="topbar">
           <MenuButton onClick={onMenu} />
@@ -768,6 +775,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
             pending && <ApprovalBanner key={pending.requestId} request={pending} agent={agent} cwd={cwd} onAnswer={(allow, extras) => answer(pending.requestId, allow, undefined, extras)} />
           )}
 
+          <AgentStrip tasks={agentTasks.tasks} onStop={agentTasks.ctx.stop} />
           <Composer
             draftKey={sessionId}
             machine={socket.machine}
@@ -825,17 +833,21 @@ function Providers({
   workbench,
   mods,
   chat,
+  agents,
   children,
 }: {
   workbench: Parameters<typeof WorkbenchProvider>[0]["value"];
   mods: ReturnType<typeof useModSiteState>;
   chat: ChatActions;
+  agents: AgentsContext;
   children: ReactNode;
 }) {
   return (
     <ModSites value={mods}>
       <WorkbenchProvider value={workbench}>
-        <ChatActionsProvider value={chat}>{children}</ChatActionsProvider>
+        <ChatActionsProvider value={chat}>
+          <AgentsProvider value={agents}>{children}</AgentsProvider>
+        </ChatActionsProvider>
       </WorkbenchProvider>
     </ModSites>
   );

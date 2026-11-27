@@ -255,9 +255,75 @@ async function turn(text, uuid, content = text, heard = null) {
     result(said);
     return;
   }
+  // "background agent [for N seconds] [to <job>]": an Agent call that runs in the background,
+  // as Claude Code 2.1.332 does by default, and reports back on its own later.
+  const agentAsk = /background agent(?: for (\d+) seconds?)?(?: to (.+))?$/i.exec(text.trim());
+  if (agentAsk) {
+    backgroundAgent(Number(agentAsk[1] || 2), agentAsk[2] || "check the soil");
+    return;
+  }
   const answer = `You said: ${text}`;
   assistant([{ type: "text", text: answer }]);
   result(answer);
+}
+
+/** Background subagents that haven't reported back yet, by task id: stop_task ends one. */
+const agentsRunning = new Map();
+function backgroundAgent(seconds, job) {
+  const toolUseId = `toolu_${crypto.randomUUID().slice(0, 8)}`;
+  const agentId = `a${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
+  const description = job[0].toUpperCase() + job.slice(1);
+  const prompt = `Please ${job}. Report what you find in two lines.`;
+  assistant([{ type: "text", text: "Sending an agent." }, { type: "tool_use", id: toolUseId, name: "Agent", input: { description, prompt, subagent_type: "Explore", run_in_background: true } }]);
+  const started = Date.now();
+  out({ type: "system", subtype: "task_started", task_id: agentId, tool_use_id: toolUseId, description, subagent_type: "Explore", task_type: "local_agent", is_backgrounded: true, prompt, session_id: sessionId, uuid: crypto.randomUUID() });
+  // Its own transcript, beside the session's, with the sidecar that names the call.
+  const subDir = path.join(path.dirname(file), sessionId, "subagents");
+  fs.mkdirSync(subDir, { recursive: true });
+  const subFile = path.join(subDir, `agent-${agentId}.jsonl`);
+  fs.writeFileSync(path.join(subDir, `agent-${agentId}.meta.json`), JSON.stringify({ agentType: "Explore", description, toolUseId, requestShape: "background", model: "haiku" }));
+  let subParent = null;
+  const subLine = (type, content) => {
+    const uuid = crypto.randomUUID();
+    const line = { parentUuid: subParent, isSidechain: true, agentId, cwd, sessionId, version: "2.1.0", timestamp: new Date().toISOString(), uuid, type, message: type === "assistant" ? { id: `msg_${uuid}`, type: "message", role: "assistant", model: "claude-haiku-5-5", content, usage: { input_tokens: 10, output_tokens: 5 } } : { role: "user", content } };
+    subParent = uuid;
+    fs.appendFileSync(subFile, JSON.stringify(line) + "\n");
+  };
+  subLine("user", prompt);
+  const launch = `Async agent launched successfully.\nagentId: ${agentId} (internal ID)\nThe agent is working in the background. You will be notified automatically when it completes.`;
+  const message = { role: "user", content: [{ type: "tool_result", tool_use_id: toolUseId, content: launch }] };
+  const tool_use_result = { isAsync: true, status: "async_launched", agentId, description, prompt, resolvedModel: "claude-haiku-5-5" };
+  out({ type: "user", message, parent_tool_use_id: null, session_id: sessionId, uuid: record({ type: "user", message, toolUseResult: tool_use_result }), tool_use_result });
+  assistant([{ type: "text", text: "It's working on that in the background. I'll tell you when it reports back." }]);
+  result("Sent.");
+
+  let step = 0;
+  const finish = (status) => {
+    clearInterval(tick);
+    agentsRunning.delete(agentId);
+    const report = status === "completed" ? `**The soil is fine.** Moist at 5 cm, a little dry on top.` : null;
+    if (report) subLine("assistant", [{ type: "text", text: report }]);
+    const usage = { total_tokens: 1200 * (step + 1), tool_uses: step, duration_ms: Date.now() - started };
+    const note = `<task-notification>\n<task-id>${agentId}</task-id>\n<tool-use-id>${toolUseId}</tool-use-id>\n<status>${status}</status>\n<summary>Agent "${description}" ${status === "completed" ? "finished" : "was stopped"}</summary>\n${report ? `<result>${report}</result>\n` : ""}<usage><subagent_tokens>${usage.total_tokens}</subagent_tokens><tool_uses>${usage.tool_uses}</tool_uses><duration_ms>${usage.duration_ms}</duration_ms></usage>\n</task-notification>`;
+    record({ type: "attachment", attachment: { type: "queued_command", prompt: note } });
+    out({ type: "system", subtype: "task_updated", task_id: agentId, patch: { status: status === "stopped" ? "killed" : status, end_time: Date.now() }, session_id: sessionId, uuid: crypto.randomUUID() });
+    out({ type: "system", subtype: "task_notification", task_id: agentId, tool_use_id: toolUseId, status, output_file: "", summary: `Agent "${description}" finished`, usage, session_id: sessionId, uuid: crypto.randomUUID() });
+    // Claude answers the report on its own: a turn nobody typed.
+    chain = chain.then(() => {
+      const said = status === "completed" ? "The agent reported back: the soil is fine, just a little dry on top." : "The agent was stopped before it finished.";
+      assistant([{ type: "text", text: said }]);
+      result(said);
+    });
+  };
+  const tick = setInterval(() => {
+    step++;
+    const id = `toolu_${crypto.randomUUID().slice(0, 8)}`;
+    subLine("assistant", [{ type: "tool_use", id, name: "Read", input: { file_path: path.join(cwd, `bed-${step}.txt`) } }]);
+    subLine("user", [{ type: "tool_result", tool_use_id: id, content: "moist" }]);
+    out({ type: "system", subtype: "task_progress", task_id: agentId, tool_use_id: toolUseId, description, subagent_type: "Explore", usage: { total_tokens: 1200 * step, tool_uses: step, duration_ms: Date.now() - started }, last_tool_name: "Read", session_id: sessionId, uuid: crypto.randomUUID() });
+    if (Date.now() - started >= seconds * 1000) finish("completed");
+  }, 500);
+  agentsRunning.set(agentId, () => finish("stopped"));
 }
 
 // Clod's own tools live in the SDK's process; Claude Code reaches them with mcp_message.
@@ -354,6 +420,10 @@ rl.on("line", (line) => {
       }
       case "set_model":
         model = r.model || "claude-fake-1";
+        reply(msg.request_id);
+        return;
+      case "stop_task":
+        agentsRunning.get(r.task_id)?.();
         reply(msg.request_id);
         return;
       case "interrupt":

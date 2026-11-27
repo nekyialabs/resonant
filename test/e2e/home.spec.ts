@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { composer, signIn } from "./helpers";
+import { composer, signIn, savedSession } from "./helpers";
 
 // Home and Command: the empty Home, leaving and removing a note, your card, a countdown,
 // and an approval answered from Command.
@@ -58,7 +58,7 @@ test("your card and a countdown are saved", async ({ page }) => {
 
 test("an approval waiting in a session can be answered from Command", async ({ page }) => {
   await signIn(page);
-  await page.getByRole("navigation", { name: "Sessions" }).getByText("Plan the tomato beds").click();
+  await (await savedSession(page, "Plan the tomato beds")).click();
   await expect(composer(page)).toBeVisible();
   const ran = page.getByText("Ran it: hello from the fake.");
   await composer(page).fill("Water them now, permission?");

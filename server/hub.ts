@@ -256,6 +256,7 @@ export class Hub {
             mcp: runner.mcp,
             elicitations: runner.openElicitations,
             context: runner.context,
+            agents: runner.agents.list(),
           });
         } else if (!isNoResume(msg.sessionId)) {
           // Not open here: say whether another app has it, before anyone types.
@@ -439,6 +440,12 @@ export class Hub {
       }
       case "interrupt": {
         await this.registry.get(msg.sessionId)?.interrupt();
+        return;
+      }
+      case "stop_agent": {
+        const runner = this.registry.get(msg.sessionId);
+        if (!runner || typeof msg.taskId !== "string") throw new Error("That agent isn't running here.");
+        await runner.stopAgent(msg.taskId);
         return;
       }
       case "permission": {

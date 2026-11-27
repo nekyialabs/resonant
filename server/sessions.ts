@@ -65,6 +65,15 @@ export async function sessionHistory(sessionId: string, cwd: string | undefined,
   return { total: all.length, messages, subagents };
 }
 
+/**
+ * One subagent's messages, read from its own file, each with parent_tool_use_id naming the
+ * Agent call that started it. For an agent still working in the background: its steps so far.
+ */
+export async function agentSteps(sessionId: string, cwd: string | undefined, agentId: string, toolUseId: string): Promise<SessionMessage[]> {
+  const list = await getSubagentMessages(sessionId, agentId, { dir: cwd });
+  return list.slice(-MAX_SUBAGENT_MESSAGES).map((m) => (m.parent_tool_use_id ? m : { ...m, parent_tool_use_id: toolUseId }));
+}
+
 const AGENT_TOOLS = new Set(["Agent", "Task"]);
 /** Enough for a long session with many agents, without sending megabytes on open. */
 const MAX_SUBAGENT_MESSAGES = 4000;

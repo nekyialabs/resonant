@@ -6,6 +6,7 @@ import type { Item, ToolItem } from "../transcript";
 import { useWorkbench } from "../workbench";
 import { workbenchApi } from "../workbenchApi";
 import { useAgentName } from "../agent";
+import { agentView, openAgent, useAgents, type AgentView } from "../agents";
 
 // The session details card (T3 Code's thread details card): which computer and folder,
 // the branch, what changed, the kept artifacts and the subagents. It floats at the top
@@ -62,7 +63,9 @@ export function DetailsCard({ sessionId, cwd, branch, added, removed, files, ite
   }, []);
 
   const agents = subagents(items);
-  const running = agents.filter((a) => !a.result).length;
+  const agentCtx = useAgents();
+  const views = new Map<string, AgentView>(agents.map((a) => [a.id, agentView(a, agentCtx?.byTool.get(a.id) ?? null, agentCtx?.busy ?? false)]));
+  const running = agents.filter((a) => views.get(a.id)?.state === "running").length;
   const artifacts = [...(wb?.artifacts.entries() ?? [])];
   const go = (panel: string) => {
     wb?.openPanel(panel);
@@ -162,13 +165,17 @@ export function DetailsCard({ sessionId, cwd, branch, added, removed, files, ite
               Subagents · {running ? `${running} running` : `${agents.length} finished`}
             </span>
           </div>
-          {agents.slice(-6).map((a) => (
-            <div key={a.id} className="d-row static" title={String(a.input.prompt ?? "")}>
-              <Bot size={16} strokeWidth={1.75} aria-hidden="true" className={a.result ? undefined : "amber"} />
-              <span className={`d-main ${a.result ? "" : "shine"}`}>{String(a.input.description ?? "Subagent")}</span>
-              <span className="end">{a.result ? (a.result.isError ? "failed" : steps(a)) : "running"}</span>
-            </div>
-          ))}
+          {agents.slice(-6).map((a) => {
+            const v = views.get(a.id)!;
+            const on = v.state === "running";
+            return (
+              <button key={a.id} className="d-row" title={String(a.input.prompt ?? "")} onClick={() => openAgent(a.id)}>
+                <Bot size={16} strokeWidth={1.75} aria-hidden="true" className={on ? "amber" : undefined} />
+                <span className={`d-main ${on ? "shine" : ""}`}>{v.description}</span>
+                <span className="end">{on ? "running" : v.state === "done" ? (v.type ?? steps(a)) : v.state}</span>
+              </button>
+            );
+          })}
         </>
       )}
     </div>
