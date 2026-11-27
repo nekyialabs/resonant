@@ -1,0 +1,1387 @@
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  CalendarRange,
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Droplet,
+  Droplets,
+  Footprints,
+  Lock,
+  Moon,
+  PawPrint,
+  Pill,
+  RotateCw,
+  Scale,
+  ScrollText,
+  ShowerHead,
+  Sparkle,
+  Utensils,
+  X,
+  type LucideIcon,
+} from "lucide-react";
+import type { ServerMessage } from "../api";
+import { toast } from "./ui/toast";
+import {
+  COUNT_KINDS,
+  FLOWS,
+  PET_EVENTS,
+  SCALE_KINDS,
+  hasCounts,
+  isSealed,
+  keepApi,
+  type By,
+  type CareEntry,
+  type CareKind,
+  type Counts,
+  type DayWord,
+  type LedgerDay,
+  type LedgerResponse,
+  type Part,
+  type PetEvent,
+  type PetView,
+  type RoutineKind,
+} from "../keep-api";
+
+// Keep: the records the two of you keep together, on this machine. Its first shelf is the
+// Ledger, laid out as a day rather than a dashboard: today first (care, what's still open, how
+// it feels, the day's pages), then one line for this week, then the rest of the Ledger folded
+// into a list that opens in a sheet. Dark glass for the house; warm paper for anything one of
+// you wrote to the other. Amber is the agent, lavender is you, green is what's shared.
+
+type Socket = { on: (fn: (msg: ServerMessage) => void) => () => void };
+type Act = (fn: () => Promise<unknown>) => Promise<void>;
+
+const I = { size: 14, strokeWidth: 1.75, "aria-hidden": true } as const;
+
+const CARE: Record<CareKind, { label: string; short: string; Icon: LucideIcon }> = {
+  meal: { label: "Meals", short: "meals", Icon: Utensils },
+  water: { label: "Water", short: "water", Icon: Droplet },
+  sleep: { label: "Sleep", short: "sleep", Icon: Moon },
+  shower: { label: "Shower", short: "shower", Icon: ShowerHead },
+  movement: { label: "Movement", short: "moving", Icon: Footprints },
+  medication: { label: "Medication", short: "meds", Icon: Pill },
+  energy: { label: "Energy", short: "energy", Icon: Sparkle },
+  wellbeing: { label: "Wellbeing", short: "wellbeing", Icon: Sparkle },
+  mood: { label: "Mood", short: "mood", Icon: Sparkle },
+};
+
+/** "08:10", as this device writes times. */
+function hm(time: string): string {
+  const [h, m] = time.split(":").map(Number);
+  const d = new Date();
+  d.setHours(h!, m!, 0, 0);
+  return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+const at = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+/** "Thu 26 Nov", or "Thu 26 Nov 21:40" with a time. */
+function when(iso: string, time = true): string {
+  const d = new Date(iso);
+  const day = d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
+  return time ? `${day} ${at(iso)}` : day;
+}
+const dayName = (day: string, long = false) =>
+  new Date(`${day}T12:00:00`).toLocaleDateString([], long ? { weekday: "long", day: "numeric", month: "long" } : { weekday: "short", day: "numeric", month: "short" });
+const weekdayName = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString([], { weekday: "long" });
+function shift(day: string, n: number): string {
+  const d = new Date(`${day}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 86_400_000);
+const nowHM = () => {
+  const d = new Date();
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+};
+/** "21:40" in 24-hour form from an ISO time, for sorting beside routine times. */
+const localHM = (iso: string) => {
+  const d = new Date(iso);
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+};
+const WORDS = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve"];
+const word = (n: number, lower = false) => {
+  const w = WORDS[n] ?? String(n);
+  return lower ? w.toLowerCase() : w;
+};
+const plural = (n: number, one: string, many = `${one}s`) => (n === 1 ? one : many);
+
+function useLedger(socket: Socket) {
+  const [day, setDay] = useState<string | null>(null);
+  const [data, setData] = useState<LedgerResponse | null>(null);
+  const [error, setError] = useState("");
+  const dayRef = useRef(day);
+  dayRef.current = day;
+  const refresh = useCallback(
+    () =>
+      keepApi
+        .ledger(dayRef.current ?? undefined)
+        .then((r) => {
+          setData(r);
+          setError("");
+        })
+        .catch((err: Error) => setError(err.message)),
+    [],
+  );
+  useEffect(() => {
+    void refresh();
+  }, [day, refresh]);
+  useEffect(() => socket.on((msg) => msg.type === "keep_changed" && void refresh()), [socket, refresh]);
+  const act: Act = useCallback(
+    (fn) =>
+      fn()
+        .then(() => refresh())
+        .catch((err: Error) => {
+          toast({ text: err.message, kind: "error" });
+          throw err;
+        }),
+    [refresh],
+  );
+  return { data, error, setDay, act, refresh };
+}
+
+export function KeepView({ socket, local, machineName, onSettings }: { socket: Socket; local: boolean; machineName: string; onSettings: () => void }) {
+  if (!local)
+    return (
+      <div className="kp">
+        <p className="kp-date">
+          <Lock {...I} size={13} /> Keep
+        </p>
+        <p className="kp-plain">Keep stays on the machine it's kept on. To see {machineName}'s, open Clod at {machineName}'s own address.</p>
+      </div>
+    );
+  return <Ledger socket={socket} onSettings={onSettings} />;
+}
+
+interface Ctx {
+  d: LedgerDay;
+  name: string;
+  act: Act;
+  isToday: boolean;
+  /** The day to send with a write: nothing for today, the day itself when looking back. */
+  dayArg: string | undefined;
+}
+
+type RestKind = "tally" | "cycle" | "pet" | "rules" | "counts";
+type Sheet = { kind: "care"; care: CareKind } | { kind: RestKind | "weekly" | "manage" };
+
+function Ledger({ socket, onSettings }: { socket: Socket; onSettings: () => void }) {
+  const { data, error, setDay, act, refresh } = useLedger(socket);
+  const [sheet, setSheet] = useState<Sheet | null>(null);
+  const close = useCallback(() => setSheet(null), []);
+  if (!data)
+    return (
+      <div className="bn-empty" role={error ? "alert" : undefined}>
+        {error ? (
+          <>
+            {error}{" "}
+            {/off on this machine/.test(error) && (
+              <button className="linkish" onClick={onSettings}>
+                Open Settings
+              </button>
+            )}
+          </>
+        ) : (
+          "Opening the Ledger…"
+        )}
+      </div>
+    );
+  const d = data.ledger;
+  const isToday = d.day === d.today;
+  const ctx: Ctx = { d, name: data.agent, act, isToday, dayArg: isToday ? undefined : d.day };
+  const err = (p: Part) => d.errors.find((e) => e.part === p)?.error;
+  const retry = () => void act(() => keepApi.reload());
+  const hour = Number(d.now.slice(0, 2));
+  const evening = isToday && hour >= 18;
+  const sheetPart = (k: string): Part | null => (k === "pet" ? "pets" : k === "tally" || k === "cycle" || k === "rules" || k === "weekly" ? k : null);
+
+  return (
+    <div className="kp">
+      <div className="kp-date" role="group" aria-label="Day">
+        <button className="kp-step" aria-label="The day before" onClick={() => setDay(shift(d.day, -1))}>
+          <ChevronLeft {...I} size={16} />
+        </button>
+        <span aria-live="polite">{dayName(d.day, true)}</span>
+        <button className="kp-step" aria-label="The day after" disabled={isToday} onClick={() => setDay(shift(d.day, 1))}>
+          <ChevronRight {...I} size={16} />
+        </button>
+        {!isToday && (
+          <button className="kp-back" onClick={() => setDay(null)}>
+            Back to today
+          </button>
+        )}
+      </div>
+      <h1 className="kp-greet">{isToday ? (hour < 12 ? "Good morning." : hour < 18 ? "Good afternoon." : "Good evening.") : `${weekdayName(d.day)}, looking back.`}</h1>
+      <p className="kp-plain">{plainLine(ctx)}</p>
+      {error && <p className="error small">{error}</p>}
+
+      {err("care") ? <PartError text={err("care")!} onRetry={retry} /> : <Ribbon ctx={ctx} onOpen={(k) => setSheet({ kind: "care", care: k })} />}
+
+      <Section label={isToday ? "Still open" : "That day"}>
+        {err("routines") || err("doors") ? <PartError text={(err("routines") ?? err("doors"))!} onRetry={retry} /> : <Open ctx={ctx} onManage={() => setSheet({ kind: "manage" })} />}
+      </Section>
+
+      <Section label={isToday ? "How today is" : "How it was"}>{err("care") ? <p className="kp-quiet">This needs the care log, above.</p> : <Feel ctx={ctx} />}</Section>
+
+      <Section label={evening ? "Tonight's pages" : isToday ? "Today's pages" : "That day's pages"}>
+        {err("pairs") ? <PartError text={err("pairs")!} onRetry={retry} /> : <Spread ctx={ctx} />}
+      </Section>
+
+      <Section label="This week">{err("weekly") ? <PartError text={err("weekly")!} onRetry={retry} /> : <WeekLine ctx={ctx} onOpen={() => setSheet({ kind: "weekly" })} />}</Section>
+
+      <Section label="The rest of the Ledger">
+        <Rest ctx={ctx} err={err} onOpen={(kind) => setSheet({ kind })} />
+      </Section>
+
+      {sheet && (
+        <SheetView title={sheetTitle(sheet, ctx)} onClose={close}>
+          {sheet.kind === "care" ? (
+            err("care") ? (
+              <PartError text={err("care")!} onRetry={retry} />
+            ) : (
+              <CareSheet ctx={ctx} kind={sheet.care} />
+            )
+          ) : sheet.kind === "manage" ? (
+            <Manage ctx={ctx} />
+          ) : sheet.kind === "counts" ? (
+            <CountsSheet data={data} onRetry={() => void refresh()} />
+          ) : sheetPart(sheet.kind) && err(sheetPart(sheet.kind)!) ? (
+            <PartError text={err(sheetPart(sheet.kind)!)!} onRetry={retry} />
+          ) : sheet.kind === "weekly" ? (
+            <Weekly ctx={ctx} />
+          ) : sheet.kind === "tally" ? (
+            <Tally ctx={ctx} />
+          ) : sheet.kind === "cycle" ? (
+            <Cycle ctx={ctx} />
+          ) : sheet.kind === "pet" ? (
+            <Pets ctx={ctx} />
+          ) : (
+            <Rules ctx={ctx} />
+          )}
+        </SheetView>
+      )}
+    </div>
+  );
+}
+
+function sheetTitle(s: Sheet, { d, isToday }: Ctx): string {
+  switch (s.kind) {
+    case "care":
+      return `${CARE[s.care].label}, ${isToday ? "today" : dayName(d.day)}`;
+    case "weekly":
+      return "This week's question";
+    case "tally":
+      return "Tally";
+    case "cycle":
+      return "Cycle";
+    case "pet":
+      return d.pets?.[0]?.name ?? "Pet";
+    case "rules":
+      return "Our rules";
+    case "counts":
+      return "Counts";
+    case "manage":
+      return "Routines and doors";
+  }
+}
+
+/** One or two plain sentences about the day, from what's kept. Never a score. */
+function plainLine({ d, isToday }: Ctx): string {
+  const out: string[] = [];
+  if (d.routines && d.doors) {
+    const total = d.routines.length + d.doors.length;
+    const open = d.routines.filter((r) => r.status.state === "pending" || r.status.state === "later").length + d.doors.filter((x) => !x.tick).length;
+    if (isToday && total) out.push(open ? `${word(open)} ${plural(open, "thing")} still open.` : "Nothing left open.");
+    if (!isToday && total) {
+      const done = d.routines.filter((r) => r.status.state === "done").length + d.doors.filter((x) => x.tick).length;
+      const missed = d.routines.filter((r) => r.status.state === "missed").length;
+      out.push(`${word(done)} done${missed ? `, ${word(missed, true)} missed` : ""}.`);
+    }
+  }
+  if (d.care) {
+    const glasses = d.care.filter((e) => e.kind === "water").reduce((a, e) => a + (e.value ?? 1), 0);
+    out.push(glasses ? `${word(glasses)} ${plural(glasses, "glass", "glasses")} of water${isToday ? " so far" : ""}.` : isToday ? "No water yet." : "No water logged.");
+  }
+  if (isToday && d.pets) {
+    for (const p of d.pets) {
+      const next = p.due[0];
+      if (!next?.due) continue;
+      const n = daysBetween(d.today, next.due);
+      if (n > 7) continue;
+      const what = next.kind === "other" ? (next.note ?? "something") : next.kind;
+      out.push(
+        n < 0
+          ? `${p.name}'s ${what} was due ${word(-n, true)} ${plural(-n, "day")} ago.`
+          : n === 0
+            ? `${p.name}'s ${what} is today.`
+            : n === 1
+              ? `${p.name}'s ${what} is tomorrow.`
+              : `${p.name}'s ${what} is in ${word(n, true)} days.`,
+      );
+    }
+  }
+  return out.join(" ") || (isToday ? "A clean page so far." : "Nothing was kept that day.");
+}
+
+function Section({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <section className="kp-sec" aria-label={label}>
+      <h2 className="kp-lbl">{label}</h2>
+      {children}
+    </section>
+  );
+}
+
+function PartError({ text, onRetry }: { text: string; onRetry: () => void }) {
+  return (
+    <div className="kp-err" role="alert">
+      <p>{text}</p>
+      <button className="btn sm" onClick={onRetry}>
+        <RotateCw {...I} /> Try again
+      </button>
+    </div>
+  );
+}
+
+const whoName = (by: By, name: string) => (by.kind === "you" ? "You" : name);
+function Who({ by, name }: { by: By; name: string }) {
+  return <span className={`kp-who ${by.kind === "you" ? "you" : "agent"}`}>{whoName(by, name)}</span>;
+}
+
+// ───────────────────────── Care: one ribbon ─────────────────────────
+
+function Ribbon({ ctx, onOpen }: { ctx: Ctx; onOpen: (k: CareKind) => void }) {
+  const { d, act, dayArg } = ctx;
+  const entries = d.care!;
+  return (
+    <div className="kp-ribbon" role="group" aria-label="Care">
+      {COUNT_KINDS.map((k) => {
+        const es = entries.filter((e) => e.kind === k);
+        const { Icon, label, short } = CARE[k];
+        let value: ReactNode = "—";
+        let small = short;
+        let said = "nothing yet";
+        if (es.length) {
+          if (k === "water") {
+            const n = es.reduce((a, e) => a + (e.value ?? 1), 0);
+            value = n;
+            said = `${n} ${plural(n, "glass", "glasses")}`;
+          } else if (k === "sleep") {
+            const h = es.reduce((a, e) => a + (e.value ?? 0), 0);
+            value = h ? `${h}h` : hm(es.at(-1)!.time);
+            said = h ? `${h} hours` : `logged at ${hm(es.at(-1)!.time)}`;
+          } else if (k === "shower") {
+            value = <Check {...I} size={16} strokeWidth={2.25} className="kp-yes" />;
+            small = hm(es.at(-1)!.time);
+            said = `at ${small}`;
+          } else {
+            value = es.length;
+            said = `${es.length} logged`;
+          }
+        }
+        return (
+          <div key={k} className={`kp-rc ${es.length ? "" : "none"}`}>
+            <button className="kp-rc-b" aria-label={`${label}: ${said}. Open`} onClick={() => onOpen(k)}>
+              <Icon {...I} size={16} />
+              <span className="kp-rc-v">{value}</span>
+              {k !== "water" && <small>{small}</small>}
+            </button>
+            {k === "water" && (
+              <button className="kp-rc-add" aria-label="Log a glass of water" onClick={() => void act(() => keepApi.logCare({ kind: "water", day: dayArg, time: dayArg ? "12:00" : undefined }))}>
+                + glass
+              </button>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function CareSheet({ ctx, kind }: { ctx: Ctx; kind: CareKind }) {
+  const { d, name, act, isToday, dayArg } = ctx;
+  const entries = d.care!.filter((e) => e.kind === kind);
+  const [note, setNote] = useState("");
+  const [time, setTime] = useState(isToday ? nowHM() : "12:00");
+  const [hours, setHours] = useState("");
+  const label = CARE[kind].label;
+  const log = () =>
+    act(() => keepApi.logCare({ kind, note: note.trim() || undefined, time, day: dayArg, value: kind === "sleep" && hours ? Number(hours) : undefined })).then(() => {
+      setNote("");
+      setHours("");
+    });
+  return (
+    <div className="kp-stack">
+      {entries.length ? (
+        <ul className="kp-list">
+          {entries.map((e) => (
+            <EntryRow key={e.id} e={e} name={name} label={label} act={act} />
+          ))}
+        </ul>
+      ) : (
+        <p className="kp-quiet">Nothing logged{isToday ? " yet today" : " that day"}.</p>
+      )}
+      <form
+        className="kp-add"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void log();
+        }}
+      >
+        {kind === "sleep" && (
+          <input className="field kp-num" type="number" inputMode="decimal" step="0.25" min="0" max="24" placeholder="Hours" aria-label="Hours slept" value={hours} onChange={(e) => setHours(e.target.value)} />
+        )}
+        <input className="field" placeholder={kind === "meal" ? "What it was (optional)" : "A note (optional)"} aria-label={`${label} note`} value={note} onChange={(e) => setNote(e.target.value)} maxLength={400} />
+        <input className="field kp-time" type="time" aria-label="When" value={time} onChange={(e) => setTime(e.target.value)} />
+        <button className="btn sm primary" type="submit">
+          Log
+        </button>
+      </form>
+    </div>
+  );
+}
+
+function EntryRow({ e, name, label, act }: { e: CareEntry; name: string; label: string; act: Act }) {
+  return (
+    <li>
+      <span className="kp-t">{hm(e.time)}</span>
+      <span className="kp-li-main">
+        <span>
+          {e.kind === "water" && (e.value ?? 1) > 1 && `${e.value} glasses `}
+          {e.kind === "sleep" && e.value !== null && `${e.value} h `}
+          {e.note ?? (e.kind === "water" ? "A glass" : !e.value ? label : "")}
+        </span>
+        <span className="kp-meta">
+          <Who by={e.by} name={name} />
+          {at(e.at) !== hm(e.time) && ` · written ${at(e.at)}`}
+        </span>
+      </span>
+      <button className="kp-x" aria-label="Take this entry back" title="Take back (it stays in the record)" onClick={() => void act(() => keepApi.removeCare(e.id))}>
+        <X {...I} />
+      </button>
+    </li>
+  );
+}
+
+// ───────────────────────── Still open, and what's done ─────────────────────────
+
+function Open({ ctx, onManage }: { ctx: Ctx; onManage: () => void }) {
+  const { d, name, act, isToday, dayArg } = ctx;
+  const [fold, setFold] = useState(false);
+  const routines = d.routines!;
+  const doors = d.doors!;
+  if (!routines.length && !doors.length)
+    return (
+      <p className="kp-quiet">
+        No routines or doors yet.{" "}
+        <button className="linkish" onClick={onManage}>
+          Set some up
+        </button>
+      </p>
+    );
+  const openR = routines.filter((r) => r.status.state === "pending" || r.status.state === "later");
+  const openD = doors.filter((x) => !x.tick);
+  const missed = routines.filter((r) => r.status.state === "missed");
+  // Done things, in the order they happened.
+  const doneRows = [
+    ...routines.flatMap((r) => (r.status.state === "done" ? [{ id: r.id, t: r.status.time, label: r.label, by: r.status.by, door: null as string | null }] : [])),
+    ...doors.flatMap((x) => (x.tick ? [{ id: x.id, t: localHM(x.tick.at), label: x.label, by: x.tick.by, door: x.id as string | null }] : [])),
+  ].sort((a, b) => a.t.localeCompare(b.t));
+  const done = doneRows.length;
+  return (
+    <>
+      {openR.length + openD.length > 0 ? (
+        <ul className="kp-todo">
+          {openR.map((r) => (
+            <li key={r.id}>
+              <button className={`kp-tick ${r.status.state === "pending" ? "now" : ""}`} role="checkbox" aria-checked={false} aria-label={`${r.label}, done`} onClick={() => void act(() => keepApi.tickRoutine(r.id, dayArg))} />
+              <span className="kp-todo-l">{r.label}</span>
+              <span className="kp-todo-r">{r.status.state === "pending" ? `until ${hm(r.to)}` : `from ${hm(r.from)}`}</span>
+            </li>
+          ))}
+          {openD.map((x) => (
+            <li key={x.id}>
+              <button className="kp-tick" role="checkbox" aria-checked={false} aria-label={`${x.label}, done`} onClick={() => void act(() => keepApi.tickDoor(x.id, true, dayArg))} />
+              <span className="kp-todo-l">{x.label}</span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="kp-quiet">{isToday ? "Nothing left open today." : "Nothing was left open."}</p>
+      )}
+      <button className="kp-fold" aria-expanded={fold} onClick={() => setFold(!fold)}>
+        <span className={`kp-tick sm ${done ? "on" : ""}`} aria-hidden="true">
+          {done > 0 && <Check {...I} size={10} strokeWidth={3} />}
+        </span>
+        <span>
+          {done ? `${word(done)} done${isToday ? " today" : ""}` : "Nothing done yet"}
+          {missed.length > 0 && `, ${word(missed.length, true)} missed`}
+        </span>
+        <ChevronDown {...I} size={14} className={`kp-chev ${fold ? "up" : ""}`} />
+      </button>
+      {fold && (
+        <div className="kp-folded">
+          {done + missed.length > 0 && (
+            <ul className="kp-list">
+              {doneRows.map((x) => (
+                <li key={x.id}>
+                  <span className="kp-t">{hm(x.t)}</span>
+                  <span className="kp-li-main">
+                    <span>{x.label}</span>
+                    <span className="kp-meta">
+                      <Who by={x.by} name={name} />
+                    </span>
+                  </span>
+                  {x.door ? (
+                    <button className="kp-x" aria-label={`Untick ${x.label}`} title="Untick" onClick={() => void act(() => keepApi.tickDoor(x.door!, false, dayArg))}>
+                      <X {...I} />
+                    </button>
+                  ) : (
+                    <span />
+                  )}
+                </li>
+              ))}
+              {missed.map((r) => (
+                <li key={r.id} className="kp-missed">
+                  <span className="kp-t">{hm(r.from)}</span>
+                  <span className="kp-li-main">
+                    <span>{r.label}, missed</span>
+                    <span className="kp-meta">
+                      {hm(r.from)}–{hm(r.to)}
+                    </span>
+                  </span>
+                  <span />
+                </li>
+              ))}
+            </ul>
+          )}
+          <button className="kp-link" onClick={onManage}>
+            Change routines and doors
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+
+const DAYS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
+
+function Manage({ ctx }: { ctx: Ctx }) {
+  const { d, act, name } = ctx;
+  const [label, setLabel] = useState("");
+  return (
+    <div className="kp-stack">
+      <h3 className="kp-sub">Routines</h3>
+      {d.routines?.length ? (
+        <ul className="kp-list">
+          {d.routines.map((r) => (
+            <li key={r.id}>
+              <span className="kp-t">{hm(r.from)}</span>
+              <span className="kp-li-main">
+                <span>{r.label}</span>
+                <span className="kp-meta">
+                  {CARE[r.kind].label} · until {hm(r.to)}
+                  {r.days.length < 7 && ` · ${r.days.map((x) => DAYS[x]).join(" ")}`} · <Who by={r.created.by} name={name} />
+                </span>
+              </span>
+              <button className="kp-x" aria-label={`Retire ${r.label}`} title="Retire (it stays in the record)" onClick={() => void act(() => keepApi.retireRoutine(r.id))}>
+                <X {...I} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="kp-quiet">{d.routines ? "None on this day. A routine has a time window, and it's done when its care is logged in that window." : "Couldn't read the routines."}</p>
+      )}
+      <RoutineForm act={act} />
+      <h3 className="kp-sub">Doors</h3>
+      <p className="kp-quiet">The few things you both mean to do each day.</p>
+      {d.doors && d.doors.length > 0 && (
+        <ul className="kp-list">
+          {d.doors.map((x) => (
+            <li key={x.id}>
+              <span />
+              <span className="kp-li-main">
+                <span>{x.label}</span>
+                <span className="kp-meta">
+                  <Who by={x.created.by} name={name} /> · {when(x.created.at, false)}
+                </span>
+              </span>
+              <button className="kp-x" aria-label={`Retire ${x.label}`} title="Retire (it stays in the record)" onClick={() => void act(() => keepApi.retireDoor(x.id))}>
+                <X {...I} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <form
+        className="kp-add"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void act(() => keepApi.addDoor(label)).then(() => setLabel(""));
+        }}
+      >
+        <input className="field" placeholder="Open the curtains" aria-label="New door" value={label} onChange={(e) => setLabel(e.target.value)} maxLength={60} />
+        <button className="btn sm primary" type="submit" disabled={!label.trim()}>
+          Add door
+        </button>
+      </form>
+    </div>
+  );
+}
+
+function RoutineForm({ act }: { act: Act }) {
+  const [label, setLabel] = useState("");
+  const [kind, setKind] = useState<RoutineKind>("medication");
+  const [from, setFrom] = useState("08:00");
+  const [to, setTo] = useState("10:00");
+  const [days, setDays] = useState([0, 1, 2, 3, 4, 5, 6]);
+  return (
+    <form
+      className="kp-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void act(() => keepApi.addRoutine({ label, kind, from, to, days })).then(() => setLabel(""));
+      }}
+    >
+      <input className="field" placeholder="Morning tablets" aria-label="New routine" value={label} onChange={(e) => setLabel(e.target.value)} required maxLength={80} />
+      <div className="kp-form-row">
+        <select className="field" aria-label="Care kind" value={kind} onChange={(e) => setKind(e.target.value as RoutineKind)}>
+          {COUNT_KINDS.map((k) => (
+            <option key={k} value={k}>
+              {CARE[k].label}
+            </option>
+          ))}
+        </select>
+        <input className="field kp-time" type="time" aria-label="From" value={from} onChange={(e) => setFrom(e.target.value)} />
+        <input className="field kp-time" type="time" aria-label="Until" value={to} onChange={(e) => setTo(e.target.value)} />
+      </div>
+      <div className="kp-form-row">
+        <span className="kp-daypick" role="group" aria-label="Days">
+          {DAYS.map((x, i) => (
+            <button type="button" key={x} aria-pressed={days.includes(i)} className={days.includes(i) ? "on" : ""} onClick={() => setDays(days.includes(i) ? days.filter((y) => y !== i) : [...days, i])}>
+              {x}
+            </button>
+          ))}
+        </span>
+        <button className="btn sm primary kp-push" type="submit" disabled={!label.trim()}>
+          Add routine
+        </button>
+      </div>
+    </form>
+  );
+}
+
+// ───────────────────────── How today is ─────────────────────────
+
+function Feel({ ctx }: { ctx: Ctx }) {
+  const { d, name, act, dayArg } = ctx;
+  const [open, setOpen] = useState<CareKind | null>(null);
+  const by = (k: CareKind) => d.care!.filter((e) => e.kind === k);
+  const es = open ? by(open) : [];
+  const last = es.at(-1);
+  return (
+    <>
+      <div className="kp-feel">
+        {SCALE_KINDS.map((k) => {
+          const l = by(k).at(-1);
+          return (
+            <button key={k} className={`kp-feel-b ${open === k ? "on" : ""}`} aria-expanded={open === k} aria-label={`${CARE[k].label}: ${l?.value ?? "not rated"}. Change`} onClick={() => setOpen(open === k ? null : k)}>
+              {CARE[k].label} <b className={l ? (l.by.kind === "you" ? "you" : "agent") : "none"}>{l?.value ?? "—"}</b>
+            </button>
+          );
+        })}
+      </div>
+      {open && (
+        <div className="kp-pick">
+          <span className="kp-dots" role="group" aria-label={`${CARE[open].label}, 1 to 5`}>
+            {[1, 2, 3, 4, 5].map((n) => (
+              <button
+                key={n}
+                className={`kp-dot ${last?.value === n ? (last.by.kind === "you" ? "you" : "agent") : ""}`}
+                aria-pressed={last?.value === n}
+                aria-label={`${CARE[open].label} ${n} of 5`}
+                onClick={() => void act(() => keepApi.logCare({ kind: open, value: n, day: dayArg, time: dayArg ? "12:00" : undefined })).then(() => setOpen(null))}
+              >
+                {n}
+              </button>
+            ))}
+          </span>
+          <span className="kp-meta">
+            {last ? (
+              <>
+                {hm(last.time)} · <Who by={last.by} name={name} />
+                {es.length > 1 &&
+                  ` · before that ${es
+                    .slice(0, -1)
+                    .map((e) => e.value)
+                    .join(", ")}`}
+              </>
+            ) : (
+              "Not rated yet. 1 is low, 5 is high."
+            )}
+          </span>
+        </div>
+      )}
+    </>
+  );
+}
+
+// ───────────────────────── The day's pages: a win and one true thing ─────────────────────────
+
+function Spread({ ctx }: { ctx: Ctx }) {
+  const p = ctx.d.pairs!;
+  return (
+    <div className="kp-spread">
+      <div className="kp-leaf you">
+        <h3>You</h3>
+        <Mine ctx={ctx} kind="win" w={p.win.you} />
+        <Mine ctx={ctx} kind="true" w={p.true.you} />
+      </div>
+      <div className="kp-leaf agent">
+        <h3>{ctx.name}</h3>
+        <Theirs ctx={ctx} kind="win" w={p.win.agent} />
+        <Theirs ctx={ctx} kind="true" w={p.true.agent} />
+      </div>
+    </div>
+  );
+}
+
+const KIND_LABEL = { win: "Win", true: "True thing" } as const;
+
+function Words({ w }: { w: DayWord }) {
+  return (
+    <>
+      <span className="kp-words-t">{w.text}</span>
+      <small>
+        {at(w.at)}
+        {w.was.length > 0 && ` · changed, was “${w.was.at(-1)!.value}”`}
+      </small>
+    </>
+  );
+}
+
+function Mine({ ctx, kind, w }: { ctx: Ctx; kind: "win" | "true"; w: DayWord | null }) {
+  const { act, dayArg } = ctx;
+  const [text, setText] = useState<string | null>(null);
+  const label = KIND_LABEL[kind];
+  if (text !== null)
+    return (
+      <form
+        className="kp-words writing"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void act(() => keepApi.writeWord(kind, text, dayArg)).then(() => setText(null));
+        }}
+      >
+        <span className="kp-k">{label}</span>
+        <textarea autoFocus aria-label={`Your ${label.toLowerCase()}`} value={text} onChange={(e) => setText(e.target.value)} maxLength={600} rows={3} />
+        <span className="kp-words-acts">
+          <button className="kp-ink-btn" type="button" onClick={() => setText(null)}>
+            Cancel
+          </button>
+          <button className="kp-ink-btn strong" type="submit" disabled={!text.trim()}>
+            Keep it
+          </button>
+        </span>
+      </form>
+    );
+  return (
+    <button className="kp-words" onClick={() => setText(w?.text ?? "")} aria-label={w ? `Your ${label.toLowerCase()}: ${w.text}. Change it` : `Write your ${label.toLowerCase()}`}>
+      <span className="kp-k">{label}</span>
+      {w ? <Words w={w} /> : <span className="kp-words-blank">Write yours</span>}
+    </button>
+  );
+}
+
+function Theirs({ ctx, kind, w }: { ctx: Ctx; kind: "win" | "true"; w: DayWord | null }) {
+  return (
+    <div className="kp-words">
+      <span className="kp-k">{KIND_LABEL[kind]}</span>
+      {w ? <Words w={w} /> : <span className="kp-words-none">Not written{ctx.isToday ? " yet" : ""}.</span>}
+    </div>
+  );
+}
+
+// ───────────────────────── This week ─────────────────────────
+
+function WeekLine({ ctx, onOpen }: { ctx: Ctx; onOpen: () => void }) {
+  const { d, name } = ctx;
+  const w = d.weekly!;
+  const you = Boolean(w.you);
+  const agent = Boolean(w.agent);
+  const status = !w.question
+    ? "Ask one."
+    : w.open
+      ? you || agent
+        ? "Open now."
+        : "Open now. Neither of you answered."
+      : you && agent
+        ? "Both answered. Opens Sunday."
+        : you
+          ? `You've answered. ${name} hasn't yet.`
+          : agent
+            ? `${name} has answered. Yours isn't written yet.`
+            : "Neither of you has answered yet.";
+  return (
+    <button className="kp-seal" onClick={onOpen}>
+      <Lock {...I} size={15} />
+      <span>
+        <b>{w.question ? w.question.question : "No question this week yet."}</b>
+        {status}
+      </span>
+    </button>
+  );
+}
+
+function Weekly({ ctx }: { ctx: Ctx }) {
+  const { d, name, act } = ctx;
+  const w = d.weekly!;
+  const [asking, setAsking] = useState("");
+  const [writing, setWriting] = useState<string | null>(null);
+  const [past, setPast] = useState(false);
+  const mine = w.you && !isSealed(w.you) ? w.you : null;
+  return (
+    <div className="kp-stack">
+      {w.question ? (
+        <p className="kp-q">{w.question.question}</p>
+      ) : (
+        <form
+          className="kp-add"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void act(() => keepApi.ask(asking)).then(() => setAsking(""));
+          }}
+        >
+          <input className="field" placeholder="Ask this week's question" aria-label="This week's question" value={asking} onChange={(e) => setAsking(e.target.value)} maxLength={300} />
+          <button className="btn sm primary" type="submit" disabled={!asking.trim()}>
+            Ask
+          </button>
+        </form>
+      )}
+      {w.question && (
+        <div className="kp-envs">
+          {writing !== null ? (
+            <form
+              className="kp-paper you writing"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void act(() => keepApi.answer(writing)).then(() => setWriting(null));
+              }}
+            >
+              <textarea autoFocus aria-label="Your answer" value={writing} onChange={(e) => setWriting(e.target.value)} rows={4} maxLength={2000} />
+              <span className="kp-words-acts">
+                <button className="kp-ink-btn" type="button" onClick={() => setWriting(null)}>
+                  Cancel
+                </button>
+                <button className="kp-ink-btn strong" type="submit" disabled={!writing.trim()}>
+                  Seal it
+                </button>
+              </span>
+            </form>
+          ) : mine ? (
+            <button className="kp-env you" disabled={w.open} onClick={() => setWriting(mine.text)}>
+              <span className="kp-env-h">
+                <Lock {...I} size={12} /> Yours
+              </span>
+              {w.open ? <span className="kp-paper-t">{mine.text}</span> : <span className="kp-env-s">Written {when(mine.at)}. Only you can read it until Sunday.</span>}
+            </button>
+          ) : (
+            <button className="kp-env you blank" disabled={w.open} onClick={() => setWriting("")}>
+              <span className="kp-env-h">Yours</span>
+              <span className="kp-env-s">{w.open ? "Not written." : "Write yours"}</span>
+            </button>
+          )}
+          <div className={`kp-env agent ${w.agent ? "" : "blank"}`}>
+            <span className="kp-env-h">
+              {w.agent && !w.open && <Lock {...I} size={12} />} {name}'s
+            </span>
+            {!w.agent ? <span className="kp-env-s">Not written yet.</span> : isSealed(w.agent) ? <span className="kp-env-s">Sealed. Written {when(w.agent.at)}.</span> : <span className="kp-paper-t">{w.agent.text}</span>}
+          </div>
+        </div>
+      )}
+      {!w.open && w.question && <p className="kp-quiet">Both open on {dayName(w.opens)}.</p>}
+      {w.past.length > 0 && (
+        <>
+          <button className="kp-link" onClick={() => setPast(!past)} aria-expanded={past}>
+            {past ? "Hide" : "Show"} past weeks ({w.past.length})
+          </button>
+          {past && (
+            <ul className="kp-past">
+              {w.past.map((x) => (
+                <li key={x.id}>
+                  <span className="kp-meta">Week of {dayName(x.week)}</span>
+                  <span className="kp-q sm">{x.question}</span>
+                  <span className="kp-past-a">
+                    <span className="you">You: {x.answers.you?.text ?? "—"}</span>
+                    <span className="agent">
+                      {name}: {x.answers.agent?.text ?? "—"}
+                    </span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+// ───────────────────────── The rest of the Ledger ─────────────────────────
+
+function petLine(p: PetView, today: string): string {
+  const next = p.due[0];
+  if (!next?.due) return p.kind ?? "nothing due";
+  const n = daysBetween(today, next.due);
+  const what = next.kind === "other" ? (next.note ?? "something") : next.kind;
+  return n < 0 ? `${what} ${-n} ${plural(-n, "day")} late` : n === 0 ? `${what} today` : n === 1 ? `${what} tomorrow` : `${what} in ${n} days`;
+}
+
+function Rest({ ctx, err, onOpen }: { ctx: Ctx; err: (p: Part) => string | undefined; onOpen: (k: RestKind) => void }) {
+  const { d } = ctx;
+  const pet = d.pets?.[0];
+  const c = d.cycle;
+  const next = c?.next;
+  const rows: { k: RestKind; part?: Part; Icon: LucideIcon; label: string; said: string }[] = [
+    { k: "tally", part: "tally", Icon: Scale, label: "Tally", said: d.tally ? (d.tally.open.length ? `${d.tally.open.length} open` : "nothing owed") : "" },
+    {
+      k: "cycle",
+      part: "cycle",
+      Icon: Droplets,
+      label: "Cycle",
+      said: c ? (c.cycleDay ? `day ${c.cycleDay}${next ? ` · next around ${dayName(next.around)}` : ""}` : "nothing logged") : "",
+    },
+    { k: "pet", part: "pets", Icon: PawPrint, label: pet?.name ?? "Pet", said: d.pets ? (pet ? petLine(pet, d.today) : "add one") : "" },
+    { k: "rules", part: "rules", Icon: ScrollText, label: "Our rules", said: d.rules ? (d.rules.length ? String(d.rules.length) : "none yet") : "" },
+    { k: "counts", Icon: CalendarRange, label: "Last 7 and 30 days", said: "counts" },
+  ];
+  return (
+    <ul className="kp-rest">
+      {rows.map(({ k, part, Icon, label, said }) => {
+        const bad = part && err(part);
+        return (
+          <li key={k}>
+            <button onClick={() => onOpen(k)}>
+              <Icon {...I} size={16} />
+              <span className="kp-rest-l">{label}</span>
+              <em className={bad ? "bad" : ""}>{bad ? "couldn't read" : said}</em>
+              <ChevronRight {...I} size={14} />
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+// ───────────────────────── Sheets ─────────────────────────
+
+function SheetView({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    ref.current?.focus({ preventScroll: true });
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      before?.focus?.({ preventScroll: true });
+    };
+  }, [onClose]);
+  return (
+    <div className="kp-backdrop" onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <div ref={ref} tabIndex={-1} className="kp-sheet" role="dialog" aria-modal="true" aria-label={title}>
+        <div className="kp-sheet-h">
+          <h2>{title}</h2>
+          <button className="kp-step kp-close" aria-label="Close" onClick={onClose}>
+            <X {...I} size={16} />
+          </button>
+        </div>
+        <div className="kp-sheet-b">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+// ───────────────────────── Tally ─────────────────────────
+
+function Tally({ ctx }: { ctx: Ctx }) {
+  const { d, name, act } = ctx;
+  const t = d.tally!;
+  const [settling, setSettling] = useState<string | null>(null);
+  const [how, setHow] = useState("");
+  const [what, setWhat] = useState("");
+  const [owes, setOwes] = useState<"you" | "agent">("agent");
+  const owesLine = (o: "you" | "agent") => (o === "you" ? `You owe ${name}` : `${name} owes you`);
+  return (
+    <div className="kp-stack">
+      {t.open.length ? (
+        <ul className="kp-rows">
+          {t.open.map((o) => (
+            <li key={o.id} className="kp-owed">
+              <span className={`kp-pip ${o.owes}`} aria-hidden="true" />
+              <span className="kp-li-main">
+                <span>{o.what}</span>
+                <span className="kp-meta">
+                  {owesLine(o.owes)} · since {when(o.created.at, false)}
+                </span>
+                {settling === o.id && (
+                  <form
+                    className="kp-add"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void act(() => keepApi.settleOwed(o.id, how)).then(() => {
+                        setSettling(null);
+                        setHow("");
+                      });
+                    }}
+                  >
+                    <input className="field" autoFocus placeholder="How it was settled" aria-label="How it was settled" value={how} onChange={(e) => setHow(e.target.value)} maxLength={300} />
+                    <button className="btn sm primary" type="submit" disabled={!how.trim()}>
+                      Settle
+                    </button>
+                  </form>
+                )}
+              </span>
+              {settling !== o.id && (
+                <button className="btn sm ghost" onClick={() => setSettling(o.id)}>
+                  Settle
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="kp-quiet">Nothing owed either way.</p>
+      )}
+      <form
+        className="kp-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void act(() => keepApi.addOwed(what, owes)).then(() => setWhat(""));
+        }}
+      >
+        <input className="field" placeholder="Something owed" aria-label="What's owed" value={what} onChange={(e) => setWhat(e.target.value)} maxLength={200} />
+        <div className="kp-form-row">
+          <span className="pswitch" role="radiogroup" aria-label="Who owes">
+            {(["agent", "you"] as const).map((o) => (
+              <button type="button" key={o} role="radio" aria-checked={owes === o} className={owes === o ? "on" : ""} onClick={() => setOwes(o)}>
+                {owesLine(o)}
+              </button>
+            ))}
+          </span>
+          <button className="btn sm primary kp-push" type="submit" disabled={!what.trim()}>
+            Add
+          </button>
+        </div>
+      </form>
+      {t.settled.length > 0 && (
+        <>
+          <h3 className="kp-sub">Settled</h3>
+          <div className="kp-settled">
+            {t.settled.map((o) => (
+              <p key={o.id}>
+                <Check {...I} size={12} /> {o.what}{" "}
+                <span className="kp-meta">
+                  · {when(o.settled!.at, false)}: {o.settled!.how}
+                </span>
+              </p>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+// ───────────────────────── Cycle ─────────────────────────
+
+function Cycle({ ctx }: { ctx: Ctx }) {
+  const { d, act, isToday, dayArg } = ctx;
+  const c = d.cycle!;
+  const l = c.log;
+  const open = c.current && !c.current.end;
+  const [flow, setFlow] = useState<(typeof FLOWS)[number] | null>(l?.flow ?? null);
+  const [symptoms, setSymptoms] = useState(l?.symptoms.join(", ") ?? "");
+  return (
+    <div className="kp-stack">
+      {c.cycleDay ? (
+        <span className="big">
+          <small className="pre">Day</small>
+          {c.cycleDay}
+          <small>{`of this cycle${open ? ", period on" : ""}`}</small>
+        </span>
+      ) : (
+        <p className="kp-quiet">No start logged yet.</p>
+      )}
+      {c.next ? (
+        <p className="kp-line">
+          Next start {c.next.from === c.next.to ? `around ${dayName(c.next.around)}` : `between ${dayName(c.next.from)} and ${dayName(c.next.to)}`}
+          <span className="kp-meta">
+            {" "}
+            · from {c.next.cycles} {plural(c.next.cycles, "cycle")}
+          </span>
+        </p>
+      ) : (
+        c.cycleDay !== null && <p className="kp-line kp-meta">A guess at the next start needs two starts logged.</p>
+      )}
+      {l && (
+        <p className="kp-line">
+          {[l.flow && l.flow !== "none" && `Flow ${l.flow}`, l.symptoms.join(", "), l.mood && `mood ${l.mood}`, l.energy && `energy ${l.energy}`].filter(Boolean).join(" · ") || l.note}
+          <span className="kp-meta"> · {at(l.at)}</span>
+        </p>
+      )}
+      <h3 className="kp-sub">{isToday ? "Today" : dayName(d.day)}</h3>
+      <form
+        className="kp-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void act(() =>
+            keepApi.logCycleDay({
+              day: dayArg,
+              flow,
+              symptoms: symptoms
+                .split(",")
+                .map((s) => s.trim())
+                .filter(Boolean),
+            }),
+          );
+        }}
+      >
+        <div className="kp-daypick wrap" role="radiogroup" aria-label="Flow">
+          {FLOWS.map((f) => (
+            <button type="button" key={f} role="radio" aria-checked={flow === f} className={flow === f ? "on" : ""} onClick={() => setFlow(flow === f ? null : f)}>
+              {f}
+            </button>
+          ))}
+        </div>
+        <input className="field" placeholder="Symptoms, with commas" aria-label="Symptoms" value={symptoms} onChange={(e) => setSymptoms(e.target.value)} />
+        <div className="kp-form-row">
+          <button className="kp-link" type="button" onClick={() => void act(() => (open ? keepApi.endPeriod(dayArg) : keepApi.startPeriod(dayArg)))}>
+            {open ? `Period ended ${isToday ? "today" : "that day"}` : `Period started ${isToday ? "today" : "that day"}`}
+          </button>
+          <button className="btn sm primary kp-push" type="submit">
+            Log
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+// ───────────────────────── Pet ─────────────────────────
+
+function Pets({ ctx }: { ctx: Ctx }) {
+  const { d, act, name: agent } = ctx;
+  const [name, setName] = useState("");
+  const pet = d.pets![0];
+  if (!pet)
+    return (
+      <form
+        className="kp-add"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void act(() => keepApi.addPet({ name }));
+        }}
+      >
+        <input className="field" placeholder="Their name" aria-label="Pet's name" value={name} onChange={(e) => setName(e.target.value)} />
+        <button className="btn sm primary" type="submit" disabled={!name.trim()}>
+          Add
+        </button>
+      </form>
+    );
+  const recent = pet.recent.filter((e) => !pet.due.some((x) => x.id === e.id));
+  return (
+    <div className="kp-stack">
+      {pet.kind && <p className="kp-quiet kp-cap">{pet.kind}</p>}
+      {pet.due.length > 0 && (
+        <>
+          <h3 className="kp-sub">Coming up</h3>
+          <ul className="kp-list">
+            {pet.due.map((e) => (
+              <PetRow key={e.id} e={e} right={`due ${dayName(e.due!)}`} agent={agent} />
+            ))}
+          </ul>
+        </>
+      )}
+      {pet.weight && (
+        <p className="kp-line">
+          {pet.weight.weightKg} kg <span className="kp-meta">· weighed {dayName(pet.weight.day)}</span>
+        </p>
+      )}
+      {recent.length > 0 && (
+        <>
+          <h3 className="kp-sub">Lately</h3>
+          <ul className="kp-list">
+            {recent.map((e) => (
+              <PetRow key={e.id} e={e} right={dayName(e.day)} agent={agent} />
+            ))}
+          </ul>
+        </>
+      )}
+      <PetEventForm act={act} petId={pet.id} />
+    </div>
+  );
+}
+
+function PetRow({ e, right, agent }: { e: PetEvent; right: string; agent: string }) {
+  return (
+    <li>
+      <span />
+      <span className="kp-li-main">
+        <span>
+          <span className="kp-cap">{e.kind}</span>
+          {e.weightKg !== null && ` ${e.weightKg} kg`}
+          {e.note && `: ${e.note}`}
+        </span>
+        <span className="kp-meta">
+          <Who by={e.by} name={agent} />
+        </span>
+      </span>
+      <span className="kp-meta">{right}</span>
+    </li>
+  );
+}
+
+function PetEventForm({ act, petId }: { act: Act; petId: string }) {
+  const [kind, setKind] = useState<PetEvent["kind"]>("vet");
+  const [note, setNote] = useState("");
+  const [kg, setKg] = useState("");
+  const [due, setDue] = useState("");
+  return (
+    <form
+      className="kp-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void act(() => keepApi.addPetEvent(petId, { kind, note: note.trim() || undefined, weightKg: kind === "weight" && kg ? Number(kg) : undefined, due: due || undefined })).then(() => {
+          setNote("");
+          setKg("");
+          setDue("");
+        });
+      }}
+    >
+      <h3 className="kp-sub">Add</h3>
+      <div className="kp-daypick wrap" role="radiogroup" aria-label="What">
+        {PET_EVENTS.map((k) => (
+          <button type="button" key={k} role="radio" aria-checked={kind === k} className={kind === k ? "on" : ""} onClick={() => setKind(k)}>
+            {k}
+          </button>
+        ))}
+      </div>
+      <div className="kp-form-row">
+        {kind === "weight" && <input className="field kp-num" type="number" inputMode="decimal" step="0.01" min="0" placeholder="kg" aria-label="Weight in kg" value={kg} onChange={(e) => setKg(e.target.value)} />}
+        <input className="field kp-grow" placeholder="A note (optional)" aria-label="Note" value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} />
+      </div>
+      <div className="kp-form-row">
+        <label className="kp-meta kp-due">
+          Next one due <input className="field kp-date-in" type="date" value={due} onChange={(e) => setDue(e.target.value)} />
+        </label>
+        <button className="btn sm primary kp-push" type="submit">
+          Add
+        </button>
+      </div>
+    </form>
+  );
+}
+
+// ───────────────────────── Rules ─────────────────────────
+
+function Rules({ ctx }: { ctx: Ctx }) {
+  const { d, name, act } = ctx;
+  const rules = d.rules!;
+  const [text, setText] = useState("");
+  return (
+    <div className="kp-stack">
+      {rules.length ? (
+        <ol className="kp-rules">
+          {rules.map((r) => (
+            <li key={r.id} className="kp-rule">
+              {r.text}
+              <span className="kp-meta">
+                {" "}
+                · <Who by={r.was.at(-1)?.by ?? r.created.by} name={name} /> {when(r.was.at(-1)?.at ?? r.created.at, false)}
+                {r.was.length > 0 && ", changed"}
+              </span>
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <p className="kp-quiet">No rules written down yet.</p>
+      )}
+      <form
+        className="kp-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void act(() => keepApi.addRule(text)).then(() => setText(""));
+        }}
+      >
+        <textarea className="field" rows={2} placeholder="A new rule" aria-label="New rule" value={text} onChange={(e) => setText(e.target.value)} maxLength={600} />
+        <div className="kp-form-row end">
+          <button className="btn sm primary" type="submit" disabled={!text.trim()}>
+            Add rule
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+// ───────────────────────── Counts ─────────────────────────
+
+function CountsSheet({ data, onRetry }: { data: LedgerResponse; onRetry: () => void }) {
+  const [span, setSpan] = useState<7 | 30>(7);
+  const c = span === 7 ? data.week : data.month;
+  return (
+    <div className="kp-stack">
+      <span className="pswitch kp-span" role="tablist" aria-label="How many days">
+        {([7, 30] as const).map((n) => (
+          <button key={n} role="tab" aria-selected={span === n} className={span === n ? "on" : ""} onClick={() => setSpan(n)}>
+            Last {n} days
+          </button>
+        ))}
+      </span>
+      {hasCounts(c) ? <CountsView c={c} /> : <PartError text={c.error} onRetry={onRetry} />}
+    </div>
+  );
+}
+
+function CountsView({ c }: { c: Counts }) {
+  return (
+    <div className="kp-counts">
+      <ul className="kp-crows">
+        {COUNT_KINDS.map((k) => {
+          const x = c.care[k];
+          const { Icon, label } = CARE[k];
+          return (
+            <li key={k}>
+              <span className="kp-c-l">
+                <Icon {...I} size={13} /> {label}
+              </span>
+              <span className={`kp-strip n${c.days}`} aria-hidden="true">
+                {c.strip.map((s) => (
+                  <i key={s.day} className={s.kinds.includes(k) ? "on" : ""} />
+                ))}
+              </span>
+              <span className="kp-c-v">{k === "water" ? `${x.total} glasses, on ${x.days} of ${c.days} days` : `${x.entries} logged, on ${x.days} of ${c.days} days`}</span>
+            </li>
+          );
+        })}
+        {SCALE_KINDS.map((k) => (
+          <li key={k}>
+            <span className="kp-c-l">{CARE[k].label}</span>
+            <span className={`kp-strip nums n${c.days}`} aria-label={`${CARE[k].label} by day`}>
+              {c.scales[k].map((v, i) => (
+                <i key={i}>{v ?? "·"}</i>
+              ))}
+            </span>
+            <span className="kp-c-v">{c.scales[k].filter((v) => v !== null).length} days rated</span>
+          </li>
+        ))}
+      </ul>
+      <p className="kp-line kp-meta">
+        Routines: {c.routines.done} done, {c.routines.missed} missed. Doors: {c.doors.ticked} ticked.
+      </p>
+    </div>
+  );
+}

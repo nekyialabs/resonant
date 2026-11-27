@@ -52,6 +52,9 @@ import { HomeStore, type Note } from "./home.js";
 import { defaultEars, defaultSpeech, Hearing } from "./hearing.js";
 import { setHomeBackend } from "./home-tools.js";
 import { PlanLimits, registerHome } from "./home-routes.js";
+import { KeepStore } from "./keep.js";
+import { registerKeep } from "./keep-routes.js";
+import { setKeepBackend } from "./keep-tools.js";
 import { registerPush, sendPush } from "./push.js";
 import { hasPasskeys, registerPasskeys } from "./passkeys.js";
 import { attachTerminalSocket, closeAllTerminals, registerTerminal, terminalSockets } from "./terminal.js";
@@ -91,6 +94,9 @@ onSettingsChange((changed) => {
   if (changed.includes("noResume")) hub.notifySessionsChanged();
 });
 setHomeBackend(home);
+// Keep: the Ledger and the shelves after it, on this machine only (data/keep/). Off unless turned on.
+const keep = new KeepStore(undefined, () => hub.notifyKeepChanged());
+setKeepBackend(keep);
 // Claude can't hear audio, so Clod listens: voice notes on Home and audio sent in chat. Sounds
 // are named, and what's said is written down.
 const hearing = new Hearing(defaultEars(config.dataDir), defaultSpeech(config.dataDir));
@@ -270,6 +276,7 @@ registerVersions(app, { busy: () => hub.registry.all().some((r) => r.status !== 
 startWatchers((machine, notice) => void sendPush({ ...notice, machine: machine.id, title: notice.title && `${notice.title} · ${machine.name}` }));
 registerRoutines(app, orchestrator);
 registerHome(app, home, { runners: () => hub.registry.all(), limits: () => planLimits.list(), hearing: () => hearing.known });
+registerKeep(app, keep);
 registerWorkbench(app);
 registerGit(app);
 registerWorktrees(app, { runners: () => hub.registry.all() });

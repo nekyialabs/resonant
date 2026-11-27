@@ -39,6 +39,8 @@ type Stored = {
   terminalShell?: string;
   /** "full": voice messages are listened to in full. Just the words unless turned on. */
   voiceListening?: VoiceListening;
+  /** Keep on this machine (keep-routes.ts): off unless turned on, and which shelves it shows. */
+  keep?: { on: boolean; shelves: string[] };
 };
 
 /**
@@ -197,6 +199,30 @@ export function setTerminalSettings(t: { enabled?: boolean; peers?: boolean; she
   else if (t.shell !== undefined) next.terminalShell = t.shell;
   stored = next;
   fs.writeFileSync(file(), JSON.stringify(stored, null, 2));
+}
+
+/** Keep's shelves, in the order they're built. Only the Ledger exists so far. */
+export const KEEP_SHELVES = ["ledger"] as const;
+
+/** Keep on this machine: off unless turned on here. Never synced to another machine. */
+export const keepSettings = (): { on: boolean; shelves: string[] } => ({
+  on: stored.keep?.on === true,
+  shelves: (stored.keep?.shelves ?? [...KEEP_SHELVES]).filter((s) => (KEEP_SHELVES as readonly string[]).includes(s)),
+});
+
+/** Turn Keep on or off here, or pick its shelves. Its own route (keep-routes.ts), owner only. */
+export function setKeepSettings(k: { on?: unknown; shelves?: unknown }): { on: boolean; shelves: string[] } {
+  const cur = keepSettings();
+  if (k.on !== undefined && typeof k.on !== "boolean") throw new Error("on is true or false.");
+  let shelves = cur.shelves;
+  if (k.shelves !== undefined) {
+    if (!Array.isArray(k.shelves) || k.shelves.some((s) => !(KEEP_SHELVES as readonly string[]).includes(s as string))) throw new Error(`Shelves are some of: ${KEEP_SHELVES.join(", ")}.`);
+    shelves = KEEP_SHELVES.filter((s) => (k.shelves as string[]).includes(s));
+  }
+  stored = { ...stored, keep: { on: (k.on as boolean | undefined) ?? cur.on, shelves } };
+  fs.writeFileSync(file(), JSON.stringify(stored, null, 2));
+  for (const fn of listeners) fn(["keep"]);
+  return keepSettings();
 }
 
 export function updateSettings(body: Record<string, unknown>): ClodSettings {

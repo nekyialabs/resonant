@@ -4,6 +4,7 @@
 .settings { display: flex; width: min(52rem, 100%); height: min(38rem, calc(100vh - 32px)); height: min(38rem, calc(100dvh - 32px)); border: 1px solid var(--line-2); border-radius: var(--r-card); background: var(--surface); box-shadow: var(--shadow-drawer); overflow: hidden; animation: cp-in 200ms var(--curve); color: var(--text); }
 
 .st-nav { flex: none; width: 13.5rem; display: flex; flex-direction: column; gap: 2px; padding: 14px 8px 8px; background: var(--bg-2); border-right: 1px solid var(--line); overflow-y: auto; }
+.st-nav > * { flex-shrink: 0; }
 .st-nav-h { margin: 0 8px 10px; font: 500 15px var(--sans); }
 .st-nav-group { display: grid; gap: 1px; }
 .st-nav-group + .st-nav-group { margin-top: 12px; }

@@ -57,6 +57,22 @@ export const GUIDES = {
       command_card: "Cards on the Command page: needs-you (waiting on them; counts on Home too), status, or a note. Update by id as things change; remove when done.",
     },
   },
+  keep: {
+    about:
+      "Keep is a page in Clod for the records you and the person keep together on this machine (never synced elsewhere). Its first shelf is the Ledger. Every action says who and when; nothing is overwritten (old wording is kept); you use the same actions they tap.",
+    tools: {
+      ledger: "Start here. The day as you see it, with ids, who did what and when; add counts for 7 or 30 days. A part that can't be read says so: never take that as nothing logged.",
+      care: "To log their care when they tell you (meals, water, sleep, shower, movement, medication; energy, wellbeing and mood 1 to 5), or remove a wrong entry.",
+      routine: "Routines with a care kind, a time window and days. Status is worked out from the care log; tick logs the care that does it.",
+      door: "The day's doors (small daily rituals): add, rename or retire one, or tick it.",
+      word: "Your own win and one true thing for the day, shown facing theirs.",
+      tally: "Things owed between you, and how each was settled.",
+      rule: "Standing rules you both keep. Rarely, and only when agreed.",
+      cycle: "Their cycle: a period's start and end, and a day's flow, symptoms, mood and energy.",
+      pet: "The pet's profile, and events (vet, weight, grooming) with when the next is due.",
+      weekly: "The weekly question: ask it, or write your answer. Sealed from each other until Sunday.",
+    },
+  },
   routines: {
     about:
       "Routines, timers and watchers send a prompt to a session later, without anyone typing. The person sees and edits the same list on Clod's Routines page. Runs ask before using tools unless one has its own mode.",
@@ -95,6 +111,8 @@ export interface SpaceFacts {
   dataDir: string;
   /** Sessions here have Claude Code's Artifact tool, for pages on claude.ai. */
   claudeArtifacts?: boolean;
+  /** Keep is on on this machine, so sessions get the keep tools. */
+  keep?: boolean;
 }
 
 /**
@@ -148,6 +166,11 @@ function reachFor(f: SpaceFacts): string {
     `- To check a page or an artifact before they see it: mcp__clod__preview.`,
     `- To react to their message: mcp__clod__react.`,
     `- To see or change Home and Command (your orb, face, note, room and mood; their card; notes between you; countdowns; things made for them; what you've been circling; Command cards): the home tools, mcp__home__ ${Object.keys(GUIDES.home.tools).join(", ")}. Start with look.`,
+    ...(f.keep
+      ? [
+          `- To log or read what you keep together on Keep's Ledger (care, routines, the day's doors, your win and true thing, the tally, rules, cycle, pet, the weekly question): the keep tools, mcp__keep__ ${Object.keys(GUIDES.keep.tools).join(", ")}. Start with ledger.`,
+        ]
+      : []),
     `- To do something later, on a schedule, or when they come back: the routines tools, mcp__routines__ ${Object.keys(GUIDES.routines.tools).join(", ")}.`,
     `- When you're not sure what's here: mcp__clod__space.`,
     `- To see how full your context window is and what's using it: mcp__clod__context.`,

@@ -673,6 +673,8 @@ export type ServerMessage =
   | { type: "routines_changed" }
   /** Something on Home or Command changed (Claude used a home tool, or another page did). */
   | { type: "home_changed" }
+  /** Something in Keep changed (Claude used a keep tool, or another page did). */
+  | { type: "keep_changed" }
   /** To a machine watching this one: your Home card changed here; fetch it. */
   | { type: "home_card" }
   /**

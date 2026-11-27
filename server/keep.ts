@@ -1,0 +1,1102 @@
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { config } from "./config.js";
+import { Invalid, NotFound, text, type By } from "./home.js";
+
+// Keep: the records two people keep together, on one machine. A third page beside Home and
+// Command, off unless turned on for this machine (Settings › Keep). Its first shelf is the
+// Ledger: the care log, routines, the day's doors, a win and a true thing from each of you,
+// a tally, standing rules, a cycle, a pet, plain counts, and a weekly question kept sealed
+// until Sunday.
+//
+// Rules it keeps, whoever writes (the page through keep-routes.ts, the agent through
+// keep-tools.ts, both calling the same methods here):
+//   1. Every record says who and when.
+//   2. Nothing is silently overwritten: an edit keeps the old wording with its time, and a
+//      removal is a mark, not a delete.
+//   3. A read that fails says so. A file that can't be read is never taken as empty, and nothing
+//      is written over it.
+//   4. Everything goes out as plain files and comes back in (export, import).
+//
+// Each part lives in its own file under data/keep/, on this machine only. Nothing here is synced
+// to another machine, and other machines can't read it (the routes are owner-only).
+
+export const CARE_KINDS = ["meal", "water", "sleep", "shower", "movement", "medication", "energy", "wellbeing", "mood"] as const;
+/** Rated 1 to 5. */
+export const SCALE_KINDS = ["energy", "wellbeing", "mood"] as const;
+/** What a routine can be about: the care kinds that are things you do. */
+export const ROUTINE_KINDS = ["meal", "water", "sleep", "shower", "movement", "medication"] as const;
+export const FLOWS = ["none", "spotting", "light", "medium", "heavy"] as const;
+export const PET_EVENTS = ["vet", "weight", "grooming", "other"] as const;
+export const PARTS = ["care", "routines", "doors", "pairs", "tally", "rules", "cycle", "pets", "weekly"] as const;
+
+export type CareKind = (typeof CARE_KINDS)[number];
+export type RoutineKind = (typeof ROUTINE_KINDS)[number];
+export type Part = (typeof PARTS)[number];
+export type Side = "you" | "agent";
+
+/** Who did something, and when. */
+export interface Stamp {
+  by: By;
+  at: string;
+}
+/** Older wording, kept when something is edited. */
+export interface Was<T = string> {
+  value: T;
+  by: By;
+  at: string;
+}
+
+export interface CareEntry {
+  id: string;
+  /** YYYY-MM-DD, this machine's time zone. */
+  day: string;
+  /** HH:MM it happened (may be earlier than when it was logged). */
+  time: string;
+  kind: CareKind;
+  /** Water: glasses (1 unless said). Sleep: hours, or null. Energy, wellbeing, mood: 1 to 5. */
+  value: number | null;
+  note: string | null;
+  /** The routine this ticked, if any. */
+  routineId: string | null;
+  by: By;
+  /** When it was logged. */
+  at: string;
+  removed: Stamp | null;
+}
+
+export interface RoutineShape {
+  label: string;
+  kind: RoutineKind;
+  /** HH:MM to HH:MM, the same day. */
+  from: string;
+  to: string;
+  /** 0 Sunday … 6 Saturday. */
+  days: number[];
+}
+export interface Routine extends RoutineShape {
+  id: string;
+  created: Stamp;
+  was: Was<RoutineShape>[];
+  retired: Stamp | null;
+}
+
+export interface Door {
+  id: string;
+  label: string;
+  order: number;
+  created: Stamp;
+  was: Was[];
+  retired: Stamp | null;
+}
+export interface DoorTick {
+  id: string;
+  doorId: string;
+  day: string;
+  by: By;
+  at: string;
+  removed: Stamp | null;
+}
+
+/** A win, or one true thing: one of each, a day, from each of you. */
+export interface DayWord {
+  id: string;
+  day: string;
+  kind: "win" | "true";
+  side: Side;
+  text: string;
+  by: By;
+  at: string;
+  was: Was[];
+}
+
+export interface Owed {
+  id: string;
+  what: string;
+  /** Who owes: "you" owe the agent, or the agent owes you. */
+  owes: Side;
+  created: Stamp;
+  was: Was[];
+  settled: (Stamp & { how: string }) | null;
+  removed: Stamp | null;
+}
+
+export interface Rule {
+  id: string;
+  text: string;
+  created: Stamp;
+  was: Was[];
+  retired: Stamp | null;
+}
+
+export interface Period {
+  id: string;
+  start: string;
+  end: string | null;
+  created: Stamp;
+  was: Was<{ start: string; end: string | null }>[];
+  removed: Stamp | null;
+}
+export interface CycleDayShape {
+  flow: (typeof FLOWS)[number] | null;
+  symptoms: string[];
+  mood: number | null;
+  energy: number | null;
+  note: string | null;
+}
+export interface CycleDay extends CycleDayShape {
+  id: string;
+  day: string;
+  by: By;
+  at: string;
+  was: Was<CycleDayShape>[];
+}
+
+export interface PetShape {
+  name: string;
+  kind: string | null;
+  born: string | null;
+  notes: string | null;
+}
+export interface Pet extends PetShape {
+  id: string;
+  created: Stamp;
+  was: Was<PetShape>[];
+  retired: Stamp | null;
+}
+export interface PetEvent {
+  id: string;
+  petId: string;
+  kind: (typeof PET_EVENTS)[number];
+  day: string;
+  note: string | null;
+  weightKg: number | null;
+  /** When the next one is due. */
+  due: string | null;
+  by: By;
+  at: string;
+  removed: Stamp | null;
+}
+
+export interface Answer {
+  text: string;
+  by: By;
+  at: string;
+  was: Was[];
+}
+export interface Week {
+  id: string;
+  /** The Monday the week starts. Answers open on its Sunday. */
+  week: string;
+  question: string;
+  asked: Stamp;
+  was: Was[];
+  answers: { you: Answer | null; agent: Answer | null };
+}
+
+interface Files {
+  care: { entries: CareEntry[] };
+  routines: { routines: Routine[] };
+  doors: { doors: Door[]; ticks: DoorTick[] };
+  pairs: { words: DayWord[] };
+  tally: { owed: Owed[] };
+  rules: { rules: Rule[] };
+  cycle: { periods: Period[]; days: CycleDay[] };
+  pets: { pets: Pet[]; events: PetEvent[] };
+  weekly: { weeks: Week[] };
+}
+
+const EMPTY: { [P in Part]: () => Files[P] } = {
+  care: () => ({ entries: [] }),
+  routines: () => ({ routines: [] }),
+  doors: () => ({ doors: [], ticks: [] }),
+  pairs: () => ({ words: [] }),
+  tally: () => ({ owed: [] }),
+  rules: () => ({ rules: [] }),
+  cycle: () => ({ periods: [], days: [] }),
+  pets: () => ({ pets: [], events: [] }),
+  weekly: () => ({ weeks: [] }),
+};
+
+const LABEL: Record<Part, string> = {
+  care: "the care log",
+  routines: "the routines",
+  doors: "the day's doors",
+  pairs: "the wins and true things",
+  tally: "the tally",
+  rules: "the rules",
+  cycle: "the cycle",
+  pets: "the pet",
+  weekly: "the weekly question",
+};
+
+/** A part of the Ledger couldn't be read. Nothing is written to it until it can. */
+export class Unreadable extends Error {
+  constructor(
+    readonly part: Part,
+    why: string,
+  ) {
+    super(`Couldn't read ${LABEL[part]} (keep/${part}.json): ${why}. Nothing was changed; it isn't empty, just unreadable.`);
+  }
+}
+
+// ── Days and times in this machine's time zone ──
+
+export function zone(): string {
+  return process.env.CLOD_TIMEZONE || Intl.DateTimeFormat().resolvedOptions().timeZone;
+}
+
+export function localParts(d: Date, tz = zone()): { day: string; time: string } {
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+      .formatToParts(d)
+      .map((x) => [x.type, x.value]),
+  );
+  return { day: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}` };
+}
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+export function addDays(day: string, n: number): string {
+  const d = new Date(`${day}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+/** 0 Sunday … 6 Saturday. */
+export const weekday = (day: string) => new Date(`${day}T00:00:00Z`).getUTCDay();
+export const mondayOf = (day: string) => addDays(day, -((weekday(day) + 6) % 7));
+const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
+
+function isDay(v: unknown, what: string): string {
+  if (typeof v !== "string" || !DAY.test(v) || Number.isNaN(Date.parse(`${v}T00:00:00Z`))) throw new Invalid(`${what} must be a date like 2026-11-27.`);
+  return v;
+}
+function isTime(v: unknown, what: string): string {
+  if (typeof v !== "string" || !TIME.test(v)) throw new Invalid(`${what} must be a time like 08:30.`);
+  return v;
+}
+function oneOf<T extends string>(list: readonly T[], v: unknown, what: string): T {
+  if (typeof v === "string" && (list as readonly string[]).includes(v)) return v as T;
+  throw new Invalid(`${what} must be one of: ${list.join(", ")}.`);
+}
+function scale(v: unknown, what: string): number {
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < 1 || n > 5) throw new Invalid(`${what} is a whole number from 1 to 5.`);
+  return n;
+}
+const optText = (v: unknown, max: number, what: string) => (v === undefined || v === null || (typeof v === "string" && !v.trim()) ? null : text(v, max, what));
+const sideOf = (by: By): Side => (by.kind === "you" ? "you" : "agent");
+const newId = () => crypto.randomUUID().slice(0, 8);
+
+// ── Computed views ──
+
+export type RoutineStatus = { state: "done"; time: string; by: By; entryId: string } | { state: "pending"; until: string } | { state: "later"; from: string } | { state: "missed" };
+
+export interface PartError {
+  part: Part;
+  error: string;
+}
+
+/** A day of the Ledger as one side sees it. A part that couldn't be read is in errors, not empty. */
+export interface LedgerDay {
+  day: string;
+  today: string;
+  now: string;
+  care: CareEntry[] | null;
+  routines: (Routine & { status: RoutineStatus })[] | null;
+  doors: (Door & { tick: DoorTick | null })[] | null;
+  pairs: { win: { you: DayWord | null; agent: DayWord | null }; true: { you: DayWord | null; agent: DayWord | null } } | null;
+  tally: { open: Owed[]; settled: Owed[] } | null;
+  rules: Rule[] | null;
+  cycle: CycleView | null;
+  pets: PetView[] | null;
+  weekly: WeekView | null;
+  errors: PartError[];
+}
+
+export interface CycleView {
+  current: Period | null;
+  /** Day of the cycle, counting the start as day 1, or null with no start yet. */
+  cycleDay: number | null;
+  log: CycleDay | null;
+  last: Period[];
+  /** From the gaps between starts: earliest to latest next start, and how many cycles it's from. */
+  next: { from: string; to: string; around: string; cycles: number } | null;
+  /** Average days bleeding, from finished periods. */
+  periodDays: number | null;
+}
+
+export interface PetView extends Pet {
+  recent: PetEvent[];
+  due: PetEvent[];
+  weight: PetEvent | null;
+}
+
+export interface SealedAnswer {
+  sealed: true;
+  at: string;
+  by: By;
+}
+export interface WeekView {
+  week: string;
+  opens: string;
+  open: boolean;
+  question: Week | null;
+  you: Answer | SealedAnswer | null;
+  agent: Answer | SealedAnswer | null;
+  past: Week[];
+}
+
+export interface Counts {
+  from: string;
+  to: string;
+  days: number;
+  /** Per kind: how many entries, on how many days; water also adds up glasses. */
+  care: Record<CareKind, { entries: number; days: number; total: number | null }>;
+  /** Scales, day by day: the last value logged that day, or null. */
+  scales: Record<(typeof SCALE_KINDS)[number], (number | null)[]>;
+  /** Each day in the range, oldest first, with which kinds were logged. */
+  strip: { day: string; kinds: CareKind[] }[];
+  routines: { done: number; missed: number };
+  doors: { ticked: number; of: number };
+}
+
+export interface Bundle {
+  format: "clod-keep";
+  version: 1;
+  exportedAt: string;
+  timeZone: string;
+  parts: Partial<Files>;
+}
+
+type Clock = () => Date;
+
+export class KeepStore {
+  readonly dir: string;
+  private data: Partial<Files> = {};
+  private broken = new Map<Part, string>();
+
+  constructor(
+    dataDir = config.dataDir,
+    private readonly changed: () => void = () => {},
+    private readonly clock: Clock = () => new Date(),
+  ) {
+    this.dir = path.join(dataDir, "keep");
+    this.reload();
+  }
+
+  /** Read every part from disk again (after a fix by hand, or "Try again" on the page). */
+  reload(): PartError[] {
+    this.data = {};
+    this.broken.clear();
+    for (const p of PARTS) this.load(p);
+    return this.errors();
+  }
+
+  errors(): PartError[] {
+    return [...this.broken].map(([part, why]) => ({ part, error: new Unreadable(part, why).message }));
+  }
+
+  private file(p: Part) {
+    return path.join(this.dir, `${p}.json`);
+  }
+
+  private load<P extends Part>(p: P): void {
+    let raw: string;
+    try {
+      raw = fs.readFileSync(this.file(p), "utf8");
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === "ENOENT") {
+        (this.data as Record<Part, unknown>)[p] = EMPTY[p]();
+        return;
+      }
+      this.broken.set(p, (err as Error).message);
+      return;
+    }
+    try {
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      const empty = EMPTY[p]() as Record<string, unknown[]>;
+      for (const key of Object.keys(empty)) {
+        if (parsed[key] === undefined) parsed[key] = [];
+        else if (!Array.isArray(parsed[key])) throw new Error(`"${key}" isn't a list`);
+      }
+      (this.data as Record<Part, unknown>)[p] = parsed;
+    } catch (err) {
+      this.broken.set(p, (err as Error).message);
+    }
+  }
+
+  /** A part, or Unreadable. */
+  private get<P extends Part>(p: P): Files[P] {
+    const why = this.broken.get(p);
+    if (why !== undefined) throw new Unreadable(p, why);
+    return this.data[p] as Files[P];
+  }
+
+  private save(p: Part): void {
+    fs.mkdirSync(this.dir, { recursive: true });
+    const file = this.file(p);
+    const tmp = `${file}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify({ version: 1, ...this.data[p] }, null, 2));
+    // The last good copy stays beside it, in case a write is ever cut short.
+    if (fs.existsSync(file)) fs.copyFileSync(file, `${file}.prev`);
+    fs.renameSync(tmp, file);
+    this.changed();
+  }
+
+  private now() {
+    const d = this.clock();
+    return { iso: d.toISOString(), ...localParts(d) };
+  }
+
+  today(): string {
+    return this.now().day;
+  }
+
+  // ── Care ──
+
+  logCare(input: { kind: unknown; value?: unknown; note?: unknown; day?: unknown; time?: unknown; routineId?: string | null }, by: By): CareEntry {
+    const f = this.get("care");
+    const kind = oneOf(CARE_KINDS, input.kind, "What was logged");
+    const n = this.now();
+    let value: number | null = null;
+    if ((SCALE_KINDS as readonly string[]).includes(kind)) value = scale(input.value, `The ${kind}`);
+    else if (kind === "water") {
+      value = input.value === undefined || input.value === null ? 1 : Number(input.value);
+      if (!Number.isInteger(value) || value < 1 || value > 20) throw new Invalid("Water is a number of glasses, 1 to 20.");
+    } else if (kind === "sleep" && input.value !== undefined && input.value !== null) {
+      value = Number(input.value);
+      if (!Number.isFinite(value) || value < 0 || value > 24) throw new Invalid("Sleep is hours, 0 to 24.");
+      value = Math.round(value * 4) / 4;
+    }
+    const day = input.day === undefined || input.day === null ? n.day : isDay(input.day, "The day");
+    if (day > n.day) throw new Invalid("That day hasn't come yet.");
+    const time = input.time === undefined || input.time === null ? (day === n.day ? n.time : "12:00") : isTime(input.time, "The time");
+    const entry: CareEntry = { id: newId(), day, time, kind, value, note: optText(input.note, 400, "The note"), routineId: input.routineId ?? null, by, at: n.iso, removed: null };
+    f.entries.push(entry);
+    this.save("care");
+    return entry;
+  }
+
+  /** Marks it removed (who, when). It stays in the file. */
+  removeCare(id: string, by: By): CareEntry {
+    const f = this.get("care");
+    const e = f.entries.find((x) => x.id === id && !x.removed);
+    if (!e) throw new NotFound("That entry");
+    e.removed = { by, at: this.now().iso };
+    this.save("care");
+    return e;
+  }
+
+  // ── Routines ──
+
+  private routineShape(input: Partial<Record<keyof RoutineShape, unknown>>, prev?: RoutineShape): RoutineShape {
+    const label = input.label !== undefined ? text(input.label, 80, "The routine's name") : prev?.label;
+    const kind = input.kind !== undefined ? oneOf(ROUTINE_KINDS, input.kind, "The care kind") : prev?.kind;
+    const from = input.from !== undefined ? isTime(input.from, "The start") : prev?.from;
+    const to = input.to !== undefined ? isTime(input.to, "The end") : prev?.to;
+    let days = prev?.days ?? [0, 1, 2, 3, 4, 5, 6];
+    if (input.days !== undefined) {
+      if (!Array.isArray(input.days) || !input.days.length || input.days.some((d) => !Number.isInteger(d) || d < 0 || d > 6)) throw new Invalid("Days are 0 (Sunday) to 6 (Saturday), at least one.");
+      days = [...new Set(input.days as number[])].sort();
+    }
+    if (!label || !kind || !from || !to) throw new Invalid("A routine needs a name, a care kind, and a from and to time.");
+    if (from >= to) throw new Invalid("The window must end after it starts, on the same day.");
+    return { label, kind, from, to, days };
+  }
+
+  addRoutine(input: Partial<Record<keyof RoutineShape, unknown>>, by: By): Routine {
+    const f = this.get("routines");
+    const r: Routine = { id: newId(), ...this.routineShape(input), created: { by, at: this.now().iso }, was: [], retired: null };
+    f.routines.push(r);
+    this.save("routines");
+    return r;
+  }
+
+  editRoutine(id: string, input: Partial<Record<keyof RoutineShape, unknown>>, by: By): Routine {
+    const f = this.get("routines");
+    const r = f.routines.find((x) => x.id === id && !x.retired);
+    if (!r) throw new NotFound("That routine");
+    const prev: RoutineShape = { label: r.label, kind: r.kind, from: r.from, to: r.to, days: r.days };
+    const next = this.routineShape(input, prev);
+    if (JSON.stringify(next) === JSON.stringify(prev)) return r;
+    r.was.push({ value: prev, by, at: this.now().iso });
+    Object.assign(r, next);
+    this.save("routines");
+    return r;
+  }
+
+  retireRoutine(id: string, by: By): Routine {
+    const f = this.get("routines");
+    const r = f.routines.find((x) => x.id === id && !x.retired);
+    if (!r) throw new NotFound("That routine");
+    r.retired = { by, at: this.now().iso };
+    this.save("routines");
+    return r;
+  }
+
+  /** Done: logs its care kind, tied to the routine. */
+  tickRoutine(id: string, input: { day?: unknown; time?: unknown; note?: unknown; value?: unknown }, by: By): CareEntry {
+    const r = this.get("routines").routines.find((x) => x.id === id && !x.retired);
+    if (!r) throw new NotFound("That routine");
+    return this.logCare({ kind: r.kind, value: input.value, note: input.note ?? null, day: input.day, time: input.time, routineId: r.id }, by);
+  }
+
+  private statusOf(r: Routine, day: string, care: CareEntry[]): RoutineStatus {
+    const n = this.now();
+    const hit =
+      care.find((e) => e.routineId === r.id) ??
+      care.filter((e) => e.kind === r.kind && e.time >= r.from && e.time <= r.to).sort((a, b) => a.time.localeCompare(b.time))[0];
+    if (hit) return { state: "done", time: hit.time, by: hit.by, entryId: hit.id };
+    if (day < n.day || (day === n.day && n.time > r.to)) return { state: "missed" };
+    if (day === n.day && n.time >= r.from) return { state: "pending", until: r.to };
+    return { state: "later", from: r.from };
+  }
+
+  // ── Doors: the day's rituals ──
+
+  addDoor(label: unknown, by: By): Door {
+    const f = this.get("doors");
+    const live = f.doors.filter((d) => !d.retired);
+    if (live.length >= 12) throw new Invalid("Twelve doors is the most a day keeps.");
+    const d: Door = { id: newId(), label: text(label, 60, "The door"), order: Math.max(0, ...live.map((x) => x.order + 1)), created: { by, at: this.now().iso }, was: [], retired: null };
+    f.doors.push(d);
+    this.save("doors");
+    return d;
+  }
+
+  renameDoor(id: string, label: unknown, by: By): Door {
+    const f = this.get("doors");
+    const d = f.doors.find((x) => x.id === id && !x.retired);
+    if (!d) throw new NotFound("That door");
+    const next = text(label, 60, "The door");
+    if (next !== d.label) {
+      d.was.push({ value: d.label, by, at: this.now().iso });
+      d.label = next;
+      this.save("doors");
+    }
+    return d;
+  }
+
+  retireDoor(id: string, by: By): Door {
+    const f = this.get("doors");
+    const d = f.doors.find((x) => x.id === id && !x.retired);
+    if (!d) throw new NotFound("That door");
+    d.retired = { by, at: this.now().iso };
+    this.save("doors");
+    return d;
+  }
+
+  /** Ticks a door for the day, or (done=false) takes the tick back, which is kept as removed. */
+  tickDoor(id: string, done: boolean, by: By, dayIn?: unknown): DoorTick | null {
+    const f = this.get("doors");
+    if (!f.doors.some((x) => x.id === id && !x.retired)) throw new NotFound("That door");
+    const n = this.now();
+    const day = dayIn === undefined || dayIn === null ? n.day : isDay(dayIn, "The day");
+    const live = f.ticks.find((t) => t.doorId === id && t.day === day && !t.removed);
+    if (done) {
+      if (live) return live;
+      const t: DoorTick = { id: newId(), doorId: id, day, by, at: n.iso, removed: null };
+      f.ticks.push(t);
+      this.save("doors");
+      return t;
+    }
+    if (!live) return null;
+    live.removed = { by, at: n.iso };
+    this.save("doors");
+    return null;
+  }
+
+  // ── A win and one true thing ──
+
+  /** Writes your own side (the agent's from a tool, yours from the page). An edit keeps the old words. */
+  writeWord(kind: unknown, value: unknown, by: By, dayIn?: unknown): DayWord {
+    const f = this.get("pairs");
+    const k = oneOf(["win", "true"] as const, kind, "Which one");
+    const n = this.now();
+    const day = dayIn === undefined || dayIn === null ? n.day : isDay(dayIn, "The day");
+    if (day > n.day) throw new Invalid("That day hasn't come yet.");
+    const side = sideOf(by);
+    const t = text(value, 600, k === "win" ? "The win" : "The true thing");
+    const had = f.words.find((w) => w.day === day && w.kind === k && w.side === side);
+    if (had) {
+      if (had.text === t) return had;
+      had.was.push({ value: had.text, by: had.by, at: had.at });
+      had.text = t;
+      had.by = by;
+      had.at = n.iso;
+      this.save("pairs");
+      return had;
+    }
+    const w: DayWord = { id: newId(), day, kind: k, side, text: t, by, at: n.iso, was: [] };
+    f.words.push(w);
+    this.save("pairs");
+    return w;
+  }
+
+  // ── Tally ──
+
+  addOwed(input: { what: unknown; owes: unknown }, by: By): Owed {
+    const f = this.get("tally");
+    const o: Owed = { id: newId(), what: text(input.what, 200, "What's owed"), owes: oneOf(["you", "agent"] as const, input.owes, "Who owes"), created: { by, at: this.now().iso }, was: [], settled: null, removed: null };
+    f.owed.push(o);
+    this.save("tally");
+    return o;
+  }
+
+  settleOwed(id: string, how: unknown, by: By): Owed {
+    const f = this.get("tally");
+    const o = f.owed.find((x) => x.id === id && !x.removed);
+    if (!o) throw new NotFound("That");
+    if (o.settled) throw new Invalid("That's already settled.");
+    o.settled = { how: text(how, 300, "How it was settled"), by, at: this.now().iso };
+    this.save("tally");
+    return o;
+  }
+
+  removeOwed(id: string, by: By): Owed {
+    const f = this.get("tally");
+    const o = f.owed.find((x) => x.id === id && !x.removed);
+    if (!o) throw new NotFound("That");
+    o.removed = { by, at: this.now().iso };
+    this.save("tally");
+    return o;
+  }
+
+  // ── Rules ──
+
+  addRule(value: unknown, by: By): Rule {
+    const f = this.get("rules");
+    const r: Rule = { id: newId(), text: text(value, 600, "The rule"), created: { by, at: this.now().iso }, was: [], retired: null };
+    f.rules.push(r);
+    this.save("rules");
+    return r;
+  }
+
+  editRule(id: string, value: unknown, by: By): Rule {
+    const f = this.get("rules");
+    const r = f.rules.find((x) => x.id === id && !x.retired);
+    if (!r) throw new NotFound("That rule");
+    const t = text(value, 600, "The rule");
+    if (t !== r.text) {
+      r.was.push({ value: r.text, by, at: this.now().iso });
+      r.text = t;
+      this.save("rules");
+    }
+    return r;
+  }
+
+  retireRule(id: string, by: By): Rule {
+    const f = this.get("rules");
+    const r = f.rules.find((x) => x.id === id && !x.retired);
+    if (!r) throw new NotFound("That rule");
+    r.retired = { by, at: this.now().iso };
+    this.save("rules");
+    return r;
+  }
+
+  // ── Cycle ──
+
+  startPeriod(dayIn: unknown, by: By): Period {
+    const f = this.get("cycle");
+    const n = this.now();
+    const start = dayIn === undefined || dayIn === null ? n.day : isDay(dayIn, "The start");
+    if (start > n.day) throw new Invalid("That day hasn't come yet.");
+    const open = f.periods.find((p) => !p.removed && !p.end);
+    if (open) throw new Invalid(`A period that started ${open.start} hasn't ended yet. End it first.`);
+    if (f.periods.some((p) => !p.removed && p.start === start)) throw new Invalid("One already starts that day.");
+    const p: Period = { id: newId(), start, end: null, created: { by, at: n.iso }, was: [], removed: null };
+    f.periods.push(p);
+    this.save("cycle");
+    return p;
+  }
+
+  endPeriod(dayIn: unknown, by: By, id?: string): Period {
+    const f = this.get("cycle");
+    const n = this.now();
+    const p = id ? f.periods.find((x) => x.id === id && !x.removed) : f.periods.find((x) => !x.removed && !x.end);
+    if (!p) throw new NotFound(id ? "That period" : "A period that hasn't ended");
+    const end = dayIn === undefined || dayIn === null ? n.day : isDay(dayIn, "The end");
+    if (end < p.start) throw new Invalid("It can't end before it starts.");
+    p.was.push({ value: { start: p.start, end: p.end }, by, at: n.iso });
+    p.end = end;
+    this.save("cycle");
+    return p;
+  }
+
+  logCycleDay(input: Partial<Record<keyof CycleDayShape | "day", unknown>>, by: By): CycleDay {
+    const f = this.get("cycle");
+    const n = this.now();
+    const day = input.day === undefined || input.day === null ? n.day : isDay(input.day, "The day");
+    if (day > n.day) throw new Invalid("That day hasn't come yet.");
+    const had = f.days.find((d) => d.day === day);
+    const prev: CycleDayShape = had ? { flow: had.flow, symptoms: had.symptoms, mood: had.mood, energy: had.energy, note: had.note } : { flow: null, symptoms: [], mood: null, energy: null, note: null };
+    const next: CycleDayShape = { ...prev };
+    if (input.flow !== undefined) next.flow = input.flow === null ? null : oneOf(FLOWS, input.flow, "Flow");
+    if (input.symptoms !== undefined) {
+      if (!Array.isArray(input.symptoms)) throw new Invalid("Symptoms are a list.");
+      next.symptoms = [...new Set(input.symptoms.map((s) => text(s, 40, "A symptom").toLowerCase()))].slice(0, 12);
+    }
+    if (input.mood !== undefined) next.mood = input.mood === null ? null : scale(input.mood, "Mood");
+    if (input.energy !== undefined) next.energy = input.energy === null ? null : scale(input.energy, "Energy");
+    if (input.note !== undefined) next.note = optText(input.note, 400, "The note");
+    if (had) {
+      if (JSON.stringify(next) === JSON.stringify(prev)) return had;
+      had.was.push({ value: prev, by: had.by, at: had.at });
+      Object.assign(had, next, { by, at: n.iso });
+      this.save("cycle");
+      return had;
+    }
+    const d: CycleDay = { id: newId(), day, ...next, by, at: n.iso, was: [] };
+    f.days.push(d);
+    this.save("cycle");
+    return d;
+  }
+
+  private cycleView(day: string): CycleView {
+    const f = this.get("cycle");
+    const periods = f.periods.filter((p) => !p.removed && p.start <= day).sort((a, b) => a.start.localeCompare(b.start));
+    const current = periods.at(-1) ?? null;
+    const starts = periods.map((p) => p.start);
+    const gaps = starts
+      .slice(1)
+      .map((s, i) => daysBetween(starts[i], s))
+      .slice(-6);
+    let next: CycleView["next"] = null;
+    if (current && gaps.length) {
+      const avg = Math.round(gaps.reduce((a, b) => a + b, 0) / gaps.length);
+      next = { from: addDays(current.start, Math.min(...gaps)), to: addDays(current.start, Math.max(...gaps)), around: addDays(current.start, avg), cycles: gaps.length };
+    }
+    const lengths = periods.filter((p) => p.end).map((p) => daysBetween(p.start, p.end!) + 1).slice(-6);
+    return {
+      current,
+      cycleDay: current ? daysBetween(current.start, day) + 1 : null,
+      log: f.days.find((d) => d.day === day) ?? null,
+      last: periods.slice(-6).reverse(),
+      next,
+      periodDays: lengths.length ? Math.round(lengths.reduce((a, b) => a + b, 0) / lengths.length) : null,
+    };
+  }
+
+  // ── Pets ──
+
+  private petShape(input: Partial<Record<keyof PetShape, unknown>>, prev?: PetShape): PetShape {
+    return {
+      name: input.name !== undefined ? text(input.name, 40, "The name") : (prev?.name ?? text(undefined, 40, "The name")),
+      kind: input.kind !== undefined ? optText(input.kind, 40, "What kind") : (prev?.kind ?? null),
+      born: input.born !== undefined ? (input.born === null || input.born === "" ? null : isDay(input.born, "Born")) : (prev?.born ?? null),
+      notes: input.notes !== undefined ? optText(input.notes, 600, "The notes") : (prev?.notes ?? null),
+    };
+  }
+
+  setPet(id: string | null, input: Partial<Record<keyof PetShape, unknown>>, by: By): Pet {
+    const f = this.get("pets");
+    const n = this.now();
+    if (!id) {
+      const p: Pet = { id: newId(), ...this.petShape(input), created: { by, at: n.iso }, was: [], retired: null };
+      f.pets.push(p);
+      this.save("pets");
+      return p;
+    }
+    const p = f.pets.find((x) => x.id === id && !x.retired);
+    if (!p) throw new NotFound("That pet");
+    const prev: PetShape = { name: p.name, kind: p.kind, born: p.born, notes: p.notes };
+    const next = this.petShape(input, prev);
+    if (JSON.stringify(next) !== JSON.stringify(prev)) {
+      p.was.push({ value: prev, by, at: n.iso });
+      Object.assign(p, next);
+      this.save("pets");
+    }
+    return p;
+  }
+
+  addPetEvent(petId: string, input: { kind: unknown; day?: unknown; note?: unknown; weightKg?: unknown; due?: unknown }, by: By): PetEvent {
+    const f = this.get("pets");
+    if (!f.pets.some((p) => p.id === petId && !p.retired)) throw new NotFound("That pet");
+    const n = this.now();
+    const kind = oneOf(PET_EVENTS, input.kind, "What happened");
+    let weightKg: number | null = null;
+    if (input.weightKg !== undefined && input.weightKg !== null && input.weightKg !== "") {
+      weightKg = Number(input.weightKg);
+      if (!Number.isFinite(weightKg) || weightKg <= 0 || weightKg > 200) throw new Invalid("Weight is in kilograms.");
+    }
+    if (kind === "weight" && weightKg === null) throw new Invalid("A weigh-in needs the weight.");
+    const e: PetEvent = {
+      id: newId(),
+      petId,
+      kind,
+      day: input.day === undefined || input.day === null || input.day === "" ? n.day : isDay(input.day, "The day"),
+      note: optText(input.note, 400, "The note"),
+      weightKg,
+      due: input.due === undefined || input.due === null || input.due === "" ? null : isDay(input.due, "When it's next due"),
+      by,
+      at: n.iso,
+      removed: null,
+    };
+    f.events.push(e);
+    this.save("pets");
+    return e;
+  }
+
+  removePetEvent(id: string, by: By): PetEvent {
+    const f = this.get("pets");
+    const e = f.events.find((x) => x.id === id && !x.removed);
+    if (!e) throw new NotFound("That");
+    e.removed = { by, at: this.now().iso };
+    this.save("pets");
+    return e;
+  }
+
+  private petViews(day: string): PetView[] {
+    const f = this.get("pets");
+    return f.pets
+      .filter((p) => !p.retired)
+      .map((p) => {
+        const evs = f.events.filter((e) => e.petId === p.id && !e.removed).sort((a, b) => b.day.localeCompare(a.day) || b.at.localeCompare(a.at));
+        // What's due: the latest of each kind that carries a next date.
+        const latest = new Map<string, PetEvent>();
+        for (const e of evs) if (!latest.has(e.kind)) latest.set(e.kind, e);
+        const due = [...latest.values()].filter((e) => e.due).sort((a, b) => a.due!.localeCompare(b.due!));
+        return { ...p, recent: evs.filter((e) => e.day <= day).slice(0, 5), due, weight: evs.find((e) => e.weightKg !== null) ?? null };
+      });
+  }
+
+  // ── The weekly question ──
+
+  /** The Sunday a week's answers open (00:00, this machine's time zone). */
+  static opens(week: string): string {
+    return addDays(week, 6);
+  }
+
+  ask(question: unknown, by: By, weekIn?: unknown): Week {
+    const f = this.get("weekly");
+    const n = this.now();
+    const week = weekIn === undefined || weekIn === null ? mondayOf(n.day) : mondayOf(isDay(weekIn, "The week"));
+    const q = text(question, 300, "The question");
+    const had = f.weeks.find((w) => w.week === week);
+    if (had) {
+      if (had.question === q) return had;
+      if (had.answers.you || had.answers.agent) throw new Invalid("Someone has answered this week's question already, so it stays as it is.");
+      had.was.push({ value: had.question, by: had.asked.by, at: had.asked.at });
+      had.question = q;
+      had.asked = { by, at: n.iso };
+      this.save("weekly");
+      return had;
+    }
+    const w: Week = { id: newId(), week, question: q, asked: { by, at: n.iso }, was: [], answers: { you: null, agent: null } };
+    f.weeks.push(w);
+    this.save("weekly");
+    return w;
+  }
+
+  /** Your own answer to this week's question. Sealed from the other side until Sunday. */
+  answer(value: unknown, by: By): Week {
+    const f = this.get("weekly");
+    const n = this.now();
+    const w = f.weeks.find((x) => x.week === mondayOf(n.day));
+    if (!w) throw new Invalid("There's no question this week yet.");
+    if (n.day >= KeepStore.opens(w.week)) throw new Invalid("It's Sunday: this week's answers are open, so they stay as written.");
+    const side = sideOf(by);
+    const t = text(value, 2000, "The answer");
+    const had = w.answers[side];
+    if (had) {
+      if (had.text === t) return w;
+      had.was.push({ value: had.text, by: had.by, at: had.at });
+      Object.assign(had, { text: t, by, at: n.iso });
+    } else w.answers[side] = { text: t, by, at: n.iso, was: [] };
+    this.save("weekly");
+    return w;
+  }
+
+  private weekView(day: string, viewer: Side): WeekView {
+    const f = this.get("weekly");
+    const today = this.now().day;
+    const week = mondayOf(day);
+    const opens = KeepStore.opens(week);
+    const open = today >= opens;
+    const w = f.weeks.find((x) => x.week === week) ?? null;
+    const seal = (a: Answer | null, side: Side): Answer | SealedAnswer | null => (!a ? null : open || side === viewer ? a : { sealed: true, at: a.at, by: a.by });
+    return {
+      week,
+      opens,
+      open,
+      question: w ? { ...w, answers: { you: null, agent: null } } : null,
+      you: seal(w?.answers.you ?? null, "you"),
+      agent: seal(w?.answers.agent ?? null, "agent"),
+      // Past weeks are open by now.
+      past: f.weeks.filter((x) => x.week < week && KeepStore.opens(x.week) <= today).sort((a, b) => b.week.localeCompare(a.week)),
+    };
+  }
+
+  // ── Reading ──
+
+  /** A day as one side sees it. Each part either comes back whole or is named in errors. */
+  day(dayIn: unknown, viewer: Side): LedgerDay {
+    const n = this.now();
+    const day = dayIn === undefined || dayIn === null || dayIn === "" ? n.day : isDay(dayIn, "The day");
+    const errors: PartError[] = [];
+    const part = <T>(p: Part, fn: () => T): T | null => {
+      try {
+        return fn();
+      } catch (err) {
+        if (err instanceof Unreadable) {
+          errors.push({ part: p, error: err.message });
+          return null;
+        }
+        throw err;
+      }
+    };
+    const care = part("care", () => this.get("care").entries.filter((e) => e.day === day && !e.removed).sort((a, b) => a.time.localeCompare(b.time) || a.at.localeCompare(b.at)));
+    const routines = part("routines", () => {
+      const list = this.get("routines").routines.filter((r) => !r.retired && r.days.includes(weekday(day)) && r.created.at.slice(0, 10) <= day);
+      // Status needs the care log; without it, say so rather than call everything missed.
+      if (care === null) throw new Unreadable("care", "needed to work out which routines are done");
+      return list.sort((a, b) => a.from.localeCompare(b.from)).map((r) => ({ ...r, status: this.statusOf(r, day, care) }));
+    });
+    const doors = part("doors", () => {
+      const f = this.get("doors");
+      return f.doors
+        .filter((d) => !d.retired)
+        .sort((a, b) => a.order - b.order)
+        .map((d) => ({ ...d, tick: f.ticks.find((t) => t.doorId === d.id && t.day === day && !t.removed) ?? null }));
+    });
+    const pairs = part("pairs", () => {
+      const w = this.get("pairs").words.filter((x) => x.day === day);
+      const pick = (kind: "win" | "true", side: Side) => w.find((x) => x.kind === kind && x.side === side) ?? null;
+      return { win: { you: pick("win", "you"), agent: pick("win", "agent") }, true: { you: pick("true", "you"), agent: pick("true", "agent") } };
+    });
+    const tally = part("tally", () => {
+      const live = this.get("tally").owed.filter((o) => !o.removed);
+      return {
+        open: live.filter((o) => !o.settled).sort((a, b) => a.created.at.localeCompare(b.created.at)),
+        settled: live.filter((o) => o.settled).sort((a, b) => b.settled!.at.localeCompare(a.settled!.at)).slice(0, 10),
+      };
+    });
+    const rules = part("rules", () => this.get("rules").rules.filter((r) => !r.retired));
+    const cycle = part("cycle", () => this.cycleView(day));
+    const pets = part("pets", () => this.petViews(day));
+    const weekly = part("weekly", () => this.weekView(day, viewer));
+    return { day, today: n.day, now: n.time, care, routines, doors, pairs, tally, rules, cycle, pets, weekly, errors };
+  }
+
+  /** Plain counts for the days up to and including `to`. No scores. */
+  counts(days: number, toIn?: unknown): Counts {
+    const n = this.now();
+    const to = toIn === undefined || toIn === null || toIn === "" ? n.day : isDay(toIn, "The day");
+    const from = addDays(to, -(days - 1));
+    const list = Array.from({ length: days }, (_, i) => addDays(from, i));
+    const care = this.get("care").entries.filter((e) => !e.removed && e.day >= from && e.day <= to);
+    const out = {} as Counts["care"];
+    for (const k of CARE_KINDS) {
+      const es = care.filter((e) => e.kind === k);
+      out[k] = { entries: es.length, days: new Set(es.map((e) => e.day)).size, total: k === "water" ? es.reduce((a, e) => a + (e.value ?? 1), 0) : null };
+    }
+    const scales = {} as Counts["scales"];
+    for (const k of SCALE_KINDS)
+      scales[k] = list.map((d) => {
+        const es = care.filter((e) => e.kind === k && e.day === d).sort((a, b) => a.time.localeCompare(b.time));
+        return es.at(-1)?.value ?? null;
+      });
+    let done = 0;
+    let missed = 0;
+    const routines = this.get("routines").routines;
+    for (const d of list) {
+      const dayCare = care.filter((e) => e.day === d);
+      for (const r of routines) {
+        if (!r.days.includes(weekday(d)) || r.created.at.slice(0, 10) > d || (r.retired && r.retired.at.slice(0, 10) < d)) continue;
+        const s = this.statusOf(r, d, dayCare);
+        if (s.state === "done") done++;
+        else if (s.state === "missed") missed++;
+      }
+    }
+    const doors = this.get("doors");
+    const ticked = doors.ticks.filter((t) => !t.removed && t.day >= from && t.day <= to).length;
+    const live = doors.doors.filter((d) => !d.retired).length;
+    return {
+      from,
+      to,
+      days,
+      care: out,
+      scales,
+      strip: list.map((d) => ({ day: d, kinds: [...new Set(care.filter((e) => e.day === d).map((e) => e.kind))] })),
+      routines: { done, missed },
+      doors: { ticked, of: live * days },
+    };
+  }
+
+  // ── Out and back in ──
+
+  bundle(): Bundle {
+    const parts: Partial<Files> = {};
+    for (const p of PARTS) (parts as Record<Part, unknown>)[p] = structuredClone(this.get(p));
+    return { format: "clod-keep", version: 1, exportedAt: this.now().iso, timeZone: zone(), parts };
+  }
+
+  /** Writes one plain JSON file per part, and a short README, into dir. */
+  exportTo(dir: string): string[] {
+    const b = this.bundle();
+    fs.mkdirSync(dir, { recursive: true });
+    const written: string[] = [];
+    for (const p of PARTS) {
+      const file = path.join(dir, `${p}.json`);
+      fs.writeFileSync(file, JSON.stringify({ version: 1, ...b.parts[p] }, null, 2));
+      written.push(file);
+    }
+    const readme = path.join(dir, "README.txt");
+    fs.writeFileSync(
+      readme,
+      `Keep, exported ${b.exportedAt} (times are UTC; days are ${b.timeZone}).\nOne file per part of the Ledger: ${PARTS.join(", ")}.\nEach record says who (by: you, or the agent with its session) and when (at).\nRead back in with: npm run keep -- import <this folder>\n`,
+    );
+    written.push(readme);
+    return written;
+  }
+
+  /** Reads a folder written by exportTo. */
+  static readFolder(dir: string): Bundle {
+    const parts: Partial<Files> = {};
+    for (const p of PARTS) {
+      const file = path.join(dir, `${p}.json`);
+      if (fs.existsSync(file)) (parts as Record<Part, unknown>)[p] = JSON.parse(fs.readFileSync(file, "utf8"));
+    }
+    return { format: "clod-keep", version: 1, exportedAt: new Date().toISOString(), timeZone: zone(), parts };
+  }
+
+  /**
+   * Adds every record whose id isn't here yet. A record already here stays as it is: an import
+   * never overwrites. Says what came in and what was left.
+   */
+  importBundle(bundle: unknown): { part: Part; added: number; kept: number }[] {
+    const b = bundle as Partial<Bundle> | null;
+    if (!b || typeof b !== "object" || b.format !== "clod-keep" || !b.parts || typeof b.parts !== "object") throw new Invalid("That isn't a Keep export.");
+    // Check all of it first, so a bad file changes nothing.
+    const plan: { part: Part; key: string; add: { id: string }[]; kept: number }[] = [];
+    for (const p of PARTS) {
+      const incoming = (b.parts as Record<string, unknown>)[p];
+      if (incoming === undefined) continue;
+      if (!incoming || typeof incoming !== "object") throw new Invalid(`${p} isn't readable.`);
+      const here = this.get(p) as unknown as Record<string, { id: string }[]>;
+      for (const key of Object.keys(EMPTY[p]())) {
+        const list = (incoming as Record<string, unknown>)[key];
+        if (list === undefined) continue;
+        if (!Array.isArray(list) || list.some((x) => !x || typeof x !== "object" || typeof (x as { id?: unknown }).id !== "string")) throw new Invalid(`${p}.${key} must be a list of records with ids.`);
+        const have = new Set(here[key].map((x) => x.id));
+        const add = (list as { id: string }[]).filter((x) => !have.has(x.id));
+        plan.push({ part: p, key, add, kept: list.length - add.length });
+      }
+    }
+    const touched = new Set<Part>();
+    for (const step of plan) {
+      if (!step.add.length) continue;
+      (this.get(step.part) as unknown as Record<string, unknown[]>)[step.key].push(...structuredClone(step.add));
+      touched.add(step.part);
+    }
+    for (const p of touched) this.save(p);
+    return PARTS.filter((p) => plan.some((s) => s.part === p)).map((p) => ({
+      part: p,
+      added: plan.filter((s) => s.part === p).reduce((a, s) => a + s.add.length, 0),
+      kept: plan.filter((s) => s.part === p).reduce((a, s) => a + s.kept, 0),
+    }));
+  }
+}

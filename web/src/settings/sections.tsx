@@ -1,5 +1,5 @@
 import { createContext, useContext, type ComponentType } from "react";
-import { Bell, Bot, CalendarClock, ChartColumn, Palette, Plug, Puzzle, Server, SlidersHorizontal, Sparkles, SquareTerminal, Stethoscope, WandSparkles, type LucideIcon } from "lucide-react";
+import { Bell, BookMarked, Bot, CalendarClock, ChartColumn, Palette, Plug, Puzzle, Server, SlidersHorizontal, Sparkles, SquareTerminal, Stethoscope, WandSparkles, type LucideIcon } from "lucide-react";
 import type { MachineInfo } from "../api";
 import { AppearanceSection } from "./Appearance";
 import { DeviceSection } from "./Device";
@@ -15,6 +15,7 @@ import { RoutinesSection } from "./RoutinesSection";
 import { UsageSection } from "./UsageSection";
 import { machinesNeedAttention } from "./attention";
 import { TerminalSection } from "./TerminalSection";
+import { KeepSection } from "./KeepSection";
 
 // The sections of Settings, in the order the menu shows them.
 //
@@ -43,6 +44,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
   { id: "skills", label: "Skills", Icon: WandSparkles, group: "machine", Component: SkillsSection },
   { id: "mods", label: "Plugins and mods", Icon: Puzzle, group: "machine", Component: PluginsSection },
   { id: "terminal", label: "Terminal", Icon: SquareTerminal, group: "machine", Component: TerminalSection },
+  { id: "keep", label: "Keep", Icon: BookMarked, group: "machine", Component: KeepSection },
   { id: "usage", label: "Usage", Icon: ChartColumn, group: "machine", Component: UsageSection },
   { id: "general", label: "General", Icon: SlidersHorizontal, group: "machine", Component: GeneralSection },
   { id: "diagnostics", label: "Diagnostics", Icon: Stethoscope, group: "machine", Component: DiagnosticsSection },

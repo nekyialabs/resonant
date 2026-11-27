@@ -1,0 +1,44 @@
+# Keep
+
+A third page beside Home and Command, for the records the two of you keep together. **Home is presence, Command is the machine, Keep is the life.** Its first shelf is the **Ledger**; the sticker book and the shelf of things enjoyed together come later, one at a time.
+
+## How the page reads
+
+The Ledger is laid out as a day, not a dashboard: **today first, then the rest**. From the top: the date (step back a day with ‹), a greeting and one or two plain sentences made from what's kept (what's still open, the water so far, a pet's next due date within a week; never a score), one ribbon of the six care counts (tap one to see and log it, or **+ glass** for water), **Still open** (routines in their window and unticked doors, each with a round tick; what's done folds under one line), **How today is** (energy, wellbeing and mood; tap one to set it), the day's pages (your win and true thing on the left leaf, the agent's on the right), **This week** (the sealed question in one line), and **The rest of the Ledger**: tally, cycle, pet, rules and the 7- and 30-day counts, each one row that opens in a sheet. Desks get the same single column.
+
+## On or off, per machine
+
+Keep is **off** until it's turned on in **Settings › Keep** on that machine. When it's on, the sidebar, the Home/Command switch and the palette show **Keep**, and that machine's sessions get the `keep` tools. Turning it off hides them; nothing is deleted.
+
+Keep only answers someone signed in to its own machine. Another machine's key is refused (`requireOwner`), so Keep is never read or written through a paired Clod, and **nothing in Keep is synced**. On another machine's page, Keep says to open that machine's own address.
+
+## The Ledger
+
+| Part | What it holds |
+| --- | --- |
+| Care | Meals, water (glasses), sleep (hours), shower, movement, medication; energy, wellbeing and mood as 1 to 5. Each entry: who, when it happened, when it was logged, an optional note |
+| Routines | A label, a care kind, a time window, which days. Status is worked out, never typed: **done at HH:MM** (a care entry of that kind in the window, or the routine ticked), pending, later, or missed |
+| The day's doors | A short list of daily rituals, each ticked with who and when |
+| A win and one true thing | One of each, a day, from each of you, shown as a facing pair on paper |
+| Tally | Things owed either way, and how each was settled |
+| Rules | Standing rules you both keep |
+| Cycle | Periods (start, end), a day's flow, symptoms, mood and energy; the next start from the gaps between starts |
+| Pet | A profile, events (vet, weight, grooming) and when the next is due |
+| Counts | The last 7 or 30 days: how many, on how many days. No scores |
+| Weekly question | Each writes an answer that stays sealed from the other until Sunday, then both open. Past weeks are kept |
+
+## Rules it keeps
+
+1. **Every record says who and when** (`by`: you, or the agent with its session; `at`).
+2. **Nothing is silently overwritten.** An edit keeps the old wording with its time (`was`); a removal is a mark (`removed`), not a delete.
+3. **Both have hands.** The page (`server/keep-routes.ts`) and the agent's tools (`server/keep-tools.ts`) call the same methods in `server/keep.ts`.
+4. **A read that fails says so.** A file that can't be read is never taken as empty: that part shows the error and Try again, the agent's `ledger` says so, and nothing is written over it.
+5. **Export and import.** Settings › Keep downloads everything as one JSON file and reads one back. On the machine, `npm run keep -- export <folder>` writes one plain file per part plus a README, and `npm run keep -- import <folder>` reads them back. An import adds what isn't there and never overwrites a record that is.
+
+## The agent's keep tools
+
+`ledger` (start here; add `counts: 7` or `30`), `care`, `routine`, `door`, `word`, `tally`, `rule`, `cycle`, `pet`, `weekly`. They're allowed without asking, since they only change this machine's Keep. The person's weekly answer stays sealed from the agent until Sunday.
+
+## Storage
+
+`data/keep/<part>.json`, one file per part: `care`, `routines`, `doors`, `pairs`, `tally`, `rules`, `cycle`, `pets`, `weekly`. Each write goes to a temporary file first, and the last good copy stays beside it as `<part>.json.prev`. Days are in this machine's time zone (`CLOD_TIMEZONE`, or the system's).

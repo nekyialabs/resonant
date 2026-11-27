@@ -1,0 +1,100 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { LOCAL } from "../api";
+import { keepApi, type KeepSettings } from "../keep-api";
+import { Switch } from "./ext";
+import { useSettings } from "./sections";
+import { SavedNote, SettingsGroup, SettingsRow } from "./ui";
+
+/**
+ * Keep on one machine: on or off, which shelves it shows, and its records out to a file and back.
+ * Keep only answers someone signed in to its own machine, so another machine's is set there.
+ */
+export function KeepSection() {
+  const { machine, machines } = useSettings();
+  const name = machines.find((m) => m.id === machine)?.name || "this machine";
+  const [state, setState] = useState<KeepSettings | null>(null);
+  const [error, setError] = useState("");
+  const [saved, setSaved] = useState(false);
+  const [imported, setImported] = useState<string | null>(null);
+  const file = useRef<HTMLInputElement>(null);
+  const here = machine === LOCAL;
+
+  const load = useCallback(() => {
+    if (!here) return;
+    keepApi
+      .settings()
+      .then(setState)
+      .catch((err: Error) => setError(err.message));
+  }, [here]);
+  useEffect(load, [load]);
+
+  const save = async (patch: Partial<KeepSettings>) => {
+    setError("");
+    try {
+      setState(await keepApi.setSettings(patch));
+      setSaved(true);
+      setTimeout(() => setSaved(false), 1500);
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  };
+
+  const importFile = async (f: File) => {
+    setError("");
+    setImported(null);
+    try {
+      const { imported } = await keepApi.importBundle(JSON.parse(await f.text()));
+      const added = imported.reduce((a, x) => a + x.added, 0);
+      const kept = imported.reduce((a, x) => a + x.kept, 0);
+      setImported(`${added} record${added === 1 ? "" : "s"} came in.${kept ? ` ${kept} were here already and stayed as they are.` : ""}`);
+    } catch (err) {
+      setError(err instanceof SyntaxError ? "That file isn't a Keep export." : (err as Error).message);
+    }
+  };
+
+  if (!here)
+    return (
+      <>
+        <p className="st-lead">Keep holds the records the two of you keep together. It stays on the machine it's kept on, and another machine can't open it.</p>
+        <p className="st-note">To turn Keep on for {name}, open Clod at {name}'s own address and come back here.</p>
+      </>
+    );
+
+  return (
+    <>
+      <p className="st-lead">
+        Keep is a third page beside Home and Command, for the records the two of you keep together: the Ledger first. It lives on {name}'s disk and is never
+        synced to another machine.
+      </p>
+      <SettingsGroup>
+        <SettingsRow title={`Keep on ${name}`} hint="Off unless you turn it on. Turning it off hides the page and the agent's keep tools; nothing is deleted.">
+          <Switch label={`Keep on ${name}`} checked={Boolean(state?.on)} disabled={!state} onChange={(on) => void save({ on })} />
+        </SettingsRow>
+        <SettingsRow title="Ledger" hint="Care, routines, the day's doors, wins and true things, the tally, rules, cycle, pet, counts, and the weekly question.">
+          <Switch
+            label="Show the Ledger"
+            checked={Boolean(state?.shelves.includes("ledger"))}
+            disabled={!state?.on}
+            onChange={(on) => void save({ shelves: on ? ["ledger"] : [] })}
+          />
+        </SettingsRow>
+        <SettingsRow title="Sticker book, Shelf" hint="Not built yet. They'll come one at a time, after you've lived in the Ledger." />
+      </SettingsGroup>
+      <SettingsGroup title="Out and back in">
+        <SettingsRow title="Export" hint="Everything in Keep as one plain JSON file. On the machine itself, npm run keep -- export <folder> writes one file per part.">
+          <a className="btn sm" href={keepApi.exportUrl} download aria-disabled={!state?.on} onClick={(e) => !state?.on && e.preventDefault()}>
+            Download
+          </a>
+        </SettingsRow>
+        <SettingsRow title="Import" hint="Reads an export back in. Records already here stay as they are; only new ones are added.">
+          <input ref={file} type="file" accept="application/json,.json" hidden onChange={(e) => e.target.files?.[0] && void importFile(e.target.files[0])} />
+          <button className="btn sm" disabled={!state?.on} onClick={() => file.current?.click()}>
+            Choose file
+          </button>
+        </SettingsRow>
+      </SettingsGroup>
+      {imported && <p className="st-note">{imported}</p>}
+      <SavedNote saved={saved} error={error} />
+    </>
+  );
+}

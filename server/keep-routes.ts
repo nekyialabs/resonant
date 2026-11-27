@@ -1,0 +1,122 @@
+import express, { type Express, type NextFunction, type Request, type Response } from "express";
+import { requireOwner } from "./auth.js";
+import { agentName, keepSettings, setKeepSettings } from "./clod-settings.js";
+import { Invalid, NotFound, type By } from "./home.js";
+import { KeepStore, Unreadable } from "./keep.js";
+
+// Keep, from the page. index.ts calls registerKeep before its /api 404 handler.
+//
+// Owner only: someone signed in to this machine. Another machine's key is refused, so Keep is
+// never read or written from another Clod (it holds health and body records). Off until turned
+// on here; while off, everything but the switch answers 404.
+//
+//   GET    /api/keep/settings                  { on, shelves }; PATCH to change
+//   GET    /api/keep/ledger?day=YYYY-MM-DD     the day, with 7 and 30 days of counts
+//   POST   /api/keep/reload                    read the files again (after "couldn't read")
+//   POST   /api/keep/care                      { kind, value?, note?, day?, time? }; DELETE /api/keep/care/:id
+//   POST   /api/keep/routines                  { label, kind, from, to, days }; PATCH/DELETE /api/keep/routines/:id
+//   POST   /api/keep/routines/:id/tick         { day?, time?, note?, value? }
+//   POST   /api/keep/doors                     { label }; PATCH/DELETE /api/keep/doors/:id
+//   PUT    /api/keep/doors/:id/tick            { done, day? }
+//   PUT    /api/keep/words                     { kind: win|true, text, day? } your own side
+//   POST   /api/keep/tally                     { what, owes }; POST /api/keep/tally/:id/settle { how }; DELETE /api/keep/tally/:id
+//   POST   /api/keep/rules                     { text }; PATCH/DELETE /api/keep/rules/:id
+//   POST   /api/keep/cycle/start | /end        { day? }; PUT /api/keep/cycle/day { day?, flow?, symptoms?, mood?, energy?, note? }
+//   POST   /api/keep/pets                      { name, kind?, born?, notes? }; PATCH /api/keep/pets/:id
+//   POST   /api/keep/pets/:id/events           { kind, day?, note?, weightKg?, due? }; DELETE /api/keep/pet-events/:id
+//   PUT    /api/keep/weekly/question           { question }; PUT /api/keep/weekly/answer { text }
+//   GET    /api/keep/export                    everything, as one JSON file
+//   POST   /api/keep/import                    an export; adds what isn't here, overwrites nothing
+
+const YOU: By = { kind: "you" };
+
+export function registerKeep(app: Express, store: KeepStore): void {
+  const handle =
+    (fn: (req: Request, res: Response) => unknown) =>
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        await fn(req, res);
+      } catch (err) {
+        if (err instanceof Invalid) res.status(400).json({ error: err.message });
+        else if (err instanceof NotFound) res.status(404).json({ error: err.message });
+        else if (err instanceof Unreadable) res.status(503).json({ error: err.message, part: err.part });
+        else if (err instanceof Error && (req.path.endsWith("/settings") || err.message.startsWith("Shelves"))) res.status(400).json({ error: err.message });
+        else next(err);
+      }
+    };
+  const on = (_req: Request, res: Response, next: NextFunction) => {
+    if (keepSettings().on) return next();
+    res.status(404).json({ error: "Keep is off on this machine. Turn it on in Settings › Keep." });
+  };
+  const body = (req: Request) => (req.body && typeof req.body === "object" ? (req.body as Record<string, unknown>) : {});
+  const id = (req: Request) => String(req.params.id);
+  const ok = (res: Response) => res.json({ ok: true });
+  const r = express.Router();
+  r.use(requireOwner);
+
+  r.get("/settings", handle((_req, res) => res.json(keepSettings())));
+  r.patch("/settings", handle((req, res) => res.json(setKeepSettings(body(req)))));
+
+  r.use(on);
+
+  r.get("/ledger", handle((req, res) => {
+    const day = store.day(req.query.day, "you");
+    const counts = (n: number) => {
+      try {
+        return store.counts(n, day.day);
+      } catch (err) {
+        if (err instanceof Unreadable) return { error: err.message };
+        throw err;
+      }
+    };
+    res.json({ ledger: day, agent: agentName(), week: counts(7), month: counts(30) });
+  }));
+  r.post("/reload", handle((_req, res) => res.json({ errors: store.reload() })));
+
+  r.post("/care", handle((req, res) => res.json({ entry: store.logCare(body(req) as never, YOU) })));
+  r.delete("/care/:id", handle((req, res) => res.json({ entry: store.removeCare(id(req), YOU) })));
+
+  r.post("/routines", handle((req, res) => res.json({ routine: store.addRoutine(body(req), YOU) })));
+  r.patch("/routines/:id", handle((req, res) => res.json({ routine: store.editRoutine(id(req), body(req), YOU) })));
+  r.delete("/routines/:id", handle((req, res) => res.json({ routine: store.retireRoutine(id(req), YOU) })));
+  r.post("/routines/:id/tick", handle((req, res) => res.json({ entry: store.tickRoutine(id(req), body(req), YOU) })));
+
+  r.post("/doors", handle((req, res) => res.json({ door: store.addDoor(body(req).label, YOU) })));
+  r.patch("/doors/:id", handle((req, res) => res.json({ door: store.renameDoor(id(req), body(req).label, YOU) })));
+  r.delete("/doors/:id", handle((req, res) => res.json({ door: store.retireDoor(id(req), YOU) })));
+  r.put("/doors/:id/tick", handle((req, res) => res.json({ tick: store.tickDoor(id(req), body(req).done !== false, YOU, body(req).day) })));
+
+  r.put("/words", handle((req, res) => res.json({ word: store.writeWord(body(req).kind, body(req).text, YOU, body(req).day) })));
+
+  r.post("/tally", handle((req, res) => res.json({ owed: store.addOwed(body(req) as never, YOU) })));
+  r.post("/tally/:id/settle", handle((req, res) => res.json({ owed: store.settleOwed(id(req), body(req).how, YOU) })));
+  r.delete("/tally/:id", handle((req, res) => res.json({ owed: store.removeOwed(id(req), YOU) })));
+
+  r.post("/rules", handle((req, res) => res.json({ rule: store.addRule(body(req).text, YOU) })));
+  r.patch("/rules/:id", handle((req, res) => res.json({ rule: store.editRule(id(req), body(req).text, YOU) })));
+  r.delete("/rules/:id", handle((req, res) => res.json({ rule: store.retireRule(id(req), YOU) })));
+
+  r.post("/cycle/start", handle((req, res) => res.json({ period: store.startPeriod(body(req).day, YOU) })));
+  r.post("/cycle/end", handle((req, res) => res.json({ period: store.endPeriod(body(req).day, YOU) })));
+  r.put("/cycle/day", handle((req, res) => res.json({ day: store.logCycleDay(body(req), YOU) })));
+
+  r.post("/pets", handle((req, res) => res.json({ pet: store.setPet(null, body(req), YOU) })));
+  r.patch("/pets/:id", handle((req, res) => res.json({ pet: store.setPet(id(req), body(req), YOU) })));
+  r.post("/pets/:id/events", handle((req, res) => res.json({ event: store.addPetEvent(id(req), body(req) as never, YOU) })));
+  r.delete("/pet-events/:id", handle((req, res) => res.json({ event: store.removePetEvent(id(req), YOU) })));
+
+  r.put("/weekly/question", handle((req, res) => res.json({ week: store.ask(body(req).question, YOU) })));
+  r.put("/weekly/answer", handle((req, res) => {
+    store.answer(body(req).text, YOU);
+    ok(res);
+  }));
+
+  r.get("/export", handle((_req, res) => {
+    const b = store.bundle();
+    res.setHeader("Content-Disposition", `attachment; filename="keep-${b.exportedAt.slice(0, 10)}.json"`);
+    res.json(b);
+  }));
+  r.post("/import", handle((req, res) => res.json({ imported: store.importBundle(req.body) })));
+
+  app.use("/api/keep", r);
+}

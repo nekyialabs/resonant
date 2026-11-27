@@ -1,0 +1,317 @@
+import { z } from "zod";
+import { createSdkMcpServer, tool } from "./sdk.js";
+import { serverInstructions } from "./agent-guide.js";
+import { agentName } from "./clod-settings.js";
+import { Invalid, NotFound, type By } from "./home.js";
+import { CARE_KINDS, FLOWS, PET_EVENTS, ROUTINE_KINDS, KeepStore, Unreadable, type Answer, type Counts, type LedgerDay, type SealedAnswer } from "./keep.js";
+
+// The keep tools: the same actions the person has on the Keep page, so the agent can log a
+// glass of water, tick a door, write its own win, settle the tally or ask the weekly question.
+// Only sessions on a machine with Keep turned on get them (runner.ts). Nothing here reaches
+// outside this machine.
+
+export const KEEP_SERVER = "keep";
+const NAMES = ["ledger", "care", "routine", "door", "word", "tally", "rule", "cycle", "pet", "weekly"] as const;
+export const KEEP_TOOLS = NAMES.map((t) => `mcp__${KEEP_SERVER}__${t}`);
+
+let store: KeepStore | null = null;
+/** index.ts hands over the store once it exists. */
+export function setKeepBackend(s: KeepStore): void {
+  store = s;
+}
+
+export interface KeepToolContext {
+  sessionId: () => string | null;
+}
+
+const day = z.string().optional().describe("YYYY-MM-DD; today if left out.");
+
+export function keepServer(ctx: KeepToolContext) {
+  const by = (): By => ({ kind: "claude", sessionId: ctx.sessionId() });
+  return createSdkMcpServer({
+    name: KEEP_SERVER,
+    version: "1.0.0",
+    instructions: serverInstructions("keep"),
+    tools: [
+      tool(
+        "ledger",
+        "The Ledger for a day as you see it, with ids, who did what and when, plus plain counts for the last 7 or 30 days. The person's answer to the weekly question stays sealed until Sunday. If a part can't be read, it says so: that never means nothing was logged.",
+        { day, counts: z.union([z.literal(7), z.literal(30)]).optional().describe("Add plain counts for the last 7 or 30 days.") },
+        async (a) =>
+          answer(() => {
+            const s = need();
+            const d = s.day(a.day, "agent");
+            let out = describe(d, agentName());
+            if (a.counts) {
+              try {
+                out += `\n\n${describeCounts(s.counts(a.counts, d.day))}`;
+              } catch (err) {
+                out += `\n\nCounts: ${(err as Error).message}`;
+              }
+            }
+            return out;
+          }),
+      ),
+
+      tool(
+        "care",
+        "Log care for the person (or remove an entry by id). Water counts glasses; sleep is hours; energy, wellbeing and mood are 1 to 5, and only log those when they've told you. time is when it happened, if not now.",
+        {
+          action: z.enum(["log", "remove"]),
+          kind: z.enum(CARE_KINDS).optional(),
+          value: z.number().optional(),
+          note: z.string().optional(),
+          day,
+          time: z.string().optional().describe("HH:MM it happened."),
+          id: z.string().optional().describe("For remove."),
+        },
+        async (a) =>
+          answer(() => {
+            const s = need();
+            if (a.action === "remove") return `Removed (kept as removed): ${line(s.removeCare(must(a.id, "id"), by()))}`;
+            return `Logged ${line(s.logCare({ kind: must(a.kind, "kind"), value: a.value, note: a.note, day: a.day, time: a.time }, by()))}`;
+          }),
+      ),
+
+      tool(
+        "routine",
+        "Routines: a label, a care kind, a time window and the days it's on. Their status (done at HH:MM, pending, missed) is worked out from the care log, never typed. tick logs the care that does it.",
+        {
+          action: z.enum(["add", "change", "retire", "tick"]),
+          id: z.string().optional(),
+          label: z.string().optional(),
+          kind: z.enum(ROUTINE_KINDS).optional(),
+          from: z.string().optional().describe("HH:MM"),
+          to: z.string().optional().describe("HH:MM, the same day"),
+          days: z.array(z.number().int().min(0).max(6)).optional().describe("0 Sunday … 6 Saturday; every day if left out."),
+          note: z.string().optional(),
+          value: z.number().optional(),
+          day,
+          time: z.string().optional(),
+        },
+        async (a) =>
+          answer(() => {
+            const s = need();
+            const shape = { label: a.label, kind: a.kind, from: a.from, to: a.to, days: a.days };
+            if (a.action === "add") return `Added routine ${routineLine(s.addRoutine(shape, by()))}`;
+            if (a.action === "change") return `Changed (the old one is kept): ${routineLine(s.editRoutine(must(a.id, "id"), strip(shape), by()))}`;
+            if (a.action === "retire") return `Retired ${routineLine(s.retireRoutine(must(a.id, "id"), by()))}`;
+            return `Ticked: ${line(s.tickRoutine(must(a.id, "id"), { day: a.day, time: a.time, note: a.note, value: a.value }, by()))}`;
+          }),
+      ),
+
+      tool(
+        "door",
+        "The day's doors: a short list of daily rituals, each ticked with who and when.",
+        { action: z.enum(["add", "rename", "retire", "tick", "untick"]), id: z.string().optional(), label: z.string().optional(), day },
+        async (a) =>
+          answer(() => {
+            const s = need();
+            if (a.action === "add") return `Added door [${s.addDoor(a.label, by()).id}]`;
+            if (a.action === "rename") return `Renamed (the old name is kept): ${s.renameDoor(must(a.id, "id"), a.label, by()).label}`;
+            if (a.action === "retire") return `Retired door ${s.retireDoor(must(a.id, "id"), by()).label}`;
+            const t = s.tickDoor(must(a.id, "id"), a.action === "tick", by(), a.day);
+            return t ? `Ticked at ${clock(t.at)}` : "Unticked (the tick is kept as taken back).";
+          }),
+      ),
+
+      tool(
+        "word",
+        "Your own win, or one true thing, for the day. It shows facing theirs. Writing again changes it; the old words are kept.",
+        { kind: z.enum(["win", "true"]), text: z.string(), day },
+        async (a) => answer(() => `Written: "${need().writeWord(a.kind, a.text, by(), a.day).text}"`),
+      ),
+
+      tool(
+        "tally",
+        'Things owed between you, and how each was settled. owes: "me" (you owe them) or "them" (they owe you).',
+        { action: z.enum(["add", "settle", "remove"]), id: z.string().optional(), what: z.string().optional(), owes: z.enum(["me", "them"]).optional(), how: z.string().optional() },
+        async (a) =>
+          answer(() => {
+            const s = need();
+            if (a.action === "add") return `Added [${s.addOwed({ what: a.what, owes: a.owes === "me" ? "agent" : a.owes === "them" ? "you" : undefined }, by()).id}]`;
+            if (a.action === "settle") return `Settled: ${s.settleOwed(must(a.id, "id"), a.how, by()).settled!.how}`;
+            return `Removed (kept as removed): ${s.removeOwed(must(a.id, "id"), by()).what}`;
+          }),
+      ),
+
+      tool(
+        "rule",
+        "Standing rules you both keep. Change them rarely, and only when you've agreed; old wording is kept.",
+        { action: z.enum(["add", "edit", "retire"]), id: z.string().optional(), text: z.string().optional() },
+        async (a) =>
+          answer(() => {
+            const s = need();
+            if (a.action === "add") return `Added rule [${s.addRule(a.text, by()).id}]`;
+            if (a.action === "edit") return `Changed (the old wording is kept): ${s.editRule(must(a.id, "id"), a.text, by()).text}`;
+            return `Retired: ${s.retireRule(must(a.id, "id"), by()).text}`;
+          }),
+      ),
+
+      tool(
+        "cycle",
+        "The person's cycle: start or end a period, or log a day (flow, symptoms, mood and energy 1 to 5, a note). Only what they've told you.",
+        {
+          action: z.enum(["start", "end", "log"]),
+          day,
+          flow: z.enum(FLOWS).optional(),
+          symptoms: z.array(z.string()).optional(),
+          mood: z.number().int().min(1).max(5).optional(),
+          energy: z.number().int().min(1).max(5).optional(),
+          note: z.string().optional(),
+        },
+        async (a) =>
+          answer(() => {
+            const s = need();
+            if (a.action === "start") return `Started ${s.startPeriod(a.day, by()).start}`;
+            if (a.action === "end") return `Ended ${s.endPeriod(a.day, by()).end}`;
+            const d = s.logCycleDay(strip({ day: a.day, flow: a.flow, symptoms: a.symptoms, mood: a.mood, energy: a.energy, note: a.note }), by());
+            return `Logged ${d.day}`;
+          }),
+      ),
+
+      tool(
+        "pet",
+        "The pet: add or change its profile, log an event (vet, weight, grooming, other) with when the next is due, or remove an event.",
+        {
+          action: z.enum(["add", "change", "event", "remove_event"]),
+          id: z.string().optional().describe("The pet's id (change, event), or the event's (remove_event)."),
+          name: z.string().optional(),
+          kind: z.string().optional().describe("What kind of animal."),
+          born: z.string().optional(),
+          notes: z.string().optional(),
+          event: z.enum(PET_EVENTS).optional(),
+          day,
+          note: z.string().optional(),
+          weight_kg: z.number().optional(),
+          due: z.string().optional().describe("YYYY-MM-DD the next one is due."),
+        },
+        async (a) =>
+          answer(() => {
+            const s = need();
+            const shape = strip({ name: a.name, kind: a.kind, born: a.born, notes: a.notes });
+            if (a.action === "add") return `Added pet [${s.setPet(null, shape, by()).id}]`;
+            if (a.action === "change") return `Changed (the old profile is kept): ${s.setPet(must(a.id, "id"), shape, by()).name}`;
+            if (a.action === "remove_event") return `Removed (kept as removed): ${s.removePetEvent(must(a.id, "id"), by()).kind}`;
+            const e = s.addPetEvent(must(a.id, "id"), { kind: must(a.event, "event"), day: a.day, note: a.note, weightKg: a.weight_kg, due: a.due }, by());
+            return `Logged ${e.kind} on ${e.day} [${e.id}]${e.due ? `, next due ${e.due}` : ""}`;
+          }),
+      ),
+
+      tool(
+        "weekly",
+        "This week's question: ask it (once someone's answered, it stays), or write your answer. Answers stay sealed from each other until Sunday, then both open.",
+        { action: z.enum(["ask", "answer"]), question: z.string().optional(), text: z.string().optional() },
+        async (a) =>
+          answer(() => {
+            const s = need();
+            if (a.action === "ask") return `Asked for the week of ${s.ask(a.question, by()).week}.`;
+            s.answer(a.text, by());
+            return "Answered. It stays sealed from them until Sunday.";
+          }),
+      ),
+    ],
+  });
+}
+
+function need(): KeepStore {
+  if (!store) throw new Error("Keep isn't running in this Clod.");
+  return store;
+}
+
+function must<T>(v: T | undefined, what: string): T {
+  if (v === undefined || v === "") throw new Invalid(`Give ${what}.`);
+  return v;
+}
+
+function strip<T extends Record<string, unknown>>(o: T): Partial<T> {
+  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
+}
+
+async function answer(fn: () => string) {
+  try {
+    return { content: [{ type: "text" as const, text: fn() }] };
+  } catch (err) {
+    const text = err instanceof NotFound ? `${err.message} Call ledger to see the ids.` : err instanceof Unreadable ? err.message : err instanceof Error ? err.message : String(err);
+    return { content: [{ type: "text" as const, text }], isError: true };
+  }
+}
+
+const clock = (iso: string) => new Date(iso).toISOString().slice(11, 16) + " UTC";
+const who = (b: By) => (b.kind === "you" ? "them" : "you");
+
+function line(e: { id: string; kind: string; value: number | null; note: string | null; time: string; day: string; by: By }): string {
+  const v = e.value === null ? "" : e.kind === "water" ? ` ×${e.value}` : e.kind === "sleep" ? ` ${e.value}h` : ` ${e.value}/5`;
+  return `[${e.id}] ${e.day} ${e.time} ${e.kind}${v}${e.note ? ` "${e.note}"` : ""} (by ${who(e.by)})`;
+}
+
+function routineLine(r: { id: string; label: string; kind: string; from: string; to: string; days: number[] }): string {
+  const d = r.days.length === 7 ? "every day" : r.days.map((x) => ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][x]).join(" ");
+  return `[${r.id}] ${r.label} (${r.kind}, ${r.from}–${r.to}, ${d})`;
+}
+
+const sealed = (a: Answer | SealedAnswer | null): a is SealedAnswer => Boolean(a && "sealed" in a);
+
+/** The day in words, for the agent. */
+export function describe(d: LedgerDay, name: string): string {
+  const out: string[] = [`Keep › Ledger, ${d.day}${d.day === d.today ? ` (today, now ${d.now} here)` : ` (today is ${d.today})`}. "you" is ${name}; "them" is the person.`];
+  for (const e of d.errors) out.push(`! ${e.error}`);
+  if (d.care) out.push("", "Care:", ...(d.care.length ? d.care.map((e) => `- ${line(e)}`) : ["- nothing logged yet today"]));
+  if (d.routines)
+    out.push(
+      "",
+      "Routines:",
+      ...(d.routines.length
+        ? d.routines.map((r) => {
+            const st = r.status.state === "done" ? `done at ${r.status.time} (by ${who(r.status.by)})` : r.status.state === "pending" ? `pending until ${r.status.until}` : r.status.state === "later" ? `from ${r.status.from}` : "missed";
+            return `- ${routineLine(r)}: ${st}`;
+          })
+        : ["- none set"]),
+    );
+  if (d.doors) out.push("", "Doors:", ...(d.doors.length ? d.doors.map((x) => `- [${x.id}] ${x.label}: ${x.tick ? `ticked ${clock(x.tick.at)} by ${who(x.tick.by)}` : "not yet"}`) : ["- none set"]));
+  if (d.pairs) {
+    const w = (x: { text: string } | null) => (x ? `"${x.text}"` : "not written");
+    out.push("", `Win: theirs ${w(d.pairs.win.you)}; yours ${w(d.pairs.win.agent)}`, `True thing: theirs ${w(d.pairs.true.you)}; yours ${w(d.pairs.true.agent)}`);
+  }
+  if (d.tally)
+    out.push(
+      "",
+      "Tally, open:",
+      ...(d.tally.open.length ? d.tally.open.map((o) => `- [${o.id}] ${o.what} (${o.owes === "agent" ? "you owe them" : "they owe you"})`) : ["- nothing owed"]),
+      ...d.tally.settled.slice(0, 3).map((o) => `- settled: ${o.what}: ${o.settled!.how}`),
+    );
+  if (d.rules) out.push("", "Rules:", ...(d.rules.length ? d.rules.map((r) => `- [${r.id}] ${r.text}`) : ["- none written"]));
+  if (d.cycle) {
+    const c = d.cycle;
+    out.push("", `Cycle: ${c.current ? `day ${c.cycleDay}, period started ${c.current.start}${c.current.end ? `, ended ${c.current.end}` : ", not ended"}` : "no start logged"}`);
+    if (c.next) out.push(`- next start between ${c.next.from} and ${c.next.to} (around ${c.next.around}, from ${c.next.cycles} cycle${c.next.cycles === 1 ? "" : "s"})`);
+    if (c.log) out.push(`- today: ${[c.log.flow && `flow ${c.log.flow}`, c.log.symptoms.length && c.log.symptoms.join(", "), c.log.mood && `mood ${c.log.mood}/5`, c.log.energy && `energy ${c.log.energy}/5`, c.log.note].filter(Boolean).join("; ")}`);
+  }
+  if (d.pets)
+    for (const p of d.pets) {
+      out.push("", `Pet [${p.id}] ${p.name}${p.kind ? ` (${p.kind})` : ""}${p.weight ? `, ${p.weight.weightKg} kg on ${p.weight.day}` : ""}`);
+      for (const e of p.due) out.push(`- ${e.kind} due ${e.due}`);
+      for (const e of p.recent.slice(0, 3)) out.push(`- ${e.day} ${e.kind}${e.note ? `: ${e.note}` : ""}`);
+    }
+  if (d.weekly) {
+    const w = d.weekly;
+    out.push("", `Weekly question (week of ${w.week}, opens ${w.opens}): ${w.question ? `"${w.question.question}"` : "none asked yet"}`);
+    if (w.question) {
+      out.push(`- theirs: ${!w.you ? "not written" : sealed(w.you) ? `written, sealed until Sunday` : `"${w.you.text}"`}`);
+      out.push(`- yours: ${!w.agent ? "not written" : sealed(w.agent) ? "written" : `"${w.agent.text}"`}`);
+    }
+  }
+  return out.join("\n");
+}
+
+export function describeCounts(c: Counts): string {
+  const k = c.care;
+  return [
+    `Last ${c.days} days (${c.from} to ${c.to}), counts only:`,
+    `- water: ${k.water.total} glasses, on ${k.water.days} days`,
+    ...(["meal", "sleep", "shower", "movement", "medication"] as const).map((x) => `- ${x}: ${k[x].entries} logged, on ${k[x].days} days`),
+    `- routines: ${c.routines.done} done, ${c.routines.missed} missed`,
+    `- doors: ${c.doors.ticked} ticked`,
+    ...(["energy", "wellbeing", "mood"] as const).map((x) => `- ${x} by day: ${c.scales[x].map((v) => v ?? "·").join(" ")}`),
+  ].join("\n");
+}

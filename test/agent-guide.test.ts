@@ -15,6 +15,8 @@ const { artifactServer } = await import("../server/artifacts.ts");
 const { homeServer, setHomeBackend } = await import("../server/home-tools.ts");
 const { routineServer, setRoutineBackend } = await import("../server/routine-tools.ts");
 const { HomeStore } = await import("../server/home.ts");
+const { keepServer, setKeepBackend } = await import("../server/keep-tools.ts");
+const { KeepStore } = await import("../server/keep.ts");
 const { Orchestrator } = await import("../server/orchestrator.ts");
 const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
 const { InMemoryTransport } = await import("@modelcontextprotocol/sdk/inMemory.js");
@@ -22,6 +24,7 @@ const { InMemoryTransport } = await import("@modelcontextprotocol/sdk/inMemory.j
 const THIS = "77777777-7777-4777-8777-777777777777";
 const folder = fs.mkdtempSync(path.join(tmp, "guide-"));
 setHomeBackend(new HomeStore(fs.mkdtempSync(path.join(tmp, "guide-home-"))));
+setKeepBackend(new KeepStore(fs.mkdtempSync(path.join(tmp, "guide-keep-"))));
 setRoutineBackend(
   new Orchestrator({ startNew: async () => "x", sendTo: async () => null, changed: () => {} }, { file: path.join(tmp, "guide-routines.json"), timeZone: "UTC" }),
 );
@@ -40,6 +43,7 @@ const servers = {
   clod: await connect(artifactServer({ cwd: folder, sessionId: () => THIS, space: async () => "the space report" })),
   home: await connect(homeServer({ sessionId: () => THIS, cwd: folder })),
   routines: await connect(routineServer({ sessionId: () => THIS, cwd: folder })),
+  keep: await connect(keepServer({ sessionId: () => THIS })),
 };
 
 test("every tool Clod allows has a guide line, and every guide line is a tool Clod allows", () => {
@@ -73,6 +77,13 @@ test("the orientation names the machine, the agent, the other machines, and ever
   for (const t of [...Object.keys(GUIDES.home.tools), ...Object.keys(GUIDES.routines.tools)]) assert.ok(text.includes(t), t);
   // Nothing that changes during a session, so the prompt cache holds.
   assert.doesNotMatch(text, /\b\d{1,2}:\d{2}\b/);
+});
+
+test("the keep tools are in the orientation only where Keep is on", () => {
+  const on = orientation({ machine: "PC", agentName: "Sage", otherMachines: [], dataDir: "/d", keep: true });
+  for (const t of Object.keys(GUIDES.keep.tools)) assert.ok(on.includes(t), t);
+  assert.match(on, /mcp__keep__ ledger/);
+  assert.doesNotMatch(orientation({ machine: "PC", agentName: "Sage", otherMachines: [], dataDir: "/d" }), /mcp__keep__/);
 });
 
 test("with the default name, the orientation doesn't rename the agent", () => {

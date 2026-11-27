@@ -10,6 +10,7 @@ import { cleanEmoji, excerpt, findPrompt, promptText, savedPrompts, setReaction,
 import { contextLine, contextReport, rememberContext, storedContext, toContextInfo, wantsContextLine } from "./context.js";
 import { ROUTINE_SERVER, routineServer } from "./routine-tools.js";
 import { HOME_SERVER, homeServer } from "./home-tools.js";
+import { KEEP_SERVER, keepServer } from "./keep-tools.js";
 import { config } from "./config.js";
 import { syncSession, takeNotes } from "./library.js";
 import { isMode, rememberModels, toModelOptions } from "./models.js";
@@ -17,7 +18,7 @@ import { toContent, withNotes, withReply, type ContentBlock, type ReplyTo } from
 import { extraPlugins, noteTerminalCommands, readModStatus, rememberAgents, rememberCommands, statusList, toAgentTypes, toCommandInfo } from "./mods.js";
 import { ModSurface } from "./surface.js";
 import { sameMcp, toMcpInfo } from "./mcp-info.js";
-import { agentName, claudeArtifacts, contextNote } from "./clod-settings.js";
+import { agentName, claudeArtifacts, contextNote, keepSettings } from "./clod-settings.js";
 import { ARTIFACT_ENV, CLAUDE_ARTIFACT_TOOL, resultText, snapshot } from "./claude-artifacts.js";
 import { AgentTasks } from "./agent-tasks.js";
 import type {
@@ -241,6 +242,8 @@ export class Runner {
           [ARTIFACT_SERVER]: artifactServer({ cwd, react: (args) => this.react(args), sessionId: () => this.sessionId, space: () => this.space(), context: () => this.contextNow() }),
           [ROUTINE_SERVER]: routineServer({ sessionId: () => this.sessionId, cwd }),
           [HOME_SERVER]: homeServer({ sessionId: () => this.sessionId, cwd }),
+          // Keep's tools only where Keep is on (Settings › Keep); they only change this machine's Keep.
+          ...(keepSettings().on ? { [KEEP_SERVER]: keepServer({ sessionId: () => this.sessionId }) } : {}),
         },
         allowedTools: CLOD_TOOLS,
         canUseTool: (toolName, input, opts) => this.askPermission(toolName, input, opts),

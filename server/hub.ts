@@ -219,6 +219,11 @@ export class Hub {
     this.broadcast({ type: "home_changed" });
   }
 
+  /** Something in Keep changed (a keep tool, or another page). */
+  notifyKeepChanged(): void {
+    this.broadcast({ type: "keep_changed" });
+  }
+
   /** Sees every message from every session first (plan limits on Command). */
   onSessionMessage: (message: unknown) => void = () => {};
   /** Listens to audio sent in chat (index.ts sets it). */

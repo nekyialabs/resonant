@@ -3,6 +3,7 @@ import { HeardWords, wordLines } from "./HeardWords";
 import {
   AlarmClock,
   AlertCircle,
+  BookMarked,
   CalendarDays,
   Camera,
   Check,
@@ -44,12 +45,14 @@ import { RecordingPill } from "./RecordingPill";
 import { canRecordVoice, clockOf, useVoiceRecorder } from "../voice";
 import "../home.css";
 import { agentRenamed, useAgentName, withAgent } from "../agent";
+import { KeepView } from "./Keep";
+import "../keep.css";
 
 // Home (the two of you) and Command (the machine): two bento pages per machine.
 // Home shows what Claude set with its home tools and what you set here; Command shows what
 // waits on you in every running session, what's running and coming up, and the machine.
 
-export type HomePage = "home" | "command";
+export type HomePage = "home" | "command" | "keep";
 
 const I = { size: 14, strokeWidth: 1.75, "aria-hidden": true } as const;
 
@@ -99,17 +102,22 @@ interface Props {
   onOpen: (sessionId: string) => void;
   onMenu: () => void;
   onSettings: (section: string) => void;
+  /** Keep is on on this machine (the one this page is served from). */
+  keepOn?: boolean;
+  /** This page's own machine: Keep is only ever shown there. */
+  local?: string;
 }
 
 export function HomeView(props: Props) {
-  const { page, onPage, machines, machine, onMachine, command, onMenu } = props;
+  const { page, onPage, machines, machine, onMachine, command, onMenu, keepOn } = props;
+  const title = page === "home" ? "Home" : page === "command" ? "Command" : "Keep";
   const total = [...command.values()].reduce((n, c) => n + needsCount(c), 0);
   return (
     <main className="convo home-page">
       <header className="topbar">
         <MenuButton onClick={onMenu} />
         <div className="crumb">
-          <h1 className="sr-only">{page === "home" ? "Home" : "Command"}</h1>
+          <h1 className="sr-only">{title}</h1>
           <span className="pswitch" role="tablist" aria-label="Page">
             <button role="tab" aria-selected={page === "home"} className={page === "home" ? "on" : ""} onClick={() => onPage("home")}>
               <House {...I} /> Home
@@ -117,11 +125,16 @@ export function HomeView(props: Props) {
             <button role="tab" aria-selected={page === "command"} className={page === "command" ? "on" : ""} onClick={() => onPage("command")}>
               <Server {...I} /> Command {total > 0 && <span className="cnt">{total}</span>}
             </button>
+            {keepOn && (
+              <button role="tab" aria-selected={page === "keep"} className={page === "keep" ? "on" : ""} onClick={() => onPage("keep")}>
+                <BookMarked {...I} /> Keep
+              </button>
+            )}
           </span>
         </div>
       </header>
       <div className="scroll">
-        <div className="column hm">
+        <div className={`column hm ${page === "keep" ? "kp-col" : ""}`}>
           {machines.length > 1 && (
             <div className="hm-machines" role="tablist" aria-label="Machine">
               {machines.map((m) => {
@@ -136,7 +149,19 @@ export function HomeView(props: Props) {
               })}
             </div>
           )}
-          {page === "home" ? <HomeBento key={machine} {...props} /> : <CommandBento key={machine} {...props} />}
+          {page === "home" ? (
+            <HomeBento key={machine} {...props} />
+          ) : page === "keep" ? (
+            <KeepView
+              key={machine}
+              socket={props.socket}
+              local={machine === props.local}
+              machineName={machines.find((m) => m.id === machine)?.name ?? "that machine"}
+              onSettings={() => props.onSettings("keep")}
+            />
+          ) : (
+            <CommandBento key={machine} {...props} />
+          )}
         </div>
       </div>
     </main>
