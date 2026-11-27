@@ -53,10 +53,29 @@ jobs:
           mkdir -p .cache/sound-model
           test -f .cache/sound-model/yamnet.h5 || curl -fsSL --retry 3 -o .cache/sound-model/yamnet.h5 https://storage.googleapis.com/audioset/yamnet.h5
           echo "13c3308955bbfaef262f175ac9c40e47b134573a93984f009220dd7cc12a1744  .cache/sound-model/yamnet.h5" | sha256sum -c
+      - name: Keep the speech model between runs
+        uses: actions/cache@v4
+        with:
+          path: .cache/speech-model
+          key: whisper-tiny-c46116994e53-vad-9e2449e1
+      - name: Speech model for the speech tests (Whisper tiny and Silero VAD, checked)
+        run: |
+          mkdir -p .cache/speech-model
+          cd .cache/speech-model
+          if [ ! -f tiny-encoder.int8.onnx ]; then
+            curl -fsSL --retry 3 -o whisper.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-tiny.tar.bz2
+            echo "c46116994e539aa165266d96b325252728429c12535eb9d8b6a2b10f129e66b1  whisper.tar.bz2" | sha256sum -c
+            tar -xjf whisper.tar.bz2 --strip-components=1 sherpa-onnx-whisper-tiny/tiny-encoder.int8.onnx sherpa-onnx-whisper-tiny/tiny-decoder.int8.onnx sherpa-onnx-whisper-tiny/tiny-tokens.txt sherpa-onnx-whisper-tiny/test_wavs/0.wav
+            rm whisper.tar.bz2
+          fi
+          test -f silero_vad.onnx || curl -fsSL --retry 3 -o silero_vad.onnx https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx
+          echo "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6  silero_vad.onnx" | sha256sum -c
       - name: Server tests
         run: npm test
         env:
           CLOD_SOUND_MODEL: ${{ github.workspace }}/.cache/sound-model/yamnet.h5
+          CLOD_SPEECH_MODEL: ${{ github.workspace }}/.cache/speech-model
+          CLOD_SPEECH_SAMPLE: ${{ github.workspace }}/.cache/speech-model/test_wavs/0.wav
       - name: Build
         run: npm run build
       - name: Install Chromium for the page tests

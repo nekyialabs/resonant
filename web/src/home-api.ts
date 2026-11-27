@@ -48,6 +48,10 @@ export interface Heard {
   sounds: { label: string; details: string[]; at: number[] }[];
   tempo: number | null;
   key: string | null;
+  /** What was said, written down on the machine (Whisper), when there was talk or singing. */
+  words?: { text: string; segments: { at: number; end: number; text: string }[]; language: string | null; model: string } | null;
+  /** Why the talk couldn't be written down. */
+  wordsError?: string | null;
   heardAt: string;
 }
 
@@ -99,7 +103,13 @@ export interface CommandView {
   servers: { name: string; status: McpServerInfo["status"] }[];
   limits: PlanLimit[];
   /** Whether Clod can listen to audio on this machine. null until it has looked. */
-  hearing: { available: boolean; command: string | null; reason: string | null } | null;
+  hearing: {
+    available: boolean;
+    command: string | null;
+    reason: string | null;
+    /** Speech to text: what writes the words down, or why it can't. */
+    words?: { available: boolean; command: string | null; reason: string | null } | null;
+  } | null;
   pins: HomeState["pins"];
 }
 

@@ -39,7 +39,7 @@ import { Orchestrator } from "./orchestrator.js";
 import { registerRoutines } from "./routines-routes.js";
 import { setRoutineBackend } from "./routine-tools.js";
 import { HomeStore, type Note } from "./home.js";
-import { defaultEars, Hearing } from "./hearing.js";
+import { defaultEars, defaultSpeech, Hearing } from "./hearing.js";
 import { setHomeBackend } from "./home-tools.js";
 import { PlanLimits, registerHome } from "./home-routes.js";
 import { registerPush, sendPush } from "./push.js";
@@ -71,9 +71,11 @@ onMachineCard((id) => void cardSync.syncWith(id));
 if (home.legacyCompanion) adoptAgentName(home.legacyCompanion);
 onSettingsChange(() => hub.notifyHomeChanged());
 setHomeBackend(home);
-// Claude can't hear audio, so Clod listens: voice notes on Home and audio sent in chat.
-const hearing = new Hearing(defaultEars(config.dataDir));
+// Claude can't hear audio, so Clod listens: voice notes on Home and audio sent in chat. Sounds
+// are named, and what's said is written down.
+const hearing = new Hearing(defaultEars(config.dataDir), defaultSpeech(config.dataDir));
 hub.hearing = hearing;
+hearing.onStatus = () => hub.notifyHomeChanged();
 const listenToNote = (note: Note) => {
   const file = note.audio && home.filePath(note.audio.id);
   if (file) void hearing.hearWithPicture(file).then((heard) => home.setHeard(note.id, heard));

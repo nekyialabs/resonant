@@ -2,6 +2,7 @@
 // A stand-in for hear-music in tests: answers `listen --help` and `listen <file>` with a fixed
 // hearing, so Clod's side can be tested without Python or the model. A file whose name holds
 // "broken" fails the way a damaged file would; one whose name or first bytes hold "song" is heard as music.
+// Speech comes with its words written down.
 // `visualize` fails the way it does without librosa, and `spectrogram` draws a tiny PNG.
 import fs from "node:fs";
 
@@ -58,5 +59,15 @@ process.stdout.write(
     top: [{ label: "Speech", kind: "speech", mean: 0.71, peak: 0.97 }],
     music_analysis: null,
     model: { name: "YAMNet (AudioSet, 521 classes)" },
+    // What the speech was, as hear-music's listen writes it down (faster-whisper's shape).
+    speech: {
+      model: "faster-whisper/tiny",
+      language: "en",
+      text: "The tomatoes need water before the rain. Can you check the beds?",
+      segments: [
+        { start: 0.4, end: 3.9, text: " The tomatoes need water before the rain." },
+        { start: 8.1, end: 9.8, text: " Can you check the beds?" },
+      ],
+    },
   }),
 );

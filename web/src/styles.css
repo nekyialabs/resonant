@@ -1021,3 +1021,17 @@ pre, code, .diff, .heading-path, .file-head, .term-cmd, .add-n, .del-n, .row .br
 .rp-tab:active:not(:disabled), .seg button:active, .row-act:active, .folder-new:active, .chip-model:active:not(:disabled), .picker-btn:active:not(:disabled), .theme-switch label:active span, .sb-kbd:active { transform: scale(0.94); transition-duration: 80ms; }
 .row, .uv-row, .w-row, .cp-row, .mv-row, .lib-main, .d-row { transition: background var(--t-1) var(--ease), color var(--t-1) var(--ease), transform var(--t-2) var(--spring); }
 .row:active, .uv-row:active, .w-row:active, .cp-row:active, .lib-main:active, .d-row:active, .folder-toggle:active, .host:active { transform: scale(0.985); transition-duration: 80ms; }
+
+/* What was said in an audio file, written down on the machine (HeardWords): in chat and on Home,
+   hidden until "Expand text" is pressed. */
+.heard-words { display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-13, 13px); line-height: 1.5; color: var(--text-2); }
+.heard-words svg { vertical-align: -2px; margin-right: 3px; color: var(--text-3); }
+.heard-words.empty { font-size: 12px; color: var(--text-3); }
+.heard-words-body { display: flex; flex-direction: column; gap: 3px; font-family: var(--serif); font-style: italic; }
+.heard-words-line { display: block; }
+.heard-words-at { font: 11px var(--mono); font-style: normal; color: var(--text-3); margin-right: 6px; }
+.heard-words-more { align-self: flex-start; background: none; border: 0; padding: 2px 0; font: inherit; font-size: 12px; color: var(--text-3); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.heard-words-more:hover { color: var(--text); }
+.heard-words.in-chat { text-align: right; align-items: flex-end; max-width: min(34rem, 100%); }
+.heard-words.in-chat .heard-words-more { align-self: flex-end; }
+.heard-words.on-home { margin-top: 2px; }

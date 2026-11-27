@@ -4,12 +4,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { BuiltInEars } from "./listen/engine.js";
 import { PICTURE_LAYOUT } from "./listen/picture.js";
+import { BuiltInSpeech, type Speech, type Words } from "./listen/speech.js";
 
 // Hearing: Claude can't hear audio, so Clod listens for it. Each audio file (a voice note on
 // Home, an audio file sent in chat) is listened to on this machine with Google's YAMNet sound
 // model, which names the sounds, voices and instruments in it and when they happen. What it
-// heard is kept as words Claude reads; music also gets a picture Claude can look at. No keys,
-// nothing leaves the machine.
+// heard is kept as words Claude reads; music also gets a picture Claude can look at. Where
+// someone talks (or sings), Whisper writes down what they say (server/listen/speech.ts). No
+// keys, nothing leaves the machine.
 //
 // The ears are built in (server/listen: YAMNet in TypeScript, ffmpeg to open files). HEAR_MUSIC
 // swaps in a hear-music command line instead (`listen`, 0.3 or later), such as a newer version.
@@ -38,6 +40,10 @@ export interface Heard {
   picture?: string | null;
   /** What is where in the picture. */
   pictureLayout?: string | null;
+  /** What was said, written down, when there was talk or singing. */
+  words?: Words | null;
+  /** Why the talk couldn't be written down. */
+  wordsError?: string | null;
   heardAt: string;
 }
 
@@ -55,6 +61,8 @@ export interface HearingStatus {
   /** What Clod listens with, as text. */
   command: string | null;
   reason: string | null;
+  /** Speech to text: what writes the words down, or why it can't. */
+  words?: { available: boolean; command: string | null; reason: string | null } | null;
 }
 
 /** Runs a command and gives back stdout; rejects with stderr. Swappable in tests. */
@@ -102,16 +110,38 @@ export function fromListen(raw: unknown): Heard {
     })),
     tempo: typeof music?.tempo_bpm === "number" ? Math.round(music.tempo_bpm) : null,
     key: music?.key && (music.key.confidence ?? 1) >= 0.6 ? `${music.key.tonic} ${music.key.mode}` : null,
+    words: fromSpeech(r.speech),
     heardAt: new Date().toISOString(),
   };
 }
+
+/** Words a hear-music listen wrote down itself (faster-whisper's shape), if it did. */
+function fromSpeech(raw: unknown): Words | null {
+  const r = raw as { text?: unknown; segments?: unknown; language?: unknown; model?: unknown } | null | undefined;
+  if (!r || !Array.isArray(r.segments)) return null;
+  const segments = r.segments
+    .map((s: any) => ({ at: Number(s?.start) || 0, end: Number(s?.end) || 0, text: String(s?.text ?? "").trim() }))
+    .filter((s) => s.text);
+  return {
+    text: typeof r.text === "string" ? r.text.trim() : segments.map((s) => s.text).join(" "),
+    segments,
+    language: typeof r.language === "string" ? r.language : null,
+    model: typeof r.model === "string" ? r.model.replace(/^faster-whisper\//, "Whisper ") : "Whisper",
+  };
+}
+
+/** Whether there was talk or singing to write down. */
+export const hasVoice = (h: Heard) => (h.mix.speech ?? 0) + (h.mix.singing ?? 0) > 0 || h.voices.length > 0;
+/** Mostly singing rather than talk: the words are lyrics, and less sure. */
+const sung = (h: Heard) => (h.mix.singing ?? 0) > (h.mix.speech ?? 0);
 
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
 
 /** What Claude reads about an audio file. */
 export function heardText(h: HearResult): string {
   if (!isHeard(h)) return `Clod couldn't listen to it: ${h.error}`;
-  const lines = [`What Clod heard (a sound model; it names sounds, it doesn't transcribe words): ${h.summary}`];
+  const how = h.words ? "a sound model names the sounds, and Whisper writes down the words" : "a sound model; it names sounds";
+  const lines = [`What Clod heard (${how}): ${h.summary}`];
   if (h.sounds.length) {
     lines.push(
       "Sounds: " +
@@ -122,7 +152,20 @@ export function heardText(h: HearResult): string {
   }
   if (h.instruments.length) lines.push(`Instruments (a first guess): ${h.instruments.join(", ")}`);
   if (h.genres.length) lines.push(`Sounds like: ${h.genres.join(", ")}`);
+  if (h.words) lines.push(wordsText(h.words, sung(h)));
+  else if (h.wordsError) lines.push(`Words: Clod couldn't write down what was said: ${h.wordsError}`);
   return lines.join("\n");
+}
+
+/** The longest stretch of words Claude is sent from one file. */
+const MAX_WORDS_CHARS = 20_000;
+
+/** What was said, for Claude: one line, or a line per stretch of talk with when it starts. Always last in heardText. */
+export function wordsText(w: Words, sung = false): string {
+  const head = `Words (${w.model} on this machine${w.language ? `, ${w.language}` : ""}${sung ? "; sung, so less sure" : ""}; may have mistakes):`;
+  if (!w.segments.length) return `${head} none made out.`;
+  const body = w.segments.length === 1 ? ` ${w.segments[0]!.text}` : "\n" + w.segments.map((s) => `${clock(s.at)} ${s.text}`).join("\n");
+  return head + (body.length > MAX_WORDS_CHARS ? `${body.slice(0, MAX_WORDS_CHARS)} … (cut here)` : body);
 }
 
 /** What hears: Clod's built-in ears, or a hear-music command. Swappable in tests. */
@@ -195,13 +238,36 @@ export function defaultEars(dataDir: string): Ears {
   return custom ? hearMusicEars(custom) : builtInEars(dataDir);
 }
 
+/** Clod's own speech to text (Whisper; the model lives in dataDir/hearing). */
+export function defaultSpeech(dataDir: string): Speech {
+  return new BuiltInSpeech(dataDir);
+}
+
 export class Hearing {
   private found: Promise<{ command: string } | { reason: string }> | null = null;
   /** The last status found, for pages that can't wait (Command). */
   known: HearingStatus | null = null;
   private queue: Promise<unknown> = Promise.resolve();
+  private speechFound: Promise<{ command: string } | { reason: string }> | null = null;
 
-  constructor(private readonly ears: Ears = defaultEars("data")) {}
+  constructor(
+    private readonly ears: Ears = defaultEars("data"),
+    /** Writes down what's said; null for sounds only. */
+    private readonly speech: Speech | null = null,
+  ) {}
+
+  /** Whether speech to text works, cached like the ears. */
+  private locateSpeech(): Promise<{ command: string } | { reason: string }> {
+    if (!this.speech) return Promise.resolve({ reason: "speech to text isn't set up" });
+    if (!this.speechFound) {
+      const found = this.speech.locate().catch((e: Error) => ({ reason: e.message || "speech to text isn't working" }));
+      this.speechFound = found;
+      void found.then((f) => {
+        if ("reason" in f) setTimeout(() => this.speechFound === found && (this.speechFound = null), 60_000).unref?.();
+      });
+    }
+    return this.speechFound;
+  }
 
   /** Whether the ears work, cached. A miss is tried again after a minute. */
   private locate(): Promise<{ command: string } | { reason: string }> {
@@ -217,9 +283,21 @@ export class Hearing {
 
   async status(): Promise<HearingStatus> {
     const f = await this.locate();
-    this.known = "command" in f ? { available: true, command: f.command, reason: null } : { available: false, command: null, reason: f.reason };
+    const st: HearingStatus = "command" in f ? { available: true, command: f.command, reason: null } : { available: false, command: null, reason: f.reason };
+    this.known = { ...st, words: this.known?.words ?? null };
+    if (this.speech) {
+      // The speech model can take a few minutes to download the first time; don't hold up the sounds.
+      void this.locateSpeech().then((w) => {
+        const words = "command" in w ? { available: true, command: w.command, reason: null } : { available: false, command: null, reason: w.reason };
+        this.known = { ...(this.known ?? st), words };
+        this.onStatus?.();
+      });
+    }
     return this.known;
   }
+
+  /** Called when what hearing can do changes (the speech model became ready, say). */
+  onStatus: (() => void) | null = null;
 
   /**
    * Listen to one file, one at a time, so a pile of voice notes doesn't swamp the machine.
@@ -233,6 +311,17 @@ export class Hearing {
       try {
         const { raw, draw, layout } = await this.ears.listen(path.resolve(file), MAX_SECONDS);
         const heard = fromListen(raw);
+        if (this.speech && !heard.words && hasVoice(heard)) {
+          const w = await this.locateSpeech();
+          if ("reason" in w) heard.wordsError = w.reason;
+          else {
+            try {
+              heard.words = await this.speech.transcribe(path.resolve(file), MAX_SECONDS);
+            } catch (e) {
+              heard.wordsError = (e as Error).message.slice(0, 300) || "speech to text failed";
+            }
+          }
+        }
         if (picture && wantsPicture(heard)) {
           const out = `${path.resolve(file)}.picture.png`;
           if (await draw(out).catch(() => false)) {
@@ -290,9 +379,11 @@ export async function hearAttachments<A extends { kind: string; name: string; me
     fs.writeFileSync(saved, Buffer.from(f.data, "base64"));
     const heard = await hearing.hearWithPicture(saved);
     const length = isHeard(heard) && heard.duration ? ` (${clock(heard.duration)})` : "";
-    const lines = [`Audio file "${f.name}"${length}, sent by the person. Saved on this machine at ${saved}.`, heardText(heard)];
+    const lines = [`Audio file "${f.name}"${length}, sent by the person. Saved on this machine at ${saved}.`];
     const picture = isHeard(heard) && heard.picture ? heard.picture : null;
     if (picture) lines.push(PICTURE_NOTE(picture, isHeard(heard) ? heard.pictureLayout : null));
+    // What was heard goes last: the words, if any, run to the end.
+    lines.push(heardText(heard));
     out.push({ ...f, kind: "text", mediaType: "text/plain", name: `${f.name} · heard`, data: lines.join("\n") });
     if (picture) {
       out.push({ ...f, kind: "image", mediaType: "image/png", name: `${f.name} · picture`, data: fs.readFileSync(picture).toString("base64") });

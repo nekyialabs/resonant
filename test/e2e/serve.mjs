@@ -23,6 +23,8 @@ process.env.CLOD_CLAUDE_PATH = path.join(root, "test", "fake-claude", "claude.mj
 process.env.CLOD_TIMEZONE = "UTC";
 // A stand-in hear-music, so audio gets "heard" without Python or the sound model.
 process.env.HEAR_MUSIC = `${process.execPath} ${path.join(root, "test", "fake-hear-music.mjs")}`;
+// Its words come with it; Clod's own speech to text (which downloads Whisper) stays off.
+process.env.CLOD_SPEECH_MODEL = "off";
 // Set here so a .env in a developer's checkout (which only fills unset variables) adds no plugins.
 process.env.CLOD_PLUGIN_DIRS = "";
 

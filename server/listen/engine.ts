@@ -40,8 +40,47 @@ function bundledFfmpeg(): string | null {
   }
 }
 
+let ffmpegFound: Promise<string | null> | null = null;
+
+/** ffmpeg to open audio with: FFMPEG, the one on PATH, or the bundled copy. A miss is tried again after a minute. */
+export function findFfmpeg(): Promise<string | null> {
+  ffmpegFound ??= (async () => {
+    const options = [process.env.FFMPEG?.trim(), "ffmpeg", bundledFfmpeg()].filter((c): c is string => Boolean(c));
+    for (const c of options) if (await canRun(c)) return c;
+    setTimeout(() => (ffmpegFound = null), 60_000).unref?.();
+    return null;
+  })();
+  return ffmpegFound;
+}
+
+/** Any audio (or a video's sound) as 16 kHz mono samples, the first maxSeconds of it. */
+export async function decodeAudio(file: string, maxSeconds: number): Promise<Float32Array> {
+  const ffmpeg = await findFfmpeg();
+  if (!ffmpeg) throw new Error("ffmpeg isn't on this machine.");
+  return new Promise((resolve, reject) => {
+    const args = ["-v", "error", "-nostdin", "-i", file, "-vn", "-ac", "1", "-ar", String(SAMPLE_RATE), "-t", String(maxSeconds), "-f", "s16le", "-"];
+    const p = spawn(ffmpeg, args, { windowsHide: true });
+    const out: Buffer[] = [];
+    let err = "";
+    const timer = setTimeout(() => p.kill(), DECODE_TIMEOUT_MS);
+    p.stdout.on("data", (b: Buffer) => out.push(b));
+    p.stderr.on("data", (b: Buffer) => (err = (err + b.toString()).slice(-2000)));
+    p.on("error", (e) => (clearTimeout(timer), reject(e)));
+    p.on("close", (code) => {
+      clearTimeout(timer);
+      if (code !== 0) {
+        const why = err.trim().split("\n").slice(-2).join(" ").replace(/^.*?: /, "");
+        return reject(new Error(`ffmpeg couldn't read the file${why ? `: ${why}` : ""}`));
+      }
+      const raw = Buffer.concat(out);
+      const samples = new Float32Array(raw.length >> 1);
+      for (let i = 0; i < samples.length; i++) samples[i] = raw.readInt16LE(i * 2) / 32768;
+      resolve(samples);
+    });
+  });
+}
+
 export class BuiltInEars {
-  private ffmpeg: Promise<string | null> | null = null;
   private model: Promise<string> | null = null;
   private worker: Worker | null = null;
   private idle: NodeJS.Timeout | null = null;
@@ -56,13 +95,7 @@ export class BuiltInEars {
   }
 
   private findFfmpeg(): Promise<string | null> {
-    this.ffmpeg ??= (async () => {
-      const options = [process.env.FFMPEG?.trim(), "ffmpeg", bundledFfmpeg()].filter((c): c is string => Boolean(c));
-      for (const c of options) if (await canRun(c)) return c;
-      setTimeout(() => (this.ffmpeg = null), 60_000).unref?.();
-      return null;
-    })();
-    return this.ffmpeg;
+    return findFfmpeg();
   }
 
   /** The model's path, downloading it the first time. */
@@ -102,30 +135,8 @@ export class BuiltInEars {
   }
 
   /** Any audio (or a video's sound) as 16 kHz mono samples, the first maxSeconds of it. */
-  async decode(file: string, maxSeconds: number): Promise<Float32Array> {
-    const ffmpeg = await this.findFfmpeg();
-    if (!ffmpeg) throw new Error("ffmpeg isn't on this machine.");
-    return new Promise((resolve, reject) => {
-      const args = ["-v", "error", "-nostdin", "-i", file, "-vn", "-ac", "1", "-ar", String(SAMPLE_RATE), "-t", String(maxSeconds), "-f", "s16le", "-"];
-      const p = spawn(ffmpeg, args, { windowsHide: true });
-      const out: Buffer[] = [];
-      let err = "";
-      const timer = setTimeout(() => p.kill(), DECODE_TIMEOUT_MS);
-      p.stdout.on("data", (b: Buffer) => out.push(b));
-      p.stderr.on("data", (b: Buffer) => (err = (err + b.toString()).slice(-2000)));
-      p.on("error", (e) => (clearTimeout(timer), reject(e)));
-      p.on("close", (code) => {
-        clearTimeout(timer);
-        if (code !== 0) {
-          const why = err.trim().split("\n").slice(-2).join(" ").replace(/^.*?: /, "");
-          return reject(new Error(`ffmpeg couldn't read the file${why ? `: ${why}` : ""}`));
-        }
-        const raw = Buffer.concat(out);
-        const samples = new Float32Array(raw.length >> 1);
-        for (let i = 0; i < samples.length; i++) samples[i] = raw.readInt16LE(i * 2) / 32768;
-        resolve(samples);
-      });
-    });
+  decode(file: string, maxSeconds: number): Promise<Float32Array> {
+    return decodeAudio(file, maxSeconds);
   }
 
   private thread(model: string): Worker {

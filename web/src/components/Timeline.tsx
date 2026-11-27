@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useState, type ReactNode } from "react";
+import { HeardWords } from "./HeardWords";
 import { AudioLines, Check, ChevronRight, Copy, Ear, FileDiff, FileText, Pin, ShieldAlert, Sparkles } from "lucide-react";
 import type { PermissionRequest } from "../../../server/protocol";
 import { SEND_FILE_TOOL, formatDuration, isArtifact, modelName, toBlocks, toolSummary, type TimelineBlock as Block, type Item, type ToolItem } from "../transcript";
@@ -173,6 +174,7 @@ function BlockView({
               <span className={`msg-heard-what ${h.ok ? "" : "off"}`} title={`What Clod heard in it. ${agent} got this, not the audio.`}>
                 <Ear size={12} strokeWidth={1.75} aria-hidden="true" /> {h.ok ? h.summary : `Couldn't listen: ${h.summary}`}
               </span>
+              {h.words && <HeardWords words={h.words} note={h.wordsNote} className="in-chat" />}
             </div>
           ))}
           {item.text && <div className="u-bub">{item.text}</div>}

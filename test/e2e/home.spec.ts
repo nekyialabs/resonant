@@ -32,6 +32,11 @@ test("an audio note is heard, and what was heard shows under it", async ({ page 
   await page.getByRole("button", { name: "Leave the note" }).click();
   const note = page.locator(".hm-nt", { hasText: "Listen to the garden" });
   await expect(note.locator(".hm-heard")).toContainText("dog (bark) at 0:06");
+  // What was said, written down, starts hidden; Expand text shows it, with when each part starts.
+  await expect(note.locator(".heard-words")).not.toContainText("tomatoes");
+  await note.getByRole("button", { name: "Expand text" }).click();
+  await expect(note.locator(".heard-words")).toContainText("0:00The tomatoes need water before the rain.");
+  await expect(note.locator(".heard-words")).toContainText("0:08Can you check the beds?");
   await note.getByRole("button", { name: "Remove this note for good" }).click();
   await expect(note).toHaveCount(0);
 });

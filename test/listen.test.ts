@@ -152,3 +152,146 @@ test("Clod's own ears hear a real file with the real model", { skip: !(model && 
   assert.match(heard.summary, /^0:03 of audio/);
   ears.stop();
 });
+
+// Speech to text (server/listen/speech.ts). Whisper itself only runs when CLOD_SPEECH_MODEL
+// names a folder holding it (CI fetches the tiny one), with a recording of someone talking.
+const { BuiltInSpeech, findWhisper, WHISPER_MODELS } = await import("../server/listen/speech.ts");
+const { unpackInWorker, TarReader } = await import("../server/listen/unpack.ts");
+const http = await import("node:http");
+const { execFileSync } = await import("node:child_process");
+
+/** A tiny tar.bz2, made with the system's tar, for the unpacking tests. */
+function tarBz2(dir: string, files: Record<string, string | Buffer>): string {
+  const src = path.join(dir, "src");
+  for (const [name, body] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(src, name)), { recursive: true });
+    fs.writeFileSync(path.join(src, name), body);
+  }
+  // Relative paths, run from the folder: GNU tar (Git's, on Windows) reads "C:" as a remote host.
+  execFileSync("tar", ["-cjf", "pack.tar.bz2", "-C", "src", ...Object.keys(files)], { cwd: dir });
+  return path.join(dir, "pack.tar.bz2");
+}
+let hasTar = true;
+try {
+  execFileSync("tar", ["--version"], { stdio: "ignore" });
+  execFileSync("bzip2", ["--help"], { stdio: "ignore" });
+} catch {
+  hasTar = false;
+}
+
+test("the speech model's archive is unpacked in plain JavaScript, only the files asked for", { skip: !hasTar && "no tar or bzip2 to make a test archive" }, async () => {
+  const dir = fs.mkdtempSync(path.join(tmp, "unpack-"));
+  const big = Buffer.alloc(70_000, 7);
+  const archive = tarBz2(dir, { "m/a-encoder.onnx": big, "m/a-tokens.txt": "hello\n", "m/skip.onnx": "not this", "m/test_wavs/0.wav": "nor this" });
+  const out = path.join(dir, "out");
+  await unpackInWorker(archive, { "m/a-encoder.onnx": path.join(out, "enc.onnx"), "m/a-tokens.txt": path.join(out, "tokens.txt") });
+  assert.deepEqual(fs.readdirSync(out).sort(), ["enc.onnx", "tokens.txt"]);
+  assert.ok(fs.readFileSync(path.join(out, "enc.onnx")).equals(big));
+  assert.equal(fs.readFileSync(path.join(out, "tokens.txt"), "utf8"), "hello\n");
+  await assert.rejects(unpackInWorker(archive, { "m/missing.onnx": path.join(out, "x") }), /the archive has no m\/missing\.onnx/);
+});
+
+test("a tar stream is read right however it's cut up", () => {
+  const dir = fs.mkdtempSync(path.join(tmp, "tar-"));
+  const header = (name: string, size: number) => {
+    const h = Buffer.alloc(512);
+    h.write(name, 0);
+    h.write(size.toString(8).padStart(11, "0"), 124);
+    h.write("0", 156);
+    h.write("ustar", 257);
+    return h;
+  };
+  const body = Buffer.from("x".repeat(600));
+  const tarball = Buffer.concat([header("a.txt", 600), body, Buffer.alloc(424), header("b.txt", 3), Buffer.from("abc"), Buffer.alloc(509), Buffer.alloc(1024)]);
+  for (const step of [1, 7, 512, 513, tarball.length]) {
+    const out = path.join(dir, `b-${step}.txt`);
+    const r = new TarReader(new Map([["b.txt", out]]));
+    for (let i = 0; i < tarball.length; i += step) r.write(tarball.subarray(i, i + step));
+    r.close();
+    assert.equal(fs.readFileSync(out, "utf8"), "abc", `in pieces of ${step}`);
+  }
+});
+
+test("the speech model is downloaded once, checked, and unpacked into the data folder", { skip: !hasTar && "no tar or bzip2 to make a test archive" }, async () => {
+  const dir = fs.mkdtempSync(path.join(tmp, "speech-dl-"));
+  const archive = tarBz2(dir, {
+    "sherpa-onnx-whisper-tiny/tiny-encoder.int8.onnx": "e",
+    "sherpa-onnx-whisper-tiny/tiny-decoder.int8.onnx": "d",
+    "sherpa-onnx-whisper-tiny/tiny-tokens.txt": "t",
+  });
+  const files: Record<string, Buffer> = { "/sherpa-onnx-whisper-tiny.tar.bz2": fs.readFileSync(archive), "/silero_vad.onnx": Buffer.from("vad") };
+  const crypto = await import("node:crypto");
+  const sum = (b: Buffer) => crypto.createHash("sha256").update(b).digest("hex");
+  const served: string[] = [];
+  const server = http.createServer((req, res) => {
+    served.push(req.url!);
+    const body = files[req.url!];
+    if (!body) return void res.writeHead(404).end();
+    res.writeHead(200).end(body);
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const baseUrl = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const before = { model: process.env.CLOD_SPEECH_MODEL, tiny: WHISPER_MODELS.tiny!.sha256 };
+  process.env.CLOD_SPEECH_MODEL = "tiny";
+  const fakeSherpa = { OfflineRecognizer: { createAsync: async () => ({}) }, Vad: class {} } as never;
+  try {
+    // A download that doesn't match its checksum is thrown away.
+    const wrong = new BuiltInSpeech(path.join(dir, "data-wrong"), { baseUrl, sherpa: fakeSherpa });
+    const bad = await wrong.locate();
+    assert.ok("reason" in bad && /didn't match its checksum/.test(bad.reason) && /CLOD_SPEECH_MODEL/.test(bad.reason), JSON.stringify(bad));
+    assert.deepEqual(fs.readdirSync(path.join(dir, "data-wrong", "hearing")), []);
+
+    WHISPER_MODELS.tiny!.sha256 = sum(files["/sherpa-onnx-whisper-tiny.tar.bz2"]!);
+    // The voice-activity model is checked too, and this stand-in isn't the real one, so it's refused (but Whisper stays).
+    const speech = new BuiltInSpeech(path.join(dir, "data"), { baseUrl, sherpa: fakeSherpa });
+    const st = await speech.locate();
+    assert.ok("reason" in st && /voice-activity model .*checksum/.test(st.reason), JSON.stringify(st));
+    const home = path.join(dir, "data", "hearing");
+    assert.deepEqual(fs.readdirSync(path.join(home, "whisper-tiny")).sort(), ["tiny-decoder.int8.onnx", "tiny-encoder.int8.onnx", "tiny-tokens.txt"]);
+    assert.ok(!fs.existsSync(path.join(home, "whisper-tiny.tar.bz2")), "the archive is removed once unpacked");
+
+    // With the VAD in place, it's ready, and nothing is downloaded again.
+    fs.writeFileSync(path.join(home, "silero_vad.onnx"), "vad");
+    served.length = 0;
+    const again = await new BuiltInSpeech(path.join(dir, "data"), { baseUrl, sherpa: fakeSherpa }).locate();
+    assert.deepEqual(again, { command: "Whisper tiny on this machine" });
+    assert.deepEqual(served, []);
+
+    process.env.CLOD_SPEECH_MODEL = "off";
+    assert.match(((await speech.locate()) as { reason: string }).reason, /turned off/);
+    assert.match(((await new BuiltInSpeech(dir, { sherpa: null }).locate()) as { reason: string }).reason, /off/);
+    process.env.CLOD_SPEECH_MODEL = "tiny";
+    assert.match(((await new BuiltInSpeech(dir, { sherpa: null }).locate()) as { reason: string }).reason, /sherpa-onnx\) isn't installed/);
+  } finally {
+    server.close();
+    WHISPER_MODELS.tiny!.sha256 = before.tiny;
+    if (before.model === undefined) delete process.env.CLOD_SPEECH_MODEL;
+    else process.env.CLOD_SPEECH_MODEL = before.model;
+  }
+});
+
+test("a Whisper folder is found by its files, int8 first", () => {
+  const dir = fs.mkdtempSync(path.join(tmp, "whisper-"));
+  for (const f of ["small-encoder.onnx", "small-encoder.int8.onnx", "small-decoder.int8.onnx", "small-tokens.txt"]) fs.writeFileSync(path.join(dir, f), "");
+  const w = findWhisper(dir);
+  assert.equal(w.name, "Whisper small");
+  assert.equal(path.basename(w.encoder), "small-encoder.int8.onnx");
+  assert.throws(() => findWhisper(path.join(dir, "nope")), /needs a Whisper encoder, decoder and tokens/);
+});
+
+const speechModel = process.env.CLOD_SPEECH_MODEL;
+const speechSample = process.env.CLOD_SPEECH_SAMPLE;
+test(
+  "Whisper writes down a real recording of someone talking",
+  { skip: !(speechModel && fs.existsSync(speechModel) && speechSample && fs.existsSync(speechSample)) && "CLOD_SPEECH_MODEL (a folder) and CLOD_SPEECH_SAMPLE aren't set" },
+  async () => {
+    const speech = new BuiltInSpeech(fs.mkdtempSync(path.join(tmp, "speech-")));
+    const st = await speech.locate();
+    assert.ok("command" in st, JSON.stringify(st));
+    const w = await speech.transcribe(speechSample!, 60);
+    // sherpa-onnx's sample: "After early nightfall, the yellow lamps would light up here and there..."
+    assert.match(w.text.toLowerCase(), /yellow lamps would light up/);
+    assert.equal(w.language, "en");
+    assert.ok(w.segments.length >= 1 && w.segments[0]!.at < 1);
+  },
+);

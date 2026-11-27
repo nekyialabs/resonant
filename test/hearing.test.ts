@@ -191,3 +191,95 @@ test("look shows where a Home note's audio is, and its picture, so Claude can wo
   store.removeNote(note.id);
   assert.ok(!fs.existsSync(heard.picture!));
 });
+
+// Speech to text (server/listen/speech.ts): a stand-in Whisper, so these run without the model.
+const { heardWords } = await import("../web/src/transcript.ts");
+
+/** Ears that hear whatever mix the file's name says: "talk", "song" or "rain". */
+const namedEars = {
+  locate: async () => ({ command: "test ears" }),
+  listen: async (file: string) => {
+    const name = path.basename(file);
+    const mix = name.includes("talk") ? { speech: 0.8, quiet: 0.2 } : name.includes("song") ? { music: 0.9, singing: 0.6 } : { other: 1 };
+    return { raw: { summary: `heard ${name}`, duration: 12, mix, voices: [] }, draw: async () => false, layout: null };
+  },
+};
+
+function fakeSpeech(opts: { fail?: string; broken?: boolean } = {}) {
+  const asked: string[] = [];
+  return {
+    asked,
+    locate: async () => (opts.fail ? { reason: opts.fail } : { command: "Whisper test on this machine" }),
+    transcribe: async (file: string) => {
+      asked.push(path.basename(file));
+      if (opts.broken) throw new Error("the recognizer fell over");
+      return {
+        text: "Water the tomatoes. Then check the beds.",
+        segments: [
+          { at: 0.4, end: 2.1, text: "Water the tomatoes." },
+          { at: 65.2, end: 67, text: "Then check the beds." },
+        ],
+        language: "en",
+        model: "Whisper test",
+      };
+    },
+  };
+}
+
+test("talk is written down for Claude, with when each part starts; sounds without voices aren't", async () => {
+  const speech = fakeSpeech();
+  const hearing = new Hearing(namedEars, speech);
+  const st = await hearing.status();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(hearing.known?.words, { available: true, command: "Whisper test on this machine", reason: null });
+  assert.equal(st.available, true);
+
+  const talk = await hearing.hear("/x/talk.wav");
+  assert.ok(isHeard(talk) && talk.words?.segments.length === 2);
+  const text = heardText(talk);
+  assert.match(text, /^What Clod heard \(a sound model names the sounds, and Whisper writes down the words\): heard talk.wav/);
+  assert.match(text, /\nWords \(Whisper test on this machine, en; may have mistakes\):\n0:00 Water the tomatoes\.\n1:05 Then check the beds\.$/);
+
+  const rain = await hearing.hear("/x/rain.wav");
+  assert.ok(isHeard(rain) && !rain.words && !rain.wordsError);
+  assert.deepEqual(speech.asked, ["talk.wav"], "only files with voices are written down");
+
+  const song = await hearing.hear("/x/song.wav");
+  assert.ok(isHeard(song));
+  assert.match(heardText(song), /Words \(Whisper test on this machine, en; sung, so less sure; may have mistakes\)/);
+
+  // The page reads the words back out of what Claude got.
+  assert.deepEqual(heardWords(text), {
+    words: [
+      { at: "0:00", text: "Water the tomatoes." },
+      { at: "1:05", text: "Then check the beds." },
+    ],
+    wordsNote: "Whisper test, en; may have mistakes",
+  });
+  assert.deepEqual(heardWords("What Clod heard (x): y\nWords (Whisper base on this machine; may have mistakes): Hello there."), {
+    words: [{ at: null, text: "Hello there." }],
+    wordsNote: "Whisper base; may have mistakes",
+  });
+  assert.deepEqual(heardWords("What Clod heard (a sound model; it names sounds): rain"), {});
+});
+
+test("when the words can't be written down, the sounds still come through, with why", async () => {
+  const missing = new Hearing(namedEars, fakeSpeech({ fail: "Clod couldn't get its speech model (HTTP 404)." }));
+  const a = await missing.hear("/x/talk.wav");
+  assert.ok(isHeard(a) && a.summary === "heard talk.wav" && !a.words);
+  assert.match(heardText(a), /\nWords: Clod couldn't write down what was said: Clod couldn't get its speech model \(HTTP 404\)\.$/);
+  assert.deepEqual(heardWords(heardText(a)), { words: [], wordsNote: "Couldn't write down the words: Clod couldn't get its speech model (HTTP 404)." });
+
+  const broken = await new Hearing(namedEars, fakeSpeech({ broken: true })).hear("/x/talk.wav");
+  assert.ok(isHeard(broken) && broken.wordsError === "the recognizer fell over");
+});
+
+test("words a hear-music listen wrote down itself are kept, and Clod doesn't write them again", async () => {
+  const speech = fakeSpeech();
+  const hearing = new Hearing(hearMusicEars(`${process.execPath} ${FAKE}`), speech);
+  const heard = await hearing.hear(path.join(tmp, "garden.wav"));
+  assert.ok(isHeard(heard), JSON.stringify(heard));
+  assert.equal(heard.words?.model, "Whisper tiny");
+  assert.deepEqual(heard.words?.segments.map((s) => [s.at, s.text]), [[0.4, "The tomatoes need water before the rain."], [8.1, "Can you check the beds?"]]);
+  assert.deepEqual(speech.asked, []);
+});

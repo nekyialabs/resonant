@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { HeardWords, wordLines } from "./HeardWords";
 import {
   AlarmClock,
   AlertCircle,
@@ -543,7 +544,8 @@ function NoteRow({ note, name, homeApi, onRemove, earlier }: { note: Note; name:
       <span className="t">
         {note.audio && <AudioChip url={homeApi.fileUrl(note.audio.id)} seed={note.id} />}
         {note.text && <span className="txt">{note.text}</span>}
-        {note.transcript && <span className="cap">“{note.transcript}”</span>}
+        {/* The browser's own transcript, until Clod has written down the words itself. */}
+        {note.transcript && !(isHeard(note.heard) && note.heard.words?.text) && <span className="cap">“{note.transcript}”</span>}
         {note.audio && <HeardLine heard={note.heard} />}
       </span>
       <button className="btn icon xs muted x" aria-label="Remove this note for good" title="Remove for good" onClick={onRemove}>
@@ -556,6 +558,19 @@ function NoteRow({ note, name, homeApi, onRemove, earlier }: { note: Note; name:
       </span>
     </div>
   );
+}
+
+/** What the Command tile says, on hover, about how Clod hears. */
+function hearingTitle(h: NonNullable<CommandData["hearing"]>): string {
+  if (!h.available) return h.reason ?? "";
+  const words = h.words === undefined
+    ? ""
+    : h.words
+    ? h.words.available
+      ? ` Speech is written down with ${h.words.command}.`
+      : ` It can't write down speech yet: ${h.words.reason}`
+    : " It's getting ready to write down speech.";
+  return `Clod listens to audio with ${h.command}.${words}`;
 }
 
 /** What Clod heard in a note's audio: the sounds, voices and instruments, for both of you to see. */
@@ -575,10 +590,15 @@ function HeardLine({ heard }: { heard: Note["heard"] }) {
       </span>
     );
   }
+  const words = heard.words;
+  const note = words ? `${words.model}${words.language ? `, ${words.language}` : ""}; may have mistakes` : heard.wordsError ? `Couldn't write down the words: ${heard.wordsError}` : undefined;
   return (
-    <span className="hm-heard" title={`What Clod heard, which ${agent} reads too`}>
-      <Ear size={12} strokeWidth={1.75} aria-hidden="true" /> {heard.summary}
-    </span>
+    <>
+      <span className="hm-heard" title={`What Clod heard, which ${agent} reads too`}>
+        <Ear size={12} strokeWidth={1.75} aria-hidden="true" /> {heard.summary}
+      </span>
+      {(words || heard.wordsError) && <HeardWords words={words ? wordLines(words) : []} note={note} className="on-home" />}
+    </>
   );
 }
 
@@ -1081,9 +1101,9 @@ function CommandBento({ machine, socket, sessions, command, onOpen, onSettings }
           <span className="foot dim">{b ? "Up to date" : ""}</span>
         )}
         {c?.hearing && (
-          <span className={`foot hearing ${c.hearing.available ? "" : "dim"}`} title={c.hearing.available ? `Clod listens to audio with ${c.hearing.command}` : (c.hearing.reason ?? "")}>
+          <span className={`foot hearing ${c.hearing.available ? "" : "dim"}`} title={hearingTitle(c.hearing)}>
             {c.hearing.available ? <Ear size={12} strokeWidth={1.75} aria-hidden="true" /> : <EarOff size={12} strokeWidth={1.75} aria-hidden="true" />}
-            {c.hearing.available ? "Hears audio" : "Can't hear audio yet"}
+            {c.hearing.available ? (c.hearing.words?.available ? "Hears audio and words" : "Hears audio") : "Can't hear audio yet"}
           </span>
         )}
       </div>

@@ -87,6 +87,11 @@ test("audio sent in chat reaches Claude as what Clod heard", async ({ page }) =>
   const heard = page.locator(".msg-heard", { hasText: "garden.m4a" });
   await expect(heard).toBeVisible();
   await expect(heard.locator(".msg-heard-what")).toContainText("mostly speech (75%)");
+  await expect(heard.locator(".heard-words")).not.toContainText("Can you check the beds?");
+  await heard.getByRole("button", { name: "Expand text" }).click();
+  await expect(heard.locator(".heard-words")).toContainText("Can you check the beds?");
+  await heard.getByRole("button", { name: "Hide text" }).click();
+  await expect(heard.locator(".heard-words")).not.toContainText("Can you check the beds?");
   await expect(page.getByText("You said: What's in this?")).toBeVisible();
 });
 

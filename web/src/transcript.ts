@@ -412,6 +412,28 @@ export interface HeardFile {
   /** The one-line summary, or why Clod couldn't listen. */
   summary: string;
   ok: boolean;
+  /** What was said, written down by Whisper, with when each stretch starts ("0:09") if there were several. */
+  words?: { at: string | null; text: string }[];
+  /** What wrote the words down ("Whisper base, en; may have mistakes"), or why it couldn't. */
+  wordsNote?: string;
+}
+
+/** The words in what Claude got about an audio file (server/hearing.ts wordsText, always last). */
+export function heardWords(data: string): Pick<HeardFile, "words" | "wordsNote"> {
+  const failed = data.match(/^Words: Clod couldn't write down what was said: (.+)$/m);
+  if (failed) return { words: [], wordsNote: `Couldn't write down the words: ${failed[1]}` };
+  const head = data.match(/^Words \(([^\n]*)\):(.*)$/m);
+  if (!head) return {};
+  const note = head[1]!.replace(/ on this machine/, "");
+  const rest = head[2]!.trim();
+  if (rest === "none made out.") return { words: [], wordsNote: note };
+  if (rest) return { words: [{ at: null, text: rest }], wordsNote: note };
+  const after = data.slice(head.index! + head[0].length + 1).split("\n");
+  const words = after.flatMap((line): { at: string | null; text: string }[] => {
+    const m = line.match(/^(\d+:\d{2}) (.+)$/);
+    return m ? [{ at: m[1]!, text: m[2]! }] : line.trim() ? [{ at: null, text: line.trim() }] : [];
+  });
+  return { words, wordsNote: note };
 }
 
 const HEARD_TITLE = / · heard$/;
@@ -422,7 +444,7 @@ function heardFile(block: Block): HeardFile | null {
   if (!HEARD_TITLE.test(title) || typeof data !== "string") return null;
   const name = title.replace(HEARD_TITLE, "");
   const ok = data.match(/^What Clod heard[^:]*: (.+)$/m);
-  if (ok) return { name, summary: ok[1], ok: true };
+  if (ok) return { name, summary: ok[1], ok: true, ...heardWords(data) };
   const failed = data.match(/^Clod couldn't listen to it: (.+)$/m);
   return { name, summary: failed ? failed[1] : "", ok: false };
 }
