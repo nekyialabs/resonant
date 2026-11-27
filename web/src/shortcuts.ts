@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 
 // Keyboard shortcuts. Ctrl on Windows and Linux, ⌘ on a Mac. Keys are matched by their
 // position (event.code), so Alt and Option combinations still work.
@@ -66,7 +66,9 @@ export function matches(e: KeyboardEvent, c: Combo): boolean {
 export function useShortcuts(handlers: Partial<Record<ShortcutId, () => void>>, enabled = true) {
   const ref = useRef(handlers);
   ref.current = handlers;
-  useEffect(() => {
+  // A layout effect, so the keys work from the first frame the page shows: a passive effect can
+  // run after a key press that comes right away (Chrome handles input before React's queued work).
+  useLayoutEffect(() => {
     if (!enabled) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing || e.repeat) return;

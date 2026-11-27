@@ -114,7 +114,7 @@ Clod refuses to serve anything until `APP_PASSWORD` is set. Signing in sets a co
 
 ## Hearing audio
 
-Claude can't hear, so Clod listens for it: audio sent in chat and audio notes on Home go through [hear-music](https://github.com/nekyialabs/hear-music) on the machine, which names the sounds, voices and instruments in them and when they happen. Claude gets those words, and you see them under the file. Install hear-music on each machine to turn it on; see [docs/hearing.md](docs/hearing.md).
+Claude can't hear, so Clod listens for it: audio sent in chat and audio notes on Home go through Clod's built-in ears (Google's YAMNet sound model, run on the machine), which name the sounds, voices and instruments in them and when they happen. Claude gets those words, and you see them under the file. Music also gets a picture (waveform, spectrogram, notes) that Claude can look at. Nothing to install: the model downloads once on first start. See [docs/hearing.md](docs/hearing.md).
 
 ## Requirements
 
@@ -261,7 +261,7 @@ scripts/             installers for Linux and Windows, and the Windows logon tas
 docs/machines.md     more than one machine
 docs/workbench.md    the side panel, Preview and the preview check
 docs/home.md         Home and Command, and Claude's home tools
-docs/hearing.md      how Clod listens to audio for Claude (hear-music)
+docs/hearing.md      how Clod listens to audio for Claude (built-in YAMNet)
 ```
 
 ## Credits

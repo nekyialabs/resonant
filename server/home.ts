@@ -335,7 +335,7 @@ export class HomeStore {
     return true;
   }
 
-  /** Notes whose audio hasn't been listened to yet (on start, and after hear-music is installed). */
+  /** Notes whose audio hasn't been listened to yet (on start, and once hearing works). */
   unheard(): Note[] {
     return [...this.state.notes, ...this.state.earlier].filter((n) => n.audio && !isHeard(n.heard)).map((n) => structuredClone(n));
   }
@@ -495,7 +495,10 @@ export class HomeStore {
 
   private removeFile(fid: string): void {
     const p = this.filePath(fid);
-    if (p) fs.rmSync(p, { force: true });
+    if (p) {
+      fs.rmSync(p, { force: true });
+      fs.rmSync(`${p}.picture.png`, { force: true });
+    }
   }
 
   /** Drop expired cards and earlier notes past their 30 days. */

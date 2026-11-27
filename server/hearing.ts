@@ -2,15 +2,18 @@ import { execFile } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { BuiltInEars } from "./listen/engine.js";
+import { PICTURE_LAYOUT } from "./listen/picture.js";
 
 // Hearing: Claude can't hear audio, so Clod listens for it. Each audio file (a voice note on
-// Home, an audio file sent in chat) goes through hear-music's `listen` on this machine, which
-// names the sounds, voices and instruments in it and when they happen. What it heard is kept
-// as words Claude reads. hear-music runs Google's YAMNet sound model locally: no keys, nothing
-// leaves the machine.
+// Home, an audio file sent in chat) is listened to on this machine with Google's YAMNet sound
+// model, which names the sounds, voices and instruments in it and when they happen. What it
+// heard is kept as words Claude reads; music also gets a picture Claude can look at. No keys,
+// nothing leaves the machine.
 //
-// Clod finds hear-music on PATH, or `python -m hear_music`; HEAR_MUSIC overrides it (a path to
-// the launcher, or a command line). Without it, audio still works: Clod says it couldn't listen.
+// The ears are built in (server/listen: YAMNet in TypeScript, ffmpeg to open files). HEAR_MUSIC
+// swaps in a hear-music command line instead (`listen`, 0.3 or later), such as a newer version.
+// Without working ears, audio still works: Clod says why it couldn't listen.
 
 export interface HeardSound {
   label: string;
@@ -31,6 +34,10 @@ export interface Heard {
   sounds: HeardSound[];
   tempo: number | null;
   key: string | null;
+  /** A picture of the sound on this machine (waveform, spectrogram, chroma), made for music. */
+  picture?: string | null;
+  /** What is where in the picture. */
+  pictureLayout?: string | null;
   heardAt: string;
 }
 
@@ -45,7 +52,7 @@ export const isHeard = (h: HearResult | null | undefined): h is Heard => Boolean
 
 export interface HearingStatus {
   available: boolean;
-  /** The command Clod runs, as text. */
+  /** What Clod listens with, as text. */
   command: string | null;
   reason: string | null;
 }
@@ -66,19 +73,19 @@ const run: Runner = (cmd, args, timeoutMs) =>
 
 /** The longest stretch listened to: past this, only the start is heard. */
 export const MAX_SECONDS = 15 * 60;
-const TIMEOUT_MS = 3 * 60 * 1000;
+const TIMEOUT_MS = 10 * 60 * 1000;
+const PICTURE_TIMEOUT_MS = 2 * 60 * 1000;
+/** Music or singing at least this share of the file gets a picture too. */
+const PICTURE_SHARE = 0.3;
+const MAX_PICTURE = 5 * 1024 * 1024;
 
-function candidates(): string[][] {
-  const custom = process.env.HEAR_MUSIC?.trim();
-  if (custom) return [fs.existsSync(custom) ? [custom] : custom.split(/\s+/)];
-  const py = process.platform === "win32" ? [["python"], ["py", "-3"]] : [["python3"], ["python"]];
-  return [["hear-music"], ...py.map((p) => [...p, "-m", "hear_music"])];
-}
+/** Whether Claude should also see a picture of this sound: music and singing, where shape matters. */
+export const wantsPicture = (h: HearResult): h is Heard => isHeard(h) && (h.mix.music ?? 0) + (h.mix.singing ?? 0) >= PICTURE_SHARE;
 
 /** Turn hear-music's JSON into what Clod keeps. */
 export function fromListen(raw: unknown): Heard {
   const r = (raw ?? {}) as Record<string, any>;
-  if (typeof r.summary !== "string") throw new Error("hear-music gave an answer Clod doesn't understand");
+  if (typeof r.summary !== "string") throw new Error("the listener gave an answer Clod doesn't understand");
   const names = (xs: unknown, n = 6) => (Array.isArray(xs) ? xs.map((x) => String(x?.label ?? "")).filter(Boolean).slice(0, n) : []);
   const music = r.music_analysis as { tempo_bpm?: number | null; key?: { tonic: string; mode: string; confidence?: number } | null } | null;
   return {
@@ -104,7 +111,7 @@ const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60))
 /** What Claude reads about an audio file. */
 export function heardText(h: HearResult): string {
   if (!isHeard(h)) return `Clod couldn't listen to it: ${h.error}`;
-  const lines = [`What Clod heard (hear-music, a sound model; it names sounds, it doesn't transcribe words): ${h.summary}`];
+  const lines = [`What Clod heard (a sound model; it names sounds, it doesn't transcribe words): ${h.summary}`];
   if (h.sounds.length) {
     lines.push(
       "Sounds: " +
@@ -118,66 +125,139 @@ export function heardText(h: HearResult): string {
   return lines.join("\n");
 }
 
+/** What hears: Clod's built-in ears, or a hear-music command. Swappable in tests. */
+export interface Ears {
+  /** What hearing runs on, or why it can't. */
+  locate(): Promise<{ command: string } | { reason: string }>;
+  /** Listen to a file; `draw` writes a picture of it to a path, if it can. */
+  listen(file: string, maxSeconds: number): Promise<{ raw: unknown; draw: (out: string) => Promise<boolean>; layout: string | null }>;
+}
+
+/** Clod's own: YAMNet in a worker thread (server/listen). */
+export function builtInEars(dataDir: string): Ears {
+  const ears = new BuiltInEars(dataDir);
+  return {
+    locate: () => ears.locate(),
+    async listen(file, maxSeconds) {
+      const { raw, picture } = await ears.listen(file, maxSeconds, { picture: true });
+      return {
+        raw,
+        layout: PICTURE_LAYOUT,
+        draw: async (out) => {
+          if (!picture) return false;
+          fs.writeFileSync(out, picture);
+          return true;
+        },
+      };
+    },
+  };
+}
+
+/** A hear-music command line (HEAR_MUSIC): `listen` for the words, `visualize` or `spectrogram` to draw. */
+export function hearMusicEars(command: string, exec: Runner = run): Ears {
+  const c = fs.existsSync(command) ? [command] : command.trim().split(/\s+/);
+  const [cmd, ...pre] = c as [string, ...string[]];
+  return {
+    async locate() {
+      try {
+        const out = await exec(cmd, [...pre, "listen", "--help"], 20_000);
+        if (/listen/i.test(out)) return { command: c.join(" ") };
+      } catch (e) {
+        const msg = (e as Error).message;
+        if (!/invalid choice/i.test(msg)) return { reason: `hear-music (HEAR_MUSIC=${command}) didn't answer: ${msg}` };
+      }
+      return { reason: "hear-music (HEAR_MUSIC) is too old to listen. Update it to 0.3 or later, or unset HEAR_MUSIC to use Clod's own ears." };
+    },
+    async listen(file, maxSeconds) {
+      const out = await exec(cmd, [...pre, "listen", path.resolve(file), "--max-seconds", String(maxSeconds)], TIMEOUT_MS);
+      const draw = async (to: string) => {
+        for (const how of ["visualize", "spectrogram"]) {
+          try {
+            fs.rmSync(to, { force: true });
+            await exec(cmd, [...pre, how, path.resolve(file), "--out", path.resolve(to)], PICTURE_TIMEOUT_MS);
+            const size = fs.existsSync(to) ? fs.statSync(to).size : 0;
+            if (size > 0 && size <= MAX_PICTURE) return true;
+          } catch {
+            // Try the next way.
+          }
+        }
+        fs.rmSync(to, { force: true });
+        return false;
+      };
+      return { raw: JSON.parse(out), draw, layout: null };
+    },
+  };
+}
+
+/** Clod's own ears (the model lives in dataDir/hearing), unless HEAR_MUSIC names a hear-music. */
+export function defaultEars(dataDir: string): Ears {
+  const custom = process.env.HEAR_MUSIC?.trim();
+  return custom ? hearMusicEars(custom) : builtInEars(dataDir);
+}
+
 export class Hearing {
-  private found: Promise<string[] | null> | null = null;
-  private lastReason: string | null = null;
+  private found: Promise<{ command: string } | { reason: string }> | null = null;
   /** The last status found, for pages that can't wait (Command). */
   known: HearingStatus | null = null;
   private queue: Promise<unknown> = Promise.resolve();
 
-  constructor(private readonly exec: Runner = run) {}
+  constructor(private readonly ears: Ears = defaultEars("data")) {}
 
-  /** The first hear-music command that answers, cached. A miss is retried after a minute. */
-  private locate(): Promise<string[] | null> {
+  /** Whether the ears work, cached. A miss is tried again after a minute. */
+  private locate(): Promise<{ command: string } | { reason: string }> {
     if (!this.found) {
-      this.found = (async () => {
-        const reasons: string[] = [];
-        for (const c of candidates()) {
-          try {
-            const out = await this.exec(c[0], [...c.slice(1), "listen", "--help"], 20_000);
-            if (/listen/i.test(out)) {
-              this.lastReason = null;
-              return c;
-            }
-            reasons.push(`${c.join(" ")}: an older hear-music without listen`);
-          } catch (e) {
-            const msg = (e as Error).message;
-            reasons.push(/invalid choice/i.test(msg) ? `${c.join(" ")}: an older hear-music without listen` : `${c.join(" ")}: ${msg}`);
-          }
-        }
-        this.lastReason = reasons.some((r) => r.includes("older"))
-          ? "hear-music is installed but too old to listen. Update it to 0.3 or later."
-          : "hear-music isn't installed on this machine.";
-        setTimeout(() => (this.found = null), 60_000).unref?.();
-        return null;
-      })();
+      const found = this.ears.locate().catch((e: Error) => ({ reason: e.message || "hearing isn't working" }));
+      this.found = found;
+      void found.then((f) => {
+        if ("reason" in f) setTimeout(() => this.found === found && (this.found = null), 60_000).unref?.();
+      });
     }
     return this.found;
   }
 
   async status(): Promise<HearingStatus> {
-    const c = await this.locate();
-    this.known = { available: Boolean(c), command: c ? c.join(" ") : null, reason: c ? null : this.lastReason };
+    const f = await this.locate();
+    this.known = "command" in f ? { available: true, command: f.command, reason: null } : { available: false, command: null, reason: f.reason };
     return this.known;
   }
 
-  /** Listen to one file. One at a time, so a pile of voice notes doesn't swamp the machine. */
-  hear(file: string): Promise<HearResult> {
+  /**
+   * Listen to one file, one at a time, so a pile of voice notes doesn't swamp the machine.
+   * With `picture`, music and singing are also drawn next to the file (`<file>.picture.png`).
+   */
+  hear(file: string, picture = false): Promise<HearResult> {
     const job = this.queue.then(async (): Promise<HearResult> => {
       const heardAt = new Date().toISOString();
-      const c = await this.locate();
-      if (!c) return { error: this.lastReason ?? "hear-music isn't installed on this machine.", heardAt };
+      const f = await this.locate();
+      if ("reason" in f) return { error: f.reason, heardAt };
       try {
-        const out = await this.exec(c[0], [...c.slice(1), "listen", path.resolve(file), "--max-seconds", String(MAX_SECONDS)], TIMEOUT_MS);
-        return fromListen(JSON.parse(out));
+        const { raw, draw, layout } = await this.ears.listen(path.resolve(file), MAX_SECONDS);
+        const heard = fromListen(raw);
+        if (picture && wantsPicture(heard)) {
+          const out = `${path.resolve(file)}.picture.png`;
+          if (await draw(out).catch(() => false)) {
+            heard.picture = out;
+            heard.pictureLayout = layout;
+          }
+        }
+        return heard;
       } catch (e) {
-        return { error: (e as Error).message.slice(0, 300) || "hear-music failed", heardAt };
+        return { error: (e as Error).message.slice(0, 300) || "listening failed", heardAt };
       }
     });
     this.queue = job.catch(() => undefined);
     return job;
   }
+
+  /** Listen, and for music also draw it. */
+  hearWithPicture(file: string): Promise<HearResult> {
+    return this.hear(file, true);
+  }
 }
+
+/** What Claude is told about a picture of the sound, and what more it can do. */
+export const PICTURE_NOTE = (p: string, layout?: string | null) =>
+  `A picture of the sound is attached, saved at ${p}${layout ? ` (${layout})` : ""}. To look closer (notes, beats, MIDI), work on the audio file with tools on this machine.`;
 
 /** Extensions for audio sent in chat, so the saved file opens in other tools too. */
 const EXT: Record<string, string> = {
@@ -189,7 +269,8 @@ const EXT: Record<string, string> = {
 
 /**
  * Audio sent in chat: save it on this machine (data/chat-audio), listen to it, and send Claude
- * the words instead, with where the file is so Claude can work with it. Other files pass through.
+ * the words instead, with where the file is so Claude can work with it. Music and singing also
+ * come with a picture of the sound, as an image Claude sees. Other files pass through.
  */
 export async function hearAttachments<A extends { kind: string; name: string; mediaType: string; data: string }>(
   files: A[],
@@ -207,10 +288,15 @@ export async function hearAttachments<A extends { kind: string; name: string; me
     fs.mkdirSync(dir, { recursive: true });
     const saved = path.join(dir, `${crypto.randomUUID().slice(0, 12)}${ext}`);
     fs.writeFileSync(saved, Buffer.from(f.data, "base64"));
-    const heard = await hearing.hear(saved);
+    const heard = await hearing.hearWithPicture(saved);
     const length = isHeard(heard) && heard.duration ? ` (${clock(heard.duration)})` : "";
-    const text = [`Audio file "${f.name}"${length}, sent by the person. Saved on this machine at ${saved}.`, heardText(heard)].join("\n");
-    out.push({ ...f, kind: "text", mediaType: "text/plain", name: `${f.name} · heard`, data: text });
+    const lines = [`Audio file "${f.name}"${length}, sent by the person. Saved on this machine at ${saved}.`, heardText(heard)];
+    const picture = isHeard(heard) && heard.picture ? heard.picture : null;
+    if (picture) lines.push(PICTURE_NOTE(picture, isHeard(heard) ? heard.pictureLayout : null));
+    out.push({ ...f, kind: "text", mediaType: "text/plain", name: `${f.name} · heard`, data: lines.join("\n") });
+    if (picture) {
+      out.push({ ...f, kind: "image", mediaType: "image/png", name: `${f.name} · picture`, data: fs.readFileSync(picture).toString("base64") });
+    }
   }
   return out;
 }

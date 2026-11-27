@@ -25,7 +25,7 @@ import type { HearingStatus } from "./hearing.js";
 export interface CommandDeps {
   runners: () => Runner[];
   limits: () => PlanLimit[];
-  /** Whether Clod can listen to audio on this machine (hear-music), once known. */
+  /** Whether Clod can listen to audio on this machine (its built-in ears, or HEAR_MUSIC), once known. */
   hearing?: () => HearingStatus | null;
 }
 

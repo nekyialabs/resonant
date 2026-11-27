@@ -28,8 +28,20 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - name: Type check
         run: npm run check
+      - name: Keep the sound model between runs
+        uses: actions/cache@v4
+        with:
+          path: .cache/sound-model
+          key: yamnet-13c3308955bb
+      - name: Sound model for the hearing tests (YAMNet, checked)
+        run: |
+          mkdir -p .cache/sound-model
+          test -f .cache/sound-model/yamnet.h5 || curl -fsSL --retry 3 -o .cache/sound-model/yamnet.h5 https://storage.googleapis.com/audioset/yamnet.h5
+          echo "13c3308955bbfaef262f175ac9c40e47b134573a93984f009220dd7cc12a1744  .cache/sound-model/yamnet.h5" | sha256sum -c
       - name: Server tests
         run: npm test
+        env:
+          CLOD_SOUND_MODEL: ${{ github.workspace }}/.cache/sound-model/yamnet.h5
       - name: Build
         run: npm run build
       - name: Install Chromium for the page tests

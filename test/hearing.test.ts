@@ -4,8 +4,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { tmp } from "./helpers.ts";
 
-const { Hearing, fromListen, heardText, hearAttachments, isHeard } = await import("../server/hearing.ts");
+const { Hearing, fromListen, heardText, hearAttachments, hearMusicEars, isHeard, wantsPicture } = await import("../server/hearing.ts");
 const { HomeStore } = await import("../server/home.ts");
+const { describe } = await import("../server/home-tools.ts");
 const { cleanAttachments, toContent } = await import("../server/prompt.ts");
 
 const FAKE = path.resolve("test/fake-hear-music.mjs");
@@ -44,43 +45,38 @@ test("hear-music's answer becomes what Clod keeps, and words Claude reads", () =
   assert.throws(() => fromListen({ nope: true }), /doesn't understand/);
 });
 
-test("Clod finds hear-music, listens one file at a time, and says plainly when it can't", async () => {
+test("a hear-music command (HEAR_MUSIC) listens one file at a time, and says plainly when it can't", async () => {
   const calls: string[][] = [];
-  // The launcher is missing; `python -m hear_music` answers.
-  const hearing = new Hearing(async (cmd, args) => {
-    calls.push([cmd, ...args]);
-    if (cmd === "hear-music") throw new Error("not found");
-    if (args.includes("--help")) return "usage: hear-music listen [-h] input";
-    if (args.some((a) => a.includes("broken"))) throw new Error("ffmpeg couldn't read that file");
-    return JSON.stringify({ summary: `heard ${path.basename(args[3]!)}`, duration: 3, mix: {} });
-  });
-  const before = process.env.HEAR_MUSIC;
-  delete process.env.HEAR_MUSIC;
-  try {
-    const st = await hearing.status();
-    assert.equal(st.available, true);
-    assert.match(st.command!, /-m hear_music$/);
-    const [a, b, c] = await Promise.all([hearing.hear("one.wav"), hearing.hear("broken.wav"), hearing.hear("two.wav")]);
-    assert.ok(isHeard(a) && a.summary === "heard one.wav");
-    assert.ok(!isHeard(b) && /ffmpeg couldn't read/.test(b.error));
-    assert.ok(isHeard(c) && c.summary === "heard two.wav");
-    assert.ok(calls.filter((x) => x.includes("--max-seconds")).length === 3);
-  } finally {
-    if (before !== undefined) process.env.HEAR_MUSIC = before;
-  }
+  const hearing = new Hearing(
+    hearMusicEars("python3 -m hear_music", async (cmd, args) => {
+      calls.push([cmd, ...args]);
+      if (args.includes("--help")) return "usage: hear-music listen [-h] input";
+      if (args.some((a) => a.includes("broken"))) throw new Error("ffmpeg couldn't read that file");
+      return JSON.stringify({ summary: `heard ${path.basename(args[3]!)}`, duration: 3, mix: {} });
+    }),
+  );
+  const st = await hearing.status();
+  assert.equal(st.available, true);
+  assert.equal(st.command, "python3 -m hear_music");
+  const [a, b, c] = await Promise.all([hearing.hear("one.wav"), hearing.hear("broken.wav"), hearing.hear("two.wav")]);
+  assert.ok(isHeard(a) && a.summary === "heard one.wav");
+  assert.ok(!isHeard(b) && /ffmpeg couldn't read/.test(b.error));
+  assert.ok(isHeard(c) && c.summary === "heard two.wav");
+  assert.ok(calls.filter((x) => x.includes("--max-seconds")).length === 3);
+  assert.ok(calls.every((x) => x[0] === "python3" && x[1] === "-m"));
 
-  const none = new Hearing(async () => {
+  const none = new Hearing(hearMusicEars("hear-music", async () => {
     throw new Error("not found");
-  });
-  const st = await none.status();
-  assert.equal(st.available, false);
-  assert.match(st.reason!, /isn't installed/);
+  }));
+  const down = await none.status();
+  assert.equal(down.available, false);
+  assert.match(down.reason!, /didn't answer: not found/);
   const r = await none.hear("x.wav");
-  assert.ok(!isHeard(r) && /isn't installed/.test(r.error));
+  assert.ok(!isHeard(r) && /didn't answer/.test(r.error));
 
-  const old = new Hearing(async () => {
+  const old = new Hearing(hearMusicEars("hear-music", async () => {
     throw new Error("hear-music: error: argument command: invalid choice: 'listen'");
-  });
+  }));
   assert.match((await old.status()).reason!, /too old/);
 });
 
@@ -102,6 +98,7 @@ test("audio sent in chat is saved on the machine and reaches Claude as what Clod
   const saved = fs.readdirSync(dir);
   assert.equal(saved.length, 1);
   assert.ok(saved[0]!.endsWith(".m4a"));
+  assert.doesNotMatch(out[0]!.data, /picture of the sound/, "speech gets no picture");
   // Audio never goes to Claude as audio.
   const content = toContent("listen", [files[0]!]);
   assert.deepEqual(content, [{ type: "text", text: "listen" }]);
@@ -130,4 +127,66 @@ test("a voice note on Home gets heard, and notes heard before a failure can be t
   assert.equal(store.setHeard("000000000000", heard), false);
   // It survives a restart.
   assert.ok(!isHeard(new HomeStore(dir).get().notes.find((n) => n.id === note.id)!.heard));
+});
+
+test("music sent in chat also reaches Claude as a picture of the sound", async () => {
+  const song = Buffer.from("RIFF song").toString("base64");
+  const files = cleanAttachments([{ kind: "audio", name: "tune.mp3", mediaType: "audio/mpeg", data: song }]);
+  const dir = fs.mkdtempSync(path.join(tmp, "chat-song-"));
+  const out = await withFake(() => hearAttachments(files, new Hearing(), dir));
+  assert.deepEqual(out.map((f) => [f.kind, f.name]), [["text", "tune.mp3 · heard"], ["image", "tune.mp3 · picture"]]);
+  assert.match(out[0]!.data, /mostly music/);
+  assert.match(out[0]!.data, /A picture of the sound is attached, saved at .*\.mp3\.picture\.png\./);
+  assert.equal(out[1]!.mediaType, "image/png");
+  assert.ok(Buffer.from(out[1]!.data, "base64").subarray(1, 4).toString() === "PNG");
+  const blocks = toContent("what is this?", out);
+  assert.deepEqual(blocks.map((b) => b.type), ["text", "document", "image"]);
+});
+
+test("hear-music draws with visualize, else the plain spectrogram, and only music gets a picture", async () => {
+  const dir = fs.mkdtempSync(path.join(tmp, "pictures-"));
+  const tried: string[] = [];
+  const ears = (works: string[], mix: Record<string, number> = { music: 0.9 }) =>
+    hearMusicEars("hear-music", async (_cmd, args) => {
+      if (args.includes("--help")) return "usage: hear-music listen";
+      const how = args[0]!;
+      if (how === "listen") return JSON.stringify({ summary: "a tune", duration: 3, mix });
+      tried.push(how);
+      if (!works.includes(how)) throw new Error(`${how} failed`);
+      fs.writeFileSync(args[args.indexOf("--out") + 1]!, "png");
+      return "{}";
+    });
+  const file = (name: string) => path.join(dir, name);
+  const a = await new Hearing(ears(["visualize", "spectrogram"])).hear(file("a.wav"), true);
+  assert.ok(isHeard(a) && a.picture === `${file("a.wav")}.picture.png`);
+  assert.deepEqual(tried.splice(0), ["visualize"]);
+  const b = await new Hearing(ears(["spectrogram"])).hear(file("b.wav"), true);
+  assert.ok(isHeard(b) && b.picture === `${file("b.wav")}.picture.png`);
+  assert.deepEqual(tried.splice(0), ["visualize", "spectrogram"]);
+  const c = await new Hearing(ears([])).hear(file("c.wav"), true);
+  assert.ok(isHeard(c) && !c.picture);
+  assert.ok(!fs.existsSync(`${file("c.wav")}.picture.png`));
+  tried.splice(0);
+  const talk = await new Hearing(ears(["visualize"], { speech: 0.9 })).hear(file("d.wav"), true);
+  assert.ok(isHeard(talk) && !talk.picture);
+  assert.deepEqual(tried, [], "speech isn't drawn");
+  assert.equal(wantsPicture(fromListen({ summary: "song", mix: { singing: 0.2, music: 0.2 } })), true);
+});
+
+test("look shows where a Home note's audio is, and its picture, so Claude can work with them", async () => {
+  const dir = fs.mkdtempSync(path.join(tmp, "home-look-"));
+  const store = new HomeStore(dir);
+  const file = store.saveFile("tune.wav", "audio/wav", Buffer.from("RIFF song"));
+  const note = store.addNote({ from: "you", text: "listen", audio: file });
+  const at = (fid: string) => store.filePath(fid);
+  assert.match(describe(store.get(), at), new RegExp(`file: ${store.filePath(file.id)} heard: \\(Clod is still listening\\)`));
+  const heard = await withFake(() => new Hearing().hearWithPicture(store.filePath(file.id)!));
+  assert.ok(isHeard(heard) && heard.picture === `${store.filePath(file.id)}.picture.png`);
+  store.setHeard(note.id, heard);
+  const look = describe(store.get(), at);
+  assert.match(look, /heard: ".*mostly music/);
+  assert.match(look, /picture of the sound: .*\.picture\.png \(Read it to see it\)/);
+  // Removing the note takes its picture with it.
+  store.removeNote(note.id);
+  assert.ok(!fs.existsSync(heard.picture!));
 });

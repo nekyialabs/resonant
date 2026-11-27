@@ -64,7 +64,10 @@ export function homeServer(ctx: HomeToolContext) {
     name: HOME_SERVER,
     version: "1.0.0",
     tools: [
-      tool("look", `See the whole Home page as the person sees it, with ids, and the time.\n\n${ABOUT}`, {}, async () => answer(() => describe(need().get()))),
+      tool("look", `See the whole Home page as the person sees it, with ids, and the time.\n\n${ABOUT}`, {}, async () => answer(() => {
+        const s = need();
+        return describe(s.get(), (fid) => s.filePath(fid));
+      })),
 
       tool(
         "mantel",
@@ -121,7 +124,7 @@ export function homeServer(ctx: HomeToolContext) {
 
       tool(
         "note",
-        `Notes between you and the person on Home. add: leave one (text, an audio file from this machine, or both). edit / remove: by id (you can edit only yours; remove works on any, for good). clear_mine: move all yours to "earlier". You can't hear audio, so Clod listens to every audio note: look shows what it heard (sounds, voices, instruments, when), and their voice notes recorded in the browser also come with a transcript of the words.\n\n${ABOUT}`,
+        `Notes between you and the person on Home. add: leave one (text, an audio file from this machine, or both). edit / remove: by id (you can edit only yours; remove works on any, for good). clear_mine: move all yours to "earlier". You can't hear audio, so Clod listens to every audio note: look shows what it heard (sounds, voices, instruments, when) and where the audio file is, so you can work with it using tools on this machine. Music also gets a picture of the sound (waveform, spectrogram, notes) you can Read. Their voice notes recorded in the browser also come with a transcript of the words.\n\n${ABOUT}`,
         {
           action: z.enum(["add", "edit", "remove", "clear_mine"]),
           id: z.string().optional().describe("For edit and remove. From look."),
@@ -316,7 +319,7 @@ function cardText(h: HomeState): string {
   return `Their card${h.card.updatedAt ? ` (changed ${ago(h.card.updatedAt)} by ${h.card.by?.kind === "you" ? "them" : "you"})` : " (empty)"}: ${rows}; selfie: ${h.card.selfie ? "yes" : "none"}`;
 }
 
-export function describe(h: HomeState): string {
+export function describe(h: HomeState, fileAt: (fid: string) => string | null = () => null): string {
   const lines: string[] = [];
   lines.push(`Now: ${new Date().toString()}. You are shown as "${h.companion}".`);
   lines.push(`Mantel (changed ${ago(h.mantel.updatedAt) || "never"}): ${mantelLine(h.mantel)}`);
@@ -324,7 +327,7 @@ export function describe(h: HomeState): string {
   lines.push(`Notes on the wall (${h.notes.length}; at most ${NOTES_PER_SIDE} each way):`);
   for (const n of h.notes)
     lines.push(
-      `- ${n.id} from ${n.from === "you" ? "them" : "you"}, ${ago(n.createdAt)}: ${n.text ? JSON.stringify(n.text) : ""}${n.audio ? ` [audio ${n.audio.name}]` : ""}${n.transcript ? ` transcript: ${JSON.stringify(n.transcript)}` : ""}${n.audio ? heardLine(n) : ""}`,
+      `- ${n.id} from ${n.from === "you" ? "them" : "you"}, ${ago(n.createdAt)}: ${n.text ? JSON.stringify(n.text) : ""}${n.audio ? ` [audio ${n.audio.name}]` : ""}${n.transcript ? ` transcript: ${JSON.stringify(n.transcript)}` : ""}${n.audio ? heardLine(n, fileAt(n.audio.id)) : ""}`,
     );
   if (h.earlier.length) lines.push(`Earlier notes: ${h.earlier.length} (kept ${EARLIER_DAYS} days).`);
   lines.push(`Countdowns: ${h.countdowns.map((c) => `${c.id} ${c.label} ${c.date}`).join("; ") || "none"}`);
@@ -334,8 +337,11 @@ export function describe(h: HomeState): string {
   return lines.join("\n");
 }
 
-/** What Clod heard in a note's audio, for look. */
-function heardLine(n: Note): string {
-  if (!n.heard) return " heard: (Clod is still listening)";
-  return isHeard(n.heard) ? ` heard: ${JSON.stringify(heardText(n.heard).replace(/^What Clod heard[^:]*: /, ""))}` : ` heard: (couldn't listen: ${n.heard.error})`;
+/** What Clod heard in a note's audio, and where the file is, for look. */
+function heardLine(n: Note, file: string | null): string {
+  const where = file ? ` file: ${file}` : "";
+  if (!n.heard) return `${where} heard: (Clod is still listening)`;
+  if (!isHeard(n.heard)) return `${where} heard: (couldn't listen: ${n.heard.error})`;
+  const picture = n.heard.picture && fs.existsSync(n.heard.picture) ? ` picture of the sound: ${n.heard.picture} (Read it to see it)` : "";
+  return `${where} heard: ${JSON.stringify(heardText(n.heard).replace(/^What Clod heard[^:]*: /, ""))}${picture}`;
 }

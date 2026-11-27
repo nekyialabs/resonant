@@ -89,3 +89,16 @@ test("audio sent in chat reaches Claude as what Clod heard", async ({ page }) =>
   await expect(heard.locator(".msg-heard-what")).toContainText("mostly speech (75%)");
   await expect(page.getByText("You said: What's in this?")).toBeVisible();
 });
+
+test("music sent in chat also reaches Claude as a picture of the sound", async ({ page }) => {
+  await signIn(page);
+  await page.getByRole("button", { name: "New session" }).first().click();
+  const box = page.getByPlaceholder("Describe what you want Claude to do");
+  await page.locator(".bar input[type=file]").setInputFiles({ name: "tune.mp3", mimeType: "audio/mpeg", buffer: Buffer.from("song, not really audio") });
+  await box.fill("What do you see?");
+  await box.press("Enter");
+  const heard = page.locator(".msg-heard", { hasText: "tune.mp3" });
+  await expect(heard.locator(".msg-heard-what")).toContainText("mostly music (97%)");
+  const msg = page.locator(".u-msg", { has: heard });
+  await expect(msg.locator("img.msg-image")).toHaveCount(1);
+});
