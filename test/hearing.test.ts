@@ -179,7 +179,8 @@ test("look shows where a Home note's audio is, and its picture, so Claude can wo
   const file = store.saveFile("tune.wav", "audio/wav", Buffer.from("RIFF song"));
   const note = store.addNote({ from: "you", text: "listen", audio: file });
   const at = (fid: string) => store.filePath(fid);
-  assert.match(describe(store.get(), at), new RegExp(`file: ${store.filePath(file.id)} heard: \\(Clod is still listening\\)`));
+  // A plain substring check: a Windows path's backslashes would be read as escapes in a RegExp.
+  assert.ok(describe(store.get(), at).includes(`file: ${store.filePath(file.id)} heard: (Clod is still listening)`));
   const heard = await withFake(() => new Hearing().hearWithPicture(store.filePath(file.id)!));
   assert.ok(isHeard(heard) && heard.picture === `${store.filePath(file.id)}.picture.png`);
   store.setHeard(note.id, heard);
