@@ -6,7 +6,7 @@ export function DeviceSection() {
   return (
     <>
       <section className="st-group">
-        <p className="st-lead">The first settings belong to this browser. Your phone and your computer each have their own.</p>
+        <p className="st-lead">These are for this browser only. Each device sets its own.</p>
         <div className="st-card st-device">
           <DeviceCard />
         </div>

@@ -29,7 +29,7 @@ export function GeneralSection() {
       <SettingsGroup>
         <SettingsRow
           title="Agent's name"
-          hint={`What the agent on ${name} is called: in the message box, on Home, in reactions and notifications. Claude Code and model names stay as they are.`}
+          hint={`What the agent on ${name} is called across Clod.`}
         >
           <AgentNameField
             value={settings?.agentName}
@@ -51,8 +51,8 @@ export function GeneralSection() {
           title={`Tell ${settings?.agentName || DEFAULT_AGENT} how full its context is`}
           hint={
             settings && settings.contextNote === undefined
-              ? `${name}'s Clod is older than this setting. Update it to let ${settings.agentName || DEFAULT_AGENT} hear how full its context window is.`
-              : `A hidden line in front of your message with how full the context window was after the last reply, and how much room is left before Claude Code compacts. You don't see it in the chat. ${settings?.agentName || DEFAULT_AGENT} can also check any time with Clod's context tool.`
+              ? `Update ${name}'s Clod to use this.`
+              : `A hidden note on your message saying how much room is left before Claude Code compacts. ${settings?.agentName || DEFAULT_AGENT} can also check whenever it likes.`
           }
         >
           <Select
@@ -68,8 +68,8 @@ export function GeneralSection() {
           title="Voice messages"
           hint={
             settings && settings.voiceListening === undefined
-              ? `${name}'s Clod is older than voice messages. Update it to choose how they're heard.`
-              : `How ${name} hears the voice messages you record. Just the words is quicker. Full listening also hears background sounds, music and singing, and draws a picture of any music. Audio files you attach are always heard in full.`
+              ? `Update ${name}'s Clod to use this.`
+              : "Just the words is quicker. Full listening also hears music, singing and background sounds. Attached audio is always heard in full."
           }
         >
           <Select
@@ -88,8 +88,8 @@ export function GeneralSection() {
           title="claude.ai artifacts"
           hint={
             settings && settings.claudeArtifacts === undefined
-              ? `${name}'s Clod is older than this setting. Update it from Settings › Claude Code there first.`
-              : `Sessions on ${name} can publish pages to your claude.ai account and open your claude.ai artifacts from a link. Each one also opens here, beside the chat, as a copy; the live page stays on claude.ai. New sessions get it; open ones when they next start.`
+              ? `Update ${name}'s Clod to use this.`
+              : "Sessions can publish pages to your claude.ai account and open your claude.ai artifacts. Each opens here beside the chat as a copy; the live page stays on claude.ai. Applies to new sessions."
           }
         >
           {(!settings || settings.claudeArtifacts !== undefined) && (
@@ -103,13 +103,13 @@ export function GeneralSection() {
         </SettingsRow>
         <SettingsRow
           title="Close idle sessions after"
-          hint="A session open in Clod keeps its Claude Code process running between messages. It closes after this long with nothing happening, and picks up again from where it was."
+          hint="Open sessions keep Claude Code running. After this long idle they close, and pick up where they left off next time."
         >
           <MinutesField label="Idle minutes" value={settings?.idleCloseMinutes} max={24 * 60} onSave={(n) => save({ idleCloseMinutes: n })} />
         </SettingsRow>
         <SettingsRow
           title="Treat as open in a terminal for"
-          hint="A session changed this recently by something else may still be open in a terminal or tmux, so Clod offers to continue it in a fork instead."
+          hint="If something else changed a session this recently, Clod treats it as still open there and offers a copy instead."
         >
           <MinutesField label="Minutes" value={settings?.liveWindowMinutes} max={120} onSave={(n) => save({ liveWindowMinutes: n })} />
         </SettingsRow>
@@ -117,7 +117,7 @@ export function GeneralSection() {
           title="Time zone"
           hint={
             <>
-              Routines, timers and watchers on {name} follow it. Set <code>CLOD_TIMEZONE</code> in that machine's <code>.env</code> to change it.
+              Routines on {name} follow it. Change it with <code>CLOD_TIMEZONE</code> in its <code>.env</code>.
             </>
           }
         >
@@ -132,7 +132,7 @@ export function GeneralSection() {
           <PasskeysGroup />
         </>
       ) : (
-        <p className="st-note">To change {name}'s password, open its own Clod. Paired machines can't change each other's.</p>
+        <p className="st-note">Change {name}'s password from its own Clod.</p>
       )}
     </>
   );
@@ -184,7 +184,7 @@ function TellAgentRow({
     return (
       <SettingsRow
         title={`Tell ${agent} about Clod`}
-        hint={`${machineName}'s Clod is older than this setting. Update it from Settings › Claude Code there to give ${agent} a guide to Clod.`}
+        hint={`Update ${machineName}'s Clod to use this.`}
       />
     );
   }
@@ -194,9 +194,7 @@ function TellAgentRow({
         title={`Tell ${agent} about Clod`}
         hint={
           <>
-            When a session starts on {machineName}, {agent} reads a short guide at the end of Claude Code's system prompt: which machine this is, how you see the
-            chat, what Clod's notes in a message mean, and which of Clod's tools to use when. Read once per session, never per turn. Sessions that are already
-            open keep what they started with.{" "}
+            A short guide to Clod, added to the system prompt when a session starts. Sessions already open keep the one they started with.{" "}
             <button type="button" className="st-link" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
               {open ? "Hide it" : `See what ${agent} reads`}
             </button>
@@ -213,7 +211,7 @@ function TellAgentRow({
             <p className="st-note">Loading…</p>
           ) : (
             <>
-              {on === false && <p className="st-note">Off on {machineName}. This is what {agent} would read with it on.</p>}
+              {on === false && <p className="st-note">Off on {machineName}. With it on, {agent} would read:</p>}
               <pre>{text}</pre>
             </>
           )}
@@ -294,7 +292,7 @@ function PasswordForm() {
         </label>
         <div className="st-form-acts">
           <span className={note && !note.ok ? "error small" : "st-note"} role="status">
-            {mismatch ? "The new passwords don't match." : (note?.text ?? "At least 8 characters. It's saved in this machine's .env.")}
+            {mismatch ? "The new passwords don't match." : (note?.text ?? "At least 8 characters.")}
           </span>
           <button className="btn sm primary" disabled={busy || !current || next.length < 8 || next !== again}>
             {busy ? "Changing…" : "Change password"}
@@ -340,12 +338,11 @@ function HomeSessionsGroup({ machine, ids, onSave }: { machine: string; ids: str
     <section className="st-group">
       <h3 className="st-group-h">Home sessions</h3>
       <p className="st-note">
-        Sessions an agent lives in, run by another app such as Claude Desktop. Clod shows them and you can read them here, but it never opens them: no
-        sending, regenerating, forking or taking over, so there's never a second one writing to the same conversation. You can also mark one from its
-        row in the sidebar.
+        Sessions an agent lives in, run by another app like Claude Desktop. Clod shows them but never sends to them, forks them or takes them over. You
+        can also mark one from its row in the sidebar.
       </p>
       <div className="st-card">
-        {list.length === 0 && <div className="st-row st-note">None. Every session can be opened here.</div>}
+        {list.length === 0 && <div className="st-row st-note">None yet.</div>}
         {list.map((id) => {
           const s = byId.get(id);
           return (

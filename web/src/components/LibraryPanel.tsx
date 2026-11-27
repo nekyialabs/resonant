@@ -113,7 +113,7 @@ export function LibraryPanel() {
             </Empty>
           ) : (
             <Empty compact Icon={Library} title="Nothing kept yet">
-              When {agent} keeps an artifact, or you keep one it showed, it lands here for every session.
+              Artifacts you or {agent} keep, shared by every session.
             </Empty>
           )
         ) : (

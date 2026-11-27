@@ -82,7 +82,7 @@ export function MachinesSection() {
 
   return (
     <>
-      <p className="st-lead">Each machine runs its own Clod with its own sessions. This one passes your requests on to the machines paired with it, so you see them all here.</p>
+      <p className="st-lead">Each machine runs its own Clod. Pair them to see all their sessions here.</p>
 
       {behind.length > 0 && here && <MismatchNote here={here} others={behind} />}
 
@@ -144,17 +144,16 @@ export function MachinesSection() {
         <h3 className="st-group-h">Add a machine</h3>
         <ol className="mv-steps">
           <li>
-            Install Clod on it. See <code>docs/machines.md</code> in the Clod folder, or run <code>scripts/install-linux.sh</code> on Ubuntu and{" "}
-            <code>scripts/install-windows.ps1</code> on Windows.
+            Install Clod on it with <code>scripts/install-linux.sh</code> or <code>scripts/install-windows.ps1</code> (more in <code>docs/machines.md</code>).
           </li>
           <li>
-            In its Clod folder, run <code>npm run pair</code>. It prints a pairing link that works once, for 10 minutes.
+            In its Clod folder, run <code>npm run pair</code>. The link works once, for 10 minutes.
           </li>
           <li>Paste the link here.</li>
         </ol>
         <p className="small mv-warn">
-          Pairing gives this machine full use of the other one: it can start sessions there, and those sessions can run commands and change
-          files. Pair only machines you run yourself, and pair the other way only if you need it.
+          Pairing gives this machine full control of the other: its sessions can run commands and change files there. Pair only machines you run
+          yourself, and only in the direction you need.
         </p>
         <div className="mv-pair">
           <label>
@@ -183,7 +182,7 @@ export function MachinesSection() {
       {peers && peers.length > 0 && (
         <section className="st-group">
           <h3 className="st-group-h">Machines that can reach this one</h3>
-          <p className="small mv-warn">Each one can start sessions here that run commands and change files. Revoke a key you no longer use.</p>
+          <p className="small mv-warn">Each can run commands and change files here. Revoke any you don't use.</p>
           <ul className="st-card mv-list">
             {peers.map((p) => (
               <li key={p.id} className="mv-row">
@@ -259,8 +258,8 @@ export function MismatchNote({ here, others }: { here: MachineInfo; others: Mach
       <div>
         <p>
           {others.map((m) => m.name).join(", ")} {others.length === 1 ? "runs" : "run"} a different Clod from {here.name || "this one"} (
-          {[here, ...others].map((m) => `${m.name || "this one"}: ${m.commit ?? "unknown"}`).join(", ")}). A page from one may ask the other for something it
-          doesn't have yet. Update whichever is older, in its Clod folder:
+          {[here, ...others].map((m) => `${m.name || "this one"}: ${m.commit ?? "unknown"}`).join(", ")}), so some things may not work between them. Update the
+          older one, in its Clod folder:
         </p>
         {[...new Set([here, ...others].map((m) => m.platform))].map((p) => (
           <CopyLine key={p ?? "?"} label={p === "win32" ? "Windows (PowerShell)" : "Linux and macOS"} text={updateCommand(p)} />

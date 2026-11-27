@@ -32,7 +32,7 @@ test("a new session starts with the guide, and Settings can show it and turn it 
     await toggle.click({ force: true });
     await expect(page.getByText("Saved.")).toBeVisible();
     await expect(toggle).not.toBeChecked();
-    await expect(page.getByText("This is what Claude would read with it on.")).toBeVisible();
+    await expect(page.getByText("With it on, Claude would read:")).toBeVisible();
     await page.keyboard.press("Escape");
 
     await page.getByRole("button", { name: "New session" }).first().click();

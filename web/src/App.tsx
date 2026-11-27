@@ -171,7 +171,7 @@ function Login({ onDone, passkey }: { onDone: () => void; passkey: boolean }) {
       >
         <span className="orb big live login-orb" aria-hidden="true" />
         <h1>Clod</h1>
-        <p className="login-sub">Sign in to pick up where you left off.</p>
+        <p className="login-sub">Welcome back.</p>
         <label className="login-field">
           <span className="sr-only">Password</span>
           <input
@@ -238,7 +238,7 @@ function PasskeyOffer({ onDone }: { onDone: () => void }) {
         </span>
         <h1 id="passkey-offer-title">Skip the password next time?</h1>
         <p className="login-sub">
-          Make a passkey and sign in here with Face ID, Windows Hello or your phone. Your password keeps working too.
+          Sign in with Face ID, Windows Hello or your phone instead. Your password still works.
         </p>
         <button type="button" className="btn primary" autoFocus onClick={() => void make()} data-busy={busy || undefined}>
           <KeyRound size={16} strokeWidth={1.75} aria-hidden="true" />
@@ -723,7 +723,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
       .then(() => {
         refresh(s.machine);
         toast({
-          text: s.home ? "Clod may open it again" : "Marked as a home session",
+          text: s.home ? "No longer a home session" : "Marked as a home session",
           action: {
             label: "Undo",
             run: () =>
@@ -1060,7 +1060,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           })}
           {!sessions.length && !listError && (
             <Empty compact Icon={MessagesSquare} title="No sessions yet">
-              Sessions you start here or in a terminal show up in this list.
+              Start one here or in a terminal.
             </Empty>
           )}
           {sessions.length > 0 && filter && !searching && !found.length && !lists.openCount && !lists.settled.length && (
@@ -1195,7 +1195,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
             <div>
               <Server size={28} strokeWidth={1.5} aria-hidden="true" />
               <h2>{names.get(selectedMachine) ?? "That machine"} isn't reachable</h2>
-              <p>{m.machines.find((x) => x.id === selectedMachine)?.error ?? "It may be switched off, or no longer paired."} Clod keeps checking every 30 seconds.</p>
+              <p>{m.machines.find((x) => x.id === selectedMachine)?.error ?? "It may be switched off, or no longer paired."} Clod keeps trying.</p>
             </div>
           </div>
         </section>

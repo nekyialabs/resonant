@@ -194,7 +194,7 @@ export function RewindDialog({
         </h2>
         <blockquote className="rw-quote">{ask.text || "Your message"}</blockquote>
         <p id="rw-what" className="rw-what">
-          The conversation goes back to before this message, and {agent} forgets what came after it. Your message returns to the box, to change and send again.
+          {agent} forgets everything from here on, and your message comes back to the box to change and send again.
         </p>
 
         <div className="rw-files" aria-live="polite">

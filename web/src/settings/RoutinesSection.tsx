@@ -40,7 +40,7 @@ export function RoutinesSection() {
   return (
     <>
       <p className="st-lead">
-        Routines, timers and watchers run on the machine they belong to, so they keep going when this page is closed. Times on {name} are in{" "}
+        Routines run on their own machine, even with this page closed. Times on {name} are in{" "}
         {data?.timeZone ?? "its time zone"}.
       </p>
       <section className="st-group">

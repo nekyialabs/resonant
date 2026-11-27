@@ -16,9 +16,9 @@ import { useAgentName } from "../agent";
 const GROUPS: { key: string; title: string; hint?: string; match: (s: McpServerInfo) => boolean }[] = [
   { key: "user", title: "Every folder", match: (s) => s.source === "user" },
   { key: "folder", title: "This folder", match: (s) => s.source === "project" || s.source === "local" },
-  { key: "plugin", title: "From plugins", hint: "They come and go with their plugin, under Plugins.", match: (s) => s.source === "plugin" },
-  { key: "claudeai", title: "claude.ai connectors", hint: "Added and signed in to on claude.ai, under Settings › Connectors.", match: (s) => s.source === "claudeai" || s.transport === "claudeai" },
-  { key: "other", title: "Set elsewhere", hint: "Set by your organisation or by a command line, so Clod can't change them.", match: () => true },
+  { key: "plugin", title: "From plugins", hint: "Managed under Plugins.", match: (s) => s.source === "plugin" },
+  { key: "claudeai", title: "claude.ai connectors", hint: "Managed on claude.ai, in Settings › Connectors.", match: (s) => s.source === "claudeai" || s.transport === "claudeai" },
+  { key: "other", title: "Set elsewhere", hint: "Set by your organisation or a command line. Clod can't change these.", match: () => true },
 ];
 
 export function statusOf(s: McpServerInfo): { tone: "ok" | "bad" | "warn" | "wait" | "off"; label: string } {
@@ -64,13 +64,13 @@ export function McpSection() {
 
   return (
     <>
-      <p className="st-lead">MCP servers give {agent} extra tools, like a browser, a database or an app you use. Turn one off here, reconnect it after you change it, or add a new one.</p>
+      <p className="st-lead">MCP servers give {agent} extra tools, like a browser, a database or an app you use.</p>
       <ExtBar machine={machine} info={info} folder={ext.folder} onFolder={ext.setFolder} loading={ext.loading} onRefresh={() => void ext.reload()} />
       {ext.error && <p className="error small">{ext.error}</p>}
       {!info && ext.loading && <ExtSkeleton label="Asking Claude Code for its MCP servers" />}
       {info && !servers.length && (
         <Empty Icon={Plug} title="No MCP servers yet" compact>
-          {atHome ? "Add one below, or pick a folder to see the servers it brings." : "Nothing is set up for this folder or for every folder."}
+          {atHome ? "Add one below, or pick a folder to see the servers it brings." : "None for this folder, or for every folder."}
         </Empty>
       )}
       {groups.map((g) => (
@@ -115,7 +115,7 @@ export function McpSection() {
       )}
       {info && atHome && (
         <p className="st-note">
-          Off and on are kept per folder, the way Claude Code keeps them. Here that's your home folder; pick a project to turn a server off just there.
+          On and off are saved per folder. To turn a server off for one project only, pick that folder above.
         </p>
       )}
     </>
@@ -162,7 +162,7 @@ function McpRow({
         {s.error && s.status !== "disabled" && <div className="ext-err">{s.error}</div>}
         {s.status === "needs-auth" && (
           <div className="ext-hint">
-            Sign in from a session: ask {agent} to use {name} and it shows a sign-in link. On this machine's own terminal, <code>/mcp</code> does it too.
+            To sign in, ask {agent} to use {name} and follow its link, or run <code>/mcp</code> in a terminal on this machine.
           </div>
         )}
         {s.tools.length > 0 && (
@@ -348,7 +348,7 @@ function AddServer({
       {!atHome && scope !== "user" && <p className="st-note">Only for {folderLabel(folder, "")}.{scope === "project" ? " Saved in its .mcp.json, which goes with the repo." : ""}</p>}
       {error && <p className="error small">{error}</p>}
       <div className="st-form-acts">
-        <span className="st-note">Clod checks it connects once it's added.</span>
+        <span />
         <span className="ext-add-btns">
           <button type="button" className="btn sm muted" onClick={onCancel}>
             Cancel

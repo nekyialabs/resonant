@@ -32,7 +32,7 @@ export function UsageSection() {
   return (
     <>
       <p className="st-lead">
-        What sessions on {name} used in the last 30 days. Costs are what the same tokens would cost on the API; a subscription bills differently. Open Usage for each session.
+        What sessions on {name} used in the last 30 days. Costs are API prices, not your bill.
       </p>
       <SettingsGroup
         title={

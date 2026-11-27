@@ -59,7 +59,7 @@ export function NotifyDevices() {
             <ListSkeleton label="Loading devices" rows={2} />
           </li>
         )}
-        {devices?.length === 0 && <li className="dev-empty">No devices yet. Turn notifications on above, on each phone or computer you want them on.</li>}
+        {devices?.length === 0 && <li className="dev-empty">None yet. Turn notifications on above, on each device you want them on.</li>}
         {devices?.map((d) => {
           const Icon = ICON(d);
           return (

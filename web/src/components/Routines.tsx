@@ -29,7 +29,7 @@ type Kind = Schedule["kind"];
 const KINDS: { id: Kind; label: string; plural: string; Icon: typeof Repeat; blurb: string }[] = [
   { id: "cron", label: "Routine", plural: "Routines", Icon: Repeat, blurb: "Runs on a schedule, like weekdays at 9:00." },
   { id: "once", label: "Timer", plural: "Timers", Icon: AlarmClock, blurb: "Runs once, at a time you pick." },
-  { id: "when", label: "Watcher", plural: "Watchers", Icon: Eye, blurb: "Runs when something is true, like you've been away for 2 hours, then rests." },
+  { id: "when", label: "Watcher", plural: "Watchers", Icon: Eye, blurb: "Runs when something happens, like you being away for 2 hours." },
 ];
 
 const DAY_LABEL: Record<Weekday, string> = { mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri", sat: "Sat", sun: "Sun" };
@@ -151,7 +151,7 @@ export function RoutinesView({
           {data && routines.length === 0 && (
             <div className="rt-empty">
               <h2>Let {agent} pick things up on its own</h2>
-              <p>Send a prompt to a new session or one you already have, on a schedule, at a set time, or when something happens.</p>
+              <p>Prompts that send themselves, to a new session or one you already have.</p>
               <div className="rt-starters">
                 {KINDS.map(({ id, label, Icon, blurb }) => (
                   <button key={id} className="rt-starter" onClick={() => startNew(id)}>
@@ -180,8 +180,7 @@ export function RoutinesView({
           {data && data.runs.length > 0 && <RecentRuns runs={data.runs} onOpen={onOpen} titles={titles} />}
           {data && (
             <p className="rt-foot">
-              Times are in {data.timeZone}. {data.presence.awayMinutes < 2 ? "You're here now." : `Last saw you ${span(data.presence.awayMinutes)} ago.`} Runs ask before using tools, like
-              any session, so one may wait for you in the sidebar, unless you give it its own permission mode.
+              Times are in {data.timeZone}. {data.presence.awayMinutes < 2 ? "You're here now." : `Last saw you ${span(data.presence.awayMinutes)} ago.`}
             </p>
           )}
         </div>
@@ -328,13 +327,13 @@ function ModeTag({ mode }: { mode: PermissionMode }) {
 function modeHint(mode: PermissionMode, where: "new" | "session", agent: string): string {
   const what =
     mode === "default"
-      ? "Runs ask before using tools, so one that needs a tool waits for you in the sidebar."
+      ? "Runs ask before using tools, so one may wait for you in the sidebar."
       : mode === "acceptEdits"
         ? "Runs edit files without asking. They still wait for you before running a command."
         : mode === "plan"
-          ? "Runs look around and write a plan, then wait for you to approve it. Nothing changes before that."
+          ? "Runs write a plan, then wait for your OK. Nothing changes before that."
           : "Runs never wait for you: Claude can change any file and run any command on this computer.";
-  const after = where === "session" ? " Only for the run: the session goes back to its own mode afterwards." : "";
+  const after = where === "session" ? " Only for the run: the session keeps its own mode." : "";
   return withAgent(what, agent) + after;
 }
 

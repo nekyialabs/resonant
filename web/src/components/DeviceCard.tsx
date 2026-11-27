@@ -180,7 +180,7 @@ function NotifyPrefs() {
           <input type="checkbox" checked={prefs.quiet.on} onChange={(ev) => change({ ...prefs, quiet: { ...prefs.quiet, on: ev.target.checked } })} />
           <span>
             Quiet hours
-            <small>Notifications still arrive, without sound or vibration.</small>
+            <small>They still arrive, just silently.</small>
           </span>
         </label>
         <div className="device-times" aria-disabled={!prefs.quiet.on}>

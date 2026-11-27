@@ -52,7 +52,7 @@ export function PasskeysGroup() {
     <section className="st-group">
       <h3 className="st-group-h">Passkeys</h3>
       <p className="st-lead">
-        Sign in with Face ID, Touch ID, Windows Hello or your password manager instead of typing the password. The password keeps working too. A passkey only works at the address it was made at
+        Sign in with Face ID, Touch ID, Windows Hello or a password manager instead of the password, which keeps working too. A passkey only works at the address it was made at
         {host ? (
           <>
             {" "}
@@ -156,7 +156,7 @@ export function PasskeysGroup() {
           Add a passkey
         </button>
       </div>
-      {!possible && <p className="st-note">This page isn't at a secure address, so it can't make passkeys. Open Clod at its https (Tailscale) address.</p>}
+      {!possible && <p className="st-note">Passkeys need https. Open Clod at its Tailscale https address.</p>}
       {error && <p className="error small">{error}</p>}
       {note && (
         <p className="small mv-note" role="status">

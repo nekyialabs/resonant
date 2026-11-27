@@ -175,7 +175,7 @@ export function PromptLinkButton({ text }: { text: string }) {
       type="button"
       className="btn icon xs muted desk-only"
       aria-label={done ? "Prompt link copied" : "Copy as a prompt link"}
-      data-tip={done ? "Copied. The link opens New session with this written in" : "Copy as a prompt link: opens New session with this written in, never sends"}
+      data-tip={done ? "Copied. The link opens New session with this written in" : "Copy as a prompt link: it fills in New session and never sends"}
       onClick={copy}
     >
       {done ? <Check size={14} strokeWidth={1.75} aria-hidden="true" /> : <Link2 size={14} strokeWidth={1.75} aria-hidden="true" />}

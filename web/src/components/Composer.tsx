@@ -506,8 +506,8 @@ export function Composer(props: Props) {
   const phone = isPhone() && isTouch();
   const placeholder = working
     ? phone
-      ? `${agent} is working. Send: it reads this at its next step. The clock: after this turn.`
-      : `${agent} is working. Enter: it reads this at its next step. Ctrl+Enter: after this turn.`
+      ? `${agent} is working. Send now, or tap the clock for after this turn.`
+      : `${agent} is working. Enter sends now, ${isMac ? "⌘" : "Ctrl"}+Enter after this turn.`
     : props.placeholder;
   const sendTitle = !connected
     ? "Connecting…"
@@ -697,7 +697,7 @@ export function Composer(props: Props) {
           type="button"
           className="btn icon sm muted"
           aria-label="Attach files"
-          title={`Attach images, PDFs, text or audio (or paste or drop them here). Clod listens to audio and tells ${agent} what it heard.`}
+          title="Attach images, PDFs, text or audio. Paste or drop works too."
           onClick={() => fileInput.current?.click()}
         >
           <Paperclip size={16} strokeWidth={1.75} aria-hidden="true" />
@@ -717,7 +717,7 @@ export function Composer(props: Props) {
               type="button"
               className="btn icon sm muted mic"
               aria-label="Record a voice message"
-              title={`Record a voice message. Clod listens to it and gives ${agent} the words.`}
+              title="Record a voice message"
               onClick={startRecording}
             >
               <Mic size={16} strokeWidth={1.75} aria-hidden="true" />

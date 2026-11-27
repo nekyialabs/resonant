@@ -64,7 +64,6 @@ export function UsageBreakdown({ usage, onOpenTotals }: { usage: SessionUsage; o
       )}
       {models.length === 1 && <p className="uc-small">{models[0][0]}</p>}
       {usage.unpricedModels.length > 0 && <p className="uc-small">No price known for {usage.unpricedModels.join(", ")}, so it isn't counted.</p>}
-      <p className="uc-small">What the same use would cost on the API. A subscription is billed differently.</p>
       <button className="inline-btn uc-more" onClick={onOpenTotals}>
         <ChartColumn size={14} strokeWidth={1.75} aria-hidden="true" />
         All sessions
@@ -180,7 +179,7 @@ export function UsageView({
               <div className="uv-total">
                 <span className="uv-cost">{dollars(t.costUsd)}</span>
                 <span className="uv-note">
-                  API-equivalent estimate for the last {days} days. Your subscription is billed differently, so this is a yardstick, not a bill.
+                  API-equivalent estimate for the last {days} days. A yardstick, not your bill.
                 </span>
               </div>
               <dl className="uv-stats">

@@ -29,7 +29,7 @@ export function AgentsPanel({
   if (!tools.length) {
     return (
       <Empty compact Icon={Bot} title="No agents yet">
-        Agents Claude sends off in this session show up here, with everything they did.
+        Agents Claude sends off, and everything they did.
       </Empty>
     );
   }

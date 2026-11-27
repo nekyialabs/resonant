@@ -828,7 +828,7 @@ function PrDialog({ sessionId, status: st, machineName, onClose }: { sessionId: 
         {viaGitHub ? (
           <p className="git-note">
             {st.gh === "missing" ? "The GitHub command line (gh) isn't installed" : "gh isn't signed in"}
-            {machineName ? ` on ${machineName}` : " on this computer"}, so GitHub opens in a new tab with this branch ready to compare. Run <code>gh auth login</code> there to open pull requests from here next time.
+            {machineName ? ` on ${machineName}` : " on this computer"}, so GitHub opens in a new tab with this branch ready. Run <code>gh auth login</code> there to open pull requests from here.
           </p>
         ) : (
           <>

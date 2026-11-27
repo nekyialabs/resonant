@@ -208,7 +208,7 @@ function ToolRow({ tool, cwd }: { tool: ToolItem; cwd: string | null }) {
         </button>
         {running && SHELLS.has(tool.name) && onToBackground && elapsed >= OFFER_BACKGROUND_MS && (
           <p className="w-actions">
-            <button type="button" className="inline-btn" onClick={() => onToBackground(tool.id)} title={`Let this command go on by itself, so ${agent} can carry on. It shows above the message box.`}>
+            <button type="button" className="inline-btn" onClick={() => onToBackground(tool.id)} title={`Let it run in the background so ${agent} can carry on`}>
               Run in background
             </button>
           </p>

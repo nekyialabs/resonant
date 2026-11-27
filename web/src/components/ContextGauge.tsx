@@ -55,7 +55,7 @@ export function ContextChip({ context, onCompact }: { context: ContextInfo; onCo
         aria-expanded={open}
         aria-controls={cardId}
         aria-label={`Context ${pct}% full: ${tokens(context.used)} of ${tokens(context.max)} tokens`}
-        data-tip={t ? "The context window is nearly full. Claude Code compacts it soon." : "How full the context window is"}
+        data-tip={t ? "Nearly full. Claude Code will compact it soon." : "Context window"}
         onClick={() => setOpen(!open)}
       >
         <Bar pct={pct} />
@@ -66,8 +66,8 @@ export function ContextChip({ context, onCompact }: { context: ContextInfo; onCo
           <ContextBreakdown context={context} />
           <p className="ctx-note">
             {t
-              ? "When it fills, Claude Code compacts the conversation: a summary takes the place of the older messages."
-              : `Everything ${agent} has in mind for this conversation: your messages, its replies, tool results, and its instructions. When it fills, Claude Code compacts it into a summary.`}
+              ? "When it fills, a summary replaces the older messages."
+              : `Everything ${agent} has in mind: your messages, its replies, tool results and its instructions.`}
           </p>
           {context.model && <p className="ctx-note dim">Measured for {modelName(context.model)}, after the last turn.</p>}
           {onCompact && (
@@ -319,7 +319,7 @@ export function ContextBreakdown({ context, onClose }: { context: ContextInfo; /
           );
         })}
       </ul>
-      {context.deferred ? <p className="ctx-note dim">Not counted yet: {tokens(context.deferred)} of tool details wait behind tool search until {agent} loads them.</p> : null}
+      {context.deferred ? <p className="ctx-note dim">Not counted yet: {tokens(context.deferred)} of tool details, loaded only when {agent} needs them.</p> : null}
     </div>
   );
 }

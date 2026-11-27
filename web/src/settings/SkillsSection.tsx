@@ -64,8 +64,8 @@ export function SkillsSection() {
   return (
     <>
       <p className="st-lead">
-        Skills teach {agent} how to do a particular job. {agent} reads each one's description to decide when to use it, and you can run any of them with <code>/name</code>. Your
-        choices here also apply in the terminal.
+        Skills teach {agent} particular jobs. {agent} picks one when its description fits, and you can run any with <code>/name</code>. Changes here apply in the
+        terminal too.
       </p>
       <p className="st-note ext-legend">
         {STATES.map((x, i) => (
@@ -118,7 +118,7 @@ export function SkillsSection() {
       {info && info.agents.length > 0 && !q && (
         <details className="ext-details">
           <summary>Subagents · {info.agents.length}</summary>
-          <p className="st-note">Helpers {agent} can hand a task to. They come from Claude Code, your ~/.claude/agents folder, projects and plugins.</p>
+          <p className="st-note">Helpers {agent} can hand a task to.</p>
           <div className="st-card">
             {info.agents.map((a) => (
               <div key={a.name} className="ext-row">

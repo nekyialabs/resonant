@@ -334,7 +334,7 @@ function footLine(a: ArtifactVersion, prev: ArtifactVersion | undefined, changed
   if (a.from === "show") return prev ? `You kept what ${agent} showed as v${shown}` : "Kept from the conversation";
   if (a.from === "file") return prev ? `You kept the file again as v${shown}` : `Kept from a file ${agent} wrote`;
   if (a.from === "reply") return "Kept from a reply";
-  if (a.from === "claude.ai") return `A copy of the page on claude.ai${prev ? `, v${shown}` : ""}. Saving data and asking Claude only work there`;
+  if (a.from === "claude.ai") return `A copy of the page on claude.ai${prev ? `, v${shown}` : ""}. Saving data and asking Claude work only there`;
   if (!prev) return a.by === "you" ? "First version, yours" : "First version";
   return `${a.by === "you" ? "You" : agent} ${changed} in v${shown}`;
 }

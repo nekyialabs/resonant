@@ -178,7 +178,7 @@ export function ChangesPanel({ sessionId, cwd, edits, refreshKey, onNotice }: Pr
     </div>
   );
   const emptyText: Record<DiffSource, [string, string]> = {
-    session: ["No changes yet", `Files ${agent} edits in this session show up here, ready to review.`],
+    session: ["No changes yet", `${agent}'s edits will be here to review.`],
     turn: ["Nothing changed this turn", `${agent} hasn't edited any files since your last message.`],
     uncommitted: ["Nothing uncommitted", "The folder matches the last commit."],
     branch: ["No changes on this branch", git?.defaultBranch ? `This branch matches ${git.defaultBranch}.` : "This branch matches the one it started from."],

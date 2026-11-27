@@ -247,11 +247,11 @@ export function SidePanel({ transcript, version, sessionId, machine = LOCAL, mac
             ))
           ) : (
             <Empty compact Icon={ScrollText} title="No commands yet">
-              Commands {agent} runs in this session show up here, with their output.
+              {agent}'s commands and their output will be here.
             </Empty>
           ))}
         {active === "files" && (cwd ? <FilesPanel sessionId={sessionId} changed={changed} target={wb?.fileTarget ?? null} /> : <Empty compact Icon={FolderTree} title="No folder">
-              This session didn't start in a folder, so there are no files to show.
+              This session didn't start in a folder.
             </Empty>)}
         {active === "preview" && <PreviewPanel items={transcript.items} version={version} sessionId={sessionId} cwd={cwd} />}
         {active === "library" && <LibraryPanel />}

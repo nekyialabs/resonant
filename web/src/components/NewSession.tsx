@@ -293,8 +293,8 @@ function TrustCard({ cwd, found, busy, onTrust }: { cwd: string; found: string[]
       <div className="trust-body">
         <p className="trust-title">Do you trust the files in {folderName(cwd)}?</p>
         <p className="trust-text">
-          It has its own Claude Code setup, which can start programs on this computer as soon as a session opens: hooks and MCP
-          servers. Start here only if you know where these files came from.
+          Its Claude Code setup (hooks and MCP servers) can start programs on this computer as soon as a session opens. Only start here if you
+          know where these files came from.
         </p>
         <ul className="trust-files">
           {shown.map((f) => (

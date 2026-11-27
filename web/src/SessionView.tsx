@@ -625,7 +625,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
     keep: (uuid, text) => {
       workbench
         .keepReply(uuid, text)
-        .then(() => appToast({ kind: "done", text: "Kept as a document. It's in the side panel." }))
+        .then(() => appToast({ kind: "done", text: "Kept. It's in the side panel." }))
         .catch((err: Error) => setError(`Couldn't keep it: ${err.message}`));
     },
     regenerate: canRegenerate ? regenerate : undefined,
@@ -740,7 +740,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
               className="btn icon sm muted thinking-toggle"
               aria-pressed={!hideThinking}
               aria-label={hideThinking ? `Show ${agent}'s thinking` : `Hide ${agent}'s thinking`}
-              data-tip={hideThinking ? "Thinking is hidden in this session. Click to show it" : `Hide ${agent}'s thinking in this session`}
+              data-tip={hideThinking ? `Show ${agent}'s thinking` : `Hide ${agent}'s thinking`}
               onClick={() => setHideThinking(!hideThinking)}
             >
               <Brain size={16} strokeWidth={1.75} aria-hidden="true" className={hideThinking ? "off" : ""} />
@@ -752,7 +752,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
                 aria-label={`${modTheme.theme.label} theme from ${modTheme.theme.plugin || "a mod"}`}
                 title={
                   modTheme.on
-                    ? `Using the ${modTheme.theme.label} theme from ${modTheme.theme.plugin || "a mod"}. Click to go back to Clod's own.`
+                    ? "Back to Clod's own theme"
                     : `Use the ${modTheme.theme.label} theme from ${modTheme.theme.plugin || "a mod"}`
                 }
                 onClick={() => modTheme.setOn(!modTheme.on)}
@@ -931,8 +931,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
             <label className="banner warn">
               <input type="checkbox" checked={fork} onChange={(e) => setFork(e.target.checked)} />
               <span>
-                This session changed in the last few minutes, so it may still be open in a terminal. Continue in a copy (a fork) so the two
-                don't overwrite each other.
+                This changed a few minutes ago, so it may still be open in a terminal. Continue in a copy so the two don't overwrite each other.
               </span>
             </label>
           )}
@@ -984,7 +983,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
             machine={socket.machine}
             cwd={cwd}
             label="Message"
-            placeholder={home ? "A home session: read only here" : summary?.live ? `Reply to ${agent}` : `Message ${agent} to pick this session up here`}
+            placeholder={home ? "A home session: read only here" : summary?.live ? `Reply to ${agent}` : `Message ${agent} to carry on here`}
             blocked={home ? HOME_BLOCKED : openElsewhere && !fork ? ELSEWHERE_BLOCKED : null}
             connected={connected}
             working={busy}

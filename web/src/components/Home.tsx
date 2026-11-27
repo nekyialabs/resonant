@@ -27,7 +27,6 @@ import {
   Server,
   ShieldAlert,
   Sparkles,
-  Square,
   X,
   MessageCircleQuestion,
 } from "lucide-react";
@@ -280,7 +279,7 @@ function HomeBento({ machine, machines, socket, sessions, command, onOpen, onPag
             {m.thoughts && <p className="hm-thoughts">{m.thoughts}</p>}
           </>
         ) : (
-          <p className="hm-thoughts quiet">Nothing written yet. {name} fills this in with the home tool, when there's something to say.</p>
+          <p className="hm-thoughts quiet">Nothing yet. {name} writes here when there's something to say.</p>
         )}
       </div>
       <YourCard home={home} homeApi={homeApi} act={act} shared={machines.length > 1} />
@@ -346,7 +345,7 @@ function YourCard({ home, homeApi, act, shared }: { home: HomeState; homeApi: Ho
       <div className="who-h">
         You
         {shared && (
-          <span className="hm-shared" title="Your card is the same on every machine. A change on one shows on all of them.">
+          <span className="hm-shared" title="The same card on every machine">
             <Link2 size={12} strokeWidth={1.75} aria-hidden="true" /> every machine
           </span>
         )}
@@ -721,7 +720,6 @@ function Compose({ name, homeApi, act, full }: { name: string; homeApi: HomeApi;
           <Mic size={13} strokeWidth={1.75} aria-hidden="true" />
           <span>
             {audio.seconds !== null ? `Voice note · ${clockOf(audio.seconds)}` : audio.name}
-            {` · Clod writes down the words for ${name}`}
           </span>
           <button className="btn icon xs muted" aria-label="Drop the recording" onClick={() => setAudio(null)}>
             <X size={12} strokeWidth={1.75} aria-hidden="true" />
@@ -1064,7 +1062,7 @@ function CommandBento({ machine, socket, sessions, command, onOpen, onSettings }
               </div>
             ))
           ) : (
-            <p className="hm-thoughts quiet">{routines ? "No routines, timers or watchers on this machine." : "…"}</p>
+            <p className="hm-thoughts quiet">{routines ? "No routines on this machine." : "…"}</p>
           )}
         </div>
       </div>

@@ -53,8 +53,8 @@ export function TerminalSection() {
   return (
     <>
       <p className="st-lead">
-        A real shell in a session's folder, in the side panel's Terminal tab. It runs on {name} as the account Clod runs as, with everything that account can
-        do, and keeps running when you close the page.
+        A shell in the session's folder, in the side panel. It runs on {name} as Clod's own account, with everything that account can do, and keeps
+        running after you close the page.
       </p>
       {state && !state.available && (
         <p className="st-note">
@@ -83,7 +83,7 @@ export function TerminalSection() {
           hint={
             viaPeer
               ? state?.peers
-                ? `On: you're reaching ${name} through another machine, which is how this page opens shells there. Switch it off here or on ${name}.`
+                ? `On, which is how this page opens shells on ${name}. Switch it off here or there.`
                 : `Off. To open shells on ${name} from here, sign in to ${name}'s own Clod and switch this on there.`
               : `Off unless you switch it on. When on, the machines paired with ${name} can open shells here for whoever is signed in to them.`
           }

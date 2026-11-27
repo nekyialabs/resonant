@@ -48,9 +48,9 @@ export function DefaultsSection() {
 
   return (
     <>
-      <p className="st-lead">What a new session starts with on this machine, including sessions that routines start. You can still change them for any session from its message box.</p>
+      <p className="st-lead">What new sessions on this machine start with, routines included. Any session can change them from its message box.</p>
       <SettingsGroup>
-        <SettingsRow title="Model" hint={`Left on Claude Code's choice, it uses ${claudeModelName}, the same as your terminal.`}>
+        <SettingsRow title="Model" hint={`Claude Code's choice is ${claudeModelName}, as in your terminal.`}>
           <Select
             className="align-end"
             label="Default model"
@@ -60,7 +60,7 @@ export function DefaultsSection() {
             options={[{ value: "", label: "Claude Code's choice" }, ...(models ?? []).map((m) => ({ value: m.value, label: m.displayName }))]}
           />
         </SettingsRow>
-        <SettingsRow title="Effort" hint={`How long ${agent} thinks before it answers. Higher is slower and more thorough.`}>
+        <SettingsRow title="Effort" hint={`How long ${agent} thinks first. Higher is slower and more thorough.`}>
           <Select
             className="align-end"
             label="Default effort"

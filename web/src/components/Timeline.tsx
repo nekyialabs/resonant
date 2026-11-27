@@ -288,7 +288,7 @@ function WorkGroup({
       {open && <WorkList items={block.items} cwd={cwd} latestTodoId={latestTodoId} />}
       {open && block.hidden ? (
         <p className="w-hidden">
-          {block.hidden} successful {block.hidden === 1 ? "step" : "steps"} hidden. Settings › Appearance › Tool calls in chat shows them.
+          {block.hidden} successful {block.hidden === 1 ? "step" : "steps"} hidden. You can show them in Settings › Appearance.
         </p>
       ) : null}
     </div>

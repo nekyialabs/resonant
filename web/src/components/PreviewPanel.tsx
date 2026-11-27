@@ -219,7 +219,7 @@ export function PreviewPanel({ items, version, sessionId, cwd }: { items: Item[]
       const blocked = location.protocol === "https:" && /^http:/i.test(url);
       setShown(
         blocked
-          ? { via: "none", why: "Your browser won't show an http page inside Clod over https, and Clod's preview port isn't reachable from here." }
+          ? { via: "none", why: "Browsers won't show an http page inside Clod over https, and the preview port isn't reachable from here." }
           : { via: "direct", kind: "address", label: url, src: url },
       );
       return;
@@ -385,7 +385,7 @@ export function PreviewPanel({ items, version, sessionId, cwd }: { items: Item[]
     config === undefined || up === null
       ? null
       : !local
-        ? "This session runs on another machine, so localhost here means the device you're reading this on."
+        ? "This session runs on another machine. localhost here means this device."
         : config && config.enabled && config.listening && !up && !onThisDevice()
           ? setupNote(config)
           : null;
@@ -526,8 +526,8 @@ export function PreviewPanel({ items, version, sessionId, cwd }: { items: Item[]
         {!want ? (
           <Empty compact Icon={Globe} title="Nothing to preview yet">
             {local
-              ? "Start a dev server in this session, or type an address or an .html file from the session's folder above. Pages load from the computer the session runs on."
-              : "Start a dev server in this session, or type an address above."}
+              ? "Start a dev server, or type an address or an .html file above."
+              : "Start a dev server, or type an address above."}
           </Empty>
         ) : !shown || (busy && shown.via !== "proxy") ? (
           <p className="panel-empty">Opening…</p>

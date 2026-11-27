@@ -38,7 +38,7 @@ export function PluginsSection() {
   return (
     <>
       <p className="st-lead">
-        Plugins bundle skills, commands, subagents, hooks and MCP servers into one install. Mods are plugins that also change how Clod looks or add panes beside the chat.
+        A plugin bundles skills, commands, subagents, hooks and MCP servers. Mods are plugins that also change Clod itself.
       </p>
       <ExtBar machine={machine} info={info} folder={ext.folder} loading={ext.loading} onRefresh={() => void ext.reload()} folderHint={false} />
       {ext.error && <p className="error small">{ext.error}</p>}
@@ -49,7 +49,7 @@ export function PluginsSection() {
             installed.map((p) => <PluginRow key={p.id} plugin={p} onAct={act} />)
           ) : (
             <Empty Icon={Package} title="No plugins installed" compact>
-              Find one below, from a marketplace you've added.
+              Find one below.
             </Empty>
           )}
         </ExtGroup>
@@ -57,7 +57,7 @@ export function PluginsSection() {
       {info && <FindPlugins machine={machine} onInstalled={() => void ext.reload()} />}
       {info && <Marketplaces machine={machine} list={info.marketplaces} onChange={() => void ext.reload()} />}
       {folders.length > 0 && (
-        <ExtGroup title="Loaded from folders" hint={<>From <code>CLOD_PLUGIN_DIRS</code> in that machine's .env, for a mod you're writing. Always on.</>}>
+        <ExtGroup title="Loaded from folders" hint={<>From <code>CLOD_PLUGIN_DIRS</code> in .env. Always on.</>}>
           {folders.map((p) => (
             <div key={p.id} className="ext-row">
               <div className="ext-main">
@@ -74,7 +74,7 @@ export function PluginsSection() {
       <SettingsGroup title="Mods">
         <SettingsRow
           title="Mod panes in the side panel"
-          hint="A pane a mod opens becomes a tab in the side panel. This uses an internal part of the Agent SDK, so a Claude Code update could break it. Sessions opened after a change follow it."
+          hint="Mod panes open as side panel tabs. This leans on an Agent SDK internal that a Claude Code update could break. Applies to sessions opened afterwards."
         >
           <Switch checked={mods.settings?.modPanes ?? false} disabled={!mods.settings} label="Mod panes" onChange={(on) => void mods.save({ modPanes: on })} />
         </SettingsRow>
@@ -200,7 +200,7 @@ function FindPlugins({ machine, onInstalled }: { machine: string; onInstalled: (
             {confirm?.id === p.id && (
               <div className="st-warn ext-confirm">
                 <div>
-                  <p>This marketplace runs a command to install it. Run it only if you trust where it comes from:</p>
+                  <p>This installs by running a command. Only run it if you trust the source:</p>
                   <code>{confirm.command}</code>
                   <span>
                     <button className="btn xs primary" onClick={() => void install(p, confirm.sha256)}>

@@ -65,13 +65,13 @@ export function ElsewhereBanner({
               ))}
             </ul>
           )}{" "}
-          Clod won't open it as well, because two of it would split the conversation.
+          Opening it here too would split the conversation.
         </span>
       </span>
       {confirm ? (
         <div className="elsewhere-confirm" role="alert">
           <p>
-            Close {names} in the other app, then open the session here? Whatever it is doing there stops, and that app shows the session as ended.
+            Close {names} and open it here? Whatever it's doing there stops.
           </p>
           <span className="acts">
             <button type="button" className="btn sm" autoFocus onClick={() => setConfirm(false)}>
@@ -94,7 +94,7 @@ export function ElsewhereBanner({
         <span className="elsewhere-acts">
           <label className="elsewhere-fork">
             <input type="checkbox" checked={fork} onChange={(e) => onFork(e.target.checked)} />
-            <span>Continue in a copy (a fork) instead</span>
+            <span>Continue in a copy instead</span>
           </label>
           <span className="acts">
             <button
@@ -109,7 +109,7 @@ export function ElsewhereBanner({
               {checking ? "Checking…" : "Check again"}
             </button>
             {onMarkHome && (
-              <button type="button" className="btn sm" disabled={!connected} title="Clod shows it but never opens it, so it stays with the other app" onClick={onMarkHome}>
+              <button type="button" className="btn sm" disabled={!connected} title="Leave it to the other app and read it here" onClick={onMarkHome}>
                 <House size={14} strokeWidth={1.75} aria-hidden="true" />
                 Make it a home session
               </button>
@@ -130,12 +130,11 @@ export function HomeSessionBanner({ agent }: { agent: string }) {
     <div className="banner home-session-banner" role="status">
       <House size={16} strokeWidth={1.75} aria-hidden="true" />
       <span>
-        <strong>This is a home session that runs in another app.</strong> Clod shows it but won't open it, so there's only ever one {agent} in it. Settings › General
-        lists home sessions.
+        <strong>A home session.</strong> It lives in another app, so it's read only here and there's only ever one {agent} in it.
       </span>
     </div>
   );
 }
 
-export const HOME_BLOCKED = "A home session: it runs in another app, so Clod won't send to it.";
+export const HOME_BLOCKED = "Read only: a home session";
 export const ELSEWHERE_BLOCKED = "Open in another app. Take over, or continue in a copy.";

@@ -20,8 +20,7 @@ export function ClaudeCodeSection() {
   return (
     <>
       <p className="st-lead">
-        Clod runs its own copy of Claude Code, built in. The <code>claude</code> command in your terminal is installed separately and updates on its own, so
-        each machine shows both.
+        Clod has its own built-in Claude Code. The <code>claude</code> command in your terminal is a separate install, so each machine lists both.
       </p>
       {online.map((m) => (
         <MachineVersions key={m.id} machine={m} state={v.state[m.id]} onReload={() => v.load(m.id)} onRestart={() => v.expectRestart(m.id)} />
@@ -103,7 +102,6 @@ function MachineVersions({ machine, state, onReload, onRestart }: { machine: Mac
       </SettingsRow>
       <SettingsRow
         title={<VersionLine label={<>In the terminal</>} current={info.cli.version} latest={info.cli.latest} missing="Not installed" />}
-        hint={info.cli.version ? <>The <code>claude</code> command, for tmux and your own terminal.</> : <>No <code>claude</code> command on this machine.</>}
       >
         {info.cli.version && newer(info.cli.latest, info.cli.version) && (
           <button className="btn sm" disabled={running} onClick={() => update("cli")}>
@@ -126,8 +124,8 @@ function MachineVersions({ machine, state, onReload, onRestart }: { machine: Mac
                       ? "Back on the repository's version."
                       : "Updated."
                     : job?.modPanesAtRisk?.length
-                      ? "Kept the current version: the new one may stop mod panes working. The output says why."
-                      : "The update didn't finish, so Clod kept the version it runs. The output is below.")}
+                      ? "Kept the current version: the new one may break mod panes. See the output."
+                      : "The update didn't finish, so nothing changed. See the output.")}
           </p>
           {job?.state === "failed" && job.target === "builtin" && job.modPanesAtRisk?.length ? (
             <div>
@@ -157,12 +155,12 @@ function builtinHint(info: VersionInfo) {
 function builtinStatus(info: VersionInfo) {
   const sdk =
     info.builtin.source === "update"
-      ? `Agent SDK ${info.builtin.sdk}, updated from here. ${info.builtin.repo ? `The repository names Claude Code ${info.builtin.repo}; deploys` : "Deploys"} keep this one until the repository catches up.`
+      ? `Agent SDK ${info.builtin.sdk}, updated from here. Deploys keep it until the repository catches up${info.builtin.repo ? ` (it names ${info.builtin.repo})` : ""}.`
       : `Agent SDK ${info.builtin.sdk}.`;
   if (!newer(info.builtin.latest, info.builtin.version)) return sdk;
-  if (info.busy) return `${sdk} A session is working. Updating restarts Clod, so it waits until the session finishes.`;
-  if (!info.canRestart) return `${sdk} Clod isn't running under PM2 here, so restart it yourself after updating.`;
-  return `${sdk} Updating checks the new version first, then restarts Clod, which takes a few seconds.`;
+  if (info.busy) return `${sdk} Updating restarts Clod, so it waits for the working session to finish.`;
+  if (!info.canRestart) return `${sdk} Restart Clod yourself afterwards (it isn't under PM2 here).`;
+  return `${sdk} Updating tests the new version, then restarts Clod.`;
 }
 
 function VersionLine({ label, current, latest, missing = "Unknown" }: { label: ReactNode; current: string | null; latest: string | null; missing?: string }) {

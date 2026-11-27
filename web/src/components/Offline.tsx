@@ -46,9 +46,9 @@ export function Offline({ onRetry }: { onRetry: () => Promise<unknown> }) {
           <p>This {isStandalone() ? "phone" : "device"} is offline. Clod will reconnect as soon as it's back.</p>
         ) : (
           <>
-            <p>The computer that runs Clod didn't answer. It may be asleep or restarting, or Tailscale may be off here or there.</p>
+            <p>The computer that runs Clod didn't answer.</p>
             <ul>
-              <li>Check that Tailscale is on, on this device.</li>
+              <li>Check that Tailscale is on, here and on that computer.</li>
               <li>Wake the computer, or wait a minute if it's restarting.</li>
             </ul>
           </>
@@ -61,7 +61,7 @@ export function Offline({ onRetry }: { onRetry: () => Promise<unknown> }) {
         </div>
         <p className="offline-note" role="status">
           <WifiOff size={13} strokeWidth={1.75} aria-hidden="true" />
-          {trying ? "Trying again now…" : "Trying again by itself every few seconds."}
+          {trying ? "Trying again now…" : "Trying again every few seconds."}
         </p>
       </div>
     </main>

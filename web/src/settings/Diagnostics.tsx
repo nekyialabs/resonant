@@ -75,8 +75,7 @@ export function DiagnosticsSection() {
   return (
     <>
       <p className="st-lead">
-        What Clod on {name} is doing, how it last stopped, and what went wrong lately. When something needs fixing, copy the report and paste it where you'll
-        look at it.
+        What Clod on {name} is doing, how it last stopped, and what went wrong lately.
       </p>
       <div className="dg-tools">
         <button type="button" className="btn sm primary" onClick={copyReport} disabled={!info}>
@@ -95,7 +94,7 @@ export function DiagnosticsSection() {
       <SettingsGroup title="Restarts">
         <SettingsRow
           title="Pick up turns a restart cut off"
-          hint={`When Clod restarts while ${agent} works (an update, a deploy, a crash, the computer restarting), it opens the session again and tells ${agent} to carry on. Never for home sessions or sessions another app has open, and not after more than an hour away.`}
+          hint={`If Clod restarts mid-turn, it reopens the session and tells ${agent} to carry on. Never for home sessions, sessions open in another app, or after more than an hour.`}
         >
           {settings && (
             <Switch

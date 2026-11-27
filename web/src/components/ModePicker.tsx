@@ -156,7 +156,7 @@ export function ModePicker({
               </span>
             </div>
           )}
-          {!forRoutine && <p className="picker-note">Shift+Tab in the message box switches between the first three.</p>}
+          {!forRoutine && <p className="picker-note">Shift+Tab cycles the first three.</p>}
         </div>
       )}
     </div>

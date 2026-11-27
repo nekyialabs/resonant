@@ -75,7 +75,7 @@ export function FileActions({ path, kind, compact }: { path: string; kind: FileK
       )}
       <button
         className={`btn xs ${compact ? "muted" : ""} ${error ? "err" : ""}`}
-        title={error || "Keep a copy as an artifact: it opens beside the chat, with versions"}
+        title={error || "Keep as an artifact, beside the chat"}
         disabled={busy}
         onClick={() => {
           setBusy(true);

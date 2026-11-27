@@ -174,7 +174,7 @@ export function ModelPicker({
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? `${ids}-pop` : undefined}
-        title="Model and effort for your next message"
+        title="Model and effort"
         onClick={() => setOpen(!open)}
       >
         <span className="picker-label">{label}</span>
@@ -222,7 +222,6 @@ export function ModelPicker({
               )}
             </fieldset>
           )}
-          <p className="picker-note">Applies from your next message.</p>
         </div>
       )}
     </div>

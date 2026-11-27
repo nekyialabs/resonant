@@ -115,7 +115,7 @@ export function WorkspaceOptions({ value, onChange, settings, machine, base }: {
       <p className="wt-hint">
         {n
           ? `The same message starts ${n} sessions, each in its own worktree from the last commit on ${base ?? "this branch"}. You'll see them side by side.`
-          : `A copy of the repository on its own branch, from the last commit on ${base ?? "this branch"}; changes not committed here stay here. Merge it back or open a pull request from the Git card.`}
+          : `A copy of the repository on its own branch, from the last commit on ${base ?? "this branch"} (uncommitted changes stay here). Merge it back or open a pull request from the Git card.`}
       </p>
     </div>
   );
@@ -323,7 +323,7 @@ export function WorktreesDialog({ machine, cwd, current, onClose, onOpen }: { ma
     <Modal title={list ? `Worktrees of ${folderName(list.main)}` : "Worktrees"} onClose={onClose} wide>
       <div className="git-dlg-body wt-dlg">
         <p className="git-muted">
-          Each worktree is a copy of the repository on its own branch, in <code>.claude/worktrees</code>. Removing one deletes its folder; its branch goes too once it's merged.
+          Each one is a copy of the repository on its own branch, in <code>.claude/worktrees</code>. Removing one deletes its folder, and its branch too once merged.
         </p>
         {error && <p className="git-note error">{error}</p>}
         {!list && !error && (

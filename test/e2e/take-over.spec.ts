@@ -14,9 +14,9 @@ test("a home session shows, reads, and won't take a message", async ({ page }) =
   await expect(sessions.getByText("home session")).toBeVisible();
   await sessions.getByText("Good morning, Wren").click();
   await expect(page.getByText("Morning. The door is open and the clock is set for two.")).toBeVisible();
-  await expect(page.getByText("This is a home session that runs in another app.")).toBeVisible();
+  await expect(page.getByText("A home session.", { exact: true })).toBeVisible();
   await composer(page).fill("are you there?");
-  await expect(page.getByRole("button", { name: /^A home session/ })).toBeDisabled();
+  await expect(page.getByRole("button", { name: /^Read only: a home session/ })).toBeDisabled();
 });
 
 test("a session open in another app says so, and Cancel closes nothing", async ({ page }) => {
@@ -28,7 +28,7 @@ test("a session open in another app says so, and Cancel closes nothing", async (
   await composer(page).fill("one more bench?");
   await expect(page.getByRole("button", { name: /^Open in another app/ })).toBeDisabled();
   await page.getByRole("button", { name: "Take over…" }).click();
-  await expect(page.getByText(/Close claude\.exe \(PID 26656\) in the other app/)).toBeVisible();
+  await expect(page.getByText(/Close claude\.exe \(PID 26656\) and open it here/)).toBeVisible();
   await page.getByRole("button", { name: "Cancel" }).click();
   await page.reload();
   await expect(page.getByText("This session is open in another app")).toBeVisible();
@@ -72,14 +72,14 @@ test("a session open in another app becomes a home session from its banner, and 
   await page.getByRole("navigation", { name: "Sessions" }).getByText("Water the seedlings").click();
   await expect(page.getByText("This session is open in another app")).toBeVisible();
   await page.getByRole("button", { name: "Make it a home session" }).click();
-  await expect(page.getByText("This is a home session that runs in another app.")).toBeVisible();
+  await expect(page.getByText("A home session.", { exact: true })).toBeVisible();
   await expect(page.getByText("This session is open in another app")).toHaveCount(0);
 
   await page.keyboard.press("Control+k");
   await page.keyboard.type("home session");
   await page.getByRole("dialog").getByText("Let Clod open this session").click();
-  await expect(page.getByText("Clod may open it again")).toBeVisible();
-  await expect(page.getByText("This is a home session that runs in another app.")).toHaveCount(0);
+  await expect(page.getByText("No longer a home session")).toBeVisible();
+  await expect(page.getByText("A home session.", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Check again" })).toBeVisible();
 });
 
