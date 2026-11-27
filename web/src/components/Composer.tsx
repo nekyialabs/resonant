@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent } from "react";
-import { ArrowUp, AudioLines, Clock3, CornerDownRight, FileText, LoaderCircle, Paperclip, Pencil, Reply, Square, X } from "lucide-react";
+import { ArrowUp, AudioLines, Check, Clock3, CornerDownRight, FileText, LoaderCircle, Mic, Paperclip, Pause, Pencil, Play, Reply, Square, X } from "lucide-react";
 import type { ReplyRef } from "../transcript";
 import type { Attachment, Effort, PermissionMode, QueuedMessage, SessionSettings, SlashCommandInfo } from "../../../server/protocol";
 import { LOCAL } from "../api";
@@ -10,6 +10,8 @@ import { ModePicker, nextMode } from "./ModePicker";
 import { isPhone, isTouch } from "../mobile";
 import { isMac } from "../shortcuts";
 import { useAgentName } from "../agent";
+import { VOICE_MAX_SECONDS, canRecordVoice, clockOf, useVoiceRecorder, type VoiceRecorder } from "../voice";
+import "../voice.css";
 
 // The message box, shared by a session and the New session page: a draft kept per session,
 // "/" commands, "@" files, attached and pasted files, the model, effort and permission mode,
@@ -70,6 +72,8 @@ interface Pending extends Attachment {
   size: number;
   /** A preview for images. */
   url?: string;
+  /** A voice message recorded here: its length in seconds, and a link to play it back. */
+  recorded?: { seconds: number; url: string };
 }
 
 const MAX_FILES = 10;
@@ -137,6 +141,101 @@ async function toPending(file: File, agent: string): Promise<Pending> {
   return { id, kind: "text", name, mediaType: "text/plain", data: text, size: file.size };
 }
 
+/** Let go of a file's preview and playback links. */
+function forget(f: Pending) {
+  if (f.url) URL.revokeObjectURL(f.url);
+  if (f.recorded) URL.revokeObjectURL(f.recorded.url);
+}
+
+/** A recorded voice message waiting to go: play it back first, or take it off. */
+function VoiceChip({ file, onRemove }: { file: Pending & { recorded: { seconds: number; url: string } }; onRemove: () => void }) {
+  const el = useRef<HTMLAudioElement>(null);
+  const [playing, setPlaying] = useState(false);
+  const [pos, setPos] = useState(0);
+  const len = file.recorded.seconds;
+  return (
+    <li className="attachment audio voice" title={`Voice message, ${clockOf(len)}`}>
+      <button
+        type="button"
+        className="voice-play"
+        aria-label={playing ? "Pause the voice message" : "Play the voice message"}
+        onClick={() => {
+          const a = el.current;
+          if (!a) return;
+          if (a.paused) void a.play().catch(() => setPlaying(false));
+          else a.pause();
+        }}
+      >
+        {playing ? <Pause size={13} strokeWidth={2} fill="currentColor" aria-hidden="true" /> : <Play size={13} strokeWidth={2} fill="currentColor" aria-hidden="true" />}
+      </button>
+      <span className="attachment-name">
+        Voice message
+        <span className="voice-len">{playing || pos > 0 ? `${clockOf(pos)} / ${clockOf(len)}` : clockOf(len)}</span>
+      </span>
+      <audio
+        ref={el}
+        src={file.recorded.url}
+        preload="metadata"
+        onTimeUpdate={(e) => setPos(e.currentTarget.currentTime)}
+        onPlay={() => setPlaying(true)}
+        onPause={() => setPlaying(false)}
+        onEnded={() => {
+          setPlaying(false);
+          setPos(0);
+        }}
+      />
+      <button type="button" className="attachment-x" aria-label="Remove the voice message" onClick={onRemove}>
+        <X size={12} strokeWidth={2} aria-hidden="true" />
+      </button>
+    </li>
+  );
+}
+
+const BARS = 28;
+
+/** While recording: throw it away, the red dot and time, how loud you are, and done. */
+function RecordingPill({ voice, agent }: { voice: VoiceRecorder; agent: string }) {
+  // The newest loudness comes in on the right and the older ones move left.
+  const levels = useRef<number[]>(Array(BARS).fill(0));
+  const [, redraw] = useState(0);
+  useEffect(() => {
+    levels.current = [...levels.current.slice(1), voice.level];
+    redraw((n) => n + 1);
+  }, [voice.level]);
+  const starting = voice.phase === "starting";
+  const near = VOICE_MAX_SECONDS - voice.elapsed < 60;
+  return (
+    <div className="rec-pill" role="group" aria-label="Recording a voice message">
+      <button type="button" className="btn icon sm muted rec-cancel" aria-label="Throw the recording away" title="Throw it away (Esc)" onClick={voice.cancel}>
+        <X size={16} strokeWidth={1.75} aria-hidden="true" />
+      </button>
+      <span className={`rec-dot ${starting ? "off" : ""}`} aria-hidden="true" />
+      <span className="rec-time" role="timer" aria-live="off">
+        {clockOf(voice.elapsed)}
+        {near && <span className="rec-limit"> / {clockOf(VOICE_MAX_SECONDS)}</span>}
+      </span>
+      <span className="sr-only" role="status">
+        {starting ? "Starting the microphone…" : `Recording. ${agent} will hear it and get the words.`}
+      </span>
+      <span className="rec-wave" aria-hidden="true">
+        {levels.current.map((l, i) => (
+          <i key={i} style={{ transform: `scaleY(${Math.max(0.14, Math.min(1, l))})` }} />
+        ))}
+      </span>
+      <button
+        type="button"
+        className="btn icon sm rec-done"
+        aria-label="Done: keep the recording"
+        title="Done: keep it to send"
+        disabled={starting}
+        onClick={voice.finish}
+      >
+        {starting ? <LoaderCircle className="spin" size={15} strokeWidth={2} aria-hidden="true" /> : <Check size={16} strokeWidth={2.25} aria-hidden="true" />}
+      </button>
+    </div>
+  );
+}
+
 export function Composer(props: Props) {
   const agent = useAgentName();
   const {
@@ -189,10 +288,11 @@ export function Composer(props: Props) {
   // Files belong to the draft too, but only for this visit.
   useEffect(() => {
     setFiles((list) => {
-      for (const f of list) if (f.url) URL.revokeObjectURL(f.url);
+      for (const f of list) forget(f);
       return [];
     });
     setNote("");
+    voice.cancel();
   }, [draftKey]);
 
   useEffect(() => {
@@ -225,10 +325,55 @@ export function Composer(props: Props) {
   const removeFile = (id: string) =>
     setFiles((list) =>
       list.filter((f) => {
-        if (f.id === id && f.url) URL.revokeObjectURL(f.url);
+        if (f.id === id) forget(f);
         return f.id !== id;
       }),
     );
+
+  // The microphone: a finished recording joins the attached files as a voice message, and
+  // Send while recording finishes it and sends it in one go.
+  const sendWhenRecorded = useRef(false);
+  const [sendNow, setSendNow] = useState(0);
+  const voice = useVoiceRecorder({
+    onDone: (file, seconds) => {
+      void (async () => {
+        try {
+          const p = await toPending(file, agent);
+          p.recorded = { seconds, url: URL.createObjectURL(file) };
+          setFiles((prev) => (prev.length >= MAX_FILES ? (forget(p), prev) : [...prev, p]));
+          if (sendWhenRecorded.current) setSendNow((n) => n + 1);
+        } catch (err) {
+          setNote(err instanceof Error ? err.message : String(err));
+        } finally {
+          sendWhenRecorded.current = false;
+        }
+      })();
+    },
+    onError: (message) => {
+      sendWhenRecorded.current = false;
+      setNote(message);
+    },
+  });
+  const recording = voice.phase !== "idle";
+  useEffect(() => {
+    if (sendNow) submit();
+  }, [sendNow]);
+  // Esc throws a recording away (as T3 Code's voice input does).
+  useEffect(() => {
+    if (!recording) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      voice.cancel();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [recording]);
+  const startRecording = () => {
+    setNote("");
+    if (files.length >= MAX_FILES) return setNote(`Attach up to ${MAX_FILES} files at a time.`);
+    voice.start();
+  };
 
   /** /model and /effort change the pickers here, so the box and the session agree. */
   const clientCommand = (line: string): boolean => {
@@ -266,7 +411,7 @@ export function Composer(props: Props) {
     const reply = line.trimStart().startsWith("/") ? undefined : (props.replyTo ?? undefined);
     const sent = props.onSend({
       text: line,
-      attachments: files.map(({ kind, name, mediaType, data }) => ({ kind, name, mediaType, data })),
+      attachments: files.map(({ kind, name, mediaType, data, recorded }) => ({ kind, name, mediaType, data, ...(recorded ? { voice: true, seconds: recorded.seconds } : {}) })),
       when: working ? (when ?? "steer") : undefined,
       replyTo: reply,
     });
@@ -274,7 +419,7 @@ export function Composer(props: Props) {
     if (reply) props.onClearReply?.();
     setNote("");
     if (line === text) setText("");
-    for (const f of files) if (f.url) URL.revokeObjectURL(f.url);
+    for (const f of files) forget(f);
     setFiles([]);
   };
 
@@ -398,7 +543,10 @@ export function Composer(props: Props) {
       )}
       {files.length > 0 && (
         <ul className="attachments" aria-label="Attached files">
-          {files.map((f) => (
+          {files.map((f) =>
+            f.recorded ? (
+              <VoiceChip key={f.id} file={f as Pending & { recorded: { seconds: number; url: string } }} onRemove={() => removeFile(f.id)} />
+            ) : (
             <li key={f.id} className={`attachment ${f.kind}`} title={f.name}>
               {f.url ? (
                 <img src={f.url} alt="" />
@@ -412,7 +560,8 @@ export function Composer(props: Props) {
                 <X size={12} strokeWidth={2} aria-hidden="true" />
               </button>
             </li>
-          ))}
+            ),
+          )}
         </ul>
       )}
       {props.replyTo && (
@@ -479,6 +628,10 @@ export function Composer(props: Props) {
             e.target.value = "";
           }}
         />
+        {recording ? (
+          <RecordingPill voice={voice} agent={agent} />
+        ) : (
+          <>
         <button
           type="button"
           className="btn icon sm muted"
@@ -490,18 +643,31 @@ export function Composer(props: Props) {
         </button>
         <ModelPicker settings={settings} onChange={props.onSettings} machine={machine} openRequest={pickerRequest} />
         <ModePicker mode={mode} onChange={props.onMode} openRequest={modeRequest} />
+          </>
+        )}
         <span className="push">
-          {!text && !files.length && !working && (
+          {!recording && !text && !files.length && !working && (
             <span className="composer-hint" aria-hidden="true">
               <kbd>/</kbd> commands <kbd>@</kbd> files
             </span>
+          )}
+          {!recording && canRecordVoice() && (
+            <button
+              type="button"
+              className="btn icon sm muted mic"
+              aria-label="Record a voice message"
+              title={`Record a voice message. Clod listens to it and gives ${agent} the words.`}
+              onClick={startRecording}
+            >
+              <Mic size={16} strokeWidth={1.75} aria-hidden="true" />
+            </button>
           )}
           {working && props.onStop && (
             <button type="button" className="btn stop" aria-label="Stop" title="Stop" onClick={props.onStop}>
               <Square size={12} strokeWidth={0} fill="currentColor" aria-hidden="true" />
             </button>
           )}
-          {working && props.onUnqueue && (text.trim() || files.length > 0) && (
+          {!recording && working && props.onUnqueue && (text.trim() || files.length > 0) && (
             // After this turn (Ctrl+Enter on a keyboard): the touch way to queue, and a visible one.
             <button
               type="button"
@@ -514,7 +680,22 @@ export function Composer(props: Props) {
               <Clock3 size={15} strokeWidth={1.9} aria-hidden="true" />
             </button>
           )}
-          {showSend && (
+          {recording ? (
+            // Send while recording: finish it and send it straight away.
+            <button
+              type="button"
+              className="btn send"
+              aria-label={working ? `Send the voice message now: ${agent} hears it at its next step` : "Send the voice message"}
+              title={working ? `Send now: ${agent} hears it at its next step` : "Send the voice message"}
+              disabled={!canSend || voice.phase !== "recording"}
+              onClick={() => {
+                sendWhenRecorded.current = true;
+                voice.finish();
+              }}
+            >
+              <ArrowUp size={16} strokeWidth={2} aria-hidden="true" />
+            </button>
+          ) : showSend && (
             <button className="btn send" aria-label={sendTitle} title={sendTitle} disabled={!canSend || !(text.trim() || files.length)}>
               {!connected || starting ? (
                 <LoaderCircle className="spin" size={16} strokeWidth={2} aria-hidden="true" />

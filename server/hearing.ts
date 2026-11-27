@@ -296,6 +296,27 @@ export class Hearing {
     return this.known;
   }
 
+  /**
+   * Just the words, for a voice message where full listening is off: Whisper only, no sound
+   * model. Null when this machine can't write words down right now (no speech model yet, or it
+   * failed), so the caller listens in full instead.
+   */
+  hearWords(file: string): Promise<Words | null> {
+    const speech = this.speech;
+    if (!speech) return Promise.resolve(null);
+    const job = this.queue.then(async (): Promise<Words | null> => {
+      const w = await this.locateSpeech();
+      if ("reason" in w) return null;
+      try {
+        return await speech.transcribe(path.resolve(file), MAX_SECONDS);
+      } catch {
+        return null;
+      }
+    });
+    this.queue = job.catch(() => undefined);
+    return job;
+  }
+
   /** Called when what hearing can do changes (the speech model became ready, say). */
   onStatus: (() => void) | null = null;
 
@@ -348,6 +369,9 @@ export class Hearing {
 export const PICTURE_NOTE = (p: string, layout?: string | null) =>
   `A picture of the sound is attached, saved at ${p}${layout ? ` (${layout})` : ""}. To look closer (notes, beats, MIDI), work on the audio file with tools on this machine.`;
 
+/** The summary of a voice message heard for its words only (the page shows it under the player). */
+export const WORDS_ONLY = "Words only. Full listening is off for voice messages on this machine.";
+
 /** Extensions for audio sent in chat, so the saved file opens in other tools too. */
 const EXT: Record<string, string> = {
   "audio/mpeg": ".mp3", "audio/mp3": ".mp3", "audio/mp4": ".m4a", "audio/x-m4a": ".m4a", "audio/aac": ".aac",
@@ -361,10 +385,12 @@ const EXT: Record<string, string> = {
  * the words instead, with where the file is so Claude can work with it. Music and singing also
  * come with a picture of the sound, as an image Claude sees. Other files pass through.
  */
-export async function hearAttachments<A extends { kind: string; name: string; mediaType: string; data: string }>(
+export async function hearAttachments<A extends { kind: string; name: string; mediaType: string; data: string; voice?: boolean; seconds?: number }>(
   files: A[],
   hearing: Hearing,
   dir: string,
+  /** How voice messages are heard on this machine (Settings › General): just the words, or in full. */
+  voiceListening: "words" | "full" = "full",
 ): Promise<A[]> {
   if (!files.some((f) => f.kind === "audio")) return files;
   const out: A[] = [];
@@ -377,16 +403,35 @@ export async function hearAttachments<A extends { kind: string; name: string; me
     fs.mkdirSync(dir, { recursive: true });
     const saved = path.join(dir, `${crypto.randomUUID().slice(0, 12)}${ext}`);
     fs.writeFileSync(saved, Buffer.from(f.data, "base64"));
+    const { voice: _voice, seconds: _seconds, ...rest } = f;
+    if (f.voice && voiceListening === "words") {
+      const words = await hearing.hearWords(saved);
+      if (words) {
+        const length = f.seconds ? ` (${clock(f.seconds)})` : "";
+        const lines = [
+          `A voice message${length}, recorded by the person and sent to you in chat. Saved on this machine at ${saved}.`,
+          `What Clod heard (Whisper writes down the words): ${WORDS_ONLY}`,
+          wordsText(words),
+        ];
+        out.push({ ...(rest as A), kind: "text", mediaType: "text/plain", name: `${f.name} · heard`, data: lines.join("\n") });
+        continue;
+      }
+      // No words to be had here: listen in full instead, so something reaches Claude.
+    }
     const heard = await hearing.hearWithPicture(saved);
     const length = isHeard(heard) && heard.duration ? ` (${clock(heard.duration)})` : "";
-    const lines = [`Audio file "${f.name}"${length}, sent by the person. Saved on this machine at ${saved}.`];
+    const lines = [
+      f.voice
+        ? `A voice message${length}, recorded by the person and sent to you in chat. Saved on this machine at ${saved}.`
+        : `Audio file "${f.name}"${length}, sent by the person. Saved on this machine at ${saved}.`,
+    ];
     const picture = isHeard(heard) && heard.picture ? heard.picture : null;
     if (picture) lines.push(PICTURE_NOTE(picture, isHeard(heard) ? heard.pictureLayout : null));
     // What was heard goes last: the words, if any, run to the end.
     lines.push(heardText(heard));
-    out.push({ ...f, kind: "text", mediaType: "text/plain", name: `${f.name} · heard`, data: lines.join("\n") });
+    out.push({ ...(rest as A), kind: "text", mediaType: "text/plain", name: `${f.name} · heard`, data: lines.join("\n") });
     if (picture) {
-      out.push({ ...f, kind: "image", mediaType: "image/png", name: `${f.name} · picture`, data: fs.readFileSync(picture).toString("base64") });
+      out.push({ ...(rest as A), kind: "image", mediaType: "image/png", name: `${f.name} · picture`, data: fs.readFileSync(picture).toString("base64") });
     }
   }
   return out;

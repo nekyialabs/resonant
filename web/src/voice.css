@@ -1,0 +1,40 @@
+/* Voice messages: the microphone in the message box, the bar while recording, the recording
+   waiting to go, and the one you sent, playing back in the conversation (voice.ts). */
+
+/* While recording: the bar's left side becomes one capsule (as T3 Code's voice input). */
+.rec-pill { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 3px 0 2px; border-radius: var(--r-pill); background: var(--soft-fill); box-shadow: inset 0 0 0 1px var(--line-2); animation: sk-appear var(--t-2) var(--ease); }
+.rec-pill .rec-cancel { flex: none; width: 28px; height: 28px; border-radius: var(--r-pill); }
+.rec-pill .rec-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--st-failed); animation: rec-breathe 1.4s ease-in-out infinite; }
+.rec-pill .rec-dot.off { background: var(--text-3); opacity: 0.5; animation: none; }
+.rec-pill .rec-time { flex: none; font: 500 12.5px var(--mono); font-variant-numeric: tabular-nums; color: var(--text-2); }
+.rec-pill .rec-limit { color: var(--text-3); }
+.rec-pill .rec-wave { flex: 1; min-width: 0; height: 18px; display: flex; align-items: center; justify-content: flex-end; gap: 2px; overflow: hidden; margin-right: 2px; }
+.rec-pill .rec-wave i { flex: none; width: 2px; height: 100%; border-radius: 1px; background: var(--text); opacity: 0.5; transform-origin: center; transform: scaleY(0.14); transition: transform 90ms ease-out; }
+.rec-pill .rec-done { flex: none; width: 28px; height: 28px; border-radius: var(--r-pill); border: 0; background: var(--text); color: var(--bg); --ic: var(--bg); box-shadow: none; }
+.rec-pill .rec-done.btn:hover:not(:disabled) { background: var(--text); filter: brightness(1.1); }
+.rec-pill .rec-done.btn:disabled { background: var(--soft-fill); color: var(--text-3); }
+@keyframes rec-breathe { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
+@media (prefers-reduced-motion: reduce) {
+  .rec-pill .rec-dot { animation: none; }
+  .rec-pill .rec-wave i { transition: none; }
+}
+@media (pointer: coarse) {
+  .rec-pill { height: 42px; gap: 10px; }
+  .composer .bar .rec-pill .rec-cancel, .composer .bar .rec-pill .rec-done { width: 34px; height: 34px; }
+}
+
+/* A recording waiting to go: play it back first. */
+.attachment.voice { padding: 0 28px 0 6px; gap: 8px; border-color: var(--lavender-line); background: var(--lavender-wash); }
+.attachment.voice audio { display: none; }
+.voice-play { flex: none; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: var(--r-pill); background: var(--lavender); color: var(--bg); cursor: pointer; }
+.voice-play svg { margin-left: 1px; }
+.voice-play:hover { filter: brightness(1.08); }
+.voice-play:focus-visible { outline: 2px solid var(--lavender); outline-offset: 2px; }
+.attachment.voice .attachment-name { display: flex; flex-direction: column; gap: 1px; color: var(--text); font-weight: 500; }
+.voice-len { font: 400 11px var(--mono); font-variant-numeric: tabular-nums; color: var(--text-3); }
+
+/* One you sent, in the conversation: the player in your own colour. */
+.sent-audio.mine { width: min(20rem, 100%); border-color: var(--lavender-line); background: var(--lavender-wash); }
+.sent-audio.mine .play { background: var(--lavender); color: var(--bg); }
+.sent-audio.mine .play:focus-visible, .sent-audio.mine .wave:focus-visible { outline-color: var(--lavender); }
+.sent-audio.mine .wave i.p { background: var(--lavender); }

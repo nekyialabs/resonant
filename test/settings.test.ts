@@ -98,3 +98,13 @@ test("signing out everywhere (a new password) makes every old cookie worthless",
   const after = (await fetch(`${base}/api/login`, { method: "POST" })).headers.get("set-cookie")!.split(";")[0]!;
   assert.equal(await asks(after), 200, "signing in again works");
 });
+
+test("voice messages are heard for just the words until full listening is turned on", () => {
+  assert.equal(settings.voiceListening(), "words");
+  assert.equal(settings.currentSettings().voiceListening, "words");
+  assert.equal(settings.updateSettings({ voiceListening: "full" }).voiceListening, "full");
+  assert.equal(settings.voiceListening(), "full");
+  // Anything else leaves it as it was.
+  assert.equal(settings.updateSettings({ voiceListening: "loud" }).voiceListening, "full");
+  assert.equal(settings.updateSettings({ voiceListening: "words" }).voiceListening, "words");
+});

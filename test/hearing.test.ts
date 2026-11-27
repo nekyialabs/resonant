@@ -104,6 +104,98 @@ test("audio sent in chat is saved on the machine and reaches Claude as what Clod
   assert.deepEqual(content, [{ type: "text", text: "listen" }]);
 });
 
+test("a voice message recorded in the message box is told to Claude as one, and plays back from the machine", async () => {
+  const files = cleanAttachments([{ kind: "audio", name: "Voice message", mediaType: "audio/webm", data: wav, voice: true }]);
+  assert.equal(files[0]!.voice, true);
+  // Only audio can be a voice message, and only a real true counts.
+  assert.equal(cleanAttachments([{ kind: "text", name: "a.txt", mediaType: "text/plain", data: "x", voice: true }])[0]!.voice, undefined);
+  assert.equal(cleanAttachments([{ kind: "audio", name: "a.mp3", mediaType: "audio/mpeg", data: wav, voice: "yes" }])[0]!.voice, undefined);
+  const dir = fs.mkdtempSync(path.join(tmp, "chat-voice-"));
+  const out = await withFake(() => hearAttachments(files, new Hearing(), dir));
+  assert.equal(out[0]!.name, "Voice message · heard");
+  assert.equal(out[0]!.voice, undefined, "the flag stays on this side");
+  assert.match(out[0]!.data, /^A voice message \(0:12\), recorded by the person and sent to you in chat\. Saved on this machine at .*[\\/][0-9a-f-]{12}\.webm\./);
+
+  // The page reads it back as a voice message it can play.
+  const { heardFile } = await import("../web/src/transcript.ts");
+  const heard = heardFile({ type: "document", title: out[0]!.name, source: { type: "text", data: out[0]!.data } });
+  assert.equal(heard?.voice, true);
+  assert.equal(heard?.seconds, 12);
+  assert.equal(heard?.saved, fs.readdirSync(dir)[0]);
+
+  // GET /api/chat-audio/<file> serves it, and nothing else.
+  const express = (await import("express")).default;
+  const { registerChatAudio } = await import("../server/sent-files.ts");
+  const auth = await import("../server/auth.ts");
+  const app = express();
+  app.post("/api/login", (req, res) => {
+    auth.setSessionCookie(req, res);
+    res.json({ ok: true });
+  });
+  registerChatAudio(app, dir);
+  const server = app.listen(0, "127.0.0.1");
+  await new Promise((resolve) => server.once("listening", resolve));
+  try {
+    const port = (server.address() as import("node:net").AddressInfo).port;
+    const cookie = (await fetch(`http://127.0.0.1:${port}/api/login`, { method: "POST" })).headers.get("set-cookie")!.split(";")[0]!;
+    const ok = await fetch(`http://127.0.0.1:${port}/api/chat-audio/${heard!.saved}`, { headers: { cookie } });
+    assert.equal(ok.status, 200);
+    assert.equal(ok.headers.get("content-type"), "audio/webm");
+    for (const bad of ["..%2Fsettings.json", "notes.txt", "0123456789ab.webm"]) {
+      const r = await fetch(`http://127.0.0.1:${port}/api/chat-audio/${bad}`, { headers: { cookie } });
+      assert.equal(r.status, 404, bad);
+    }
+    const anon = await fetch(`http://127.0.0.1:${port}/api/chat-audio/${heard!.saved}`);
+    assert.equal(anon.status, 401);
+  } finally {
+    server.close();
+  }
+});
+
+test("voice messages get just the words unless full listening is on; attached files are always heard in full", async () => {
+  let listened = 0;
+  const ears = {
+    locate: async () => ({ command: "test ears" }),
+    listen: async () => {
+      listened++;
+      return { raw: { summary: "0:02 of audio: mostly speech (90%).", duration: 2, mix: { speech: 0.9 } }, draw: async () => false, layout: null };
+    },
+  };
+  const words = { text: "Water the beds", segments: [{ at: 0, end: 2, text: "Water the beds" }], language: "en", model: "Whisper test" };
+  const speech = { locate: async () => ({ command: "Whisper test" }), transcribe: async () => words };
+  const voice = cleanAttachments([{ kind: "audio", name: "Voice message", mediaType: "audio/webm", data: wav, voice: true, seconds: 2.4 }]);
+  assert.equal(voice[0]!.seconds, 2.4);
+  const dir = fs.mkdtempSync(path.join(tmp, "chat-words-"));
+
+  const quick = await hearAttachments(voice, new Hearing(ears, speech), dir, "words");
+  assert.equal(listened, 0, "no sound model for just the words");
+  assert.equal(quick.length, 1);
+  assert.match(quick[0]!.data, /^A voice message \(0:02\), recorded by the person/);
+  assert.match(quick[0]!.data, /^What Clod heard \(Whisper writes down the words\): Words only\. Full listening is off/m);
+  assert.match(quick[0]!.data, /Words \(Whisper test on this machine, en; may have mistakes\): Water the beds$/);
+  const { heardFile } = await import("../web/src/transcript.ts");
+  const read = heardFile({ type: "document", title: quick[0]!.name, source: { type: "text", data: quick[0]!.data } });
+  assert.equal(read?.ok, true);
+  assert.match(read!.summary, /^Words only/);
+  assert.deepEqual(read?.words, [{ at: null, text: "Water the beds" }]);
+  assert.equal(read?.voice, true);
+
+  const full = await hearAttachments(voice, new Hearing(ears, speech), dir, "full");
+  assert.equal(listened, 1);
+  assert.match(full[0]!.data, /mostly speech \(90%\)/);
+
+  // A file you attach is always heard in full.
+  await hearAttachments(cleanAttachments([{ kind: "audio", name: "memo.m4a", mediaType: "audio/mp4", data: wav }]), new Hearing(ears, speech), dir, "words");
+  assert.equal(listened, 2);
+  // A machine that can't write words down listens in full instead.
+  const none = await hearAttachments(voice, new Hearing(ears, null), dir, "words");
+  assert.equal(listened, 3);
+  assert.match(none[0]!.data, /mostly speech/);
+  const broken = { locate: async () => ({ command: "Whisper test" }), transcribe: async () => Promise.reject(new Error("model gone")) };
+  await hearAttachments(voice, new Hearing(ears, broken), dir, "words");
+  assert.equal(listened, 4);
+});
+
 test("a voice note on Home gets heard, and notes heard before a failure can be tried again", async () => {
   const dir = fs.mkdtempSync(path.join(tmp, "home-hear-"));
   const store = new HomeStore(dir);

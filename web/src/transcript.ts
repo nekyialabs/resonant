@@ -416,6 +416,12 @@ export interface HeardFile {
   words?: { at: string | null; text: string }[];
   /** What wrote the words down ("Whisper base, en; may have mistakes"), or why it couldn't. */
   wordsNote?: string;
+  /** Recorded with the microphone in the message box. */
+  voice?: boolean;
+  /** The copy Clod kept (data/chat-audio/<file>), which plays back at /api/chat-audio/<file>. */
+  saved?: string;
+  /** How long it is, as Clod heard it. */
+  seconds?: number;
 }
 
 /** The words in what Claude got about an audio file (server/hearing.ts wordsText, always last). */
@@ -438,15 +444,19 @@ export function heardWords(data: string): Pick<HeardFile, "words" | "wordsNote">
 
 const HEARD_TITLE = / · heard$/;
 
-function heardFile(block: Block): HeardFile | null {
+export function heardFile(block: Block): HeardFile | null {
   const title = typeof block.title === "string" ? block.title : "";
   const data = (block.source as { type?: string; data?: unknown } | undefined)?.data;
   if (!HEARD_TITLE.test(title) || typeof data !== "string") return null;
   const name = title.replace(HEARD_TITLE, "");
+  const where = data.match(/Saved on this machine at (.+)\.$/m)?.[1]?.split(/[\\/]/).pop();
+  const len = data.split("\n", 1)[0]!.match(/\(((?:\d+:)?\d+:\d{2})\)/)?.[1];
+  const seconds = len ? len.split(":").reduce((n, p) => n * 60 + Number(p), 0) : 0;
+  const extra = { ...(seconds ? { seconds } : {}), ...(where && /^[0-9a-f-]{12}(\.[a-z0-9]{1,5})?$/.test(where) ? { saved: where } : {}), ...(/^A voice message\b/.test(data) ? { voice: true } : {}) };
   const ok = data.match(/^What Clod heard[^:]*: (.+)$/m);
-  if (ok) return { name, summary: ok[1], ok: true, ...heardWords(data) };
+  if (ok) return { name, summary: ok[1], ok: true, ...heardWords(data), ...extra };
   const failed = data.match(/^Clod couldn't listen to it: (.+)$/m);
-  return { name, summary: failed ? failed[1] : "", ok: false };
+  return { name, summary: failed ? failed[1] : "", ok: false, ...extra };
 }
 
 /** How Claude Code opens the summary it writes when it compacts a conversation. */

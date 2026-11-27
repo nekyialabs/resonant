@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { House, X } from "lucide-react";
 import { api, apiFor, LOCAL, type SessionSummary } from "../api";
-import type { ContextNoteMode } from "../../../server/protocol";
+import type { ContextNoteMode, VoiceListening } from "../../../server/protocol";
 import { Select, type SelectOption } from "../components/ui/Select";
 import { folderName } from "../folders";
 import { ago } from "../time";
@@ -62,6 +62,26 @@ export function GeneralSection() {
             value={settings?.contextNote ?? "half"}
             onChange={(v) => void save({ contextNote: v as ContextNoteMode })}
             options={CONTEXT_NOTE_OPTIONS}
+          />
+        </SettingsRow>
+        <SettingsRow
+          title="Voice messages"
+          hint={
+            settings && settings.voiceListening === undefined
+              ? `${name}'s Clod is older than voice messages. Update it to choose how they're heard.`
+              : `How ${name} hears the voice messages you record. Just the words is quicker. Full listening also hears background sounds, music and singing, and draws a picture of any music. Audio files you attach are always heard in full.`
+          }
+        >
+          <Select
+            className="align-end"
+            label="Voice messages"
+            disabled={!settings || settings.voiceListening === undefined}
+            value={settings?.voiceListening ?? "words"}
+            onChange={(v) => void save({ voiceListening: v as VoiceListening })}
+            options={[
+              { value: "words", label: "Just the words" },
+              { value: "full", label: "Full listening" },
+            ]}
           />
         </SettingsRow>
         <SettingsRow

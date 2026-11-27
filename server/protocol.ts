@@ -256,6 +256,10 @@ export interface Attachment {
   name: string;
   mediaType: string;
   data: string;
+  /** Audio recorded with the microphone in Clod's message box, not a file picked from disk. */
+  voice?: boolean;
+  /** A voice message's length in seconds, as the page recorded it. */
+  seconds?: number;
 }
 
 /**
@@ -657,7 +661,15 @@ export interface ClodSettings {
   contextNote?: ContextNoteMode;
   /** Home sessions: run by another app, so Clod shows them but never opens them. */
   noResume: string[];
+  /**
+   * Voice messages recorded in the message box: "words" writes down what was said (Whisper
+   * only, faster); "full" listens in full too (sounds, the mix, music pictures). Missing from a
+   * Clod older than it.
+   */
+  voiceListening?: VoiceListening;
 }
+
+export type VoiceListening = "words" | "full";
 
 // ---- Skills, MCP servers and plugins (Settings and the session's tools) ----
 

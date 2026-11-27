@@ -291,7 +291,7 @@ async function relay(req: Request, res: Response): Promise<void> {
     const body = !hasBody ? undefined : json ? JSON.stringify(req.body ?? {}) : new Uint8Array(await rawBody(req, 11 * 1024 * 1024));
     // A file Claude sent: let a big one take its time, and let audio and video seek (Safari
     // asks for byte ranges and won't play without them).
-    const sent = rest[0] === "sent";
+    const sent = rest[0] === "sent" || rest[0] === "chat-audio";
     const headers: Record<string, string> = hasBody ? { "content-type": json ? "application/json" : reqType } : {};
     if (sent && typeof req.headers.range === "string") headers.range = req.headers.range;
     const upstream = await call(machine, pathname, { method: req.method, headers, body }, sent ? 10 * 60_000 : TIMEOUT_MS);

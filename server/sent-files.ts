@@ -184,3 +184,34 @@ function disposition(kind: "inline" | "attachment", name: string): string {
   const ascii = name.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_");
   return `${kind}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`;
 }
+
+/**
+ * Audio sent in chat (a voice message or an audio file), as Clod saved it for listening
+ * (server/hearing.ts hearAttachments): data/chat-audio/<12 random characters><.ext>. The
+ * conversation plays it back from here. Only names Clod makes are served.
+ *
+ *   GET /api/chat-audio/:file
+ */
+const CHAT_AUDIO = /^[0-9a-f-]{12}(\.[a-z0-9]{1,5})?$/;
+const CHAT_AUDIO_MIME: Record<string, string> = { ".webm": "audio/webm", ".mp4": "audio/mp4", ".mov": "video/quicktime" };
+
+export function registerChatAudio(app: Express, dir: string = path.join(config.dataDir, "chat-audio")): void {
+  app.get("/api/chat-audio/:file", requireAuth, (req, res) => {
+    const name = String(req.params.file);
+    if (!CHAT_AUDIO.test(name)) {
+      res.status(404).json({ error: "That recording isn't here." });
+      return;
+    }
+    const ext = path.extname(name).toLowerCase();
+    const mime = CHAT_AUDIO_MIME[ext] ?? MIME[ext] ?? "application/octet-stream";
+    res.setHeader("Content-Type", mime);
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Content-Security-Policy", "default-src 'none'; media-src 'self'; sandbox");
+    res.setHeader("Content-Disposition", disposition("inline", name));
+    res.setHeader("Cache-Control", "private, max-age=31536000, immutable");
+    // Range requests: Safari won't play audio without them.
+    res.sendFile(path.join(dir, name), { acceptRanges: true, lastModified: true, etag: true }, (err) => {
+      if (err && !res.headersSent) res.status(404).json({ error: "That recording isn't here any more." });
+    });
+  });
+}

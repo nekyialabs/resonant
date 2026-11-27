@@ -4,12 +4,12 @@ import type { Express } from "express";
 import { config, ROOT } from "./config.js";
 import { passwordMatches, requireAuth, requireOwner, setSessionCookie, signOutEverywhere } from "./auth.js";
 import { cleanSettings, defaultSettings } from "./models.js";
-import type { ClodSettings, ContextNoteMode, SessionSettings } from "./protocol.js";
+import type { ClodSettings, ContextNoteMode, SessionSettings, VoiceListening } from "./protocol.js";
 
 // Settings this machine's Clod keeps for itself, changed from Settings on the page.
 //
 //   GET   /api/settings           what's set now
-//   PATCH /api/settings           { defaults?, idleCloseMinutes?, liveWindowMinutes?, modPanes?, agentName?, tellAgent?, contextNote?, noResume? }
+//   PATCH /api/settings           { defaults?, idleCloseMinutes?, liveWindowMinutes?, modPanes?, agentName?, tellAgent?, contextNote?, noResume?, voiceListening? }
 //   POST  /api/settings/password  { current, next }  (signed-in owner only, never a peer key)
 //
 // They live in data/settings.json and win over the matching lines in .env. Defaults are
@@ -27,6 +27,8 @@ type Stored = {
   /** When the agent hears how full its context is. "half" unless set. */
   contextNote?: ContextNoteMode;
   noResume?: string[];
+  /** "full": voice messages are listened to in full. Just the words unless turned on. */
+  voiceListening?: VoiceListening;
 };
 
 /**
@@ -71,6 +73,9 @@ export const agentName = (): string => stored.agentName || DEFAULT_AGENT_NAME;
 
 /** A line written with "Claude" in it (like Claude Code's approval titles), with the agent's name. */
 export const withAgentName = (text: string): string => (agentName() === DEFAULT_AGENT_NAME ? text : text.replace(/\bClaude\b(?! Code)/g, agentName()));
+
+/** How voice messages sent to this machine are heard: just the words, or in full. */
+export const voiceListening = (): VoiceListening => (stored.voiceListening === "full" ? "full" : "words");
 
 /** Whether sessions here start with Clod's orientation at the end of the system prompt. */
 export const tellAgent = (): boolean => stored.tellAgent !== false;
@@ -154,6 +159,7 @@ export function currentSettings(): ClodSettings {
     tellAgent: tellAgent(),
     contextNote: contextNote(),
     noResume: noResume(),
+    voiceListening: voiceListening(),
   };
 }
 
@@ -183,6 +189,8 @@ export function updateSettings(body: Record<string, unknown>): ClodSettings {
     if (v === null || v === DEFAULT_CONTEXT_NOTE) delete next.contextNote;
     else next.contextNote = v as ContextNoteMode;
   }
+  if (body.voiceListening === "full") next.voiceListening = "full";
+  else if (body.voiceListening === "words") delete next.voiceListening;
   if ("agentName" in body) {
     const name = cleanAgentName(body.agentName);
     if (name) next.agentName = name;

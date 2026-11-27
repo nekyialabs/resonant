@@ -11,7 +11,7 @@ import { needsTrust, untrustedMessage } from "./folder-trust.js";
 import { readAct, readAddress, readClientEvent } from "./surface.js";
 import { RunnerRegistry, sessionEnv, type Runner } from "./runner.js";
 import { isSessionId, sessionInfo, setArchived } from "./sessions.js";
-import { agentName, clodDefaults, isNoResume, NO_RESUME_MESSAGE } from "./clod-settings.js";
+import { agentName, clodDefaults, isNoResume, NO_RESUME_MESSAGE, voiceListening } from "./clod-settings.js";
 import { ChangedError, outsideProcesses, takeOver } from "./live-processes.js";
 import { observeForPush } from "./push.js";
 import { hearAttachments, type Hearing } from "./hearing.js";
@@ -165,7 +165,7 @@ export class Hub {
   private listen(files: Attachment[]): Promise<Attachment[]> {
     if (!files.some((f) => f.kind === "audio")) return Promise.resolve(files);
     if (!this.hearing) return Promise.resolve(files.filter((f) => f.kind !== "audio"));
-    return hearAttachments(files, this.hearing, path.join(config.dataDir, "chat-audio"));
+    return hearAttachments(files, this.hearing, path.join(config.dataDir, "chat-audio"), voiceListening());
   }
 
   /** Start a new session in a folder from the server side. Resolves with its id. */

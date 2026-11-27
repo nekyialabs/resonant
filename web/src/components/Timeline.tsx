@@ -1,11 +1,12 @@
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { HeardWords } from "./HeardWords";
-import { AudioLines, Check, ChevronRight, Copy, Ear, FileDiff, FileText, Pin, ShieldAlert, Sparkles } from "lucide-react";
+import { AudioLines, Check, ChevronRight, Copy, Ear, FileDiff, FileText, Mic, Pin, ShieldAlert, Sparkles } from "lucide-react";
 import { subagentLabel } from "./Approval";
 import type { PermissionRequest } from "../../../server/protocol";
 import { SEND_FILE_TOOL, formatDuration, isArtifact, modelName, toBlocks, toolSummary, type TimelineBlock as Block, type Item, type ToolItem } from "../transcript";
 import { ArtifactBlock } from "./Artifacts";
-import { SentFileBlock, SentPictures } from "./SentFile";
+import { AudioPlayer, SentFileBlock, SentPictures } from "./SentFile";
+import { sessionApiBase } from "../api";
 import { diffForTool } from "./DiffView";
 import { Markdown } from "./Markdown";
 import { WorkList } from "./ToolRow";
@@ -118,6 +119,7 @@ function BlockView({
   last?: boolean;
 }) {
   const agent = useAgentName();
+  const wb = useWorkbench();
   if (block.kind === "work") return <WorkGroup block={block} cwd={cwd} latestTodoId={latestTodoId} focusUuid={focusUuid} />;
   if (block.kind === "answer") {
     return (
@@ -171,10 +173,20 @@ function BlockView({
           )}
           {item.heard?.map((h, i) => (
             <div key={i} className="msg-heard">
-              <span className="msg-file">
-                <AudioLines size={13} strokeWidth={1.75} aria-hidden="true" />
-                {h.name}
-              </span>
+              {h.saved ? (
+                // Play it back from the copy the machine kept.
+                <AudioPlayer
+                  className="mine"
+                  seconds={h.seconds}
+                  file={{ id: h.saved, name: h.voice ? "Voice message" : h.name, mime: "", bytes: 0 }}
+                  url={`${wb ? sessionApiBase(wb.sessionId) : "/api"}/chat-audio/${h.saved}`}
+                />
+              ) : (
+                <span className="msg-file">
+                  {h.voice ? <Mic size={13} strokeWidth={1.75} aria-hidden="true" /> : <AudioLines size={13} strokeWidth={1.75} aria-hidden="true" />}
+                  {h.voice ? "Voice message" : h.name}
+                </span>
+              )}
               <span className={`msg-heard-what ${h.ok ? "" : "off"}`} title={`What Clod heard in it. ${agent} got this, not the audio.`}>
                 <Ear size={12} strokeWidth={1.75} aria-hidden="true" /> {h.ok ? h.summary : `Couldn't listen: ${h.summary}`}
               </span>

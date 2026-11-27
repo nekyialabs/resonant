@@ -171,10 +171,11 @@ export function SentPictures({ tools }: { tools: ToolItem[] }) {
 }
 
 /** A song or a voice memo: one slim row with Clod's own play button and a waveform to seek on. */
-function AudioPlayer({ file, url, save }: { file: SentRef; url: string; save: React.ReactNode }) {
+export function AudioPlayer({ file, url, save = null, className = "", seconds }: { file: SentRef; url: string; save?: React.ReactNode; className?: string; seconds?: number }) {
   const el = useRef<HTMLAudioElement>(null);
   const [playing, setPlaying] = useState(false);
-  const [dur, setDur] = useState<number | null>(null);
+  const [rawDur, setDur] = useState<number | null>(null);
+  let dur = rawDur;
   const [pos, setPos] = useState(0);
   const [failed, setFailed] = useState(false);
   // A made-up waveform, steady per file, so the row looks like sound (as Home's voice notes do).
@@ -183,6 +184,9 @@ function AudioPlayer({ file, url, save }: { file: SentRef; url: string; save: Re
     for (const ch of file.id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
     return Array.from({ length: 40 }, (_, i) => 28 + (((h >> (i % 24)) ^ Math.imul(i + 1, 2654435761)) >>> 0) % 68);
   }, [file.id]);
+  // A browser's own recording (WebM from Chrome) says its length is Infinity until played
+  // through, so the length Clod heard stands in.
+  if ((dur === null || !Number.isFinite(dur)) && seconds) dur = seconds;
   const known = dur !== null && Number.isFinite(dur) && dur > 0;
   const played = known ? (pos / dur!) * bars.length : 0;
   const seekTo = (clientX: number, target: HTMLElement) => {
@@ -193,7 +197,7 @@ function AudioPlayer({ file, url, save }: { file: SentRef; url: string; save: Re
     setPos(a.currentTime);
   };
   return (
-    <div className={`sent-audio ${playing ? "on" : ""}`}>
+    <div className={`sent-audio ${className} ${playing ? "on" : ""}`}>
       <button
         className="play"
         aria-label={playing ? `Pause ${file.name}` : `Play ${file.name}`}
@@ -209,7 +213,7 @@ function AudioPlayer({ file, url, save }: { file: SentRef; url: string; save: Re
       </button>
       <span className="mid">
         <span className="top">
-          <b title={`${file.name} · ${formatBytes(file.bytes)}`}>{file.name}</b>
+          <b title={file.bytes ? `${file.name} · ${formatBytes(file.bytes)}` : file.name}>{file.name}</b>
           <span className="d">{failed ? "Can't play here" : known ? (pos > 0 ? `${fmtTime(pos)} / ${fmtTime(dur!)}` : fmtTime(dur!)) : "–:––"}</span>
         </span>
         <span

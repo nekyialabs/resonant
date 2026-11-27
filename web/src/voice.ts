@@ -1,0 +1,206 @@
+import { useEffect, useRef, useState } from "react";
+
+// Recording a voice message in the message box: the microphone, how loud it is right now (for
+// the little waveform), the time so far, and the finished recording as an audio file. Clod sends
+// it like any audio attachment, so the machine hears it and writes down the words
+// (server/hearing.ts).
+
+/** The longest voice message: at 48 kbps that is about 5 MB, well under the 15 MB audio limit. */
+export const VOICE_MAX_SECONDS = 15 * 60;
+
+export type VoicePhase = "idle" | "starting" | "recording";
+
+/** Whether this browser can record here: it needs a microphone API, MediaRecorder, and HTTPS. */
+export function canRecordVoice(): boolean {
+  return typeof window !== "undefined" && typeof MediaRecorder !== "undefined" && Boolean(navigator.mediaDevices?.getUserMedia);
+}
+
+/** Opus in WebM (Chrome, Firefox, Android) or AAC in MP4 (Safari, iPhone). */
+function pickType(): string | undefined {
+  const types = ["audio/webm;codecs=opus", "audio/mp4", "audio/ogg;codecs=opus", "audio/webm"];
+  return types.find((t) => {
+    try {
+      return MediaRecorder.isTypeSupported(t);
+    } catch {
+      return false;
+    }
+  });
+}
+
+/** "0:07", "12:30". */
+export function clockOf(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+/** What to tell the person when the microphone won't open. */
+function micError(err: unknown): string {
+  const name = err instanceof DOMException ? err.name : "";
+  if (name === "NotAllowedError" || name === "SecurityError") {
+    return "Clod can't use the microphone. Allow it for this site in your browser's settings, then press the microphone again.";
+  }
+  if (name === "NotFoundError" || name === "OverconstrainedError") return "No microphone found on this device.";
+  if (name === "NotReadableError" || name === "AbortError") return "The microphone is busy in another app. Close that, then try again.";
+  return "Couldn't start recording.";
+}
+
+interface Live {
+  stream: MediaStream;
+  media: MediaRecorder;
+  chunks: Blob[];
+  ctx: AudioContext | null;
+  raf: number;
+  startedAt: number;
+  /** What happens when it stops: keep the recording, or throw it away. */
+  keep: boolean;
+}
+
+export interface VoiceRecorder {
+  phase: VoicePhase;
+  /** 0 to 1, how loud the microphone is right now. */
+  level: number;
+  /** Seconds so far. */
+  elapsed: number;
+  start: () => void;
+  /** Stop and keep the recording (onDone gets it). */
+  finish: () => void;
+  /** Stop and throw it away. */
+  cancel: () => void;
+}
+
+/**
+ * The recorder behind the microphone button. onDone gets the finished file and its length;
+ * onError a sentence for the person.
+ */
+export function useVoiceRecorder(opts: { onDone: (file: File, seconds: number) => void; onError: (message: string) => void }): VoiceRecorder {
+  const [phase, setPhase] = useState<VoicePhase>("idle");
+  const [level, setLevel] = useState(0);
+  const [elapsed, setElapsed] = useState(0);
+  const live = useRef<Live | null>(null);
+  const cbs = useRef(opts);
+  cbs.current = opts;
+
+  const release = (l: Live) => {
+    cancelAnimationFrame(l.raf);
+    l.stream.getTracks().forEach((t) => t.stop());
+    void l.ctx?.close().catch(() => {});
+  };
+
+  const stop = (keep: boolean) => {
+    const l = live.current;
+    if (!l) return;
+    l.keep = keep;
+    if (l.media.state !== "inactive") l.media.stop();
+    else release(l);
+  };
+
+  const start = async () => {
+    if (live.current || phase !== "idle") return;
+    setPhase("starting");
+    setLevel(0);
+    setElapsed(0);
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    } catch (err) {
+      setPhase("idle");
+      cbs.current.onError(micError(err));
+      return;
+    }
+    const type = pickType();
+    let media: MediaRecorder;
+    try {
+      media = new MediaRecorder(stream, { ...(type ? { mimeType: type } : {}), audioBitsPerSecond: 48_000 });
+    } catch {
+      stream.getTracks().forEach((t) => t.stop());
+      setPhase("idle");
+      cbs.current.onError("This browser can't record audio.");
+      return;
+    }
+    const l: Live = { stream, media, chunks: [], ctx: null, raf: 0, startedAt: Date.now(), keep: true };
+    live.current = l;
+    media.ondataavailable = (e) => {
+      if (e.data.size) l.chunks.push(e.data);
+    };
+    media.onstop = () => {
+      release(l);
+      if (live.current === l) live.current = null;
+      setPhase("idle");
+      setLevel(0);
+      const seconds = (Date.now() - l.startedAt) / 1000;
+      if (!l.keep || !l.chunks.length) return;
+      if (seconds < 0.5) {
+        cbs.current.onError("That was too short to keep. Hold on a moment longer after you start talking.");
+        return;
+      }
+      // "audio/webm;codecs=opus" → "audio/webm": the server checks the bare type.
+      const mime = (media.mimeType || type || "audio/webm").split(";")[0]!.trim();
+      cbs.current.onDone(new File(l.chunks, "Voice message", { type: mime }), seconds);
+    };
+    media.onerror = () => {
+      l.keep = false;
+      cbs.current.onError("The recording stopped: the microphone went away.");
+    };
+    // A track ending (a headset unplugged, the phone took a call) ends the recording, kept.
+    stream.getAudioTracks()[0]?.addEventListener("ended", () => stop(true));
+
+    // How loud: a small analyser on the same stream. Without Web Audio the bars just rest.
+    try {
+      const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (Ctx) {
+        const ctx = new Ctx();
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 512;
+        ctx.createMediaStreamSource(stream).connect(analyser);
+        const buf = new Uint8Array(analyser.fftSize);
+        l.ctx = ctx;
+        let last = 0;
+        const tick = (t: number) => {
+          l.raf = requestAnimationFrame(tick);
+          if (t - last < 66) return;
+          last = t;
+          analyser.getByteTimeDomainData(buf);
+          let sum = 0;
+          for (const v of buf) sum += (v - 128) * (v - 128);
+          const rms = Math.sqrt(sum / buf.length) / 128;
+          // Square root: quiet speech still moves the bars, and silence stays near rest.
+          setLevel(Math.min(1, Math.sqrt(rms) * 1.6));
+        };
+        l.raf = requestAnimationFrame(tick);
+      }
+    } catch {
+      // no meter
+    }
+    media.start(1000);
+    l.startedAt = Date.now();
+    setPhase("recording");
+  };
+
+  // The clock, and the limit.
+  useEffect(() => {
+    if (phase !== "recording") return;
+    const t = window.setInterval(() => {
+      const l = live.current;
+      if (!l) return;
+      const s = (Date.now() - l.startedAt) / 1000;
+      setElapsed(s);
+      if (s >= VOICE_MAX_SECONDS) stop(true);
+    }, 250);
+    return () => window.clearInterval(t);
+  }, [phase]);
+
+  // Leaving the page (or the session) never leaves the microphone on.
+  useEffect(
+    () => () => {
+      const l = live.current;
+      if (!l) return;
+      l.keep = false;
+      if (l.media.state !== "inactive") l.media.stop();
+      release(l);
+      live.current = null;
+    },
+    [],
+  );
+
+  return { phase, level, elapsed, start: () => void start(), finish: () => stop(true), cancel: () => stop(false) };
+}
