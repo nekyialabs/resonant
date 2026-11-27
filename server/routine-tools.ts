@@ -6,7 +6,9 @@ import { Invalid, NotFound, type Orchestrator, type Routine, type RoutineView, t
 // Routine tools Clod gives every session it runs, so Claude has full control of routines,
 // timers and watchers: list, add, change (times, prompts, where they go, on or off), delete.
 // They act on the same list as the Routines page, which updates live. Runs started by them
-// still ask before using tools, like any session.
+// ask before using tools, like any session, unless the routine has its own permission mode.
+// Claude can give one Ask, Accept edits or Plan first. Full access only the person can give,
+// on the Routines page, and Claude can't change what a Full access routine sends or where.
 
 export const ROUTINE_SERVER = "routines";
 export const ROUTINE_TOOLS = ["list", "add", "change", "delete"].map((t) => `mcp__${ROUTINE_SERVER}__${t}`);
@@ -29,7 +31,8 @@ const ABOUT = `Routines are prompts Clod sends to a Claude Code session later, w
 - routine: on a schedule (5-part cron, at most every 5 minutes).
 - timer: once, at a time (at, or in_minutes).
 - watcher: when the person has been away (away_minutes) or has just come back (back_after_minutes), optionally only between times and on some days; then it rests for cooldown_minutes.
-Each one goes to this session by default, or to a new session in a folder (new_session: true), or to another session (session_id). The prompt arrives as a user message headed [Clod · "name" · why]. If the session is busy then, it waits and retries every minute for up to 6 hours.`;
+Each one goes to this session by default, or to a new session in a folder (new_session: true), or to another session (session_id). The prompt arrives as a user message headed [Clod · "name" · why]. If the session is busy then, it waits and retries every minute for up to 6 hours.
+Runs ask before using tools, so one that needs tools waits for the person to approve them, unless it has its own mode: acceptEdits (edits files without asking, still asks before commands) or plan (writes a plan, nothing changes). The mode lasts for that run only. Full access can only be set by the person on the Routines page.`;
 
 const scheduleFields = {
   cron: z.string().max(100).optional().describe('For a routine: 5-part cron in the person\'s time zone, like "0 9 * * 1-5" (weekdays 09:00).'),
@@ -55,6 +58,12 @@ const targetFields = {
   folder: z.string().max(1000).optional().describe("Folder for a new session."),
   session_id: z.string().optional().describe("Continue this other session instead of this one."),
 };
+
+const modeField = z
+  .enum(["default", "acceptEdits", "plan"])
+  .nullable()
+  .optional()
+  .describe("Permission mode for its runs: default (ask before acting), acceptEdits, or plan. null: as the session would have it.");
 
 const KIND = z.enum(["routine", "timer", "watcher"]);
 const KIND_TO_SCHEDULE = { routine: "cron", timer: "once", watcher: "when" } as const;
@@ -83,6 +92,7 @@ export function routineServer(ctx: ToolContext) {
           name: z.string().max(80).optional().describe("Short name the person sees. Defaults to the prompt's first line."),
           ...scheduleFields,
           ...targetFields,
+          mode: modeField,
           enabled: z.boolean().optional().describe("false adds it paused."),
         },
         async (args) =>
@@ -92,6 +102,7 @@ export function routineServer(ctx: ToolContext) {
               name: args.name,
               prompt: args.prompt,
               enabled: args.enabled,
+              mode: args.mode ?? null,
               schedule: buildSchedule(args, null, o),
               target: buildTarget(args, null, ctx),
             };
@@ -110,6 +121,7 @@ export function routineServer(ctx: ToolContext) {
           ...scheduleFields,
           ...targetFields,
           this_session: z.boolean().optional().describe("true: send it to this session from now on."),
+          mode: modeField,
           enabled: z.boolean().optional(),
         },
         async (args) =>
@@ -127,6 +139,8 @@ export function routineServer(ctx: ToolContext) {
             if (args.this_session || args.new_session !== undefined || args.folder !== undefined || args.session_id !== undefined) {
               patch.target = buildTarget(args.this_session ? {} : args, args.this_session ? null : existing, ctx);
             }
+            if (args.mode !== undefined) patch.mode = args.mode;
+            guardFullAccess(existing, patch);
             o.update(args.id, patch);
             return `Changed ${describe(view(o, args.id), o)}`;
           }),
@@ -146,6 +160,20 @@ export function routineServer(ctx: ToolContext) {
       ),
     ],
   });
+}
+
+/**
+ * Full access is the person's to give. On a routine that has it, Claude may pause it, rename
+ * it, move its time or lower its mode, but not change what it sends, where, or turn it back on.
+ */
+function guardFullAccess(existing: Routine, patch: Record<string, unknown>): void {
+  if (existing.mode !== "bypassPermissions" || "mode" in patch) return;
+  const changes = (key: keyof Routine) => key in patch && JSON.stringify(patch[key]) !== JSON.stringify(existing[key]);
+  if (changes("prompt") || changes("target") || (patch.enabled === true && !existing.enabled)) {
+    throw new Invalid(
+      "This one runs with Full access, which only the person can give. Ask them to change it on the Routines page, or lower its mode first (mode: default, acceptEdits or plan).",
+    );
+  }
 }
 
 function need(): Orchestrator {
@@ -231,7 +259,8 @@ function describe(r: RoutineView, o: Orchestrator): string {
             .join(", ")}, rests ${s.cooldownMinutes} min`;
   const where = r.target.kind === "new" ? `new session in ${r.target.cwd}` : `session ${r.target.sessionId}`;
   const state = !r.enabled ? "paused" : r.done ? "done" : r.waitingSince ? `waiting (${r.waitingReason})` : r.nextRun ? `next ${local(r.nextRun, o.timeZone)}` : "on";
-  return `${SCHEDULE_TO_KIND[s.kind]} "${r.name}" (id ${r.id}): ${when} → ${where}; ${state}.`;
+  const mode = r.mode ? `; mode ${r.mode === "bypassPermissions" ? "Full access (set by the person)" : r.mode}` : "";
+  return `${SCHEDULE_TO_KIND[s.kind]} "${r.name}" (id ${r.id}): ${when} → ${where}${mode}; ${state}.`;
 }
 
 function listText(o: Orchestrator, ctx: ToolContext): string {

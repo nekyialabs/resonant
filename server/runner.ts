@@ -150,6 +150,8 @@ export class Runner {
   readonly elicitations = new Map<string, PendingElicitation>();
   /** A reload asked for while Claude worked: it runs when the turn ends. */
   private reloadAfterTurn = false;
+  /** A routine ran this turn in a mode of its own: the mode to go back to when it ends. */
+  private modeAfterTurn: PermissionMode | null = null;
   private mcpPoll: NodeJS.Timeout | null = null;
   private themeAsked = false;
   /** The person's messages sent through this process, newest last: what Claude can react to. */
@@ -307,6 +309,17 @@ export class Runner {
     return "done";
   }
 
+  /** A routine's turn ended: go back to the mode the session had before it. */
+  private restoreMode(): void {
+    const back = this.modeAfterTurn;
+    this.modeAfterTurn = null;
+    if (!back || back === this.mode) return;
+    this.setMode(back).catch((err) => {
+      const message = `Couldn't switch back to the mode this session had: ${err instanceof Error ? err.message : String(err)}`;
+      this.emit({ type: "error", sessionId: this.sessionId!, message });
+    });
+  }
+
   /** A turn ended: run a reload that waited for it. */
   private afterTurn(): void {
     if (!this.reloadAfterTurn) return;
@@ -372,6 +385,15 @@ export class Runner {
       return;
     }
     await this.begin(content, settings);
+  }
+
+  /**
+   * A routine's run: this turn in the routine's own mode, then back to `after`, so the mode
+   * doesn't outlast the run in a session the person also uses. Only when idle.
+   */
+  async sendForRun(text: string, mode: PermissionMode, after: PermissionMode): Promise<void> {
+    this.modeAfterTurn = mode === after ? null : after;
+    await this.send(text, { ...this.settings, mode });
   }
 
   /**
@@ -612,6 +634,7 @@ export class Runner {
           // Copy this turn's kept artifacts into the library, so it lists them across sessions.
           if (this.sessionId) syncSession(this.sessionId).catch(() => {});
           void this.refreshContext();
+          this.restoreMode();
           // A steered message that missed the turn runs as a turn of its own; queued ones wait for it.
           const more = (message as { queued_turn_count?: number }).queued_turn_count ?? 0;
           const steering = this.waiting.some((w) => w.when === "steer");

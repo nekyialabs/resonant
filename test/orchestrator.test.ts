@@ -18,18 +18,18 @@ let fileNo = 0;
 /** An orchestrator with a fake clock and a fake Claude Code. */
 function setup(start = "2026-11-26T10:00:00Z") {
   let now = new Date(start);
-  const sent: { to: string; text: string }[] = [];
+  const sent: { to: string; text: string; mode?: string }[] = [];
   let busy: string | null = null;
   let failNew: string | null = null;
   const driver = {
-    startNew: async (cwd: string, text: string) => {
+    startNew: async (cwd: string, text: string, mode?: string) => {
       if (failNew) throw new Error(failNew);
-      sent.push({ to: `new:${cwd}`, text });
+      sent.push({ to: `new:${cwd}`, text, ...(mode ? { mode } : {}) });
       return "44444444-4444-4444-8444-444444444444";
     },
-    sendTo: async (sessionId: string, text: string) => {
+    sendTo: async (sessionId: string, text: string, mode?: string) => {
       if (busy) return { wait: busy };
-      sent.push({ to: sessionId, text });
+      sent.push({ to: sessionId, text, ...(mode ? { mode } : {}) });
       return null;
     },
     changed: () => {},
@@ -222,6 +222,26 @@ test("a failed start is logged and doesn't retry", async () => {
   assert.equal(o.overview().runs.length, 1);
   assert.equal(o.overview().runs[0].outcome, "failed");
   assert.match(o.overview().runs[0].detail!, /not signed in/);
+});
+
+test("a routine's own permission mode goes with each run, and stays when it's paused", async () => {
+  const { o, sent } = setup();
+  assert.throws(() => o.create({ prompt: "hi", mode: "yolo", target: { kind: "new", cwd: folder }, schedule: { kind: "cron", cron: "0 9 * * *" } }), /permission mode/);
+  const plain = o.create({ prompt: "As before", target: { kind: "session", sessionId: SESSION }, schedule: { kind: "cron", cron: "0 9 * * *" } });
+  assert.equal(plain.mode, null, "no mode: the session's own, as before");
+  const edits = o.create({ prompt: "Fix lint", mode: "acceptEdits", target: { kind: "session", sessionId: SESSION }, schedule: { kind: "cron", cron: "0 9 * * *" } });
+  const full = o.create({ prompt: "Nightly clean", mode: "bypassPermissions", target: { kind: "new", cwd: folder }, schedule: { kind: "cron", cron: "0 3 * * *" } });
+  await o.runNow(plain.id);
+  await o.runNow(edits.id);
+  await o.runNow(full.id);
+  assert.equal(sent[0].mode, undefined);
+  assert.equal(sent[1].mode, "acceptEdits");
+  assert.deepEqual([sent[2].to, sent[2].mode], [`new:${folder}`, "bypassPermissions"]);
+  // The page's switch sends only enabled: the mode stays.
+  o.update(full.id, { enabled: false });
+  assert.equal(o.get(full.id)!.mode, "bypassPermissions");
+  o.update(full.id, { mode: null });
+  assert.equal(o.get(full.id)!.mode, null);
 });
 
 test("routines survive a restart, and a cron routine shows its next run", () => {

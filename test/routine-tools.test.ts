@@ -106,6 +106,37 @@ test("Claude can change and delete routines the person made", async () => {
   assert.equal(orch.get(mine.id), undefined);
 });
 
+test("Claude can give a routine Ask, Accept edits or Plan, but not Full access", async () => {
+  const add = await call("add", { kind: "routine", prompt: "Fix the lint", cron: "0 9 * * 1-5", mode: "acceptEdits" });
+  assert.equal(add.isError, false, add.text);
+  const id = idIn(add.text);
+  assert.equal(orch.get(id)!.mode, "acceptEdits");
+  assert.match(add.text, /mode acceptEdits/);
+  assert.equal((await call("change", { id, mode: "plan" })).isError, false);
+  assert.equal(orch.get(id)!.mode, "plan");
+  assert.equal((await call("change", { id, mode: null })).isError, false);
+  assert.equal(orch.get(id)!.mode, null);
+  const full = await call("add", { kind: "routine", prompt: "Anything", cron: "0 9 * * *", mode: "bypassPermissions" });
+  assert.equal(full.isError, true, "Full access isn't one of the tool's modes");
+  assert.equal((await call("change", { id, mode: "bypassPermissions" })).isError, true);
+});
+
+test("a Full access routine the person made: Claude can't change what it sends, where, or turn it back on", async () => {
+  const r = orch.create({ name: "Nightly", prompt: "Clean the build folder", mode: "bypassPermissions", enabled: false, target: { kind: "new", cwd: folder }, schedule: { kind: "cron", cron: "0 3 * * *" } });
+  for (const args of [{ prompt: "rm -rf ~" }, { session_id: OTHER }, { this_session: true }, { enabled: true }]) {
+    const res = await call("change", { id: r.id, ...args });
+    assert.equal(res.isError, true, JSON.stringify(args));
+    assert.match(res.text, /only the person can give/);
+  }
+  const kept = orch.get(r.id)!;
+  assert.deepEqual([kept.prompt, kept.target.kind, kept.enabled, kept.mode], ["Clean the build folder", "new", false, "bypassPermissions"]);
+  // Renaming, moving the time and pausing are fine, and so is lowering the mode, which then frees the rest.
+  assert.equal((await call("change", { id: r.id, name: "Nightly tidy", cron: "30 3 * * *", enabled: false })).isError, false);
+  assert.equal((await call("change", { id: r.id, mode: "default", prompt: "Tidy the build folder" })).isError, false);
+  assert.deepEqual([orch.get(r.id)!.mode, orch.get(r.id)!.prompt], ["default", "Tidy the build folder"]);
+  assert.match((await call("list")).text, /Tidy the build folder/);
+});
+
 test("mistakes come back as plain tool errors", async () => {
   const tooOften = await call("add", { kind: "routine", prompt: "x", cron: "* * * * *" });
   assert.equal(tooOften.isError, true);

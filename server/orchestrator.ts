@@ -5,6 +5,7 @@ import { Cron } from "croner";
 import { config } from "./config.js";
 import { cleanConditions, conditionsMet, localClock, waitsForReturn, type Condition } from "./conditions.js";
 import { isSessionId } from "./sessions.js";
+import type { PermissionMode } from "./protocol.js";
 
 // The scheduled orchestrator: Resonant's routines, timers and watchers, rebuilt for Claude Code.
 //
@@ -15,6 +16,8 @@ import { isSessionId } from "./sessions.js";
 // Each one sends its prompt either to a new session in a folder or to an existing session.
 // Ideas kept from Resonant: mark a run before it starts so two ticks can't double-fire, and
 // when the session is busy, wait and retry every minute instead of dropping the prompt.
+// Each one can carry its own permission mode, so a routine that needs tools doesn't sit waiting
+// for an approval nobody is there to give. Without one, a run takes the session's mode as before.
 // Everything lives in data/routines.json.
 
 export type Target = { kind: "new"; cwd: string } | { kind: "session"; sessionId: string };
@@ -31,6 +34,11 @@ export interface Routine {
   target: Target;
   schedule: Schedule;
   enabled: boolean;
+  /**
+   * The permission mode its runs use. Absent: a new session takes Clod's default mode and a
+   * session it continues keeps its own. Continuing a session, the mode lasts for that run only.
+   */
+  mode?: PermissionMode | null;
   createdAt: string;
   updatedAt: string;
   lastRunAt: string | null;
@@ -73,9 +81,12 @@ export interface RoutinesOverview {
 /** How the orchestrator reaches Claude Code. The Hub implements it; tests use a fake. */
 export interface Driver {
   /** Start a new session in a folder. Resolves with its id once Claude Code gives one. */
-  startNew(cwd: string, text: string): Promise<string>;
-  /** Send to an existing session. Resolves with a reason to wait if it can't take a prompt now. */
-  sendTo(sessionId: string, text: string): Promise<{ wait: string } | null>;
+  startNew(cwd: string, text: string, mode?: PermissionMode): Promise<string>;
+  /**
+   * Send to an existing session, in this mode for this run when given. Resolves with a reason
+   * to wait if it can't take a prompt now.
+   */
+  sendTo(sessionId: string, text: string, mode?: PermissionMode): Promise<{ wait: string } | null>;
   /** Something in the list changed: tell open pages. */
   changed(): void;
 }
@@ -289,11 +300,11 @@ export class Orchestrator {
       if (r.target.kind === "new") {
         // Mark it run before starting, so a slow start can't let the next tick fire it again.
         this.markRun(r, reason);
-        const sessionId = await this.driver.startNew(r.target.cwd, text);
+        const sessionId = await this.driver.startNew(r.target.cwd, text, r.mode ?? undefined);
         r.lastSessionId = sessionId;
         return this.log(r, reason, "started", sessionId, null);
       }
-      const wait = await this.driver.sendTo(r.target.sessionId, text);
+      const wait = await this.driver.sendTo(r.target.sessionId, text, r.mode ?? undefined);
       if (wait) {
         // A run by hand doesn't queue: you're here, so say why and let you try again.
         if (reason === "manual") return this.log(r, reason, "skipped", r.target.sessionId, wait.wait);
@@ -395,6 +406,7 @@ export class Orchestrator {
       target: cleanTarget(b.target),
       schedule: this.cleanSchedule(b.schedule, existing),
       enabled: b.enabled !== false,
+      mode: cleanMode(b.mode),
     };
   }
 
@@ -481,6 +493,15 @@ export class NotFound extends Error {
   constructor() {
     super("No such routine");
   }
+}
+
+const MODES: PermissionMode[] = ["default", "acceptEdits", "plan", "bypassPermissions"];
+
+/** A permission mode, or null for "as the session would have it". */
+function cleanMode(input: unknown): PermissionMode | null {
+  if (input === undefined || input === null || input === "") return null;
+  if (!(MODES as unknown[]).includes(input)) throw new Invalid("Pick a permission mode.");
+  return input as PermissionMode;
 }
 
 function cleanTarget(input: unknown): Target {

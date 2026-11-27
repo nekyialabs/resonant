@@ -17,7 +17,9 @@ import {
 import { thumbRef } from "./ui/thumb";
 import { Select } from "./ui/Select";
 import { ListSkeleton } from "./ui/Skeleton";
-import { useAgentName } from "../agent";
+import { useAgentName, withAgent } from "../agent";
+import { ModePicker, modeInfo } from "./ModePicker";
+import type { PermissionMode } from "../../../server/protocol";
 
 // Resonant's orchestrator, for Claude Code: prompts that run on a schedule (routines),
 // once at a set time (timers), or when something is true (watchers).
@@ -179,7 +181,7 @@ export function RoutinesView({
           {data && (
             <p className="rt-foot">
               Times are in {data.timeZone}. {data.presence.awayMinutes < 2 ? "You're here now." : `Last saw you ${span(data.presence.awayMinutes)} ago.`} Runs ask before using tools, like
-              any session, so one may wait for you in the sidebar.
+              any session, so one may wait for you in the sidebar, unless you give it its own permission mode.
             </p>
           )}
         </div>
@@ -241,6 +243,7 @@ function RoutineCard({
       </div>
       <p className="rt-when">{describeSchedule(r.schedule)}</p>
       <p className="rt-where">{describeTarget(r, titles)}</p>
+      {r.mode && r.mode !== "default" && <ModeTag mode={r.mode} />}
       {r.madeBy?.kind === "claude" && (
         // Name the conversation only when it isn't the one the routine continues (named just above).
         <MadeBy sessionId={r.target.kind === "session" && r.target.sessionId === r.madeBy.sessionId ? null : r.madeBy.sessionId} titles={titles} onOpen={onOpen} />
@@ -306,6 +309,33 @@ function RoutineCard({
       {note && <p className="rt-note">{note}</p>}
     </li>
   );
+}
+
+/** A routine with a mode of its own says so on its card. Ask before acting, the usual, doesn't. */
+function ModeTag({ mode }: { mode: PermissionMode }) {
+  const m = modeInfo(mode);
+  const Icon = m.icon;
+  return (
+    <p className={`rt-mode-tag mode-${mode}`}>
+      <Icon size={12} strokeWidth={1.75} aria-hidden="true" />
+      <span className="sr-only">Permission mode: </span>
+      {m.label}
+    </p>
+  );
+}
+
+/** What a routine's runs will do about asking, under its mode picker. */
+function modeHint(mode: PermissionMode, where: "new" | "session", agent: string): string {
+  const what =
+    mode === "default"
+      ? "Runs ask before using tools, so one that needs a tool waits for you in the sidebar."
+      : mode === "acceptEdits"
+        ? "Runs edit files without asking. They still wait for you before running a command."
+        : mode === "plan"
+          ? "Runs look around and write a plan, then wait for you to approve it. Nothing changes before that."
+          : "Runs never wait for you: Claude can change any file and run any command on this computer.";
+  const after = where === "session" ? " Only for the run: the session goes back to its own mode afterwards." : "";
+  return withAgent(what, agent) + after;
 }
 
 /** Routines Claude set up itself say so, with a way back to the conversation it came from. */
@@ -389,6 +419,7 @@ interface FormState {
   daysOn: boolean;
   restHours: number;
   enabled: boolean;
+  mode: PermissionMode;
 }
 
 function initialState(r: Routine | null, kind: Kind, folders: string[]): FormState {
@@ -414,8 +445,10 @@ function initialState(r: Routine | null, kind: Kind, folders: string[]): FormSta
     daysOn: false,
     restHours: 4,
     enabled: true,
+    mode: "default",
   };
   if (!r) return s;
+  s.mode = r.mode ?? "default";
   s.kind = r.schedule.kind;
   s.name = r.name;
   s.prompt = r.prompt;
@@ -488,6 +521,7 @@ function buildInput(s: FormState): RoutineInput {
     target: s.where === "new" ? { kind: "new", cwd: s.cwd.trim() } : { kind: "session", sessionId: s.sessionId },
     schedule,
     enabled: s.enabled,
+    mode: s.mode,
   };
 }
 
@@ -609,6 +643,12 @@ function RoutineForm({
             />
           </label>
         )}
+      </fieldset>
+
+      <fieldset className="rt-fs rt-mode">
+        <legend>Permission mode</legend>
+        <ModePicker mode={s.mode} onChange={(m) => set("mode", m)} forRoutine />
+        <p className="rt-hint">{modeHint(s.mode, s.where, agent)}</p>
       </fieldset>
 
       <fieldset className="rt-fs">

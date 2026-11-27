@@ -217,6 +217,49 @@ test("the server can start and continue sessions itself (routines)", async () =>
   await idle();
 });
 
+test("a routine's mode lasts for its run, then the session goes back to its own", async () => {
+  type R = NonNullable<ReturnType<typeof hub.registry.get>>;
+  const idle = (r: R) =>
+    new Promise<void>((resolve) => {
+      const t = setInterval(() => r.status === "idle" && (clearInterval(t), resolve()), 20);
+    });
+  /** Every mode the session switches to, in order. */
+  const track = (r: R) => {
+    const modes: string[] = [];
+    const set = r.setMode.bind(r);
+    r.setMode = (m) => (modes.push(m), set(m));
+    return modes;
+  };
+  const settled = async (r: R, mode: string) => {
+    await idle(r);
+    for (let i = 0; i < 100 && r.mode !== mode; i++) await new Promise((res) => setTimeout(res, 20));
+    assert.equal(r.mode, mode);
+  };
+
+  const id = await hub.startFromServer(work, "from a routine", "acceptEdits");
+  let runner = hub.registry.get(id)!;
+  assert.equal(runner.mode, "acceptEdits", "a new session starts in the routine's mode");
+  await idle(runner);
+  await runner.setMode("default");
+  let modes = track(runner);
+  // Continuing it in Plan first: Plan for the run, then Ask again.
+  assert.equal(await hub.sendFromServer(id, "plan something", "plan"), null);
+  await settled(runner, "default");
+  assert.deepEqual(modes, ["plan", "default"]);
+
+  // Full access needs Claude Code started in it: the idle session reopens for the run, then steps back down.
+  assert.equal(runner.canBypass, false);
+  assert.equal(await hub.sendFromServer(id, "with permission please", "bypassPermissions"), null);
+  const reopened = hub.registry.get(id)!;
+  assert.notEqual(reopened, runner);
+  assert.equal(reopened.canBypass, true);
+  runner = reopened;
+  modes = track(runner);
+  await settled(runner, "default");
+  assert.deepEqual(modes, ["default"], "started in Full access, back to Ask after the run");
+  assert.equal(runner.permissions.size, 0, "nothing waited for an approval");
+});
+
 test("sessions don't inherit a parent Claude Code's variables", () => {
   const env = sessionEnv({ PATH: "/bin", CLAUDECODE: "1", CLAUDE_CODE_ENTRYPOINT: "cli", CLAUDE_CONFIG_DIR: "/c", ANTHROPIC_BASE_URL: "http://x", ANTHROPIC_API_KEY: "k" });
   assert.deepEqual(env, { PATH: "/bin", CLAUDE_CONFIG_DIR: "/c", ANTHROPIC_API_KEY: "k" });

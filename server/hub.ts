@@ -13,7 +13,7 @@ import { isSessionId, sessionInfo, setArchived } from "./sessions.js";
 import { agentName, clodDefaults } from "./clod-settings.js";
 import { observeForPush } from "./push.js";
 import { hearAttachments, type Hearing } from "./hearing.js";
-import type { Attachment, ClientMessage, ModNode, ServerMessage } from "./protocol.js";
+import type { Attachment, ClientMessage, ModNode, PermissionMode, ServerMessage } from "./protocol.js";
 
 /** Routes WebSocket traffic between pages and the sessions loaded in this server. */
 export class Hub {
@@ -165,8 +165,9 @@ export class Hub {
   }
 
   /** Start a new session in a folder from the server side. Resolves with its id. */
-  startFromServer(cwd: string, text: string): Promise<string> {
-    const runner = this.registry.create(checkDir(cwd), null, clodDefaults());
+  startFromServer(cwd: string, text: string, mode?: PermissionMode): Promise<string> {
+    // A routine's own mode wins over Clod's default one.
+    const runner = this.registry.create(checkDir(cwd), null, { ...clodDefaults(), ...(mode ? { mode } : {}) });
     const started = new Promise<string>((resolve, reject) => this.serverStarts.set(runner, { resolve, reject }));
     runner.send(text);
     return started;
@@ -174,10 +175,22 @@ export class Hub {
 
   /**
    * Send a prompt to a session from the server side, resuming it here if needed.
+   * With a mode, that run uses it and the session goes back to its own mode afterwards.
    * Resolves with a reason to wait when it can't take a prompt now.
    */
-  async sendFromServer(sessionId: string, text: string): Promise<{ wait: string } | null> {
+  async sendFromServer(sessionId: string, text: string, mode?: PermissionMode): Promise<{ wait: string } | null> {
+    const busy = { wait: `${agentName()} is busy in that session.` };
     let runner = this.registry.get(sessionId);
+    if (runner && runner.status !== "idle") return busy;
+    // The mode to go back to after this run: the session's own, or Ask for one not open here.
+    const back: PermissionMode = runner?.mode ?? "default";
+    // Full access needs Claude Code started in it: reopen an idle session that wasn't.
+    if (runner && mode === "bypassPermissions" && !runner.canBypass) {
+      const { cwd, settings } = runner;
+      runner.close();
+      await runner.closed;
+      runner = this.registry.create(cwd, sessionId, { ...settings, mode });
+    }
     if (!runner) {
       const info = await sessionInfo(sessionId);
       if (!info) throw new Error("That session no longer exists.");
@@ -187,11 +200,11 @@ export class Hub {
       if (info.lastModified > recent && info.lastModified > closedHere + 5_000) {
         return { wait: "The session may be open in a terminal." };
       }
-      runner = this.registry.create(checkDir(info.cwd), sessionId);
+      runner = this.registry.create(checkDir(info.cwd), sessionId, mode ? { mode } : undefined);
       this.broadcast({ type: "sessions_changed" });
     }
-    if (runner.status !== "idle") return { wait: `${agentName()} is busy in that session.` };
-    runner.send(text);
+    if (mode) runner.sendForRun(text, mode, back);
+    else runner.send(text);
     return null;
   }
 

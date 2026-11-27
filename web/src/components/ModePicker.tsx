@@ -41,11 +41,14 @@ export function ModePicker({
   mode,
   onChange,
   openRequest = 0,
+  forRoutine = false,
 }: {
   mode: PermissionMode;
   onChange: (mode: PermissionMode) => void;
   /** Opens the picker each time it changes (from the command palette). */
   openRequest?: number;
+  /** In a routine's form: opens downwards, no Shift+Tab, and the warning says nobody will be watching. */
+  forRoutine?: boolean;
 }) {
   const agent = useAgentName();
   const [open, setOpen] = useState(false);
@@ -88,7 +91,7 @@ export function ModePicker({
 
   return (
     <div
-      className="picker"
+      className={`picker${forRoutine ? " down" : ""}`}
       ref={wrap}
       onKeyDown={(e) => {
         if (e.key === "Escape" && open) {
@@ -105,7 +108,7 @@ export function ModePicker({
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? `${ids}-pop` : undefined}
-        title={`${withAgent(now.desc, agent)} Shift+Tab switches mode.`}
+        title={forRoutine ? withAgent(now.desc, agent) : `${withAgent(now.desc, agent)} Shift+Tab switches mode.`}
         onClick={() => setOpen(!open)}
       >
         <Icon size={14} strokeWidth={1.75} aria-hidden="true" />
@@ -115,7 +118,7 @@ export function ModePicker({
       {open && (
         <div className="picker-pop mode-pop" id={`${ids}-pop`} role="dialog" aria-label="Permission mode">
           <fieldset>
-            <legend>What {agent} may do without asking</legend>
+            <legend>{forRoutine ? `What ${agent} may do without asking on these runs` : `What ${agent} may do without asking`}</legend>
             {MODES.map((m) => {
               const MIcon = m.icon;
               return (
@@ -138,7 +141,11 @@ export function ModePicker({
           </fieldset>
           {confirm && (
             <div className="mode-confirm" role="alert">
-              <p>Full access lets {agent} delete files and run commands without asking. Use it in folders you could restore.</p>
+              <p>
+                {forRoutine
+                  ? `Full access lets ${agent} delete files and run commands without asking, while nobody is watching. Use it for prompts you trust, in folders you could restore.`
+                  : `Full access lets ${agent} delete files and run commands without asking. Use it in folders you could restore.`}
+              </p>
               <span className="acts">
                 <button type="button" className="btn sm" autoFocus onClick={() => setConfirm(false)}>
                   Cancel
@@ -149,7 +156,7 @@ export function ModePicker({
               </span>
             </div>
           )}
-          <p className="picker-note">Shift+Tab in the message box switches between the first three.</p>
+          {!forRoutine && <p className="picker-note">Shift+Tab in the message box switches between the first three.</p>}
         </div>
       )}
     </div>

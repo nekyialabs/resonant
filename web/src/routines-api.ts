@@ -1,5 +1,6 @@
 import { createContext, useContext } from "react";
 import { apiBase, LOCAL } from "./api";
+import type { PermissionMode } from "../../server/protocol";
 
 // Routines, timers and watchers: the page's side of server/routines-routes.ts.
 // The types mirror server/orchestrator.ts and server/conditions.ts.
@@ -27,6 +28,8 @@ export interface Routine {
   target: Target;
   schedule: Schedule;
   enabled: boolean;
+  /** Its runs' permission mode. Absent: as the session would have it. */
+  mode?: PermissionMode | null;
   createdAt: string;
   updatedAt: string;
   lastRunAt: string | null;
@@ -63,6 +66,7 @@ export interface RoutineInput {
   target: Target;
   schedule: Schedule;
   enabled: boolean;
+  mode: PermissionMode | null;
 }
 
 async function json<T>(res: Response): Promise<T> {

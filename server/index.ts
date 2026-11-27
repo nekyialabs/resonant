@@ -48,8 +48,8 @@ import { isSessionId, listAllSessions, sessionHistory, sessionInfo, setArchived,
 
 const hub = new Hub();
 const orchestrator = new Orchestrator({
-  startNew: (cwd, text) => hub.startFromServer(cwd, text),
-  sendTo: (sessionId, text) => hub.sendFromServer(sessionId, text),
+  startNew: (cwd, text, mode) => hub.startFromServer(cwd, text, mode),
+  sendTo: (sessionId, text, mode) => hub.sendFromServer(sessionId, text, mode),
   changed: () => hub.notifyRoutinesChanged(),
 });
 hub.onPresence = () => orchestrator.notePresence();

@@ -931,6 +931,17 @@ pre, code, .diff, .heading-path, .file-head, .term-cmd, .add-n, .del-n, .row .br
 @media (max-width: 760px) { .rt-by { margin-left: 0; } }
 .rt-by-lead { flex: none; }
 .rt-by .inline-btn { flex: 0 1 auto; }
+/* A routine's own permission mode: a tag on its card, and the composer's picker in its form. */
+.rt-mode-tag { display: inline-flex; align-items: center; gap: 5px; justify-self: start; margin: 2px 0 0 25px; padding: 1px 8px 1px 6px; border-radius: var(--r-pill); border: 1px solid var(--line-2); font-size: 12px; color: var(--text-2); }
+.rt-mode-tag.mode-acceptEdits svg.lucide { color: var(--amber-text); }
+.rt-mode-tag.mode-plan { color: var(--st-plan); }
+.rt-mode-tag.mode-bypassPermissions { border-color: var(--st-failed); background: var(--st-failed-wash); color: var(--st-failed); }
+@media (max-width: 760px) { .rt-mode-tag { margin-left: 0; } }
+.rt-mode .picker { justify-self: start; }
+.rt-mode .picker-btn { height: 36px; padding: 0 10px 0 12px; border: 1px solid var(--line-2); background: var(--bg-2); font-size: 13px; color: var(--text); }
+.rt-mode .picker-btn:hover { border-color: var(--line-3, var(--line-2)); background: var(--bg-3); }
+.rt-mode .mode-chip .picker-label { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
+.picker.down .picker-pop { top: calc(100% + 8px); bottom: auto; }
 
 /* Composer, part 2: permission mode, steering and queueing, files, @ mentions */
 :root { --st-plan: #e2c98f; --st-plan-wash: rgba(226, 201, 143, 0.07); --st-plan-line: rgba(226, 201, 143, 0.28); }
