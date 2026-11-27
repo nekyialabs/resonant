@@ -20,7 +20,7 @@ interface Options {
 }
 
 export async function exportConversation({ api, sessionId, title, cwd, agent, format }: Options): Promise<string> {
-  const h = await api.history(sessionId, true);
+  const h = await api.history(sessionId, "all");
   const t = new Transcript();
   for (const m of h.messages) t.add(m, false);
   for (const m of h.subagents ?? []) t.add(m, false);

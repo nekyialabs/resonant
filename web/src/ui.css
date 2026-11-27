@@ -214,6 +214,8 @@ input[type="checkbox"]:not(.rt-switch input, .rt-days input, .switch input, [rol
    with hundreds of messages the browser re-layers all of them on every frame while Claude writes. */
 .u-msg, .a-msg, .column > .a-prose, .work-group, .changed, .approval, .notice, .turn-failed { animation: msg-in var(--t-3) var(--ease) backwards; }
 @keyframes msg-in { from { opacity: 0; transform: translateY(6px); } }
+/* After "Show earlier" the conversation is drawn again: it shouldn't fade in again. */
+.column.settling > * { animation-duration: 0s !important; }
 /* Messages out of view aren't laid out or drawn (each keeps its last real height), so a long
    conversation costs little while Claude writes at the end of it. Not the newest few: a message is
    always drawn once before it can be skipped, so a reply that just finished never stands in at a

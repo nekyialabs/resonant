@@ -131,10 +131,11 @@ test("pictures you attach show as square thumbnails that open full size", async 
   const tiles = msg.locator(".pics .sent-tile");
   await expect(tiles).toHaveCount(2);
   // Tall screenshots are cropped to squares, side by side, not stacked full height.
-  const [a, b] = [await tiles.nth(0).boundingBox(), await tiles.nth(1).boundingBox()];
-  expect(Math.abs(a!.width - a!.height)).toBeLessThan(2);
-  expect(Math.abs(a!.y - b!.y)).toBeLessThan(1);
-  expect(a!.height).toBeLessThan(160);
+  // Both measured in one go: the message slides in as it appears, so two separate reads can catch it at two heights.
+  const [a, b] = await tiles.evaluateAll((els) => els.map((e) => e.getBoundingClientRect().toJSON() as DOMRect));
+  expect(Math.abs(a.width - a.height)).toBeLessThan(2);
+  expect(Math.abs(a.y - b.y)).toBeLessThan(1);
+  expect(a.height).toBeLessThan(160);
 
   // A tap opens the viewer full size; the arrows go to the other one.
   await tiles.nth(1).click();

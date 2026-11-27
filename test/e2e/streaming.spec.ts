@@ -104,3 +104,38 @@ test("streaming a long reply keeps frames coming in a long session", async ({ pa
   expect(desktop.worstMs, "worst frame on a desktop, ms").toBeLessThan(300);
   expect(phone.fps, "frames per second with a 4x slower CPU").toBeGreaterThan(12);
 });
+
+test("a session longer than 300 messages shows the earlier ones on request, and a search hit back there is found", async ({ page }) => {
+  await signIn(page);
+  await page.getByRole("button", { name: "New session" }).first().click();
+  const box = page.getByPlaceholder("Describe what you want Claude to do");
+  await box.fill("bench seed 60");
+  await box.press("Enter");
+  await expect(page.getByText("Seeded.")).toBeVisible();
+  await page.reload();
+  await expect(page.locator(".worked")).toHaveCount(50, { timeout: 15_000 });
+  await expect.poll(() => fromBottom(page)).toBeLessThan(80);
+
+  // The rest is a button away, and the view stays where it was.
+  const more = page.getByRole("button", { name: /Show \d+ earlier messages/ });
+  await more.scrollIntoViewIfNeeded();
+  // Messages scrolled into view get drawn at their real height over a frame or two.
+  await page.waitForTimeout(300);
+  const before = await page.locator(".a-msg").filter({ hasText: "Done with turn 11." }).boundingBox();
+  await more.click();
+  await expect(page.locator(".worked")).toHaveCount(60);
+  await expect(more).toHaveCount(0);
+  await expect(page.locator(".u-msg").filter({ hasText: "Turn 1: tidy" })).toHaveCount(1);
+  const after = await page.locator(".a-msg").filter({ hasText: "Done with turn 11." }).boundingBox();
+  expect(Math.abs((after?.y ?? 0) - (before?.y ?? 0))).toBeLessThan(40);
+
+  // Back to 300, then search for something in turn 2: the page loads the rest to show it.
+  await page.reload();
+  await expect(page.locator(".worked")).toHaveCount(50, { timeout: 15_000 });
+  // The sidebar's search finds it in the messages; its row opens the session at that message.
+  await page.getByRole("textbox", { name: /Search sessions/ }).fill("dryness2(bed");
+  await page.locator(".row").filter({ hasText: "dryness2(" }).first().click();
+  await expect(page.locator(".worked")).toHaveCount(60);
+  await expect(page.locator(".found")).toBeVisible();
+  await expect(page.locator(".found")).toContainText("Done with turn 2.");
+});

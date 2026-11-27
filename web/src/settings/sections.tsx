@@ -13,8 +13,8 @@ import { PluginsSection } from "./PluginsSection";
 import { SkillsSection } from "./SkillsSection";
 import { RoutinesSection } from "./RoutinesSection";
 import { UsageSection } from "./UsageSection";
+import { machinesNeedAttention } from "./attention";
 import { TerminalSection } from "./TerminalSection";
-import { mismatched } from "./versions";
 
 // The sections of Settings, in the order the menu shows them.
 //
@@ -46,7 +46,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
   { id: "usage", label: "Usage", Icon: ChartColumn, group: "machine", Component: UsageSection },
   { id: "general", label: "General", Icon: SlidersHorizontal, group: "machine", Component: GeneralSection },
   { id: "diagnostics", label: "Diagnostics", Icon: Stethoscope, group: "machine", Component: DiagnosticsSection },
-  { id: "machines", label: "Machines", Icon: Server, group: "clod", Component: MachinesSection, attention: (c) => mismatched(c.machines).length > 0 },
+  { id: "machines", label: "Machines", Icon: Server, group: "clod", Component: MachinesSection, attention: machinesNeedAttention },
   { id: "claude", label: "Claude Code", Icon: Bot, group: "clod", Component: ClaudeCodeSection },
 ];
 
@@ -74,4 +74,5 @@ export function useSettings(): SettingsContextValue {
 }
 
 /** The first section that asks for a look, for the dot on the footer's Settings button. */
-export const needsAttention = (ctx: { machines: MachineInfo[] }) => SETTINGS_SECTIONS.find((s) => s.attention?.(ctx))?.id ?? null;
+// The page reads this from ./attention, which doesn't load the sections; a new attention check goes there too.
+export { needsAttention } from "./attention";

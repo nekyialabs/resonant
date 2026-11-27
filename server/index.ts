@@ -169,8 +169,10 @@ app.get("/api/sessions/:id/messages", requireAuth, async (req, res, next) => {
       return;
     }
     const info = await sessionInfo(id);
-    // ?all=1: every message, not just the last 300 (exporting a whole conversation).
-    const [history, agents] = await Promise.all([sessionHistory(id, info?.cwd, req.query.all === "1" ? Infinity : undefined), agentFacts(id).catch(() => [])]);
+    // The newest 300 by default; "Show earlier" asks for more with ?limit=, an export for all with ?all=1.
+    const asked = Number(req.query.limit);
+    const limit = req.query.all === "1" ? Infinity : Number.isInteger(asked) && asked > 0 ? Math.min(asked, 100_000) : undefined;
+    const [history, agents] = await Promise.all([sessionHistory(id, info?.cwd, limit), agentFacts(id).catch(() => [])]);
     res.json({ info: info ?? null, ...history, agents });
   } catch (err) {
     next(err);

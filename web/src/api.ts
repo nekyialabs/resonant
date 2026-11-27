@@ -130,9 +130,9 @@ export function apiFor(machine: string) {
     closeTerminal: (id: string) => fetch(`${base}/terminals/${encodeURIComponent(id)}`, { method: "DELETE" }).then((r) => json<{ ok: boolean }>(r)),
     terminalSettings: (body: { enabled?: boolean; peers?: boolean; shell?: string | null }) =>
       fetch(`${base}/terminals/settings`, { ...post(body), method: "PATCH" }).then((r) => json<{ enabled: boolean; peers: boolean; shell: string | null }>(r)),
-    /** The last 300 messages, or with `all` every one (for an export). */
-    history: (id: string, all = false) =>
-      fetch(`${base}/sessions/${encodeURIComponent(id)}/messages${all ? "?all=1" : ""}`).then((r) =>
+    /** The newest `limit` messages (the server's default, 300, when left out), or "all" of them (for an export). */
+    history: (id: string, limit?: number | "all") =>
+      fetch(`${base}/sessions/${encodeURIComponent(id)}/messages${limit === "all" ? "?all=1" : limit ? `?limit=${limit}` : ""}`).then((r) =>
         json<{ total: number; messages: HistoryMessage[]; subagents?: HistoryMessage[]; agents?: AgentFacts[]; info: { cwd?: string } | null }>(r),
       ),
     /** One subagent's steps so far (from its own file) and what the transcript knows about it. */

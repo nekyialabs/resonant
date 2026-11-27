@@ -12,6 +12,8 @@ export function useJumpTo(
   focus: { uuid: string; at: number } | null,
   loading: boolean,
   olderCount: number,
+  /** Load the rest of the history; the jump is tried again once it's in. */
+  loadRest?: () => void,
 ) {
   const [uuid, setUuid] = useState<string | null>(null);
   const [missed, setMissed] = useState("");
@@ -45,7 +47,12 @@ export function useJumpTo(
         frame = requestAnimationFrame(find);
         return;
       }
-      // Show the top of what's loaded, where the note sits beside "N earlier messages not shown".
+      // Further back than what's loaded: load the rest, and this runs again once it's in.
+      if (olderCount > 0 && loadRest) {
+        loadRest();
+        return;
+      }
+      // Show the top of what's loaded, where the note sits beside "Show earlier messages".
       setUuid(null);
       if (scroller.current) scroller.current.scrollTop = 0;
       setMissed(

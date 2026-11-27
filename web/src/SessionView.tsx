@@ -80,6 +80,14 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
   const [version, rerender] = useReducer((n: number) => n + 1, 0);
   const [loading, setLoading] = useState(true);
   const [olderCount, setOlderCount] = useState(0);
+  // "Show earlier": how many of this session's newest messages to read (the server's 300 until asked).
+  const [more, setMore] = useState<{ sessionId: string; limit: number } | null>(null);
+  const historyLimit = more?.sessionId === sessionId ? more.limit : undefined;
+  const loadedTotal = useRef(0);
+  // After "Show earlier": a message in view and how far down the view it was, to put back there.
+  const keepInView = useRef<{ uuid: string; top: number; ready?: boolean } | null>(null);
+  // The session whose history is on the page: reading it again keeps it showing until the new copy is in.
+  const shownFor = useRef<string | null>(null);
   const [status, setStatus] = useState<SessionStatus>(summary?.status ?? "idle");
   // The reply being written: its own small view draws it, so the conversation doesn't redraw per chunk.
   const draft = useRef(new DraftStore()).current;
@@ -155,7 +163,20 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
   // A message to scroll to from the side panel (a pinned reply), alongside search hits.
   const [panelFocus, setPanelFocus] = useState<{ uuid: string; at: number } | null>(null);
   const activeFocus = !panelFocus ? (focus ?? null) : !focus || panelFocus.at > focus.at ? panelFocus : focus;
-  const jump = useJumpTo(scroller, stick, activeFocus, loading, olderCount);
+  const showEarlier = useCallback(
+    (all = false) => {
+      const el = scroller.current;
+      const view = el?.getBoundingClientRect();
+      const first = view && [...el!.querySelectorAll<HTMLElement>("[data-uuid]")].find((m) => m.getBoundingClientRect().bottom > view.top);
+      keepInView.current = first && view ? { uuid: first.dataset.uuid!, top: first.getBoundingClientRect().top - view.top } : null;
+      stick.current = false;
+      const shown = loadedTotal.current - olderCount;
+      setMore({ sessionId, limit: all ? loadedTotal.current : shown + 300 });
+    },
+    [sessionId, olderCount],
+  );
+  // A search hit further back than what's loaded: load the rest and look again.
+  const jump = useJumpTo(scroller, stick, activeFocus, loading, olderCount, () => showEarlier(true));
   // "Edit from here": going back to before one of your messages (components/Rewind.tsx).
   const rewinds = useRewind({
     socket,
@@ -180,9 +201,14 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
   // Saved history first, then live updates.
   useEffect(() => {
     let cancelled = false;
-    const t = (transcript.current = new Transcript());
+    const same = shownFor.current === sessionId;
+    const t = new Transcript();
+    if (!same) {
+      transcript.current = t;
+      shownFor.current = null;
+      draft.reset();
+    }
     historyIn.current = false;
-    draft.reset();
     setLoading(true);
     setModStatus([]);
     setCommands(null);
@@ -196,7 +222,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
       .then((r) => !cancelled && setReactions(r.reactions))
       .catch(() => !cancelled && setReactions({}));
     api
-      .history(sessionId)
+      .history(sessionId, historyLimit)
       .then((h) => {
         if (cancelled) return;
         // What Claude Code saved about each agent; first, so "reported back" lines land in place.
@@ -205,18 +231,34 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
         // Subagent work, from its own files: nests under the Agent call that started it.
         for (const m of h.subagents ?? []) t.add(m, false);
         t.flushAgentBacks();
+        transcript.current = t;
+        shownFor.current = sessionId;
+        if (keepInView.current) keepInView.current.ready = true;
+        loadedTotal.current = h.total;
         setOlderCount(h.total - h.messages.length);
         historyIn.current = true;
         setLoading(false);
         rerender();
         socket.send({ type: "subscribe", sessionId });
       })
-      .catch((err) => !cancelled && (setError(err.message), setLoading(false)));
+      .catch((err) => {
+        if (cancelled) return;
+        setError(err.message);
+        setLoading(false);
+        keepInView.current = null;
+        // Reading it again failed: what's showing stays, and so do live updates.
+        if (same) {
+          historyIn.current = true;
+          socket.send({ type: "subscribe", sessionId });
+        }
+      });
     return () => {
       cancelled = true;
       socket.send({ type: "unsubscribe", sessionId });
     };
-  }, [sessionId, socket, toasts.clear, reloadKey]);
+    // draft is the same store for the life of this view.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionId, socket, toasts.clear, reloadKey, historyLimit]);
   useEffect(() => {
     setReplyTo(null);
     setContext(null);
@@ -359,6 +401,16 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
   };
   useLayoutEffect(() => {
     const el = scroller.current;
+    const keep = keepInView.current;
+    if (el && keep?.ready) {
+      keepInView.current = null;
+      // The messages are drawn afresh: no fade-in for ones that were already there.
+      const column = el.firstElementChild;
+      column?.classList.add("settling");
+      window.setTimeout(() => column?.classList.remove("settling"), 600);
+      const m = el.querySelector<HTMLElement>(`[data-uuid="${CSS.escape(keep.uuid)}"]`);
+      if (m) el.scrollTop += m.getBoundingClientRect().top - el.getBoundingClientRect().top - keep.top;
+    }
     if (el && stick.current) pinTo(el);
   });
   // Also when the conversation grows without a render here: the streaming reply, a picture or code
@@ -799,7 +851,12 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
             {/* One message that can't be drawn mustn't take the composer with it. */}
             <Boundary where="the conversation" resetKey={version}>
             {loading && !t.items.length && <HistorySkeleton />}
-            {olderCount > 0 && <p className="history-note">{olderCount} earlier messages not shown</p>}
+            {olderCount > 0 && (
+              <button type="button" className="history-more" onClick={() => showEarlier()} disabled={loading}>
+                {loading && historyLimit ? "Loading earlier messages…" : `Show ${Math.min(olderCount, 300)} earlier ${olderCount === 1 ? "message" : "messages"}`}
+                {olderCount > 300 && <span className="history-more-of"> of {olderCount}</span>}
+              </button>
+            )}
             {jump.missed && <p className="history-note">{jump.missed}</p>}
             <Timeline
               hideThinking={hideThinking}
