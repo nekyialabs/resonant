@@ -28,6 +28,7 @@ import { confirmSdkStart } from "./sdk.js";
 import { adoptAgentName, agentName, onSettingsChange, registerSettings, sessionDefaults, updateSettings } from "./clod-settings.js";
 import { peerOf } from "./peers.js";
 import { registerWorkbench } from "./workbench.js";
+import { registerSentFiles } from "./sent-files.js";
 import { registerChat } from "./chat-routes.js";
 import { registerPreview, startPreviewServer } from "./preview.js";
 import { registerFolders } from "./folders.js";
@@ -211,6 +212,7 @@ startWatchers((machine, notice) => void sendPush({ ...notice, machine: machine.i
 registerRoutines(app, orchestrator);
 registerHome(app, home, { runners: () => hub.registry.all(), limits: () => planLimits.list(), hearing: () => hearing.known });
 registerWorkbench(app);
+registerSentFiles(app);
 registerChat(app, hub);
 registerPreview(app);
 registerFolders(app);

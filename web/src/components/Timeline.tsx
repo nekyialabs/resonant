@@ -1,8 +1,9 @@
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { AudioLines, Check, ChevronRight, Copy, Ear, FileDiff, FileText, Pin, ShieldAlert, Sparkles } from "lucide-react";
 import type { PermissionRequest } from "../../../server/protocol";
-import { formatDuration, isArtifact, modelName, toBlocks, toolSummary, type TimelineBlock as Block, type Item, type ToolItem } from "../transcript";
+import { SEND_FILE_TOOL, formatDuration, isArtifact, modelName, toBlocks, toolSummary, type TimelineBlock as Block, type Item, type ToolItem } from "../transcript";
 import { ArtifactBlock } from "./Artifacts";
+import { SentFileBlock, SentPictures } from "./SentFile";
 import { diffForTool } from "./DiffView";
 import { Markdown } from "./Markdown";
 import { WorkList } from "./ToolRow";
@@ -142,6 +143,8 @@ function BlockView({
     );
   }
   const item = block.item;
+  if (block.pictures) return <SentPictures tools={block.pictures} />;
+  if (item.kind === "tool" && item.name === SEND_FILE_TOOL) return <SentFileBlock tool={item} />;
   if (isArtifact(item)) return <ArtifactBlock tool={item} />;
   switch (item.kind) {
     case "user":

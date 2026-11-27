@@ -34,6 +34,8 @@ import { routinesFor, type Routine } from "../routines-api";
 import { ago } from "../time";
 import { toolSummary } from "../transcript";
 import { MenuButton } from "./MenuButton";
+import { FileIcon, FileViewer } from "./SentFile";
+import { kindOf, sentUrl, type SentRef } from "../sentFiles";
 import { toast } from "./ui/toast";
 import "../home.css";
 import { agentRenamed, useAgentName, withAgent } from "../agent";
@@ -762,6 +764,7 @@ function Compose({ name, homeApi, act, full }: { name: string; homeApi: HomeApi;
 }
 
 function Made({ home, byId, onOpen, homeApi, act }: { home: HomeState; byId: Map<string, SessionSummary>; onOpen: (id: string) => void; homeApi: HomeApi; act: Act }) {
+  const [viewing, setViewing] = useState<SentRef | null>(null);
   if (!home.made.length)
     return (
       <div className="tile c2">
@@ -779,15 +782,27 @@ function Made({ home, byId, onOpen, homeApi, act }: { home: HomeState; byId: Map
       <div className="made2">
         {home.made.slice(0, 3).map((m, i) => {
           const sid = m.link?.kind === "session" ? m.link.ref : m.sessionId;
-          const open = sid && byId.has(sid) ? () => onOpen(sid) : undefined;
+          const file = m.link?.file ?? null;
+          const open = file ? () => setViewing(file) : sid && byId.has(sid) ? () => onOpen(sid) : undefined;
+          const picture = file && kindOf(file.mime) === "image";
           return (
             <div className="made-row" key={m.id}>
-              <button className="made-open" onClick={open} disabled={!open} title={m.link?.kind === "file" ? m.link.ref : undefined}>
-                <span className={`thumb t${i % 3}`} aria-hidden="true">
-                  <span className="o" />
-                  <i style={{ top: 28, width: "70%" }} />
-                  <i style={{ top: 36, width: "45%" }} />
-                </span>
+              <button className="made-open" onClick={open} disabled={!open} title={file ? file.name : m.link?.kind === "file" ? m.link.ref : undefined}>
+                {picture ? (
+                  <span className="thumb pic" aria-hidden="true">
+                    <img src={sentUrl(homeApi.api, file)} alt="" loading="lazy" />
+                  </span>
+                ) : file ? (
+                  <span className={`thumb file t${i % 3}`} aria-hidden="true">
+                    <FileIcon mime={file.mime} name={file.name} size={22} />
+                  </span>
+                ) : (
+                  <span className={`thumb t${i % 3}`} aria-hidden="true">
+                    <span className="o" />
+                    <i style={{ top: 28, width: "70%" }} />
+                    <i style={{ top: 36, width: "45%" }} />
+                  </span>
+                )}
                 <span className="t">{m.title}</span>
                 <span className="w">{m.why}</span>
               </button>
@@ -798,6 +813,7 @@ function Made({ home, byId, onOpen, homeApi, act }: { home: HomeState; byId: Map
           );
         })}
       </div>
+      {viewing && <FileViewer files={[viewing]} base={homeApi.api} onClose={() => setViewing(null)} />}
     </div>
   );
 }

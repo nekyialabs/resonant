@@ -1,0 +1,137 @@
+/* Files Claude sent (components/SentFile.tsx): the cards in the conversation and the viewer. */
+
+.sent { margin: 6px 0 10px; max-width: 26rem; }
+.sent-note { margin: 6px 2px 0; font: italic 400 var(--fs-13)/1.4 var(--serif); color: var(--text-2); }
+.sent-pending .n { color: var(--text-2); }
+.sent-pending svg.lucide { color: var(--amber); }
+
+/* A card: amber like Claude's other things in the conversation. */
+.sent-card { border-radius: var(--r-card); border: 1px solid var(--amber-line); background: var(--amber-wash); transition: background 160ms var(--curve), border-color 160ms var(--curve); }
+.sent-card:hover { background: color-mix(in srgb, var(--amber) 12%, transparent); border-color: color-mix(in srgb, var(--amber) 32%, transparent); }
+.sent-row { display: flex; align-items: center; gap: 4px; padding: 0 8px 0 0; }
+.sent-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 7px 6px 7px 7px; color: inherit; text-decoration: none; border-radius: var(--r-card); transition: transform 100ms var(--curve); }
+a.sent-main:active { transform: scale(0.985); }
+.sent-main .thumb { flex-shrink: 0; display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--r-control); background: var(--bg-3); border: 1px solid var(--line); color: var(--amber); }
+.sent-main .t { flex: 1; min-width: 0; }
+.sent-main .t b { display: block; font-weight: 500; font-size: 13px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sent-main .t small { display: block; margin-top: 1px; color: var(--text-3); font-size: 11.5px; }
+.sent-main .open { flex: none; color: var(--text-3); }
+.sent-dl { flex: none; }
+/* Audio: one slim row, Clod's own play button and a waveform to seek on (like Home's voice notes). */
+.sent-audio { display: flex; align-items: center; gap: 10px; max-width: 22rem; padding: 6px 6px 6px 7px; border-radius: var(--r-card); border: 1px solid var(--amber-line); background: var(--amber-wash); }
+.sent-audio audio { display: none; }
+.sent-audio .play { flex: none; display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border-radius: 999px; border: 0; background: var(--amber); color: var(--on-amber); cursor: pointer; transition: transform 120ms var(--curve), filter 140ms var(--curve); }
+.sent-audio .play svg { margin-left: 1px; }
+.sent-audio.on .play svg { margin-left: 0; }
+.sent-audio .play:hover:not(:disabled) { filter: brightness(1.06); }
+.sent-audio .play:active:not(:disabled) { transform: scale(0.94); }
+.sent-audio .play:disabled { opacity: 0.45; cursor: default; }
+.sent-audio .play:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+.sent-audio .mid { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.sent-audio .top { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.sent-audio .top b { flex: 1; min-width: 0; font-weight: 500; font-size: 12.5px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sent-audio .d { flex: none; font: 11px var(--mono); color: var(--text-3); font-variant-numeric: tabular-nums; }
+.sent-audio .wave { display: flex; align-items: center; gap: 2px; height: 16px; cursor: pointer; touch-action: none; border-radius: 3px; }
+.sent-audio .wave:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+.sent-audio .wave i { flex: 1; min-width: 1.5px; border-radius: 1px; background: var(--text-3); opacity: 0.55; transition: background 120ms linear, opacity 120ms linear; }
+.sent-audio .wave i.p { background: var(--amber); opacity: 1; }
+.sent-audio .sent-dl { margin-left: -2px; }
+
+/* A picture or a video: the thing itself, with its name under it. */
+.sent-img { margin: 0; display: inline-flex; flex-direction: column; max-width: 100%; border-radius: var(--r-card); border: 1px solid var(--line); background: var(--bg-2); overflow: hidden; }
+.sent-img-open { display: block; padding: 0; margin: 0; border: 0; background: var(--bg-3); cursor: zoom-in; line-height: 0; }
+.sent-img img, .sent-img video { display: block; max-width: 100%; max-height: 340px; min-width: 120px; min-height: 80px; width: auto; height: auto; object-fit: contain; }
+.sent-video video { width: 100%; background: #000; }
+.sent-img figcaption { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 4px 4px 12px; border-top: 1px solid var(--line); font-size: 12px; color: var(--text-2); }
+.sent-img figcaption .n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sent-img figcaption .m { flex: none; color: var(--text-3); font-variant-numeric: tabular-nums; }
+
+/* Several pictures at once: square tiles, cropped to fill, like a photo message. */
+.sent-grid-wrap { max-width: 22rem; }
+.sent-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; border-radius: var(--r-card); overflow: hidden; border: 1px solid var(--line); background: var(--line); }
+.sent-grid.n2, .sent-grid.n4 { grid-template-columns: repeat(2, 1fr); }
+.sent-tile { position: relative; display: block; aspect-ratio: 1; padding: 0; margin: 0; border: 0; background: var(--bg-3); cursor: zoom-in; overflow: hidden; }
+.sent-tile img { display: block; width: 100%; height: 100%; object-fit: cover; transition: transform 240ms var(--curve), filter 160ms var(--curve); }
+.sent-tile:hover img { transform: scale(1.03); }
+.sent-tile:focus-visible { outline: 2px solid var(--amber); outline-offset: -2px; }
+.sent-tile .more { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(0, 0, 0, 0.45); color: #fff; font: 500 20px var(--sans); }
+/* Three in a row look best as one wide one over two. */
+.sent-grid.n3 { grid-template-columns: repeat(2, 1fr); }
+.sent-grid.n3 .sent-tile:first-child { grid-column: span 2; aspect-ratio: 2; }
+.sent-grid-cap { margin: 5px 2px 0; font-size: 12px; color: var(--text-3); }
+
+/* Home's "made for you" with a picture: the picture is the thumbnail. */
+.made-open .thumb.pic { padding: 0; overflow: hidden; background: var(--bg-3); }
+.made-open .thumb.pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.made-open .thumb.file { display: grid; place-items: center; color: var(--amber); }
+
+/* ── The viewer: dark in both themes, as photo viewers are ── */
+.fv { position: fixed; inset: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: transparent; color: #f4f1ec; overflow: hidden; }
+.fv[open] { display: block; }
+.fv::backdrop { background: transparent; }
+.fv-bg { position: absolute; inset: 0; background: rgba(6, 6, 8, 0.94); }
+.fv-bar { position: absolute; z-index: 2; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 4px; padding: calc(8px + env(safe-area-inset-top)) calc(8px + env(safe-area-inset-right)) 24px calc(16px + env(safe-area-inset-left)); background: linear-gradient(rgba(0, 0, 0, 0.6), transparent); pointer-events: none; }
+.fv-bar > * { pointer-events: auto; }
+.fv-name { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.fv-name b { font: 500 14px/1.3 var(--sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fv-name small { font-size: 12px; color: rgba(244, 241, 236, 0.62); }
+.fv-btn { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 999px; border: 0; background: rgba(255, 255, 255, 0.08); color: inherit; cursor: pointer; transition: background 140ms var(--curve); }
+.fv-btn:hover { background: rgba(255, 255, 255, 0.18); }
+.fv-btn:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+.fv-stage { position: absolute; inset: 0; display: grid; place-items: center; padding: calc(64px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom)); }
+.fv.image .fv-stage { padding: 0; touch-action: none; }
+/* A real picture: a long press on a phone offers Save to Photos. */
+.fv-img { max-width: 100vw; max-height: 100dvh; width: auto; height: auto; object-fit: contain; -webkit-touch-callout: default; user-select: auto; -webkit-user-select: auto; will-change: transform; cursor: zoom-in; }
+.fv-media { max-width: min(100%, 1200px); max-height: 100%; border-radius: 8px; background: #000; }
+.fv-pdf { width: min(100%, 1000px); height: 100%; border: 0; border-radius: 8px; background: #fff; }
+.fv-file { display: flex; flex-direction: column; align-items: center; gap: 8px; max-width: 420px; text-align: center; }
+.fv-file-icon { display: grid; place-items: center; width: 88px; height: 88px; margin-bottom: 6px; border-radius: 20px; background: rgba(255, 255, 255, 0.07); border: 1px solid rgba(255, 255, 255, 0.12); color: var(--amber); }
+.fv-file b { font: 500 16px/1.35 var(--sans); word-break: break-word; }
+.fv-file small { font-size: 13px; color: rgba(244, 241, 236, 0.62); }
+.fv-file-actions { display: flex; gap: 8px; margin-top: 14px; }
+.fv-file-actions .btn:not(.primary) { background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.16); color: inherit; --ic: currentColor; }
+.fv-nav { position: absolute; z-index: 2; top: 50%; transform: translateY(-50%); width: 44px; height: 44px; }
+.fv-nav.prev { left: calc(16px + env(safe-area-inset-left)); }
+.fv-nav.next { right: calc(16px + env(safe-area-inset-right)); }
+.fv-nav:disabled { opacity: 0.25; cursor: default; }
+.fv-dots { position: absolute; z-index: 2; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; gap: 6px; pointer-events: none; }
+.fv-dots i { width: 6px; height: 6px; border-radius: 999px; background: rgba(255, 255, 255, 0.35); transition: background 160ms var(--curve), transform 160ms var(--curve); }
+.fv-dots i.on { background: #fff; transform: scale(1.15); }
+.fv-file .sent-audio { width: min(360px, 82vw); max-width: none; margin-top: 10px; border-color: rgba(255, 255, 255, 0.14); background: rgba(255, 255, 255, 0.06); text-align: left; }
+.fv-file .sent-audio .top b { color: #f4f1ec; }
+.fv-file .sent-audio .wave i { background: rgba(255, 255, 255, 0.5); }
+.fv-file .sent-audio .wave i.p { background: var(--amber); }
+.fv-hint { position: absolute; z-index: 2; left: 50%; bottom: calc(36px + env(safe-area-inset-bottom)); transform: translateX(-50%); margin: 0; padding: 7px 14px; border-radius: 999px; background: rgba(0, 0, 0, 0.55); font-size: 13px; color: rgba(244, 241, 236, 0.85); white-space: nowrap; pointer-events: none; animation: fv-hint 2.6s var(--curve) both; }
+@keyframes fv-hint { 0% { opacity: 0; } 10%, 75% { opacity: 1; } 100% { opacity: 0; } }
+
+/* On a computer the picture sits clear of the bar, with room around it. */
+@media (min-width: 641px) {
+  .fv-img { max-width: calc(100vw - 112px); max-height: calc(100dvh - 136px); border-radius: 4px; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fv-img { transition: none !important; }
+  .fv-nav { position: absolute; z-index: 2; top: 50%; transform: translateY(-50%); width: 44px; height: 44px; }
+.fv-nav.prev { left: calc(16px + env(safe-area-inset-left)); }
+.fv-nav.next { right: calc(16px + env(safe-area-inset-right)); }
+.fv-nav:disabled { opacity: 0.25; cursor: default; }
+.fv-dots { position: absolute; z-index: 2; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; gap: 6px; pointer-events: none; }
+.fv-dots i { width: 6px; height: 6px; border-radius: 999px; background: rgba(255, 255, 255, 0.35); transition: background 160ms var(--curve), transform 160ms var(--curve); }
+.fv-dots i.on { background: #fff; transform: scale(1.15); }
+.fv-file .sent-audio { width: min(360px, 82vw); max-width: none; margin-top: 10px; border-color: rgba(255, 255, 255, 0.14); background: rgba(255, 255, 255, 0.06); text-align: left; }
+.fv-file .sent-audio .top b { color: #f4f1ec; }
+.fv-file .sent-audio .wave i { background: rgba(255, 255, 255, 0.5); }
+.fv-file .sent-audio .wave i.p { background: var(--amber); }
+.fv-hint { animation: none; }
+}
+
+@media (max-width: 640px) {
+  .sent { max-width: 100%; }
+  .sent-img { display: flex; }
+  .sent-img img, .sent-img video { max-height: 300px; margin: 0 auto; }
+  .sent-row { padding-right: 4px; }
+  .sent-dl.btn.icon.sm { width: 40px; height: 40px; }
+  .sent-audio, .sent-grid-wrap { max-width: 100%; }
+  .sent-audio .play { width: 38px; height: 38px; }
+  .sent-audio .wave { height: 20px; }
+}

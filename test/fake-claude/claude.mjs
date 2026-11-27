@@ -6,6 +6,9 @@
 // It answers each prompt from a script, decided by the prompt's words:
 //   contains "permission"  asks to run a Bash command, then says whether it ran
 //   contains "compact"     says the conversation was compacted, as /compact does
+//   "send file(s) <paths>" calls Clod's send_file tool once per path (through the SDK, as Claude Code calls an
+//                          in-process MCP server), so the page shows the file
+//   "clod-tool <server> <tool> <json>"  calls any of Clod's in-process tools with those arguments
 //   anything else          replies "You said: <prompt>"
 // It writes the conversation to a transcript under CLAUDE_CONFIG_DIR, as Claude Code does,
 // keeping a prompt's own uuid when the page gave one, and starting a resumed session at
@@ -141,9 +144,49 @@ async function turn(text, uuid, content = text) {
     }
     return;
   }
+  const any = /^clod-tool (\w+) (\w+) (\{.*\})$/s.exec(text.trim());
+  if (any) {
+    const id = `toolu_${crypto.randomUUID().slice(0, 8)}`;
+    const input = JSON.parse(any[3]);
+    assistant([{ type: "tool_use", id, name: `mcp__${any[1]}__${any[2]}`, input }]);
+    const res = await callClod(any[2], input, any[1]);
+    toolResult(id, res.text, res.isError);
+    assistant([{ type: "text", text: res.isError ? "That didn't work." : "Done." }]);
+    result("Done.");
+    return;
+  }
+  const send = /send (?:me )?(?:the )?files? (.+)$/i.exec(text.trim());
+  if (send) {
+    // One call per file, one after another, as Claude does for several pictures.
+    let failed = false;
+    for (const file of send[1].split(/[\s,]+/).filter((f) => f && f !== "and")) {
+      const id = `toolu_${crypto.randomUUID().slice(0, 8)}`;
+      const input = { path: file, note: "Here it is, as promised." };
+      assistant([{ type: "tool_use", id, name: "mcp__clod__send_file", input }]);
+      const res = await callClod("send_file", input);
+      toolResult(id, res.text, res.isError);
+      failed ||= res.isError;
+    }
+    const said = failed ? "I couldn't send it." : "Sent it.";
+    assistant([{ type: "text", text: said }]);
+    result(said);
+    return;
+  }
   const answer = `You said: ${text}`;
   assistant([{ type: "text", text: answer }]);
   result(answer);
+}
+
+// Clod's own tools live in the SDK's process; Claude Code reaches them with mcp_message.
+const mcpReady = new Map();
+let mcpId = 0;
+async function callClod(name, args, server = "clod") {
+  const rpc = (method, params) => ask({ subtype: "mcp_message", server_name: server, message: { jsonrpc: "2.0", id: ++mcpId, method, params } });
+  if (!mcpReady.has(server)) mcpReady.set(server, rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "fake-claude", version: "1.0.0" } }));
+  await mcpReady.get(server);
+  const r = (await rpc("tools/call", { name, arguments: args }))?.mcp_response;
+  const content = r?.result?.content ?? [{ type: "text", text: r?.error?.message ?? "No answer" }];
+  return { text: content.map((c) => c.text ?? "").join("\n"), isError: Boolean(r?.result?.isError || r?.error) };
 }
 
 function promptText(content) {

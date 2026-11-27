@@ -22,3 +22,35 @@ test("on a phone, the drawer opens a session, which sends, and the drawer comes 
   await page.getByRole("button", { name: "Sessions", exact: true }).first().click();
   await expect(list.getByText("Plan the tomato beds")).toBeInViewport();
 });
+
+test("on a phone, a picture Claude sends opens full screen, and a swipe down closes it", async ({ page }) => {
+  await page.goto("/");
+  await page.getByPlaceholder("Password").fill(PASSWORD);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("button", { name: "Sessions" }).first().click();
+  await page.getByRole("button", { name: "New session" }).first().click();
+  const box = page.getByPlaceholder("Describe what you want Claude to do");
+  await box.fill("Please send me the file photo.jpg");
+  await page.getByRole("button", { name: /^(send|start)/i }).first().click();
+  const thumb = page.locator(".sent-img img");
+  await expect(thumb).toBeVisible();
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+
+  await thumb.click();
+  const viewer = page.getByRole("dialog", { name: "photo.jpg" });
+  const img = viewer.locator("img.fv-img");
+  await expect(img).toBeVisible();
+  // A long press must reach the picture itself, so the phone offers Save to Photos.
+  expect(await img.evaluate((el) => getComputedStyle(el).getPropertyValue("-webkit-touch-callout") || "default")).not.toBe("none");
+  await expect(viewer.getByRole("status")).toHaveText("Press and hold the picture to save it");
+  // Swipe down on the picture: it follows the finger, then closes.
+  const box2 = (await img.boundingBox())!;
+  const x = box2.x + box2.width / 2;
+  const y = box2.y + box2.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  for (let i = 1; i <= 8; i++) await page.mouse.move(x, y + i * 25);
+  await page.mouse.up();
+  await expect(viewer).toHaveCount(0);
+});

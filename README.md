@@ -24,6 +24,8 @@ Replies stream in as Claude writes them. Tool calls show as rows you can open: c
 
 Each message shows when it was written. Hover a reply (or tap ⋯ on a phone) to react with an emoji, reply to it, pin it, keep it as a document in the side panel, or regenerate the last one (Claude Code rewinds the turn in place and answers again). Your reactions reach Claude as a short note with your next message, and Claude can react to yours by message id with its `react` tool (`mcp__clod__react`). A reply to a message carries a quote of it, for you and for Claude. When Claude Code compacts the conversation, a line marks the spot (with the tokens before and after, when Claude Code reports them). The header shows how full the context window is, as Claude Code counts it (amber from 80%, rose from 90%; on a phone only then), a clock to jump to a date or time, and a switch to hide Claude's thinking in this session.
 
+Claude can send you a real file from the computer with its `send_file` tool (`mcp__clod__send_file`): a PDF, a picture, a song, a video, a zip, a Word document, anything up to 100 MB. It shows as a card in the conversation. A picture shows inline and opens full screen: pinch or double-tap to zoom, swipe down, tap beside it, press Esc or the close button to come back, and on a phone press and hold it to save it to Photos (it's the file itself, not a copy drawn on the page). Several pictures sent one after another show as one grid of square tiles, and the viewer goes through them (swipe sideways, the arrow keys or the side buttons). Audio plays in a slim player of Clod's own (play button and a waveform to seek on), video plays in place, a PDF opens (in the viewer on a computer, in the phone's own reader on a phone), and every file has a Download button. Clod copies the file into `data/sent-files/` when Claude sends it, so the card keeps working when the original changes or moves, and only files Claude sent can be fetched, behind your sign-in. Web pages and unknown kinds only download; nothing sent runs as Clod's page. "Made for you" on Home opens its file the same way.
+
 ### Composer
 
 - **Model, effort and mode** chips under the box. Modes are Ask before acting, Accept edits, Plan, and Full access (which asks you to confirm, and starts when the session reopens).
@@ -205,7 +207,8 @@ server/
   extras.ts          /api/usage and /api/search
   workbench.ts       side panel routes: changes, revert, files, open in editor
   changes.ts         what a session changed, file by file, read incrementally
-  artifacts.ts       the artifact, preview and react tools every session gets
+  artifacts.ts       the artifact, preview, react and send_file tools every session gets
+  sent-files.ts      files Claude sent: the copies in data/sent-files and /api/sent/:id
   reactions.ts       reactions to messages, both ways (data/reactions.json), and finding a prompt
   regenerate.ts      the last turn, for Regenerate
   context.ts         how full a session's context window is (data/context.json)

@@ -20,8 +20,9 @@ import {
   X,
   type LucideProps,
 } from "lucide-react";
-import { ARTIFACT_TOOL, EDIT_TOOLS, PREVIEW_TOOL, toolSummary, type Blocked, type Item, type ToolItem } from "../transcript";
+import { ARTIFACT_TOOL, EDIT_TOOLS, PREVIEW_TOOL, SEND_FILE_TOOL, groupPictures, toolSummary, type Blocked, type Item, type ToolItem } from "../transcript";
 import { ArtifactBlock } from "./Artifacts";
+import { SentFileBlock, SentPictures } from "./SentFile";
 import { DiffView, diffForTool } from "./DiffView";
 import { FileShowToggle, fileKind } from "./FileShow";
 import { Markdown } from "./Markdown";
@@ -109,11 +110,13 @@ function outcome(tool: ToolItem): { text: string; tone?: "add" | "fail" } | null
 export function WorkList({ items, cwd, latestTodoId, live }: { items: Item[]; cwd: string | null; latestTodoId?: string | null; live?: boolean }) {
   return (
     <div className="work">
-      {items.map((item) => {
+      {groupPictures(items).map((item) => {
+        if (Array.isArray(item)) return <SentPictures key={item[0].key} tools={item} />;
         switch (item.kind) {
           case "tool":
             if (item.name === "TodoWrite" && item.id === latestTodoId) return <PlanCard key={item.key} todos={item.input.todos} />;
             if (item.name === ARTIFACT_TOOL) return <ArtifactBlock key={item.key} tool={item} />;
+            if (item.name === SEND_FILE_TOOL) return <SentFileBlock key={item.key} tool={item} />;
             return <ToolRow key={item.key} tool={item} cwd={cwd} />;
           case "thinking":
             return <ThoughtRow key={item.key} text={item.text} />;

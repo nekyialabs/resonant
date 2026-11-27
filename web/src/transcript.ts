@@ -3,6 +3,8 @@
 // Messages a subagent produced (parent_tool_use_id set) nest under the Agent call that
 // started it.
 
+import { isSentPicture } from "./sentFiles";
+
 export interface ToolItem {
   kind: "tool";
   key: string;
@@ -495,6 +497,32 @@ export const PREVIEW_TOOL = "mcp__clod__preview";
 /** Claude's reactions show on the message, not as a step. */
 export const REACT_TOOL = "mcp__clod__react";
 export const isArtifact = (item: Item): item is ToolItem => item.kind === "tool" && item.name === ARTIFACT_TOOL;
+/**
+ * Runs of two or more pictures sent one after another become one group (drawn as a grid);
+ * everything else stays as it was.
+ */
+export function groupPictures<T extends Item>(items: T[]): (T | ToolItem[])[] {
+  const out: (T | ToolItem[])[] = [];
+  let run: ToolItem[] = [];
+  const flush = () => {
+    if (run.length > 1) out.push(run);
+    else if (run.length) out.push(run[0] as T);
+    run = [];
+  };
+  for (const item of items) {
+    if (item.kind === "tool" && isSentPicture(item)) run.push(item);
+    else {
+      flush();
+      out.push(item);
+    }
+  }
+  flush();
+  return out;
+}
+
+/** A file Claude sent the person (server/sent-files.ts); it shows like an artifact. */
+export const SEND_FILE_TOOL = "mcp__clod__send_file";
+const isShown = (item: Item): item is ToolItem => item.kind === "tool" && (item.name === ARTIFACT_TOOL || item.name === SEND_FILE_TOOL);
 
 export interface ArtifactVersion {
   id: string;
@@ -585,7 +613,8 @@ export type ResultItem = Extract<Item, { kind: "result" }>;
 
 /** What the timeline draws: single items, and each turn's work folded into one group. */
 export type TimelineBlock =
-  | { kind: "item"; item: Item }
+  /** `pictures`: two or more pictures Claude sent one after another, drawn as one grid (item is the first). */
+  | { kind: "item"; item: Item; pictures?: ToolItem[] }
   | { kind: "work"; key: string; items: Item[]; result: ResultItem | null; live: boolean }
   | { kind: "answer"; item: Extract<Item, { kind: "assistant" }>; edits: ToolItem[]; result: ResultItem | null };
 
@@ -621,11 +650,11 @@ export function toBlocks(items: Item[], busy: boolean, opts: { hideThinking?: bo
     const last = body[body.length - 1];
     const answer = !live && last?.kind === "assistant" ? last : null;
     let work = answer ? body.slice(0, -1) : body;
-    // A finished turn's artifacts stay on show above the reply, not folded into the work.
-    const shown = live ? [] : work.filter(isArtifact);
-    if (shown.length) work = work.filter((i) => !isArtifact(i));
+    // A finished turn's artifacts and sent files stay on show above the reply, not folded into the work.
+    const shown = live ? [] : work.filter(isShown);
+    if (shown.length) work = work.filter((i) => !isShown(i));
     if (work.length) blocks.push({ kind: "work", key: `w-${work[0].key}`, items: work, result, live });
-    for (const a of shown) blocks.push({ kind: "item", item: a });
+    for (const run of groupPictures(shown)) blocks.push(Array.isArray(run) ? { kind: "item", item: run[0], pictures: run } : { kind: "item", item: run });
     if (answer) {
       const edits: ToolItem[] = [];
       const walk = (list: Item[]) => {

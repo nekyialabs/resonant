@@ -16,7 +16,7 @@ Every session gets a `home` MCP server, allowed without asking, since it only ch
 | `card` | Reads your card, or sets and clears its fields (outfit, nails, hair, energy, room, note) |
 | `note` | Add (text and/or an audio file on the machine), edit its own, remove any for good, or move all of its own to earlier notes. `look` shows what Clod heard in each audio note |
 | `countdown` | Add or remove a date |
-| `made` | "Made for you": a title, why, and a kept artifact, file or session |
+| `made` | "Made for you": a title, why, and a kept artifact, file (`file_path`, or `file_id` from `send_file`) or session. A file is copied like a sent file, shows as the thumbnail when it's a picture, and opens in the file viewer |
 | `circling` | Name a topic you keep coming back to and link its sessions |
 | `command_card` | Cards on Command: `needs-you` (counts on Home too), `status`, `note`; optional expiry |
 

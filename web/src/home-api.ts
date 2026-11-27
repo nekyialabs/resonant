@@ -70,7 +70,15 @@ export interface HomeState {
   notes: Note[];
   earlier: Note[];
   countdowns: { id: string; label: string; date: string }[];
-  made: { id: string; title: string; why: string; link: { kind: "artifact" | "file" | "session"; ref: string } | null; sessionId: string | null; createdAt: string }[];
+  made: {
+    id: string;
+    title: string;
+    why: string;
+    /** A file carries the copy Clod keeps of it, which opens in the file viewer. */
+    link: { kind: "artifact" | "file" | "session"; ref: string; file?: { id: string; name: string; mime: string; bytes: number } } | null;
+    sessionId: string | null;
+    createdAt: string;
+  }[];
   circling: { id: string; topic: string; sessionIds: string[]; updatedAt: string }[];
   pins: { id: string; kind: "needs-you" | "status" | "note"; title: string; body: string | null; sessionId: string | null; createdAt: string; updatedAt: string; expiresAt: string | null }[];
 }
@@ -108,6 +116,8 @@ type H = { home: HomeState };
 export function homeFor(machine: string) {
   const base = `${apiBase(machine)}/home`;
   return {
+    /** That machine's API, for files Claude sent (sentUrl). */
+    api: apiBase(machine),
     get: () => fetch(base).then((r) => json<H>(r)),
     command: () => fetch(`${apiBase(machine)}/command`).then((r) => json<CommandView>(r)),
     setCompanion: (name: string) => send("PATCH", `${base}/companion`, { name }).then((r) => json<H>(r)),

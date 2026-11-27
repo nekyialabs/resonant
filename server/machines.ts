@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { Duplex } from "node:stream";
+import { Readable, type Duplex } from "node:stream";
 import type { IncomingMessage } from "node:http";
 import type { Express, Request, Response } from "express";
 import { WebSocket, type WebSocketServer } from "ws";
@@ -279,15 +279,25 @@ async function relay(req: Request, res: Response): Promise<void> {
   const json = !reqType || /json/i.test(reqType);
   try {
     const body = !hasBody ? undefined : json ? JSON.stringify(req.body ?? {}) : new Uint8Array(await rawBody(req, 11 * 1024 * 1024));
-    const upstream = await call(machine, pathname, {
-      method: req.method,
-      headers: hasBody ? { "content-type": json ? "application/json" : reqType } : {},
-      body,
-    });
+    // A file Claude sent: let a big one take its time, and let audio and video seek (Safari
+    // asks for byte ranges and won't play without them).
+    const sent = rest[0] === "sent";
+    const headers: Record<string, string> = hasBody ? { "content-type": json ? "application/json" : reqType } : {};
+    if (sent && typeof req.headers.range === "string") headers.range = req.headers.range;
+    const upstream = await call(machine, pathname, { method: req.method, headers, body }, sent ? 10 * 60_000 : TIMEOUT_MS);
     res.status(upstream.status);
     const type = upstream.headers.get("content-type");
     if (type) res.type(type);
     res.setHeader("Cache-Control", "no-store");
+    if (sent) {
+      for (const h of ["content-length", "content-range", "accept-ranges", "content-disposition", "content-security-policy", "x-content-type-options", "x-frame-options", "etag", "last-modified"]) {
+        const v = upstream.headers.get(h);
+        if (v) res.setHeader(h, v);
+      }
+      if (!upstream.body) res.end();
+      else Readable.fromWeb(upstream.body as import("node:stream/web").ReadableStream).on("error", () => res.destroy()).pipe(res);
+      return;
+    }
     res.send(Buffer.from(await upstream.arrayBuffer()));
   } catch (err) {
     res.status(502).json({ error: `${machine.name}: ${reason(err)}` });

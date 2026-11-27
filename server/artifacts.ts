@@ -1,6 +1,7 @@
 import { createSdkMcpServer, tool } from "./sdk.js";
 import { z } from "zod";
 import { runPreviewCheck } from "./preview-check.js";
+import { MAX_SENT_BYTES, SendError, formatBytes, sendFile, sentResultText } from "./sent-files.js";
 
 // The artifact tool Clod gives every session it runs. Claude calls it to put something in
 // front of the person: "show" draws it inline in the conversation once (a chart, a
@@ -15,6 +16,17 @@ export const ARTIFACT_SERVER = "clod";
 export const ARTIFACT_TOOL = `mcp__${ARTIFACT_SERVER}__artifact`;
 export const PREVIEW_TOOL = `mcp__${ARTIFACT_SERVER}__preview`;
 export const REACT_TOOL = `mcp__${ARTIFACT_SERVER}__react`;
+export const SEND_FILE_TOOL = `mcp__${ARTIFACT_SERVER}__send_file`;
+
+const SEND_FILE_DESCRIPTION = `Send the person a real file from this computer, as an attachment in the conversation: a PDF, a picture, a song or voice memo, a video, a zip, a Word document, a spreadsheet, anything. They see a card they can open or download, on their phone too. Pictures show inline and open full screen (they can save them to their photos), audio and video play in place, PDFs open.
+
+Use it whenever the person should get the file itself, not a description of it: something you made, exported, rendered, downloaded or found for them. To show something you write yourself (a page, a chart, a document), the artifact tool is usually better.
+
+To send several pictures together, call it once per picture, one right after another: they show as one grid.
+
+path: the file, absolute or relative to this session's folder. A folder can't be sent: zip it first. At most ${formatBytes(MAX_SENT_BYTES)}. Clod keeps its own copy, so later changes to the file don't change what they got.
+name: what to call it, if not its own file name.
+note: one line shown with it, in your voice, if it needs one.`;
 
 const REACT_DESCRIPTION = `React to one of the person's messages with an emoji, as in a chat app. They see it on their message in Clod. The person can react to your replies too; you hear about those in a note with their next message.
 
@@ -49,7 +61,9 @@ device "phone" checks a 390px-wide phone view. full_page captures the whole page
 
 The person sees each check, with its screenshot, in the conversation.`;
 
-export function artifactServer(ctx: { cwd: string | null; react?: (args: ReactArgs) => Promise<string> } = { cwd: null }) {
+export function artifactServer(
+  ctx: { cwd: string | null; react?: (args: ReactArgs) => Promise<string>; sessionId?: () => string | null; sentRoot?: string } = { cwd: null },
+) {
   return createSdkMcpServer({
     name: ARTIFACT_SERVER,
     version: "1.0.0",
@@ -107,6 +121,24 @@ export function artifactServer(ctx: { cwd: string | null; react?: (args: ReactAr
             return { content, isError: r.isError };
           } catch (err) {
             return { content: [{ type: "text", text: (err as Error).message || String(err) }], isError: true };
+          }
+        },
+      ),
+      tool(
+        "send_file",
+        SEND_FILE_DESCRIPTION,
+        {
+          path: z.string().min(1).max(2000).describe("The file on this computer, absolute or relative to this session's folder."),
+          name: z.string().max(160).optional().describe("What the person sees it called, if not its own name."),
+          note: z.string().max(300).optional().describe("One line shown with the file."),
+        },
+        async (args) => {
+          try {
+            const f = await sendFile({ path: args.path, name: args.name, cwd: ctx.cwd, sessionId: ctx.sessionId?.() ?? null }, ctx.sentRoot);
+            return { content: [{ type: "text", text: sentResultText(f) }] };
+          } catch (err) {
+            const text = err instanceof SendError ? err.message : `Couldn't send it: ${(err as Error).message || String(err)}`;
+            return { content: [{ type: "text", text }], isError: true };
           }
         },
       ),

@@ -3,6 +3,7 @@ import path from "node:path";
 import { z } from "zod";
 import { createSdkMcpServer, tool } from "./sdk.js";
 import { heardText, isHeard } from "./hearing.js";
+import { sendFile, sentInfo, type SentFile } from "./sent-files.js";
 import {
   CARD_FIELDS,
   EARLIER_DAYS,
@@ -168,17 +169,27 @@ export function homeServer(ctx: HomeToolContext) {
 
       tool(
         "made",
-        `"Made for you" on Home: something you made for the person and why. Point it at a kept artifact (its id), a file on this machine, or this session.\n\n${ABOUT}`,
+        `"Made for you" on Home: something you made for the person and why. Point it at a kept artifact (its id), a file on this machine (file_path, or file_id from send_file: they can open it right from Home, and pictures show as the thumbnail), or this session.\n\n${ABOUT}`,
         {
           action: z.enum(["add", "remove"]),
           title: z.string().max(80).optional(),
           why: z.string().max(200).optional().describe('One line in your voice, like "you mentioned it on Sunday".'),
           artifact_id: z.string().max(200).optional(),
           file_path: z.string().max(1000).optional(),
+          file_id: z.string().max(40).optional().describe("A file you already sent with send_file (the id in its result)."),
           id: z.string().optional().describe("For remove."),
         },
-        async (a) =>
-          answer(() => {
+        async (a) => {
+          // A file goes into the same store send_file uses, so Home can open it on any device.
+          let file: SentFile | null = null;
+          try {
+            if (a.action === "add" && a.file_id) file = await sentInfo(a.file_id);
+            if (a.action === "add" && a.file_id && !file) throw new Invalid("No sent file has that id. Send it with send_file first, or give file_path.");
+            if (a.action === "add" && !file && !a.artifact_id && a.file_path) file = await sendFile({ path: a.file_path, cwd: ctx.cwd, sessionId: ctx.sessionId() });
+          } catch (err) {
+            return { content: [{ type: "text" as const, text: err instanceof Error ? err.message : String(err) }], isError: true };
+          }
+          return answer(() => {
             const s = need();
             if (a.action === "remove") {
               s.removeMade(must(a.id, "id"));
@@ -187,14 +198,15 @@ export function homeServer(ctx: HomeToolContext) {
             const sid = ctx.sessionId();
             const link = a.artifact_id
               ? { kind: "artifact" as const, ref: a.artifact_id }
-              : a.file_path
-                ? { kind: "file" as const, ref: path.resolve(ctx.cwd, a.file_path) }
+              : file
+                ? { kind: "file" as const, ref: file.from, file: { id: file.id, name: file.name, mime: file.mime, bytes: file.bytes } }
                 : sid
                   ? { kind: "session" as const, ref: sid }
                   : null;
             const m = s.addMade({ title: a.title, why: a.why, link, sessionId: sid });
             return `Added ${m.id}.`;
-          }),
+          });
+        },
       ),
 
       tool(

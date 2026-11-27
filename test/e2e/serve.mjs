@@ -44,6 +44,8 @@ const file = path.join(dir, `${SESSION}.jsonl`);
 fs.writeFileSync(file, lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
 fs.utimesSync(file, at, at);
 fs.writeFileSync(path.join(tmp, "work-folder.txt"), work);
+// Files Claude can send in the tests (files.spec.ts): a picture, a song, a PDF.
+for (const name of fs.readdirSync(path.join(here, "fixtures"))) fs.copyFileSync(path.join(here, "fixtures", name), path.join(work, name));
 console.log(`[e2e] world in ${tmp}, folder ${work}`);
 
 await import(pathToFileURL(path.join(root, "dist", "server", "index.js")).href);

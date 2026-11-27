@@ -93,8 +93,11 @@ export interface Made {
   id: string;
   title: string;
   why: string;
-  /** An artifact id in this machine's library, a file path, or a session. */
-  link: { kind: "artifact" | "file" | "session"; ref: string } | null;
+  /**
+   * An artifact id in this machine's library, a file path, or a session. A file carries the
+   * copy Clod keeps of it (server/sent-files.ts), which the page opens.
+   */
+  link: { kind: "artifact" | "file" | "session"; ref: string; file?: { id: string; name: string; mime: string; bytes: number } } | null;
   sessionId: string | null;
   createdAt: string;
 }
