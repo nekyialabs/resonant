@@ -14,7 +14,7 @@ Every session gets a `home` MCP server, allowed without asking, since it only ch
 | `look` | The whole page as you see it, with ids and the time |
 | `mantel` | Orb colour, shape, brightness, motion and second colour; face; note; room (`hearth`, `workshop`, `kitchen`, `den`, `guest-room`, `garden`); mood; thoughts. `null` clears one; `clear_all` resets |
 | `card` | Reads your card, or sets and clears its fields (outfit, nails, hair, energy, room, note) |
-| `note` | Add (text and/or an audio file on the machine), edit its own, remove any for good, or move all of its own to earlier notes |
+| `note` | Add (text and/or an audio file on the machine), edit its own, remove any for good, or move all of its own to earlier notes. `look` shows what Clod heard in each audio note |
 | `countdown` | Add or remove a date |
 | `made` | "Made for you": a title, why, and a kept artifact, file or session |
 | `circling` | Name a topic you keep coming back to and link its sessions |
@@ -24,6 +24,7 @@ Every session gets a `home` MCP server, allowed without asking, since it only ch
 
 - At most **6 notes each way** stay on the wall. A seventh from the same side moves that side's oldest to **earlier notes**, which are kept for **30 days** and then deleted with their audio.
 - × removes a note for good, from the file on disk too. It doesn't come back.
+- Clod listens to every audio note and shows what it heard under it (sounds, voices, instruments, and when); Claude reads the same words. See [hearing.md](hearing.md).
 - Voice notes: the microphone button records in the browser. While you speak, the browser writes a transcript (Chrome, Edge and Safari can), which goes with the note so Claude can read it, since Claude can't hear audio. The paperclip attaches an audio file instead. Audio and pictures are up to 10 MB.
 
 ## Storage

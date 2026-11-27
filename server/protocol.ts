@@ -214,9 +214,12 @@ export interface SessionSettings {
   mode?: PermissionMode;
 }
 
-/** A file sent with a message: an image, a PDF, or a text file. data is base64, or the text itself. */
+/**
+ * A file sent with a message: an image, a PDF, a text file, or audio. data is base64, or the text
+ * itself. Audio never reaches Claude as audio: Clod listens to it and sends what it heard as text.
+ */
 export interface Attachment {
-  kind: "image" | "pdf" | "text";
+  kind: "image" | "pdf" | "text" | "audio";
   name: string;
   mediaType: string;
   data: string;

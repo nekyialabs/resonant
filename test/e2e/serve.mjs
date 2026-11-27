@@ -19,6 +19,8 @@ process.env.HOST = "127.0.0.1";
 process.env.PORT = process.env.PORT || "3299";
 process.env.CLOD_CLAUDE_PATH = path.join(root, "test", "fake-claude", "claude.mjs");
 process.env.CLOD_TIMEZONE = "UTC";
+// A stand-in hear-music, so audio gets "heard" without Python or the sound model.
+process.env.HEAR_MUSIC = `${process.execPath} ${path.join(root, "test", "fake-hear-music.mjs")}`;
 // Set here so a .env in a developer's checkout (which only fills unset variables) adds no plugins.
 process.env.CLOD_PLUGIN_DIRS = "";
 

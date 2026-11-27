@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import { createSdkMcpServer, tool } from "./sdk.js";
+import { heardText, isHeard } from "./hearing.js";
 import {
   CARD_FIELDS,
   EARLIER_DAYS,
@@ -18,6 +19,7 @@ import {
   ROOMS,
   type By,
   type HomeState,
+  type Note,
 } from "./home.js";
 
 // The home tools Clod gives every session it runs, so Claude can keep the Home page the way
@@ -118,7 +120,7 @@ export function homeServer(ctx: HomeToolContext) {
 
       tool(
         "note",
-        `Notes between you and the person on Home. add: leave one (text, an audio file from this machine, or both). edit / remove: by id (you can edit only yours; remove works on any, for good). clear_mine: move all yours to "earlier". Their voice notes come with a transcript, since you can't hear audio.\n\n${ABOUT}`,
+        `Notes between you and the person on Home. add: leave one (text, an audio file from this machine, or both). edit / remove: by id (you can edit only yours; remove works on any, for good). clear_mine: move all yours to "earlier". You can't hear audio, so Clod listens to every audio note: look shows what it heard (sounds, voices, instruments, when), and their voice notes recorded in the browser also come with a transcript of the words.\n\n${ABOUT}`,
         {
           action: z.enum(["add", "edit", "remove", "clear_mine"]),
           id: z.string().optional().describe("For edit and remove. From look."),
@@ -310,7 +312,7 @@ export function describe(h: HomeState): string {
   lines.push(`Notes on the wall (${h.notes.length}; at most ${NOTES_PER_SIDE} each way):`);
   for (const n of h.notes)
     lines.push(
-      `- ${n.id} from ${n.from === "you" ? "them" : "you"}, ${ago(n.createdAt)}: ${n.text ? JSON.stringify(n.text) : ""}${n.audio ? ` [audio ${n.audio.name}]` : ""}${n.transcript ? ` transcript: ${JSON.stringify(n.transcript)}` : ""}`,
+      `- ${n.id} from ${n.from === "you" ? "them" : "you"}, ${ago(n.createdAt)}: ${n.text ? JSON.stringify(n.text) : ""}${n.audio ? ` [audio ${n.audio.name}]` : ""}${n.transcript ? ` transcript: ${JSON.stringify(n.transcript)}` : ""}${n.audio ? heardLine(n) : ""}`,
     );
   if (h.earlier.length) lines.push(`Earlier notes: ${h.earlier.length} (kept ${EARLIER_DAYS} days).`);
   lines.push(`Countdowns: ${h.countdowns.map((c) => `${c.id} ${c.label} ${c.date}`).join("; ") || "none"}`);
@@ -318,4 +320,10 @@ export function describe(h: HomeState): string {
   lines.push(`Circling: ${h.circling.map((c) => `${c.id} ${JSON.stringify(c.topic)} [${c.sessionIds.length} sessions]`).join("; ") || "none"}`);
   lines.push(`Command cards: ${h.pins.map((p) => `${p.id} ${p.kind} ${JSON.stringify(p.title)}${p.expiresAt ? ` until ${p.expiresAt}` : ""}`).join("; ") || "none"}`);
   return lines.join("\n");
+}
+
+/** What Clod heard in a note's audio, for look. */
+function heardLine(n: Note): string {
+  if (!n.heard) return " heard: (Clod is still listening)";
+  return isHeard(n.heard) ? ` heard: ${JSON.stringify(heardText(n.heard).replace(/^What Clod heard[^:]*: /, ""))}` : ` heard: (couldn't listen: ${n.heard.error})`;
 }

@@ -5,6 +5,8 @@ import {
   CalendarDays,
   Camera,
   Check,
+  Ear,
+  EarOff,
   ChevronRight,
   Eye,
   Heart,
@@ -27,7 +29,7 @@ import {
   X,
 } from "lucide-react";
 import { apiFor, type MachineInfo, type ServerMessage, type SessionSummary, type Socket, type VersionInfo } from "../api";
-import { daysUntil, homeFor, roomLabel, CARD_FIELDS, NOTES_PER_SIDE, type CardField, type CommandView as CommandData, type HomeApi, type HomeState, type Note } from "../home-api";
+import { daysUntil, homeFor, isHeard, roomLabel, CARD_FIELDS, NOTES_PER_SIDE, type CardField, type CommandView as CommandData, type HomeApi, type HomeState, type Note } from "../home-api";
 import { routinesFor, type Routine } from "../routines-api";
 import { ago } from "../time";
 import { toolSummary } from "../transcript";
@@ -527,6 +529,7 @@ function NoteRow({ note, name, homeApi, onRemove, earlier }: { note: Note; name:
         {note.audio && <AudioChip url={homeApi.fileUrl(note.audio.id)} seed={note.id} />}
         {note.text && <span className="txt">{note.text}</span>}
         {note.transcript && <span className="cap">“{note.transcript}”</span>}
+        {note.audio && <HeardLine heard={note.heard} />}
       </span>
       <button className="btn icon xs muted x" aria-label="Remove this note for good" title="Remove for good" onClick={onRemove}>
         <X size={13} strokeWidth={1.75} aria-hidden="true" />
@@ -537,6 +540,29 @@ function NoteRow({ note, name, homeApi, onRemove, earlier }: { note: Note; name:
         {note.editedAt && " · edited"}
       </span>
     </div>
+  );
+}
+
+/** What Clod heard in a note's audio: the sounds, voices and instruments, for both of you to see. */
+function HeardLine({ heard }: { heard: Note["heard"] }) {
+  if (!heard) {
+    return (
+      <span className="hm-heard listening">
+        <Ear size={12} strokeWidth={1.75} aria-hidden="true" /> Listening…
+      </span>
+    );
+  }
+  if (!isHeard(heard)) {
+    return (
+      <span className="hm-heard off" title={heard.error}>
+        <EarOff size={12} strokeWidth={1.75} aria-hidden="true" /> Couldn't listen: {heard.error}
+      </span>
+    );
+  }
+  return (
+    <span className="hm-heard" title="What Clod heard, which Claude reads too">
+      <Ear size={12} strokeWidth={1.75} aria-hidden="true" /> {heard.summary}
+    </span>
   );
 }
 
@@ -1022,6 +1048,12 @@ function CommandBento({ machine, socket, sessions, command, onOpen, onSettings }
           </button>
         ) : (
           <span className="foot dim">{b ? "Up to date" : ""}</span>
+        )}
+        {c?.hearing && (
+          <span className={`foot hearing ${c.hearing.available ? "" : "dim"}`} title={c.hearing.available ? `Clod listens to audio with ${c.hearing.command}` : (c.hearing.reason ?? "")}>
+            {c.hearing.available ? <Ear size={12} strokeWidth={1.75} aria-hidden="true" /> : <EarOff size={12} strokeWidth={1.75} aria-hidden="true" />}
+            {c.hearing.available ? "Hears audio" : "Can't hear audio yet"}
+          </span>
         )}
       </div>
       <div className="tile c2 sm">

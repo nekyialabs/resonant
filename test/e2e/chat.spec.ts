@@ -75,3 +75,17 @@ test("thinking can be hidden per session, and the clock jumps to a time", async 
   await expect(card).toHaveCount(0);
   await expect(page.locator(".found")).toHaveCount(1);
 });
+
+test("audio sent in chat reaches Claude as what Clod heard", async ({ page }) => {
+  await signIn(page);
+  await page.getByRole("button", { name: "New session" }).first().click();
+  const box = page.getByPlaceholder("Describe what you want Claude to do");
+  await page.locator(".bar input[type=file]").setInputFiles({ name: "garden.m4a", mimeType: "audio/mp4", buffer: Buffer.from("not really audio") });
+  await expect(page.getByRole("list", { name: "Attached files" })).toContainText("garden.m4a");
+  await box.fill("What's in this?");
+  await box.press("Enter");
+  const heard = page.locator(".msg-heard", { hasText: "garden.m4a" });
+  await expect(heard).toBeVisible();
+  await expect(heard.locator(".msg-heard-what")).toContainText("mostly speech (75%)");
+  await expect(page.getByText("You said: What's in this?")).toBeVisible();
+});

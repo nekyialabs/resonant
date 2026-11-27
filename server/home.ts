@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { config } from "./config.js";
+import { isHeard, type HearResult } from "./hearing.js";
 
 // Home: the page for the two of you on one machine. Claude's mantel (orb, face, note, room),
 // Claude's own card (mood and thoughts), your card, notes between you (capped), countdowns,
@@ -72,6 +73,8 @@ export interface Note {
   audio: HomeFile | null;
   /** What was said in a voice note, so Claude can read it. */
   transcript: string | null;
+  /** What Clod heard in the audio (sounds, voices, instruments), or why it couldn't listen. */
+  heard?: HearResult | null;
   sessionId: string | null;
   createdAt: string;
   editedAt: string | null;
@@ -296,7 +299,25 @@ export class HomeStore {
     const mine = this.state.notes.filter((n) => n.from === note.from);
     for (const old of mine.slice(0, Math.max(0, mine.length - NOTES_PER_SIDE))) this.retire(old.id);
     this.commit();
+    if (audio) this.onAudioNote?.(structuredClone(note));
     return structuredClone(note);
+  }
+
+  /** Called after a note with audio is added, to listen to it. */
+  onAudioNote: ((note: Note) => void) | null = null;
+
+  /** Keep what Clod heard in a note's audio. A note removed meanwhile is left alone. */
+  setHeard(noteId: string, heard: HearResult): boolean {
+    const note = [...this.state.notes, ...this.state.earlier].find((n) => n.id === noteId);
+    if (!note || !note.audio) return false;
+    note.heard = heard;
+    this.commit();
+    return true;
+  }
+
+  /** Notes whose audio hasn't been listened to yet (on start, and after hear-music is installed). */
+  unheard(): Note[] {
+    return [...this.state.notes, ...this.state.earlier].filter((n) => n.audio && !isHeard(n.heard)).map((n) => structuredClone(n));
   }
 
   editNote(noteId: string, body: string, from: "claude" | "you"): Note {

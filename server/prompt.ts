@@ -8,6 +8,8 @@ const IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp
 const MAX_IMAGE = 5 * 1024 * 1024;
 const MAX_PDF = 20 * 1024 * 1024;
 const MAX_TEXT = 512 * 1024;
+/** Audio isn't sent to Claude; Clod listens to it here and sends what it heard. */
+const MAX_AUDIO = 15 * 1024 * 1024;
 const MAX_TOTAL = 24 * 1024 * 1024;
 export const MAX_FILES = 10;
 
@@ -35,6 +37,11 @@ export function cleanAttachments(raw: unknown): Attachment[] {
       if (!/^[A-Za-z0-9+/]*={0,2}$/.test(data)) throw new Error(`${label}: the PDF didn't arrive whole.`);
       size = decodedSize(data);
       if (size > MAX_PDF) throw new Error(`${label} is over 20 MB.`);
+    } else if (kind === "audio") {
+      if (!/^(audio|video)\/[\w.+-]+$/i.test(mediaType)) throw new Error(`${label}: not an audio file.`);
+      if (!/^[A-Za-z0-9+/]*={0,2}$/.test(data)) throw new Error(`${label}: the audio didn't arrive whole.`);
+      size = decodedSize(data);
+      if (size > MAX_AUDIO) throw new Error(`${label} is over 15 MB. Save it in the project and ask Claude to listen to it there.`);
     } else if (kind === "text") {
       size = Buffer.byteLength(data);
       if (size > MAX_TEXT) throw new Error(`${label} is over 512 KB. Mention it with @ instead, so Claude reads it from disk.`);
@@ -64,7 +71,8 @@ export function toContent(text: string, files: Attachment[]): string | ContentBl
   for (const f of files) {
     if (f.kind === "image") blocks.push({ type: "image", source: { type: "base64", media_type: f.mediaType, data: f.data } });
     else if (f.kind === "pdf") blocks.push({ type: "document", source: { type: "base64", media_type: "application/pdf", data: f.data }, title: f.name });
-    else blocks.push({ type: "document", source: { type: "text", media_type: "text/plain", data: f.data }, title: f.name });
+    else if (f.kind === "text") blocks.push({ type: "document", source: { type: "text", media_type: "text/plain", data: f.data }, title: f.name });
+    // Audio is turned into text (what Clod heard) before it gets here; anything left is dropped.
   }
   return blocks;
 }

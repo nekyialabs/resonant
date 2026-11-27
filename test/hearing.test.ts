@@ -1,0 +1,133 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { tmp } from "./helpers.ts";
+
+const { Hearing, fromListen, heardText, hearAttachments, isHeard } = await import("../server/hearing.ts");
+const { HomeStore } = await import("../server/home.ts");
+const { cleanAttachments, toContent } = await import("../server/prompt.ts");
+
+const FAKE = path.resolve("test/fake-hear-music.mjs");
+const wav = Buffer.from("RIFF fake audio").toString("base64");
+
+/** Runs the stand-in hear-music through node, as if it were installed. */
+function withFake<T>(fn: () => Promise<T>): Promise<T> {
+  const before = process.env.HEAR_MUSIC;
+  process.env.HEAR_MUSIC = `${process.execPath} ${FAKE}`;
+  return fn().finally(() => {
+    if (before === undefined) delete process.env.HEAR_MUSIC;
+    else process.env.HEAR_MUSIC = before;
+  });
+}
+
+test("hear-music's answer becomes what Clod keeps, and words Claude reads", () => {
+  const h = fromListen({
+    summary: "0:49 of audio: mostly music (97%). Instruments: glockenspiel and piano. G minor, about 152 bpm.",
+    duration: 49.2,
+    mix: { music: 0.97 },
+    voices: [],
+    instruments: [{ label: "Glockenspiel" }, { label: "Piano" }],
+    genres: [{ label: "Classical music" }],
+    sounds: [{ label: "Dog", details: ["Bark"], times: [[6.2, 7.7], [20, 21]] }],
+    music_analysis: { tempo_bpm: 151.8, key: { tonic: "G", mode: "minor", confidence: 0.71 } },
+  });
+  assert.equal(h.tempo, 152);
+  assert.equal(h.key, "G minor");
+  assert.deepEqual(h.instruments, ["Glockenspiel", "Piano"]);
+  assert.deepEqual(h.sounds[0], { label: "Dog", details: ["Bark"], at: [6.2, 20] });
+  const words = heardText(h);
+  assert.match(words, /^What Clod heard .*: 0:49 of audio/);
+  assert.match(words, /Sounds: Dog \(Bark\) at 0:06, 0:20/);
+  assert.match(words, /Instruments \(a first guess\): Glockenspiel, Piano/);
+  assert.equal(heardText({ error: "hear-music isn't installed on this machine.", heardAt: "" }), "Clod couldn't listen to it: hear-music isn't installed on this machine.");
+  assert.throws(() => fromListen({ nope: true }), /doesn't understand/);
+});
+
+test("Clod finds hear-music, listens one file at a time, and says plainly when it can't", async () => {
+  const calls: string[][] = [];
+  // The launcher is missing; `python -m hear_music` answers.
+  const hearing = new Hearing(async (cmd, args) => {
+    calls.push([cmd, ...args]);
+    if (cmd === "hear-music") throw new Error("not found");
+    if (args.includes("--help")) return "usage: hear-music listen [-h] input";
+    if (args.some((a) => a.includes("broken"))) throw new Error("ffmpeg couldn't read that file");
+    return JSON.stringify({ summary: `heard ${path.basename(args[3]!)}`, duration: 3, mix: {} });
+  });
+  const before = process.env.HEAR_MUSIC;
+  delete process.env.HEAR_MUSIC;
+  try {
+    const st = await hearing.status();
+    assert.equal(st.available, true);
+    assert.match(st.command!, /-m hear_music$/);
+    const [a, b, c] = await Promise.all([hearing.hear("one.wav"), hearing.hear("broken.wav"), hearing.hear("two.wav")]);
+    assert.ok(isHeard(a) && a.summary === "heard one.wav");
+    assert.ok(!isHeard(b) && /ffmpeg couldn't read/.test(b.error));
+    assert.ok(isHeard(c) && c.summary === "heard two.wav");
+    assert.ok(calls.filter((x) => x.includes("--max-seconds")).length === 3);
+  } finally {
+    if (before !== undefined) process.env.HEAR_MUSIC = before;
+  }
+
+  const none = new Hearing(async () => {
+    throw new Error("not found");
+  });
+  const st = await none.status();
+  assert.equal(st.available, false);
+  assert.match(st.reason!, /isn't installed/);
+  const r = await none.hear("x.wav");
+  assert.ok(!isHeard(r) && /isn't installed/.test(r.error));
+
+  const old = new Hearing(async () => {
+    throw new Error("hear-music: error: argument command: invalid choice: 'listen'");
+  });
+  assert.match((await old.status()).reason!, /too old/);
+});
+
+test("audio sent in chat is saved on the machine and reaches Claude as what Clod heard", async () => {
+  const files = cleanAttachments([
+    { kind: "audio", name: "garden.m4a", mediaType: "audio/mp4", data: wav },
+    { kind: "text", name: "notes.txt", mediaType: "text/plain", data: "beds" },
+  ]);
+  assert.throws(() => cleanAttachments([{ kind: "audio", name: "x.exe", mediaType: "application/octet-stream", data: wav }]), /not an audio file/);
+  const dir = fs.mkdtempSync(path.join(tmp, "chat-audio-"));
+  const out = await withFake(() => hearAttachments(files, new Hearing(), dir));
+  assert.equal(out.length, 2);
+  assert.equal(out[0]!.kind, "text");
+  assert.equal(out[0]!.name, "garden.m4a · heard");
+  assert.match(out[0]!.data, /Audio file "garden.m4a" \(0:12\), sent by the person\. Saved on this machine at .*\.m4a\./);
+  assert.match(out[0]!.data, /What Clod heard .*mostly speech/);
+  assert.match(out[0]!.data, /Sounds: Dog \(Bark\) at 0:06; Rain at 0:00/);
+  assert.equal(out[1]!.name, "notes.txt");
+  const saved = fs.readdirSync(dir);
+  assert.equal(saved.length, 1);
+  assert.ok(saved[0]!.endsWith(".m4a"));
+  // Audio never goes to Claude as audio.
+  const content = toContent("listen", [files[0]!]);
+  assert.deepEqual(content, [{ type: "text", text: "listen" }]);
+});
+
+test("a voice note on Home gets heard, and notes heard before a failure can be tried again", async () => {
+  const dir = fs.mkdtempSync(path.join(tmp, "home-hear-"));
+  const store = new HomeStore(dir);
+  const queued: string[] = [];
+  store.onAudioNote = (note) => queued.push(note.id);
+  const file = store.saveFile("hello.webm", "audio/webm", Buffer.from("not really audio"));
+  const note = store.addNote({ from: "you", text: "for you", audio: file });
+  store.addNote({ from: "you", text: "no audio" });
+  assert.deepEqual(queued, [note.id], "only notes with audio are listened to");
+  assert.deepEqual(store.unheard().map((n) => n.id), [note.id]);
+
+  const heard = await withFake(() => new Hearing().hear(store.filePath(file.id)!));
+  assert.ok(store.setHeard(note.id, heard));
+  const kept = store.get().notes.find((n) => n.id === note.id)!;
+  assert.ok(isHeard(kept.heard) && /dog \(bark\)/.test(kept.heard.summary));
+  assert.deepEqual(store.unheard(), []);
+
+  // A failure is kept so the page can say why, and is retried later.
+  store.setHeard(note.id, { error: "hear-music isn't installed on this machine.", heardAt: new Date().toISOString() });
+  assert.deepEqual(store.unheard().map((n) => n.id), [note.id]);
+  assert.equal(store.setHeard("000000000000", heard), false);
+  // It survives a restart.
+  assert.ok(!isHeard(new HomeStore(dir).get().notes.find((n) => n.id === note.id)!.heard));
+});

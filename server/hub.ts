@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import path from "node:path";
 import type { WebSocket } from "ws";
 import { forkSession } from "./sdk.js";
 import { cleanSettings, isMode } from "./models.js";
@@ -11,7 +12,8 @@ import { RunnerRegistry, sessionEnv, type Runner } from "./runner.js";
 import { isSessionId, sessionInfo, setArchived } from "./sessions.js";
 import { clodDefaults } from "./clod-settings.js";
 import { observeForPush } from "./push.js";
-import type { ClientMessage, ModNode, ServerMessage } from "./protocol.js";
+import { hearAttachments, type Hearing } from "./hearing.js";
+import type { Attachment, ClientMessage, ModNode, ServerMessage } from "./protocol.js";
 
 /** Routes WebSocket traffic between pages and the sessions loaded in this server. */
 export class Hub {
@@ -147,6 +149,15 @@ export class Hub {
 
   /** Sees every message from every session first (plan limits on Command). */
   onSessionMessage: (message: unknown) => void = () => {};
+  /** Listens to audio sent in chat (index.ts sets it). */
+  hearing: Hearing | null = null;
+
+  /** Audio in a message becomes what Clod heard in it, as text Claude reads. */
+  private listen(files: Attachment[]): Promise<Attachment[]> {
+    if (!files.some((f) => f.kind === "audio")) return Promise.resolve(files);
+    if (!this.hearing) return Promise.resolve(files.filter((f) => f.kind !== "audio"));
+    return hearAttachments(files, this.hearing, path.join(config.dataDir, "chat-audio"));
+  }
 
   /** Start a new session in a folder from the server side. Resolves with its id. */
   startFromServer(cwd: string, text: string): Promise<string> {
@@ -214,7 +225,7 @@ export class Hub {
         return;
       case "send": {
         if (!isSessionId(msg.sessionId)) throw new Error("Unknown session");
-        const attachments = cleanAttachments(msg.attachments);
+        const attachments = await this.listen(cleanAttachments(msg.attachments));
         const text = cleanText(msg.text, attachments.length > 0);
         // Model and effort the page leaves out mean Clod's defaults (Settings › Defaults).
         const { model, effort } = clodDefaults();
@@ -292,7 +303,7 @@ export class Hub {
       }
       case "start": {
         const cwd = checkDir(msg.cwd);
-        const attachments = cleanAttachments(msg.attachments);
+        const attachments = await this.listen(cleanAttachments(msg.attachments));
         const text = cleanText(msg.text, attachments.length > 0);
         // A new session takes Clod's defaults for whatever the page leaves out, the mode too.
         const settings = { ...clodDefaults(), ...cleanSettings(msg.settings) };

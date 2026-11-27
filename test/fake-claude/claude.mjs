@@ -111,10 +111,11 @@ function init() {
   });
 }
 
-async function turn(text, uuid) {
+async function turn(text, uuid, content = text) {
   init();
   turns++;
-  record({ type: "user", message: { role: "user", content: text } }, uuid);
+  // Saved as sent, files included, the way Claude Code keeps a prompt.
+  record({ type: "user", message: { role: "user", content } }, uuid);
   if (/compact/i.test(text)) {
     out({ type: "system", subtype: "status", status: "compacting", session_id: sessionId, uuid: crypto.randomUUID() });
     const boundary = { type: "system", subtype: "compact_boundary", compact_metadata: { trigger: "manual", pre_tokens: 182000, post_tokens: 14000 }, session_id: sessionId };
@@ -208,7 +209,7 @@ rl.on("line", (line) => {
       return;
     }
     const text = promptText(msg.message?.content);
-    chain = chain.then(() => turn(text, msg.uuid)).catch((err) => process.stderr.write(String(err?.stack || err) + "\n"));
+    chain = chain.then(() => turn(text, msg.uuid, msg.message?.content ?? text)).catch((err) => process.stderr.write(String(err?.stack || err) + "\n"));
   }
 });
 rl.on("close", () => chain.then(() => process.exit(0)));

@@ -30,11 +30,28 @@ export interface Note {
   text: string;
   audio: HomeFile | null;
   transcript: string | null;
+  /** What Clod heard in the audio, or why it couldn't listen. Missing while it listens. */
+  heard?: Heard | { error: string; heardAt: string } | null;
   sessionId: string | null;
   createdAt: string;
   editedAt: string | null;
   retiredAt?: string;
 }
+
+export interface Heard {
+  summary: string;
+  duration: number;
+  mix: Record<string, number>;
+  voices: string[];
+  instruments: string[];
+  genres: string[];
+  sounds: { label: string; details: string[]; at: number[] }[];
+  tempo: number | null;
+  key: string | null;
+  heardAt: string;
+}
+
+export const isHeard = (h: Note["heard"]): h is Heard => Boolean(h && "summary" in h);
 
 export interface HomeState {
   companion: string;
@@ -72,6 +89,8 @@ export interface CommandView {
   signIns: { name: string; status: McpServerInfo["status"]; sessionId: string }[];
   servers: { name: string; status: McpServerInfo["status"] }[];
   limits: PlanLimit[];
+  /** Whether Clod can listen to audio on this machine. null until it has looked. */
+  hearing: { available: boolean; command: string | null; reason: string | null } | null;
   pins: HomeState["pins"];
 }
 

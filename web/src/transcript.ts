@@ -23,7 +23,7 @@ export interface ReplyRef {
 
 /** `at`: when it was written, ms since 1970, when known. */
 export type Item =
-  | { kind: "user"; key: string; text: string; images: string[]; files?: string[]; uuid?: string; at?: number; replyTo?: ReplyRef }
+  | { kind: "user"; key: string; text: string; images: string[]; files?: string[]; heard?: HeardFile[]; uuid?: string; at?: number; replyTo?: ReplyRef }
   /** `model`: the model that wrote it, as Claude Code saved it (claude-opus-5-5-…). */
   | { kind: "assistant"; key: string; text: string; uuid?: string; model?: string; at?: number }
   | { kind: "thinking"; key: string; text: string }
@@ -314,6 +314,7 @@ export class Transcript {
     const texts: string[] = [];
     const images: string[] = [];
     const files: string[] = [];
+    const heard: HeardFile[] = [];
     for (const block of content as Block[]) {
       if (block.type === "tool_result" && block.tool_use_id) {
         const tool = this.tools.get(block.tool_use_id);
@@ -332,11 +333,13 @@ export class Transcript {
       } else if (block.type === "image" && block.source?.type === "base64" && block.source.data) {
         images.push(`data:${block.source.media_type ?? "image/png"};base64,${block.source.data}`);
       } else if (block.type === "document") {
-        files.push(block.title || "Attached file");
+        const audio = heardFile(block);
+        if (audio) heard.push(audio);
+        else files.push(block.title || "Attached file");
       }
     }
-    if (showPrompt && !nested && (texts.length || images.length || files.length)) {
-      changed = this.pushUser(target, texts.join("\n\n"), images, msg.uuid, files, at) || changed;
+    if (showPrompt && !nested && (texts.length || images.length || files.length || heard.length)) {
+      changed = this.pushUser(target, texts.join("\n\n"), images, msg.uuid, files, at, heard) || changed;
     }
     return changed;
   }
@@ -374,14 +377,14 @@ export class Transcript {
     return changed;
   }
 
-  private pushUser(target: Item[], raw: string, images: string[], uuid?: string, files: string[] = [], at?: number): boolean {
+  private pushUser(target: Item[], raw: string, images: string[], uuid?: string, files: string[] = [], at?: number, heard: HeardFile[] = []): boolean {
     // Notes Clod put in front of the prompt (a revert, an edited artifact) show as dim lines.
     const split = splitNotes(raw);
     const notes = split.notes;
     const { replyTo, text } = splitReply(split.text);
     const trimmed = text.trim();
     // Claude Code stores some internal notes as user messages; hide them.
-    const attached = images.length + files.length;
+    const attached = images.length + files.length + heard.length;
     if (!attached && /^<(command-|local-command|system-reminder|bash-|task-notification)/.test(trimmed)) return false;
     if (!trimmed && !attached) return false;
     // Opening a session mid-turn: the saved history may already hold this prompt.
@@ -390,7 +393,7 @@ export class Transcript {
     // Before the prompt, so they close the turn the person did them after.
     // A note with nothing to say (a reaction, which shows on its message) stays out of sight.
     for (const say of notes) if (say.trim()) target.push({ kind: "notice", key: this.key(), text: say });
-    target.push({ kind: "user", key: this.key(), text, images, files: files.length ? files : undefined, uuid, at, replyTo });
+    target.push({ kind: "user", key: this.key(), text, images, files: files.length ? files : undefined, heard: heard.length ? heard : undefined, uuid, at, replyTo });
     return true;
   }
 
@@ -400,6 +403,27 @@ export class Transcript {
 }
 
 export type CompactItem = Extract<Item, { kind: "compact" }>;
+
+/** An audio file sent in chat, which Claude got as what Clod heard in it (server/hearing.ts). */
+export interface HeardFile {
+  name: string;
+  /** The one-line summary, or why Clod couldn't listen. */
+  summary: string;
+  ok: boolean;
+}
+
+const HEARD_TITLE = / · heard$/;
+
+function heardFile(block: Block): HeardFile | null {
+  const title = typeof block.title === "string" ? block.title : "";
+  const data = (block.source as { type?: string; data?: unknown } | undefined)?.data;
+  if (!HEARD_TITLE.test(title) || typeof data !== "string") return null;
+  const name = title.replace(HEARD_TITLE, "");
+  const ok = data.match(/^What Clod heard[^:]*: (.+)$/m);
+  if (ok) return { name, summary: ok[1], ok: true };
+  const failed = data.match(/^Clod couldn't listen to it: (.+)$/m);
+  return { name, summary: failed ? failed[1] : "", ok: false };
+}
 
 /** How Claude Code opens the summary it writes when it compacts a conversation. */
 const COMPACT_SUMMARY = /^This session is being continued from a previous conversation/;

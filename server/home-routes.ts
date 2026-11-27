@@ -4,6 +4,7 @@ import { requireAuth } from "./auth.js";
 import { HomeStore, Invalid, MAX_FILE_BYTES, NotFound, type By } from "./home.js";
 import type { ElicitationAsk, McpServerInfo, PermissionRequest } from "./protocol.js";
 import type { Runner } from "./runner.js";
+import type { HearingStatus } from "./hearing.js";
 
 // Home and Command. index.ts calls registerHome before its /api 404 handler.
 //
@@ -24,6 +25,8 @@ import type { Runner } from "./runner.js";
 export interface CommandDeps {
   runners: () => Runner[];
   limits: () => PlanLimit[];
+  /** Whether Clod can listen to audio on this machine (hear-music), once known. */
+  hearing?: () => HearingStatus | null;
 }
 
 export interface PlanLimit {
@@ -150,6 +153,7 @@ export interface CommandView {
   /** Every MCP server the running sessions know, with its worst state. Empty with nothing running. */
   servers: { name: string; status: McpServerInfo["status"] }[];
   limits: PlanLimit[];
+  hearing: HearingStatus | null;
   pins: ReturnType<HomeStore["get"]>["pins"];
 }
 
@@ -175,6 +179,7 @@ export function command(store: HomeStore, deps: CommandDeps): CommandView {
     signIns: [...seen.values()],
     servers: [...servers.values()].sort((a, b) => a.name.localeCompare(b.name)),
     limits: deps.limits(),
+    hearing: deps.hearing?.() ?? null,
     pins: store.get().pins,
   };
 }

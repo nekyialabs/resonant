@@ -36,7 +36,8 @@ import { setPinned } from "./pins.js";
 import { Orchestrator } from "./orchestrator.js";
 import { registerRoutines } from "./routines-routes.js";
 import { setRoutineBackend } from "./routine-tools.js";
-import { HomeStore } from "./home.js";
+import { HomeStore, type Note } from "./home.js";
+import { Hearing } from "./hearing.js";
 import { setHomeBackend } from "./home-tools.js";
 import { PlanLimits, registerHome } from "./home-routes.js";
 import { registerPush, sendPush } from "./push.js";
@@ -53,6 +54,18 @@ hub.onPresence = () => orchestrator.notePresence();
 setRoutineBackend(orchestrator);
 const home = new HomeStore(undefined, () => hub.notifyHomeChanged());
 setHomeBackend(home);
+// Claude can't hear audio, so Clod listens: voice notes on Home and audio sent in chat.
+const hearing = new Hearing();
+hub.hearing = hearing;
+const listenToNote = (note: Note) => {
+  const file = note.audio && home.filePath(note.audio.id);
+  if (file) void hearing.hear(file).then((heard) => home.setHeard(note.id, heard));
+};
+home.onAudioNote = listenToNote;
+void hearing.status().then((st) => {
+  hub.notifyHomeChanged();
+  if (st.available) for (const note of home.unheard()) listenToNote(note);
+});
 const planLimits = new PlanLimits();
 hub.onSessionMessage = (message) => {
   if (planLimits.observe(message)) hub.notifyHomeChanged();
@@ -190,7 +203,7 @@ registerVersions(app, { busy: () => hub.registry.all().some((r) => r.status !== 
 // Notifications for sessions on paired machines reach your devices through this one.
 startWatchers((machine, notice) => void sendPush({ ...notice, machine: machine.id, title: notice.title && `${notice.title} · ${machine.name}` }));
 registerRoutines(app, orchestrator);
-registerHome(app, home, { runners: () => hub.registry.all(), limits: () => planLimits.list() });
+registerHome(app, home, { runners: () => hub.registry.all(), limits: () => planLimits.list(), hearing: () => hearing.known });
 registerWorkbench(app);
 registerChat(app, hub);
 registerPreview(app);

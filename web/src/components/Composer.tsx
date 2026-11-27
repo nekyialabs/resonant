@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent } from "react";
-import { ArrowUp, Clock3, CornerDownRight, FileText, LoaderCircle, Paperclip, Pencil, Reply, Square, X } from "lucide-react";
+import { ArrowUp, AudioLines, Clock3, CornerDownRight, FileText, LoaderCircle, Paperclip, Pencil, Reply, Square, X } from "lucide-react";
 import type { ReplyRef } from "../transcript";
 import type { Attachment, Effort, PermissionMode, QueuedMessage, SessionSettings, SlashCommandInfo } from "../../../server/protocol";
 import { LOCAL } from "../api";
@@ -74,7 +74,8 @@ interface Pending extends Attachment {
 const MAX_FILES = 10;
 const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 const TEXT_EXT = /\.(txt|md|markdown|json|jsonl|csv|tsv|ya?ml|toml|ini|cfg|conf|env\.example|xml|html?|css|scss|less|js|jsx|mjs|cjs|ts|tsx|py|rb|go|rs|java|kt|swift|c|h|cpp|hpp|cs|php|sh|bash|zsh|ps1|bat|sql|log|diff|patch|svg|vue|svelte|lua|r|dart|ex|exs|clj|gradle|properties)$/i;
-const LIMIT = { image: 5 * 1024 * 1024, pdf: 20 * 1024 * 1024, text: 512 * 1024 };
+const LIMIT = { image: 5 * 1024 * 1024, pdf: 20 * 1024 * 1024, text: 512 * 1024, audio: 15 * 1024 * 1024 };
+const AUDIO_EXT = /\.(mp3|m4a|aac|wav|ogg|oga|opus|webm|flac|aiff?|wma|amr)$/i;
 
 const draftKeyOf = (key: string) => `clod.draft.${key}`;
 function readDraft(key: string): string {
@@ -121,6 +122,11 @@ async function toPending(file: File): Promise<Pending> {
     return { id, kind: "pdf", name, mediaType: "application/pdf", data: await readAs(file, "base64"), size: file.size };
   }
   if (file.type.startsWith("image/")) throw new Error(`${name}: Claude reads PNG, JPEG, GIF and WebP images.`);
+  // Claude can't hear: Clod listens on the machine and sends Claude what it heard.
+  if (file.type.startsWith("audio/") || AUDIO_EXT.test(name)) {
+    if (file.size > LIMIT.audio) throw new Error(`${name} is over 15 MB. Save it in the project and ask Claude to listen to it there.`);
+    return { id, kind: "audio", name, mediaType: file.type || "audio/mpeg", data: await readAs(file, "base64"), size: file.size };
+  }
   const texty = file.type.startsWith("text/") || /json|xml|javascript|typescript|yaml|toml|x-sh/.test(file.type) || TEXT_EXT.test(name);
   if (file.size > LIMIT.text) {
     throw new Error(texty ? `${name} is over 512 KB. Mention it with @ instead, so Claude reads it from disk.` : `Claude can't read ${name}.`);
@@ -392,7 +398,13 @@ export function Composer(props: Props) {
         <ul className="attachments" aria-label="Attached files">
           {files.map((f) => (
             <li key={f.id} className={`attachment ${f.kind}`} title={f.name}>
-              {f.url ? <img src={f.url} alt="" /> : <FileText size={16} strokeWidth={1.75} aria-hidden="true" />}
+              {f.url ? (
+                <img src={f.url} alt="" />
+              ) : f.kind === "audio" ? (
+                <AudioLines size={16} strokeWidth={1.75} aria-hidden="true" />
+              ) : (
+                <FileText size={16} strokeWidth={1.75} aria-hidden="true" />
+              )}
               {!f.url && <span className="attachment-name">{f.name}</span>}
               <button type="button" className="attachment-x" aria-label={`Remove ${f.name}`} onClick={() => removeFile(f.id)}>
                 <X size={12} strokeWidth={2} aria-hidden="true" />
@@ -459,7 +471,7 @@ export function Composer(props: Props) {
           type="file"
           multiple
           hidden
-          accept="image/png,image/jpeg,image/gif,image/webp,application/pdf,text/*,.md,.json,.csv,.yaml,.yml,.toml,.ts,.tsx,.js,.jsx,.py,.sh,.ps1,.sql,.log,.xml,.html,.css"
+          accept="image/png,image/jpeg,image/gif,image/webp,application/pdf,audio/*,text/*,.md,.json,.csv,.yaml,.yml,.toml,.ts,.tsx,.js,.jsx,.py,.sh,.ps1,.sql,.log,.xml,.html,.css"
           onChange={(e) => {
             void addFiles([...(e.target.files ?? [])]);
             e.target.value = "";
@@ -469,7 +481,7 @@ export function Composer(props: Props) {
           type="button"
           className="btn icon sm muted"
           aria-label="Attach files"
-          title="Attach images, PDFs or text files (or paste or drop them here)"
+          title="Attach images, PDFs, text or audio (or paste or drop them here). Clod listens to audio and tells Claude what it heard."
           onClick={() => fileInput.current?.click()}
         >
           <Paperclip size={16} strokeWidth={1.75} aria-hidden="true" />

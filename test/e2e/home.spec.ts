@@ -24,6 +24,18 @@ test("Home opens from the sidebar, and a note can be left and removed for good",
   await expect(page.locator(".hm-nt", { hasText: "Back in ten." })).toHaveCount(0);
 });
 
+test("an audio note is heard, and what was heard shows under it", async ({ page }) => {
+  await signIn(page);
+  await page.locator(".home-nav", { hasText: "Home" }).click();
+  await page.locator(".hm-compose input[type=file]").setInputFiles({ name: "garden.wav", mimeType: "audio/wav", buffer: Buffer.from("RIFF not really audio") });
+  await page.getByLabel("Note for Claude").fill("Listen to the garden");
+  await page.getByRole("button", { name: "Leave the note" }).click();
+  const note = page.locator(".hm-nt", { hasText: "Listen to the garden" });
+  await expect(note.locator(".hm-heard")).toContainText("dog (bark) at 0:06");
+  await note.getByRole("button", { name: "Remove this note for good" }).click();
+  await expect(note).toHaveCount(0);
+});
+
 test("your card and a countdown are saved", async ({ page }) => {
   await signIn(page);
   await page.locator(".home-nav", { hasText: "Home" }).click();
@@ -33,7 +45,7 @@ test("your card and a countdown are saved", async ({ page }) => {
   await expect(page.locator(".hm-f", { hasText: "good, actually" })).toBeVisible();
 
   await page.getByRole("button", { name: "Add or remove countdowns" }).click();
-  await page.getByLabel("What").fill("Holiday");
+  await page.getByLabel("What", { exact: true }).fill("Holiday");
   await page.getByLabel("Date").fill("2099-01-01");
   await page.getByRole("button", { name: "Add", exact: true }).click();
   await expect(page.locator(".countdown")).toContainText("Holiday");

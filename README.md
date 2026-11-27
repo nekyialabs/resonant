@@ -110,6 +110,10 @@ Clod refuses to serve anything until `APP_PASSWORD` is set. Signing in sets a co
 
 **Passkeys.** Settings › General › **Add a passkey** lets you sign in with Face ID, Touch ID, Windows Hello or a password manager instead of typing the password; the sign-in page then shows **Sign in with a passkey** and offers it in the password field's suggestions. The password keeps working on its own. A passkey works only at the address it was made at (the Tailscale `https://….ts.net` name, or `localhost`; a plain `http://` LAN address can't use passkeys), and only on the machine you sign in to: paired machines are reached through it. The list of passkeys (public keys only) is in `data/passkeys.json`; removing one in Settings stops it working.
 
+## Hearing audio
+
+Claude can't hear, so Clod listens for it: audio sent in chat and audio notes on Home go through [hear-music](https://github.com/nekyialabs/hear-music) on the machine, which names the sounds, voices and instruments in them and when they happen. Claude gets those words, and you see them under the file. Install hear-music on each machine to turn it on; see [docs/hearing.md](docs/hearing.md).
+
 ## Requirements
 
 - Node.js 20.12 or newer (`node --version`)
@@ -253,6 +257,8 @@ test/
 scripts/             installers for Linux and Windows, and the Windows logon task
 docs/machines.md     more than one machine
 docs/workbench.md    the side panel, Preview and the preview check
+docs/home.md         Home and Command, and Claude's home tools
+docs/hearing.md      how Clod listens to audio for Claude (hear-music)
 ```
 
 ## Credits
