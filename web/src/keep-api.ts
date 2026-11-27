@@ -158,7 +158,59 @@ export interface Counts {
   routines: { done: number; missed: number };
   doors: { ticked: number; of: number };
 }
-export type Part = "care" | "routines" | "doors" | "pairs" | "tally" | "rules" | "cycle" | "pets" | "weekly";
+export interface Slip {
+  id: string;
+  day: string;
+  time: string;
+  text: string;
+  by: By;
+  at: string;
+  seen: Stamp | null;
+  heart: Stamp | null;
+  hearts: Was<boolean>[];
+}
+export interface Want {
+  id: string;
+  day: string;
+  side: Side;
+  text: string;
+  by: By;
+  at: string;
+  was: Was[];
+  closed: (Stamp & { how: string }) | null;
+}
+export interface TodayView {
+  slips: Slip[];
+  left: Slip[];
+  want: { you: Want | null; agent: Want | null };
+}
+export const SHELF_KINDS = ["film", "series", "book", "music", "recipe", "fun"] as const;
+export type ShelfKind = (typeof SHELF_KINDS)[number];
+export type ShelfState = "want" | "on" | "done";
+export interface Thought {
+  text: string;
+  by: By;
+  at: string;
+  was: Was[];
+}
+export interface ShelfFields {
+  title: string;
+  note: string | null;
+  link: string | null;
+  from: string | null;
+  body: string | null;
+}
+export interface ShelfItem extends ShelfFields {
+  id: string;
+  kind: ShelfKind;
+  created: Stamp;
+  was: Was<ShelfFields>[];
+  state: ShelfState | null;
+  moves: { state: ShelfState; by: By; at: string }[];
+  thoughts: { you: Thought | null; agent: Thought | null };
+  cooked: Stamp[];
+}
+export type Part = "care" | "routines" | "doors" | "pairs" | "tally" | "rules" | "cycle" | "pets" | "weekly" | "today" | "shelf";
 export interface LedgerDay {
   day: string;
   today: string;
@@ -172,6 +224,7 @@ export interface LedgerDay {
   cycle: CycleView | null;
   pets: PetView[] | null;
   weekly: WeekView | null;
+  strip: TodayView | null;
   errors: { part: Part; error: string }[];
 }
 export interface LedgerResponse {
@@ -220,6 +273,16 @@ export const keepApi = {
   addPetEvent: (id: string, b: { kind: PetEvent["kind"]; day?: string; note?: string; weightKg?: number | null; due?: string }) => send("POST", `/pets/${enc(id)}/events`, b),
   ask: (question: string) => send("PUT", "/weekly/question", { question }),
   answer: (text: string) => send("PUT", "/weekly/answer", { text }),
+  seeSlip: (id: string) => send("POST", `/slips/${enc(id)}/seen`),
+  heartSlip: (id: string, on: boolean) => send("PUT", `/slips/${enc(id)}/heart`, { on }),
+  closeWant: (whose: Side, how: string, day?: string) => send("POST", "/want/close", { whose, how, day }),
+  shelf: () => send<{ items: ShelfItem[]; agent: string }>("GET", "/shelf"),
+  addShelf: (b: Partial<ShelfFields> & { kind: ShelfKind; state?: ShelfState }) => send("POST", "/shelf", b),
+  editShelf: (id: string, b: Partial<ShelfFields>) => send("PATCH", `/shelf/${enc(id)}`, b),
+  moveShelf: (id: string, state: ShelfState) => send("PUT", `/shelf/${enc(id)}/state`, { state }),
+  thinkShelf: (id: string, text: string) => send("PUT", `/shelf/${enc(id)}/thought`, { text }),
+  cookedShelf: (id: string) => send("POST", `/shelf/${enc(id)}/cooked`, {}),
+  removeShelf: (id: string) => send("DELETE", `/shelf/${enc(id)}`),
   exportUrl: "/api/keep/export",
   importBundle: (bundle: unknown) => send<{ imported: { part: Part; added: number; kept: number }[] }>("POST", "/import", bundle),
 };

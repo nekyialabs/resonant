@@ -71,6 +71,9 @@ export const GUIDES = {
       cycle: "Their cycle: a period's start and end, and a day's flow, symptoms, mood and energy.",
       pet: "The pet's profile, and events (vet, weight, grooming) with when the next is due.",
       weekly: "The weekly question: ask it, or write your answer. Sealed from each other until Sunday.",
+      slip: "Leave them a slip (a short note they find at the top of Keep, like one left overnight), see which they've seen or hearted, or take one back.",
+      want: "Your want for the day, where they can look it up: set or change it, and close it with a line on how it went.",
+      shelf: "The Shelf, things enjoyed together: films and series, books (want to, on now, done, and one line each on what you thought), songs you send each other with why, recipes (who from, when last cooked), and a for-fun list.",
     },
   },
   routines: {
@@ -168,7 +171,7 @@ function reachFor(f: SpaceFacts): string {
     `- To see or change Home and Command (your orb, face, note, room and mood; their card; notes between you; countdowns; things made for them; what you've been circling; Command cards): the home tools, mcp__home__ ${Object.keys(GUIDES.home.tools).join(", ")}. Start with look.`,
     ...(f.keep
       ? [
-          `- To log or read what you keep together on Keep's Ledger (care, routines, the day's doors, your win and true thing, the tally, rules, cycle, pet, the weekly question): the keep tools, mcp__keep__ ${Object.keys(GUIDES.keep.tools).join(", ")}. Start with ledger.`,
+          `- To log or read what you keep together on Keep: the Ledger (care, routines, the day's doors, your win and true thing, the tally, rules, cycle, pet, the weekly question, slips you leave them, your want for the day) and the Shelf (films, series, books, music, recipes, for fun): the keep tools, mcp__keep__ ${Object.keys(GUIDES.keep.tools).join(", ")}. Start with ledger.`,
         ]
       : []),
     `- To do something later, on a schedule, or when they come back: the routines tools, mcp__routines__ ${Object.keys(GUIDES.routines.tools).join(", ")}.`,

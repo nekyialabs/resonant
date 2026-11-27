@@ -5,6 +5,11 @@ import { Switch } from "./ext";
 import { useSettings } from "./sections";
 import { SavedNote, SettingsGroup, SettingsRow } from "./ui";
 
+const SHELVES = [
+  { id: "ledger", title: "Ledger", hint: "Care, routines, the day's doors, wins and true things, slips and wants, the tally, rules, cycle, pet, counts, and the weekly question." },
+  { id: "shelf", title: "Shelf", hint: "Things enjoyed together: films and series, books, songs sent, recipes, and a for-fun list." },
+];
+
 /**
  * Keep on one machine: on or off, which shelves it shows, and its records out to a file and back.
  * Keep only answers someone signed in to its own machine, so another machine's is set there.
@@ -70,15 +75,17 @@ export function KeepSection() {
         <SettingsRow title={`Keep on ${name}`} hint="Off unless you turn it on. Turning it off hides the page and the agent's keep tools; nothing is deleted.">
           <Switch label={`Keep on ${name}`} checked={Boolean(state?.on)} disabled={!state} onChange={(on) => void save({ on })} />
         </SettingsRow>
-        <SettingsRow title="Ledger" hint="Care, routines, the day's doors, wins and true things, the tally, rules, cycle, pet, counts, and the weekly question.">
-          <Switch
-            label="Show the Ledger"
-            checked={Boolean(state?.shelves.includes("ledger"))}
-            disabled={!state?.on}
-            onChange={(on) => void save({ shelves: on ? ["ledger"] : [] })}
-          />
-        </SettingsRow>
-        <SettingsRow title="Sticker book, Shelf" hint="Not built yet. They'll come one at a time, after you've lived in the Ledger." />
+        {SHELVES.map(({ id, title, hint }) => (
+          <SettingsRow key={id} title={title} hint={hint}>
+            <Switch
+              label={`Show the ${title}`}
+              checked={Boolean(state?.shelves.includes(id))}
+              disabled={!state?.on}
+              onChange={(on) => void save({ shelves: on ? [...(state?.shelves ?? []), id] : (state?.shelves ?? []).filter((x) => x !== id) })}
+            />
+          </SettingsRow>
+        ))}
+        <SettingsRow title="Sticker book" hint="Not built yet." />
       </SettingsGroup>
       <SettingsGroup title="Out and back in">
         <SettingsRow title="Export" hint="Everything in Keep as one plain JSON file. On the machine itself, npm run keep -- export <folder> writes one file per part.">

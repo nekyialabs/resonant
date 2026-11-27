@@ -4,7 +4,7 @@ A third page beside Home and Command, for the records the two of you keep togeth
 
 ## How the page reads
 
-The Ledger is laid out as a day, not a dashboard: **today first, then the rest**. From the top: the date (step back a day with ‹), a greeting and one or two plain sentences made from what's kept (what's still open, the water so far, a pet's next due date within a week; never a score), one ribbon of the six care counts (tap one to see and log it, or **+ glass** for water), **Still open** (routines in their window and unticked doors, each with a round tick; what's done folds under one line), **How today is** (energy, wellbeing and mood; tap one to set it), the day's pages (your win and true thing on the left leaf, the agent's on the right), **This week** (the sealed question in one line), and **The rest of the Ledger**: tally, cycle, pet, rules and the 7- and 30-day counts, each one row that opens in a sheet. Desks get the same single column.
+The Ledger is laid out as a day, not a dashboard: **today first, then the rest**. From the top: the date (step back a day with ‹), a greeting and one or two plain sentences made from what's kept (slips waiting, what's still open, the water so far, a pet's next due date within a week; never a score), any slips the agent left (**While you slept** in the morning) and the agent's want for the day, one ribbon of the six care counts (tap one to see and log it, or **+ glass** for water), **Still open** (routines in their window and unticked doors, each with a round tick; what's done folds under one line), **How today is** (energy, wellbeing and mood; tap one to set it), the day's pages (your win and true thing on the left leaf, the agent's on the right), **This week** (the sealed question in one line), and **The rest of the Ledger**: tally, cycle, pet, rules and the 7- and 30-day counts, each one row that opens in a sheet. Desks get the same single column.
 
 ## On or off, per machine
 
@@ -26,6 +26,20 @@ Keep only answers someone signed in to its own machine. Another machine's key is
 | Pet | A profile, events (vet, weight, grooming) and when the next is due |
 | Counts | The last 7 or 30 days: how many, on how many days. No scores |
 | Weekly question | Each writes an answer that stays sealed from the other until Sunday, then both open. Past weeks are kept |
+| Slips and wants (the "today" strip) | Slips the agent leaves for the person (overnight, or any time), found at the top of the page under **While you slept** in the morning; each can be marked **Seen** and hearted, and taking a heart back is on record too. A slip shows from the evening before through its day, and stays until seen. The agent's **want** for the day, one line the person can look up, closed with a line on how it went (by either of you) |
+
+## The Shelf
+
+Things enjoyed together, on its own shelf beside the Ledger (switch at the top of Keep; each shelf can be turned on or off in Settings › Keep). Same calm shape: a plain line ("Watching Severance. Reading The Overstory. Last song: …"), then one tab at a time.
+
+| Tab | What it holds |
+| --- | --- |
+| Films and series, Books | Want to, watching or reading, done (each move kept with who and when). One line each on what you thought, side by side on paper; rewriting yours keeps the old line |
+| Music | A song, who sent it, one line why, and a link if there is one |
+| Recipes | Who it came from, the recipe as written (big enough to read in the kitchen), and every time it was cooked |
+| For fun | A list to tick off; what's done folds away and can be put back |
+
+The agent's `shelf` tool does the same: list, add, change (the old version is kept), move, think, cooked, remove (kept as removed). No accent stripes down the side of cards here or anywhere in Keep.
 
 ## Rules it keeps
 
@@ -37,8 +51,8 @@ Keep only answers someone signed in to its own machine. Another machine's key is
 
 ## The agent's keep tools
 
-`ledger` (start here; add `counts: 7` or `30`), `care`, `routine`, `door`, `word`, `tally`, `rule`, `cycle`, `pet`, `weekly`. They're allowed without asking, since they only change this machine's Keep. The person's weekly answer stays sealed from the agent until Sunday.
+`ledger` (start here; add `counts: 7` or `30`), `care`, `routine`, `door`, `word`, `tally`, `rule`, `cycle`, `pet`, `weekly`, `slip`, `want`, `shelf`. They're allowed without asking, since they only change this machine's Keep. The person's weekly answer stays sealed from the agent until Sunday.
 
 ## Storage
 
-`data/keep/<part>.json`, one file per part: `care`, `routines`, `doors`, `pairs`, `tally`, `rules`, `cycle`, `pets`, `weekly`. Each write goes to a temporary file first, and the last good copy stays beside it as `<part>.json.prev`. Days are in this machine's time zone (`CLOD_TIMEZONE`, or the system's).
+`data/keep/<part>.json`, one file per part: `care`, `routines`, `doors`, `pairs`, `tally`, `rules`, `cycle`, `pets`, `weekly`, `today` (slips and wants), `shelf`. Each write goes to a temporary file first, and the last good copy stays beside it as `<part>.json.prev`. Days are in this machine's time zone (`CLOD_TIMEZONE`, or the system's).

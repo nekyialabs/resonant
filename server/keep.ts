@@ -29,12 +29,18 @@ export const SCALE_KINDS = ["energy", "wellbeing", "mood"] as const;
 export const ROUTINE_KINDS = ["meal", "water", "sleep", "shower", "movement", "medication"] as const;
 export const FLOWS = ["none", "spotting", "light", "medium", "heavy"] as const;
 export const PET_EVENTS = ["vet", "weight", "grooming", "other"] as const;
-export const PARTS = ["care", "routines", "doors", "pairs", "tally", "rules", "cycle", "pets", "weekly"] as const;
+export const PARTS = ["care", "routines", "doors", "pairs", "tally", "rules", "cycle", "pets", "weekly", "today", "shelf"] as const;
+/** What sits on the Shelf (things enjoyed together). */
+export const SHELF_KINDS = ["film", "series", "book", "music", "recipe", "fun"] as const;
+/** Films, series and books: want to, on now (watching or reading), done. "For fun" uses want and done. */
+export const SHELF_STATES = ["want", "on", "done"] as const;
 
 export type CareKind = (typeof CARE_KINDS)[number];
 export type RoutineKind = (typeof ROUTINE_KINDS)[number];
 export type Part = (typeof PARTS)[number];
 export type Side = "you" | "agent";
+export type ShelfKind = (typeof SHELF_KINDS)[number];
+export type ShelfState = (typeof SHELF_STATES)[number];
 
 /** Who did something, and when. */
 export interface Stamp {
@@ -195,6 +201,61 @@ export interface Week {
   answers: { you: Answer | null; agent: Answer | null };
 }
 
+/** A slip one side leaves for the other (mostly the agent, overnight). Seen and hearted by whoever it's for. */
+export interface Slip {
+  id: string;
+  day: string;
+  time: string;
+  text: string;
+  by: By;
+  at: string;
+  seen: Stamp | null;
+  heart: Stamp | null;
+  /** Every heart and un-heart, so taking one back is on record too. */
+  hearts: Was<boolean>[];
+  removed?: Stamp;
+}
+/** What one side wants from the day. Closed with a line on how it went. */
+export interface Want {
+  id: string;
+  day: string;
+  side: Side;
+  text: string;
+  by: By;
+  at: string;
+  was: Was[];
+  closed: (Stamp & { how: string }) | null;
+}
+
+/** One side's line on a film, series or book. Rewriting it keeps the old line. */
+export interface Thought {
+  text: string;
+  by: By;
+  at: string;
+  was: Was[];
+}
+export interface ShelfFields {
+  title: string;
+  /** Music: why it was sent. For fun: a note. */
+  note: string | null;
+  link: string | null;
+  /** Recipes: who it came from (free text: "Gran", "the Ottolenghi book"). */
+  from: string | null;
+  /** Recipes: ingredients and method, as written. */
+  body: string | null;
+}
+export interface ShelfItem extends ShelfFields {
+  id: string;
+  kind: ShelfKind;
+  created: Stamp;
+  was: Was<ShelfFields>[];
+  state: ShelfState | null;
+  moves: { state: ShelfState; by: By; at: string }[];
+  thoughts: { you: Thought | null; agent: Thought | null };
+  cooked: Stamp[];
+  removed?: Stamp;
+}
+
 interface Files {
   care: { entries: CareEntry[] };
   routines: { routines: Routine[] };
@@ -205,6 +266,8 @@ interface Files {
   cycle: { periods: Period[]; days: CycleDay[] };
   pets: { pets: Pet[]; events: PetEvent[] };
   weekly: { weeks: Week[] };
+  today: { slips: Slip[]; wants: Want[] };
+  shelf: { items: ShelfItem[] };
 }
 
 const EMPTY: { [P in Part]: () => Files[P] } = {
@@ -217,6 +280,8 @@ const EMPTY: { [P in Part]: () => Files[P] } = {
   cycle: () => ({ periods: [], days: [] }),
   pets: () => ({ pets: [], events: [] }),
   weekly: () => ({ weeks: [] }),
+  today: () => ({ slips: [], wants: [] }),
+  shelf: () => ({ items: [] }),
 };
 
 const LABEL: Record<Part, string> = {
@@ -229,6 +294,8 @@ const LABEL: Record<Part, string> = {
   cycle: "the cycle",
   pets: "the pet",
   weekly: "the weekly question",
+  today: "the slips and wants",
+  shelf: "the Shelf",
 };
 
 /** A part of the Ledger couldn't be read. Nothing is written to it until it can. */
@@ -313,7 +380,18 @@ export interface LedgerDay {
   cycle: CycleView | null;
   pets: PetView[] | null;
   weekly: WeekView | null;
+  /** The "today" strip: slips and wants. */
+  strip: TodayView | null;
   errors: PartError[];
+}
+
+/** The top of the day: slips left for this viewer, and both sides' wants. */
+export interface TodayView {
+  /** Slips for the viewer: written from the evening before through this day, and any still unseen. */
+  slips: Slip[];
+  /** Slips the viewer left for the other side, over the same span. */
+  left: Slip[];
+  want: { you: Want | null; agent: Want | null };
 }
 
 export interface CycleView {
@@ -930,6 +1008,212 @@ export class KeepStore {
     };
   }
 
+  // ── Slips and wants ──
+
+  leaveSlip(value: unknown, by: By): Slip {
+    const f = this.get("today");
+    const n = this.now();
+    const s: Slip = { id: newId(), day: n.day, time: n.time, text: text(value, 1000, "The slip"), by, at: n.iso, seen: null, heart: null, hearts: [] };
+    f.slips.push(s);
+    this.save("today");
+    return s;
+  }
+
+  private slipFor(id: unknown, by: By): Slip {
+    const s = this.get("today").slips.find((x) => x.id === id && !x.removed);
+    if (!s) throw new NotFound("There's no slip with that id.");
+    if (sideOf(s.by) === sideOf(by)) throw new Invalid("That slip is one you left; only the other side can see or heart it.");
+    return s;
+  }
+
+  seeSlip(id: unknown, by: By): Slip {
+    const s = this.slipFor(id, by);
+    if (s.seen) return s;
+    s.seen = { by, at: this.now().iso };
+    this.save("today");
+    return s;
+  }
+
+  heartSlip(id: unknown, on: boolean, by: By): Slip {
+    const s = this.slipFor(id, by);
+    if (Boolean(s.heart) === on) return s;
+    const n = this.now();
+    s.hearts.push({ value: on, by, at: n.iso });
+    s.heart = on ? { by, at: n.iso } : null;
+    if (!s.seen) s.seen = { by, at: n.iso };
+    this.save("today");
+    return s;
+  }
+
+  removeSlip(id: unknown, by: By): Slip {
+    const s = this.get("today").slips.find((x) => x.id === id && !x.removed);
+    if (!s) throw new NotFound("There's no slip with that id.");
+    if (sideOf(s.by) !== sideOf(by)) throw new Invalid("Only whoever left a slip can take it back.");
+    s.removed = { by, at: this.now().iso };
+    this.save("today");
+    return s;
+  }
+
+  /** Your own want for the day. Changing it keeps the old wording; a closed want stays as it is. */
+  setWant(value: unknown, by: By, dayIn?: unknown): Want {
+    const f = this.get("today");
+    const n = this.now();
+    const day = dayIn === undefined || dayIn === null || dayIn === "" ? n.day : isDay(dayIn, "The day");
+    const side = sideOf(by);
+    const t = text(value, 400, "The want");
+    const had = f.wants.find((w) => w.day === day && w.side === side);
+    if (had) {
+      if (had.closed) throw new Invalid("That want is closed already, so it stays as written.");
+      if (had.text === t) return had;
+      had.was.push({ value: had.text, by: had.by, at: had.at });
+      Object.assign(had, { text: t, by, at: n.iso });
+    } else f.wants.push({ id: newId(), day, side, text: t, by, at: n.iso, was: [], closed: null });
+    this.save("today");
+    return f.wants.find((w) => w.day === day && w.side === side)!;
+  }
+
+  /** Closes a want with a line on how it went. Either side can close either want; it says who. */
+  closeWant(whose: unknown, how: unknown, by: By, dayIn?: unknown): Want {
+    const f = this.get("today");
+    const n = this.now();
+    const day = dayIn === undefined || dayIn === null || dayIn === "" ? n.day : isDay(dayIn, "The day");
+    const side = oneOf(["you", "agent"] as const, whose, "Whose want");
+    const w = f.wants.find((x) => x.day === day && x.side === side);
+    if (!w) throw new NotFound("There's no want for that day yet.");
+    if (w.closed) throw new Invalid("That want is closed already.");
+    w.closed = { by, at: n.iso, how: text(how, 400, "How it went") };
+    this.save("today");
+    return w;
+  }
+
+  private todayView(day: string, viewer: Side): TodayView {
+    const f = this.get("today");
+    const today = this.now().day;
+    const eve = addDays(day, -1);
+    const inSpan = (s: Slip) => s.day === day || (s.day === eve && s.time >= "18:00");
+    const live = f.slips.filter((s) => !s.removed).sort((a, b) => a.at.localeCompare(b.at));
+    const mine = (s: Slip) => sideOf(s.by) === viewer;
+    return {
+      slips: live.filter((s) => !mine(s) && (inSpan(s) || (day === today && !s.seen && s.day <= day))),
+      left: live.filter((s) => mine(s) && inSpan(s)),
+      want: { you: f.wants.find((w) => w.day === day && w.side === "you") ?? null, agent: f.wants.find((w) => w.day === day && w.side === "agent") ?? null },
+    };
+  }
+
+  // ── The Shelf: things enjoyed together ──
+
+  private shelfFields(input: Record<string, unknown>, kind: ShelfKind, base?: ShelfFields): ShelfFields {
+    const pick = <K extends keyof ShelfFields>(k: K, fn: () => ShelfFields[K]): ShelfFields[K] => (input[k] === undefined && base ? base[k] : fn());
+    return {
+      title: pick("title", () => text(input.title, 200, kind === "music" ? "The song" : "The title")),
+      note: pick("note", () => optText(input.note, 600, kind === "music" ? "Why" : "The note")),
+      link: pick("link", () => {
+        const l = optText(input.link, 500, "The link");
+        if (l && !/^https?:\/\//i.test(l)) throw new Invalid("A link starts with http:// or https://.");
+        return l;
+      }),
+      from: pick("from", () => optText(input.from, 120, "Where it came from")),
+      body: pick("body", () => optText(input.body, 20_000, "The recipe")),
+    };
+  }
+
+  addShelf(input: Record<string, unknown>, by: By): ShelfItem {
+    const f = this.get("shelf");
+    const kind = oneOf(SHELF_KINDS, input.kind, "What it is");
+    const n = this.now();
+    const fields = this.shelfFields(input, kind);
+    const stateful = kind !== "music" && kind !== "recipe";
+    const state = stateful ? (input.state === undefined || input.state === null ? "want" : oneOf(SHELF_STATES, input.state, "Where it is")) : null;
+    if (kind === "fun" && state === "on") throw new Invalid("Something for fun is either still to do or done.");
+    const item: ShelfItem = {
+      id: newId(),
+      kind,
+      ...fields,
+      created: { by, at: n.iso },
+      was: [],
+      state,
+      moves: state ? [{ state, by, at: n.iso }] : [],
+      thoughts: { you: null, agent: null },
+      cooked: [],
+    };
+    f.items.push(item);
+    this.save("shelf");
+    return item;
+  }
+
+  private shelfItem(id: unknown): ShelfItem {
+    const it = this.get("shelf").items.find((x) => x.id === id && !x.removed);
+    if (!it) throw new NotFound("There's nothing on the Shelf with that id.");
+    return it;
+  }
+
+  /** Change the title, note, link, source or recipe. The old version is kept. */
+  editShelf(id: unknown, input: Record<string, unknown>, by: By): ShelfItem {
+    const it = this.shelfItem(id);
+    const next = this.shelfFields(input, it.kind, it);
+    const old: ShelfFields = { title: it.title, note: it.note, link: it.link, from: it.from, body: it.body };
+    if (JSON.stringify(old) === JSON.stringify(next)) return it;
+    // As with routines: the old version, with who changed it and when.
+    it.was.push({ value: old, by, at: this.now().iso });
+    Object.assign(it, next);
+    this.save("shelf");
+    return it;
+  }
+
+  moveShelf(id: unknown, state: unknown, by: By): ShelfItem {
+    const it = this.shelfItem(id);
+    if (it.state === null) throw new Invalid(`A ${it.kind} doesn't move between want, on and done.`);
+    const to = oneOf(SHELF_STATES, state, "Where it is");
+    if (it.kind === "fun" && to === "on") throw new Invalid("Something for fun is either still to do or done.");
+    if (it.state === to) return it;
+    it.state = to;
+    it.moves.push({ state: to, by, at: this.now().iso });
+    this.save("shelf");
+    return it;
+  }
+
+  /** Your own line on a film, series or book, shown beside theirs. */
+  thinkShelf(id: unknown, value: unknown, by: By): ShelfItem {
+    const it = this.shelfItem(id);
+    if (!["film", "series", "book"].includes(it.kind)) throw new Invalid("Lines on what you thought are for films, series and books.");
+    const side = sideOf(by);
+    const t = text(value, 600, "What you thought");
+    const n = this.now();
+    const had = it.thoughts[side];
+    if (had) {
+      if (had.text === t) return it;
+      had.was.push({ value: had.text, by: had.by, at: had.at });
+      Object.assign(had, { text: t, by, at: n.iso });
+    } else it.thoughts[side] = { text: t, by, at: n.iso, was: [] };
+    this.save("shelf");
+    return it;
+  }
+
+  cookedShelf(id: unknown, by: By, dayIn?: unknown): ShelfItem {
+    const it = this.shelfItem(id);
+    if (it.kind !== "recipe") throw new Invalid("Only a recipe gets cooked.");
+    const n = this.now();
+    const at = dayIn === undefined || dayIn === null || dayIn === "" ? n.iso : `${isDay(dayIn, "The day")}T12:00:00.000Z`;
+    it.cooked.push({ by, at });
+    it.cooked.sort((a, b) => a.at.localeCompare(b.at));
+    this.save("shelf");
+    return it;
+  }
+
+  removeShelf(id: unknown, by: By): ShelfItem {
+    const it = this.shelfItem(id);
+    it.removed = { by, at: this.now().iso };
+    this.save("shelf");
+    return it;
+  }
+
+  /** Everything on the Shelf, newest first. Throws Unreadable if the file can't be read. */
+  shelf(): ShelfItem[] {
+    return this.get("shelf")
+      .items.filter((x) => !x.removed)
+      .sort((a, b) => b.created.at.localeCompare(a.created.at));
+  }
+
   // ── Reading ──
 
   /** A day as one side sees it. Each part either comes back whole or is named in errors. */
@@ -978,7 +1262,8 @@ export class KeepStore {
     const cycle = part("cycle", () => this.cycleView(day));
     const pets = part("pets", () => this.petViews(day));
     const weekly = part("weekly", () => this.weekView(day, viewer));
-    return { day, today: n.day, now: n.time, care, routines, doors, pairs, tally, rules, cycle, pets, weekly, errors };
+    const strip = part("today", () => this.todayView(day, viewer));
+    return { day, today: n.day, now: n.time, care, routines, doors, pairs, tally, rules, cycle, pets, weekly, strip, errors };
   }
 
   /** Plain counts for the days up to and including `to`. No scores. */

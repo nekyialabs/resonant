@@ -201,8 +201,8 @@ export function setTerminalSettings(t: { enabled?: boolean; peers?: boolean; she
   fs.writeFileSync(file(), JSON.stringify(stored, null, 2));
 }
 
-/** Keep's shelves, in the order they're built. Only the Ledger exists so far. */
-export const KEEP_SHELVES = ["ledger"] as const;
+/** Keep's shelves, in the order they're built. */
+export const KEEP_SHELVES = ["ledger", "shelf"] as const;
 
 /** Keep on this machine: off unless turned on here. Never synced to another machine. */
 export const keepSettings = (): { on: boolean; shelves: string[] } => ({

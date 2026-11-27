@@ -111,6 +111,19 @@ export function registerKeep(app: Express, store: KeepStore): void {
     ok(res);
   }));
 
+  r.post("/slips/:id/seen", handle((req, res) => res.json({ slip: store.seeSlip(id(req), YOU) })));
+  r.put("/slips/:id/heart", handle((req, res) => res.json({ slip: store.heartSlip(id(req), body(req).on !== false, YOU) })));
+  r.put("/want", handle((req, res) => res.json({ want: store.setWant(body(req).text, YOU, body(req).day) })));
+  r.post("/want/close", handle((req, res) => res.json({ want: store.closeWant(body(req).whose, body(req).how, YOU, body(req).day) })));
+
+  r.get("/shelf", handle((_req, res) => res.json({ items: store.shelf(), agent: agentName() })));
+  r.post("/shelf", handle((req, res) => res.json({ item: store.addShelf(body(req), YOU) })));
+  r.patch("/shelf/:id", handle((req, res) => res.json({ item: store.editShelf(id(req), body(req), YOU) })));
+  r.put("/shelf/:id/state", handle((req, res) => res.json({ item: store.moveShelf(id(req), body(req).state, YOU) })));
+  r.put("/shelf/:id/thought", handle((req, res) => res.json({ item: store.thinkShelf(id(req), body(req).text, YOU) })));
+  r.post("/shelf/:id/cooked", handle((req, res) => res.json({ item: store.cookedShelf(id(req), YOU, body(req).day) })));
+  r.delete("/shelf/:id", handle((req, res) => res.json({ item: store.removeShelf(id(req), YOU) })));
+
   r.get("/export", handle((_req, res) => {
     const b = store.bundle();
     res.setHeader("Content-Disposition", `attachment; filename="keep-${b.exportedAt.slice(0, 10)}.json"`);

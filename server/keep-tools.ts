@@ -3,7 +3,7 @@ import { createSdkMcpServer, tool } from "./sdk.js";
 import { serverInstructions } from "./agent-guide.js";
 import { agentName } from "./clod-settings.js";
 import { Invalid, NotFound, type By } from "./home.js";
-import { CARE_KINDS, FLOWS, PET_EVENTS, ROUTINE_KINDS, KeepStore, Unreadable, type Answer, type Counts, type LedgerDay, type SealedAnswer } from "./keep.js";
+import { CARE_KINDS, FLOWS, PET_EVENTS, ROUTINE_KINDS, SHELF_KINDS, SHELF_STATES, KeepStore, Unreadable, type Answer, type Counts, type LedgerDay, type SealedAnswer, type ShelfItem, type Slip, type Want } from "./keep.js";
 
 // The keep tools: the same actions the person has on the Keep page, so the agent can log a
 // glass of water, tick a door, write its own win, settle the tally or ask the weekly question.
@@ -11,7 +11,7 @@ import { CARE_KINDS, FLOWS, PET_EVENTS, ROUTINE_KINDS, KeepStore, Unreadable, ty
 // outside this machine.
 
 export const KEEP_SERVER = "keep";
-const NAMES = ["ledger", "care", "routine", "door", "word", "tally", "rule", "cycle", "pet", "weekly"] as const;
+const NAMES = ["ledger", "care", "routine", "door", "word", "tally", "rule", "cycle", "pet", "weekly", "slip", "want", "shelf"] as const;
 export const KEEP_TOOLS = NAMES.map((t) => `mcp__${KEEP_SERVER}__${t}`);
 
 let store: KeepStore | null = null;
@@ -210,6 +210,59 @@ export function keepServer(ctx: KeepToolContext) {
             return "Answered. It stays sealed from them until Sunday.";
           }),
       ),
+
+      tool(
+        "slip",
+        "Slips: short notes you leave for the person, found at the top of Keep (\"while you slept\" in the morning). They can mark each seen and heart it; ledger shows which. remove takes one of yours back (it stays on record).",
+        { action: z.enum(["leave", "remove"]), text: z.string().optional(), id: z.string().optional() },
+        async (a) =>
+          answer(() => {
+            const s = need();
+            if (a.action === "leave") return `Left a slip [${s.leaveSlip(a.text, by()).id}].`;
+            return `Taken back (kept as removed): "${s.removeSlip(must(a.id, "id"), by()).text}"`;
+          }),
+      ),
+
+      tool(
+        "want",
+        "Your want for the day: one plain line they can look up on Keep. set writes or changes it (the old wording is kept); close says how it went, and then it stays as written.",
+        { action: z.enum(["set", "close"]), text: z.string().optional(), how: z.string().optional(), day },
+        async (a) =>
+          answer(() => {
+            const s = need();
+            if (a.action === "set") return `Your want for ${s.setWant(a.text, by(), a.day).day}: "${a.text?.trim()}"`;
+            return `Closed: ${s.closeWant("agent", a.how, by(), a.day).closed!.how}`;
+          }),
+      ),
+
+      tool(
+        "shelf",
+        'The Shelf, things you enjoy together. kinds: film, series, book (state want, on, done; "think" writes your one line on it, shown beside theirs), music (a song you send: title, note says why, link optional), recipe (from says who it came from; body is the recipe; "cooked" marks it cooked), fun (a for-fun list: want or done). list shows everything with ids. Changes keep the old version.',
+        {
+          action: z.enum(["list", "add", "change", "move", "think", "cooked", "remove"]),
+          id: z.string().optional(),
+          kind: z.enum(SHELF_KINDS).optional(),
+          title: z.string().optional(),
+          note: z.string().optional(),
+          link: z.string().optional(),
+          from: z.string().optional(),
+          body: z.string().optional(),
+          state: z.enum(SHELF_STATES).optional(),
+          text: z.string().optional().describe("For think: your line on what you thought."),
+          day,
+        },
+        async (a) =>
+          answer(() => {
+            const s = need();
+            if (a.action === "list") return describeShelf(s.shelf());
+            if (a.action === "add") return `Added ${shelfLine(s.addShelf(strip({ kind: a.kind, title: a.title, note: a.note, link: a.link, from: a.from, body: a.body, state: a.state }), by()))}`;
+            if (a.action === "change") return `Changed (the old version is kept): ${shelfLine(s.editShelf(must(a.id, "id"), strip({ title: a.title, note: a.note, link: a.link, from: a.from, body: a.body }), by()))}`;
+            if (a.action === "move") return `Moved: ${shelfLine(s.moveShelf(must(a.id, "id"), a.state, by()))}`;
+            if (a.action === "think") return `Written beside theirs: ${shelfLine(s.thinkShelf(must(a.id, "id"), a.text, by()))}`;
+            if (a.action === "cooked") return `Cooked: ${shelfLine(s.cookedShelf(must(a.id, "id"), by(), a.day))}`;
+            return `Taken off the Shelf (kept as removed): ${s.removeShelf(must(a.id, "id"), by()).title}`;
+          }),
+      ),
     ],
   });
 }
@@ -293,6 +346,14 @@ export function describe(d: LedgerDay, name: string): string {
       for (const e of p.due) out.push(`- ${e.kind} due ${e.due}`);
       for (const e of p.recent.slice(0, 3)) out.push(`- ${e.day} ${e.kind}${e.note ? `: ${e.note}` : ""}`);
     }
+  if (d.strip) {
+    const t = d.strip;
+    const slip = (x: Slip) => `- [${x.id}] ${x.day} ${x.time} "${x.text}"`;
+    out.push("", "Slips you left them:", ...(t.left.length ? t.left.map((x) => `${slip(x)}: ${x.heart ? `hearted ${clock(x.heart.at)}` : x.seen ? `seen ${clock(x.seen.at)}` : "not seen yet"}`) : ["- none since last evening"]));
+    if (t.slips.length) out.push("Slips they left you:", ...t.slips.map(slip));
+    const want = (w: Want | null) => (w ? `"${w.text}"${w.closed ? `, closed by ${who(w.closed.by)}: ${w.closed.how}` : ", open"}` : "not set");
+    out.push(`Want for the day: yours ${want(t.want.agent)}; theirs ${want(t.want.you)}`);
+  }
   if (d.weekly) {
     const w = d.weekly;
     out.push("", `Weekly question (week of ${w.week}, opens ${w.opens}): ${w.question ? `"${w.question.question}"` : "none asked yet"}`);
@@ -300,6 +361,30 @@ export function describe(d: LedgerDay, name: string): string {
       out.push(`- theirs: ${!w.you ? "not written" : sealed(w.you) ? `written, sealed until Sunday` : `"${w.you.text}"`}`);
       out.push(`- yours: ${!w.agent ? "not written" : sealed(w.agent) ? "written" : `"${w.agent.text}"`}`);
     }
+  }
+  return out.join("\n");
+}
+
+const SHELF_HEAD: Record<string, string> = { film: "Films", series: "Series", book: "Books", music: "Music", recipe: "Recipes", fun: "For fun" };
+
+function shelfLine(i: ShelfItem): string {
+  const bits = [`[${i.id}] ${i.kind}: ${i.title}`];
+  if (i.state) bits.push(i.state === "on" ? (i.kind === "book" ? "reading" : "watching") : i.state === "want" ? "want to" : "done");
+  if (i.kind === "music") bits.push(`sent by ${who(i.created.by)}${i.note ? `, why: "${i.note}"` : ""}`);
+  if (i.kind === "recipe") bits.push(`${i.from ? `from ${i.from}` : "added by " + who(i.created.by)}, ${i.cooked.length ? `last cooked ${i.cooked.at(-1)!.at.slice(0, 10)}` : "not cooked yet"}`);
+  if (i.kind === "fun" && i.note) bits.push(i.note);
+  const t = (x: { text: string } | null) => (x ? `"${x.text}"` : "none");
+  if (i.thoughts.you || i.thoughts.agent) bits.push(`theirs ${t(i.thoughts.you)}, yours ${t(i.thoughts.agent)}`);
+  return bits.join(" · ");
+}
+
+/** The Shelf in words, for the agent. */
+export function describeShelf(items: ShelfItem[]): string {
+  if (!items.length) return "Keep › Shelf: nothing on it yet.";
+  const out = ["Keep › Shelf (\"you\" is you; \"them\" is the person):"];
+  for (const k of Object.keys(SHELF_HEAD)) {
+    const list = items.filter((i) => i.kind === k);
+    if (list.length) out.push("", `${SHELF_HEAD[k]}:`, ...list.map((i) => `- ${shelfLine(i)}`));
   }
   return out.join("\n");
 }

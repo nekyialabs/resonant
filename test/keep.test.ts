@@ -146,13 +146,78 @@ test("a part that can't be read says so, is never taken as empty, and isn't writ
   assert.ok(d2.errors.some((e) => e.part === "routines"));
 });
 
+test("slips left overnight show for the other side, with seen and heart on record; wants close with how it went", () => {
+  const { s, set } = store("2026-11-26T22:30:00Z");
+  const slip = s.leaveSlip("Sleep well. The kettle's filled.", AGENT);
+  assert.throws(() => s.seeSlip(slip.id, AGENT), /only the other side/);
+  set("2026-11-27T07:10:00Z");
+  const morning = s.day(undefined, "you");
+  assert.deepEqual(morning.strip!.slips.map((x) => x.id), [slip.id]);
+  assert.equal(s.day(undefined, "agent").strip!.left[0]!.id, slip.id);
+  s.heartSlip(slip.id, true, YOU);
+  s.heartSlip(slip.id, false, YOU);
+  const after = s.day(undefined, "you").strip!.slips[0]!;
+  assert.equal(after.heart, null);
+  assert.ok(after.seen, "a heart counts as seen");
+  assert.deepEqual(after.hearts.map((h) => h.value), [true, false]);
+
+  s.setWant("A slow walk by the river", AGENT);
+  s.setWant("A slow walk by the canal", AGENT);
+  const w = s.day(undefined, "you").strip!.want.agent!;
+  assert.equal(w.text, "A slow walk by the canal");
+  assert.equal(w.was[0]!.value, "A slow walk by the river");
+  s.closeWant("agent", "Rained, so tea instead.", YOU);
+  assert.throws(() => s.setWant("Something else", AGENT), /closed/);
+  assert.deepEqual(s.day(undefined, "you").strip!.want.agent!.closed!.by, YOU);
+
+  // A seen slip from two days back doesn't linger; an unseen one does, until it's seen.
+  set("2026-11-29T09:00:00Z");
+  assert.equal(s.day(undefined, "you").strip!.slips.length, 0);
+  const late = s.leaveSlip("Found a song for you.", AGENT);
+  set("2026-12-02T09:00:00Z");
+  assert.deepEqual(s.day(undefined, "you").strip!.slips.map((x) => x.id), [late.id]);
+});
+
+test("the Shelf: want, on, done with a line each; songs with why; recipes cooked; nothing overwritten", () => {
+  const { s, set } = store();
+  const film = s.addShelf({ kind: "series", title: "Severance" }, YOU);
+  assert.equal(film.state, "want");
+  s.moveShelf(film.id, "on", AGENT);
+  s.thinkShelf(film.id, "The lift scenes get me every time.", YOU);
+  s.thinkShelf(film.id, "Better on the second watch.", AGENT);
+  s.thinkShelf(film.id, "The lift scenes, every time.", YOU);
+  const f = s.shelf().find((x) => x.id === film.id)!;
+  assert.deepEqual(f.moves.map((m) => m.state), ["want", "on"]);
+  assert.equal(f.thoughts.you!.was[0]!.value, "The lift scenes get me every time.");
+  assert.equal(f.thoughts.agent!.text, "Better on the second watch.");
+
+  const song = s.addShelf({ kind: "music", title: "Pink Moon, Nick Drake", note: "For the walk home." }, AGENT);
+  assert.equal(song.state, null);
+  assert.throws(() => s.moveShelf(song.id, "done", YOU), /doesn't move/);
+  assert.throws(() => s.thinkShelf(song.id, "Lovely", YOU), /films, series and books/);
+  assert.throws(() => s.addShelf({ kind: "music", title: "x", link: "javascript:alert(1)" }, YOU), /http/);
+
+  const soup = s.addShelf({ kind: "recipe", title: "Leek soup", from: "Gran", body: "Leeks, butter, stock." }, YOU);
+  set("2026-11-28T18:00:00Z");
+  s.cookedShelf(soup.id, AGENT);
+  s.editShelf(soup.id, { body: "Leeks, lots of butter, stock." }, YOU);
+  const r = s.shelf().find((x) => x.id === soup.id)!;
+  assert.equal(r.cooked.length, 1);
+  assert.equal(r.was[0]!.value.body, "Leeks, butter, stock.");
+
+  const fun = s.addShelf({ kind: "fun", title: "Learn the card trick" }, YOU);
+  assert.throws(() => s.moveShelf(fun.id, "on", YOU), /to do or done/);
+  s.removeShelf(fun.id, YOU);
+  assert.equal(s.shelf().some((x) => x.id === fun.id), false);
+});
+
 test("export and import: plain files out, and back in without overwriting", () => {
   const a = store();
   a.s.logCare({ kind: "water" }, YOU);
   a.s.addRule("Sunday is for the question.", YOU);
   const out = path.join(a.dir, "export");
   const files = a.s.exportTo(out);
-  assert.equal(files.length, 10);
+  assert.equal(files.length, 12);
   assert.ok(fs.existsSync(path.join(out, "README.txt")));
 
   const b = store();
@@ -215,7 +280,7 @@ test("the routes: owner only, off until turned on, and the same actions as the t
 
   settings.setKeepSettings({ on: false });
   assert.equal((await call("GET", "/api/keep/ledger")).status, 404);
-  assert.deepEqual(await (await call("PATCH", "/api/keep/settings", { on: true })).json(), { on: true, shelves: ["ledger"] });
+  assert.deepEqual(await (await call("PATCH", "/api/keep/settings", { on: true })).json(), { on: true, shelves: ["ledger", "shelf"] });
   assert.equal((await call("POST", "/api/keep/care", { kind: "water" })).status, 200);
   const r = (await (await call("GET", "/api/keep/ledger")).json()) as { ledger: { care: { by: { kind: string } }[] }; week: { care: { water: { total: number } } } };
   assert.equal(r.ledger.care[0]!.by.kind, "you");

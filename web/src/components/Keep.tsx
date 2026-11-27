@@ -8,11 +8,11 @@ import {
   Droplet,
   Droplets,
   Footprints,
+  Heart,
   Lock,
   Moon,
   PawPrint,
   Pill,
-  RotateCw,
   Scale,
   ScrollText,
   ShowerHead,
@@ -21,8 +21,10 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import type { ServerMessage } from "../api";
 import { toast } from "./ui/toast";
+import { KeepShelf } from "./KeepShelf";
+import { I, PartError, Section, SheetView, Who, at, dayName, daysBetween, hm, localHM, nowHM, plural, shift, weekdayName, when, whoName, word, type Act, type Socket } from "./keep-ui";
+
 import {
   COUNT_KINDS,
   FLOWS,
@@ -31,7 +33,6 @@ import {
   hasCounts,
   isSealed,
   keepApi,
-  type By,
   type CareEntry,
   type CareKind,
   type Counts,
@@ -42,6 +43,8 @@ import {
   type PetEvent,
   type PetView,
   type RoutineKind,
+  type Slip,
+  type Want,
 } from "../keep-api";
 
 // Keep: the records the two of you keep together, on this machine. Its first shelf is the
@@ -49,11 +52,6 @@ import {
 // it feels, the day's pages), then one line for this week, then the rest of the Ledger folded
 // into a list that opens in a sheet. Dark glass for the house; warm paper for anything one of
 // you wrote to the other. Amber is the agent, lavender is you, green is what's shared.
-
-type Socket = { on: (fn: (msg: ServerMessage) => void) => () => void };
-type Act = (fn: () => Promise<unknown>) => Promise<void>;
-
-const I = { size: 14, strokeWidth: 1.75, "aria-hidden": true } as const;
 
 const CARE: Record<CareKind, { label: string; short: string; Icon: LucideIcon }> = {
   meal: { label: "Meals", short: "meals", Icon: Utensils },
@@ -66,45 +64,6 @@ const CARE: Record<CareKind, { label: string; short: string; Icon: LucideIcon }>
   wellbeing: { label: "Wellbeing", short: "wellbeing", Icon: Sparkle },
   mood: { label: "Mood", short: "mood", Icon: Sparkle },
 };
-
-/** "08:10", as this device writes times. */
-function hm(time: string): string {
-  const [h, m] = time.split(":").map(Number);
-  const d = new Date();
-  d.setHours(h!, m!, 0, 0);
-  return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-}
-const at = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-/** "Thu 26 Nov", or "Thu 26 Nov 21:40" with a time. */
-function when(iso: string, time = true): string {
-  const d = new Date(iso);
-  const day = d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
-  return time ? `${day} ${at(iso)}` : day;
-}
-const dayName = (day: string, long = false) =>
-  new Date(`${day}T12:00:00`).toLocaleDateString([], long ? { weekday: "long", day: "numeric", month: "long" } : { weekday: "short", day: "numeric", month: "short" });
-const weekdayName = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString([], { weekday: "long" });
-function shift(day: string, n: number): string {
-  const d = new Date(`${day}T12:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + n);
-  return d.toISOString().slice(0, 10);
-}
-const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 86_400_000);
-const nowHM = () => {
-  const d = new Date();
-  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-};
-/** "21:40" in 24-hour form from an ISO time, for sorting beside routine times. */
-const localHM = (iso: string) => {
-  const d = new Date(iso);
-  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-};
-const WORDS = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve"];
-const word = (n: number, lower = false) => {
-  const w = WORDS[n] ?? String(n);
-  return lower ? w.toLowerCase() : w;
-};
-const plural = (n: number, one: string, many = `${one}s`) => (n === 1 ? one : many);
 
 function useLedger(socket: Socket) {
   const [day, setDay] = useState<string | null>(null);
@@ -150,7 +109,68 @@ export function KeepView({ socket, local, machineName, onSettings }: { socket: S
         <p className="kp-plain">Keep stays on the machine it's kept on. To see {machineName}'s, open Clod at {machineName}'s own address.</p>
       </div>
     );
-  return <Ledger socket={socket} onSettings={onSettings} />;
+  return <Shelves socket={socket} onSettings={onSettings} />;
+}
+
+const SHELF_NAMES: Record<string, string> = { ledger: "Ledger", shelf: "Shelf" };
+const SHELF_KEY = "clod-keep-shelf";
+
+/** Keep's shelves (each on or off in Settings › Keep), one at a time, with a quiet switch when there's more than one. */
+function Shelves({ socket, onSettings }: { socket: Socket; onSettings: () => void }) {
+  const [shelves, setShelves] = useState<string[] | null>(null);
+  const [pick, setPick] = useState<string>(() => {
+    try {
+      return localStorage.getItem(SHELF_KEY) ?? "ledger";
+    } catch {
+      return "ledger";
+    }
+  });
+  useEffect(() => {
+    const load = () =>
+      keepApi
+        .settings()
+        .then((k) => setShelves(k.shelves))
+        .catch(() => setShelves(["ledger"]));
+    void load();
+    return socket.on((msg) => (msg.type === "home_changed" || msg.type === "keep_changed") && void load());
+  }, [socket]);
+  if (!shelves) return null;
+  if (!shelves.length)
+    return (
+      <div className="kp">
+        <p className="kp-plain">
+          No shelves are turned on here.{" "}
+          <button className="linkish" onClick={onSettings}>
+            Choose them in Settings
+          </button>
+        </p>
+      </div>
+    );
+  const shown = shelves.includes(pick) ? pick : shelves[0]!;
+  const choose = (s: string) => {
+    setPick(s);
+    try {
+      localStorage.setItem(SHELF_KEY, s);
+    } catch {
+      /* remembered for this visit only */
+    }
+  };
+  return (
+    <>
+      {shelves.length > 1 && (
+        <div className="kp kp-shelves-wrap">
+          <div className="kp-shelves" role="tablist" aria-label="Keep's shelves">
+            {shelves.map((s) => (
+              <button key={s} role="tab" aria-selected={shown === s} onClick={() => choose(s)}>
+                {SHELF_NAMES[s] ?? s}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {shown === "shelf" ? <KeepShelf socket={socket} /> : <Ledger socket={socket} onSettings={onSettings} />}
+    </>
+  );
 }
 
 interface Ctx {
@@ -214,6 +234,8 @@ function Ledger({ socket, onSettings }: { socket: Socket; onSettings: () => void
       <h1 className="kp-greet">{isToday ? (hour < 12 ? "Good morning." : hour < 18 ? "Good afternoon." : "Good evening.") : `${weekdayName(d.day)}, looking back.`}</h1>
       <p className="kp-plain">{plainLine(ctx)}</p>
       {error && <p className="error small">{error}</p>}
+
+      {err("today") ? <PartError text={err("today")!} onRetry={retry} /> : <Strip ctx={ctx} hour={hour} />}
 
       {err("care") ? <PartError text={err("care")!} onRetry={retry} /> : <Ribbon ctx={ctx} onOpen={(k) => setSheet({ kind: "care", care: k })} />}
 
@@ -286,8 +308,10 @@ function sheetTitle(s: Sheet, { d, isToday }: Ctx): string {
 }
 
 /** One or two plain sentences about the day, from what's kept. Never a score. */
-function plainLine({ d, isToday }: Ctx): string {
+function plainLine({ d, isToday, name }: Ctx): string {
   const out: string[] = [];
+  const unseen = isToday ? (d.strip?.slips.filter((x) => !x.seen).length ?? 0) : 0;
+  if (unseen) out.push(`${word(unseen)} ${plural(unseen, "slip")} from ${name}.`);
   if (d.routines && d.doors) {
     const total = d.routines.length + d.doors.length;
     const open = d.routines.filter((r) => r.status.state === "pending" || r.status.state === "later").length + d.doors.filter((x) => !x.tick).length;
@@ -323,29 +347,98 @@ function plainLine({ d, isToday }: Ctx): string {
   return out.join(" ") || (isToday ? "A clean page so far." : "Nothing was kept that day.");
 }
 
-function Section({ label, children }: { label: string; children: ReactNode }) {
+// ───────────────────────── The top of the day: slips, and the agent's want ─────────────────────────
+
+function Strip({ ctx, hour }: { ctx: Ctx; hour: number }) {
+  const { d, name, isToday } = ctx;
+  const t = d.strip!;
   return (
-    <section className="kp-sec" aria-label={label}>
-      <h2 className="kp-lbl">{label}</h2>
-      {children}
-    </section>
+    <>
+      {t.slips.length > 0 && (
+        <Section label={isToday && hour < 12 ? "While you slept" : isToday ? `Left for you` : "Slips that day"}>
+          <ul className="kp-slips">
+            {t.slips.map((x) => (
+              <SlipCard key={x.id} ctx={ctx} slip={x} />
+            ))}
+          </ul>
+        </Section>
+      )}
+      {t.want.agent ? (
+        <WantCard ctx={ctx} want={t.want.agent} />
+      ) : (
+        isToday && <p className="kp-quiet kp-want-none">No want from {name} for today yet.</p>
+      )}
+    </>
   );
 }
 
-function PartError({ text, onRetry }: { text: string; onRetry: () => void }) {
+function SlipCard({ ctx, slip }: { ctx: Ctx; slip: Slip }) {
+  const { name, act, d } = ctx;
   return (
-    <div className="kp-err" role="alert">
-      <p>{text}</p>
-      <button className="btn sm" onClick={onRetry}>
-        <RotateCw {...I} /> Try again
-      </button>
+    <li className={`kp-slip ${slip.seen ? "seen" : ""}`}>
+      <p className="kp-slip-t">{slip.text}</p>
+      <div className="kp-slip-m">
+        <span>
+          {slip.day !== d.day && `${dayName(slip.day)}, `}
+          {hm(slip.time)} · {name}
+        </span>
+        <span className="kp-slip-acts">
+          {slip.seen ? (
+            <span className="kp-slip-seen">Seen {at(slip.seen.at)}</span>
+          ) : (
+            <button className="kp-ink-btn" onClick={() => void act(() => keepApi.seeSlip(slip.id))}>
+              Seen
+            </button>
+          )}
+          <button
+            className={`kp-ink-btn kp-heart ${slip.heart ? "on" : ""}`}
+            aria-pressed={Boolean(slip.heart)}
+            aria-label={slip.heart ? "Hearted. Take the heart back" : "Heart it"}
+            title={slip.heart ? `Hearted ${at(slip.heart.at)}` : "Heart it"}
+            onClick={() => void act(() => keepApi.heartSlip(slip.id, !slip.heart))}
+          >
+            <Heart {...I} size={15} fill={slip.heart ? "currentColor" : "none"} />
+          </button>
+        </span>
+      </div>
+    </li>
+  );
+}
+
+function WantCard({ ctx, want }: { ctx: Ctx; want: Want }) {
+  const { name, act, isToday, dayArg } = ctx;
+  const [how, setHow] = useState<string | null>(null);
+  return (
+    <div className="kp-want">
+      <span className="kp-want-k">
+        {name}'s want for {isToday ? "today" : "the day"} · {at(want.at)}
+        {want.was.length > 0 && ", changed"}
+      </span>
+      <b>{want.text}</b>
+      {want.closed ? (
+        <span className="kp-want-how">
+          {want.closed.how} <span className="kp-meta">· {whoName(want.closed.by, name)}, {at(want.closed.at)}</span>
+        </span>
+      ) : how === null ? (
+        <button className="kp-link" onClick={() => setHow("")}>
+          Close it with how it went
+        </button>
+      ) : (
+        <form
+          className="kp-add"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void act(() => keepApi.closeWant("agent", how, dayArg)).then(() => setHow(null));
+          }}
+        >
+          <input className="field" autoFocus placeholder="How it went" aria-label="How it went" value={how} onChange={(e) => setHow(e.target.value)} maxLength={400} />
+          <button className="btn sm primary" type="submit" disabled={!how.trim()}>
+            Close
+          </button>
+        </form>
+      )}
     </div>
   );
-}
-
-const whoName = (by: By, name: string) => (by.kind === "you" ? "You" : name);
-function Who({ by, name }: { by: By; name: string }) {
-  return <span className={`kp-who ${by.kind === "you" ? "you" : "agent"}`}>{whoName(by, name)}</span>;
 }
 
 // ───────────────────────── Care: one ribbon ─────────────────────────
@@ -976,33 +1069,6 @@ function Rest({ ctx, err, onOpen }: { ctx: Ctx; err: (p: Part) => string | undef
 }
 
 // ───────────────────────── Sheets ─────────────────────────
-
-function SheetView({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const before = document.activeElement as HTMLElement | null;
-    ref.current?.focus({ preventScroll: true });
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      before?.focus?.({ preventScroll: true });
-    };
-  }, [onClose]);
-  return (
-    <div className="kp-backdrop" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div ref={ref} tabIndex={-1} className="kp-sheet" role="dialog" aria-modal="true" aria-label={title}>
-        <div className="kp-sheet-h">
-          <h2>{title}</h2>
-          <button className="kp-step kp-close" aria-label="Close" onClick={onClose}>
-            <X {...I} size={16} />
-          </button>
-        </div>
-        <div className="kp-sheet-b">{children}</div>
-      </div>
-    </div>
-  );
-}
 
 // ───────────────────────── Tally ─────────────────────────
 
