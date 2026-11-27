@@ -282,3 +282,21 @@ test("the server's artifact theme matches the page's CSS", () => {
   for (const [k, v] of Object.entries(THEME_TOKENS.dark)) assert.equal(dark.get(k), v, `dark ${k}`);
   for (const [k, v] of Object.entries(THEME_TOKENS.light)) assert.equal(light.get(k), v, `light ${k}`);
 });
+
+test("a session in the home folder or a drive's root previews only the page's own folder", async () => {
+  assert.equal(preview.tooWide("/"), true);
+  assert.equal(preview.tooWide(path.join(tmp, "home"), path.join(tmp, "home")), true);
+  assert.equal(preview.tooWide(path.join(tmp, "home", "site"), path.join(tmp, "home")), false);
+
+  const site = path.join(tmp, "narrow", "site");
+  fs.mkdirSync(site, { recursive: true });
+  fs.writeFileSync(path.join(site, "index.html"), "<p>hi</p>");
+  const project = await preview.narrowRoot(path.join(tmp, "narrow"), "site/index.html");
+  assert.deepEqual(project, { root: path.join(tmp, "narrow"), rel: "site/index.html" }, "a project folder is served whole");
+
+  const root = path.parse(tmp).root;
+  const fromRoot = await preview.narrowRoot(root, path.relative(root, path.join(site, "index.html")));
+  assert.deepEqual(fromRoot, { root: fs.realpathSync.native(site), rel: "index.html" });
+  assert.ok("error" in (await preview.narrowRoot(root, "")), "not the whole drive");
+  assert.ok("error" in (await preview.narrowRoot(root, "top.html")), "not a page at the top of it");
+});

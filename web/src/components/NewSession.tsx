@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { ChevronLeft, CornerDownLeft, Folder, FolderOpen, FolderPlus, GitBranch, LoaderCircle, Monitor } from "lucide-react";
+import { ChevronLeft, CornerDownLeft, Folder, FolderOpen, FolderPlus, GitBranch, LoaderCircle, Monitor, ShieldAlert } from "lucide-react";
 import { LOCAL, apiFor, type FolderListing, type MachineInfo, type Socket } from "../api";
 import type { SlashCommandInfo } from "../../../server/protocol";
 import type { Row } from "../machines";
@@ -77,6 +77,37 @@ export function NewSession({ machines, sessions, initialMachine, initialFolder, 
     [socket, onStarted, settings, machine],
   );
 
+  // A folder with its own hooks or MCP servers that nobody trusted yet: ask before they run.
+  const [untrusted, setUntrusted] = useState<{ cwd: string; found: string[] } | null>(null);
+  const [trusting, setTrusting] = useState(false);
+  useEffect(() => {
+    setUntrusted(null);
+    const folder = cwd.trim();
+    if (!folder) return;
+    let cancelled = false;
+    apiFor(machine)
+      .folderTrust(folder)
+      .then((t) => !cancelled && setUntrusted(t.trusted ? null : { cwd: folder, found: t.found }))
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [cwd, machine]);
+  const trust = () => {
+    if (!untrusted) return;
+    setTrusting(true);
+    apiFor(machine)
+      .trustFolder(untrusted.cwd)
+      .then(() => {
+        setUntrusted(null);
+        setCommands(null);
+        commandsFor.current = null;
+        focusBox();
+      })
+      .catch((err) => setError(err instanceof Error ? err.message : String(err)))
+      .finally(() => setTrusting(false));
+  };
+
   // "/" commands for the chosen folder, fetched when the menu first opens.
   const [commands, setCommands] = useState<SlashCommandInfo[] | null>(null);
   const commandsFor = useRef<string | null>(null);
@@ -136,7 +167,7 @@ export function NewSession({ machines, sessions, initialMachine, initialFolder, 
               rows={3}
               autoFocus
               connected={connected}
-              blocked={cwd.trim() ? null : "Pick a folder first"}
+              blocked={!cwd.trim() ? "Pick a folder first" : untrusted ? "Trust this folder first" : null}
               starting={busy}
               commands={commands}
               onWantCommands={wantCommands}
@@ -178,10 +209,42 @@ export function NewSession({ machines, sessions, initialMachine, initialFolder, 
               )}
             </p>
           )}
+          {untrusted && <TrustCard cwd={untrusted.cwd} found={untrusted.found} busy={trusting} onTrust={trust} />}
           {error && <p className="banner error hero-error">{error}</p>}
         </div>
       </div>
     </section>
+  );
+}
+
+/** Before a session opens in a folder that brings its own hooks or MCP servers, the way a terminal asks. */
+function TrustCard({ cwd, found, busy, onTrust }: { cwd: string; found: string[]; busy: boolean; onTrust: () => void }) {
+  const shown = found.map((f) => (f.startsWith(cwd) ? f.slice(cwd.length).replace(/^[\\/]/, "") : f));
+  return (
+    <div className="trust-card" role="alert">
+      <ShieldAlert className="trust-ic" size={18} strokeWidth={1.75} aria-hidden="true" />
+      <div className="trust-body">
+        <p className="trust-title">Do you trust the files in {folderName(cwd)}?</p>
+        <p className="trust-text">
+          It has its own Claude Code setup, which can start programs on this computer as soon as a session opens: hooks and MCP
+          servers. Start here only if you know where these files came from.
+        </p>
+        <ul className="trust-files">
+          {shown.map((f) => (
+            <li key={f}>
+              <code>{f}</code>
+            </li>
+          ))}
+        </ul>
+        <div className="trust-actions">
+          <button type="button" className="btn sm primary" disabled={busy} onClick={onTrust}>
+            {busy && <LoaderCircle className="spin" size={14} strokeWidth={1.75} aria-hidden="true" />}
+            Trust this folder
+          </button>
+          <span className="trust-hint">Or pick another folder above.</span>
+        </div>
+      </div>
+    </div>
   );
 }
 

@@ -8,6 +8,7 @@ import { requireAuth } from "./auth.js";
 import { claudeDir, cliError, lastJson, runClaude, wholeJson } from "./claude-cli.js";
 import { toMcpInfo } from "./mcp-info.js";
 import { extraPlugins } from "./mods.js";
+import { needsTrust, onTrustChange, settingSourcesFor, untrustedMessage } from "./folder-trust.js";
 import { sessionEnv, type Runner } from "./runner.js";
 import type {
   AvailablePlugin,
@@ -59,6 +60,7 @@ const FRESH_MS = 60_000;
 function forget(): void {
   probes.clear();
 }
+onTrustChange(forget);
 
 /** Start Claude Code in a folder without a prompt and ask what it loaded. */
 async function probe(cwd: string, fresh: boolean): Promise<Probe> {
@@ -84,7 +86,8 @@ async function runProbe(cwd: string): Promise<Probe> {
       env: sessionEnv(),
       persistSession: false,
       systemPrompt: { type: "preset", preset: "claude_code" },
-      settingSources: ["user", "project", "local"],
+      // A folder nobody trusted yet shows the person's own setup only: its hooks and servers wait.
+      settingSources: await settingSourcesFor(cwd),
       plugins: extraPlugins(),
       stderr: () => {},
     },
@@ -585,6 +588,8 @@ export function registerExtensions(app: Express, deps: Deps): void {
 
 /** Turn a server on or off for a folder, the way /mcp in a terminal does (Claude Code saves it per folder). */
 async function toggleInFolder(cwd: string, name: string, enabled: boolean): Promise<void> {
+  const untrusted = await needsTrust(cwd);
+  if (untrusted) throw new Error(untrustedMessage(untrusted));
   let release = () => {};
   const idle: AsyncIterable<SDKUserMessage> = {
     [Symbol.asyncIterator]: () => ({

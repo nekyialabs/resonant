@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import https from "node:https";
+import os from "node:os";
 import path from "node:path";
 import type { Duplex } from "node:stream";
 import zlib from "node:zlib";
@@ -190,12 +191,48 @@ export function registerPreview(app: Express): void {
         res.status(404).json({ error: "This session has no folder on this computer." });
         return;
       }
-      const rel = file.replace(/\\/g, "/").replace(/^\/+/, "");
-      res.json({ enter: `/__clod/enter?t=${mintTicket(target, "/" + rel.split("/").map(encodeURIComponent).join("/"))}`, url: rel || "/" });
+      const narrowed = await narrowRoot(target.root, file);
+      if ("error" in narrowed) {
+        res.status(400).json({ error: narrowed.error });
+        return;
+      }
+      const rel = narrowed.rel;
+      res.json({
+        enter: `/__clod/enter?t=${mintTicket({ ...target, root: narrowed.root }, "/" + rel.split("/").map(encodeURIComponent).join("/"))}`,
+        url: rel || "/",
+      });
     } catch (err) {
       next(err);
     }
   });
+}
+
+/** A folder too wide to serve whole: the home folder or a drive's root. */
+export function tooWide(dir: string, home = os.homedir()): boolean {
+  const key = (p: string) => (process.platform === "win32" ? path.resolve(p).toLowerCase() : path.resolve(p));
+  const r = path.resolve(dir);
+  return path.parse(r).root === r || key(r) === key(home);
+}
+
+/**
+ * Where a folder preview is served from. A session in the home folder or a drive's root
+ * serves only the folder the page is in, so a page can't read the rest of the disk
+ * (AppData, Documents) through the preview address.
+ */
+export async function narrowRoot(root: string, file: string): Promise<{ root: string; rel: string } | { error: string }> {
+  const rel = file.replace(/\\/g, "/").replace(/^\/+/, "");
+  if (!tooWide(root)) return { root, rel };
+  const wide = "This session's folder is your whole home folder or drive, which Preview doesn't serve.";
+  if (!rel || rel.endsWith("/")) return { error: `${wide} Open a page inside a project folder.` };
+  let dir: string;
+  try {
+    dir = await fs.promises.realpath(path.dirname(path.join(root, rel)));
+  } catch {
+    return { error: `${rel} isn't there.` };
+  }
+  const inside = dir.startsWith(root.endsWith(path.sep) ? root : root + path.sep);
+  if (!inside || tooWide(dir)) return { error: `${wide} Move the page into a folder of its own to preview it.` };
+  return { root: dir, rel: path.basename(rel) };
 }
 
 export async function folderTarget(sessionId: string): Promise<Extract<PreviewTarget, { kind: "folder" }> | null> {

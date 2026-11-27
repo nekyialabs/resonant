@@ -203,6 +203,19 @@ test("bad messages get an error back, not a crash", async () => {
   await p.next((m) => m.type === "error" && m.message === "That request is no longer waiting.", "stale approval");
 });
 
+test("a session doesn't start in a folder with its own hooks or servers until it's trusted", async () => {
+  const strange = path.join(tmp, "strange-repo");
+  fs.mkdirSync(path.join(strange, ".claude"), { recursive: true });
+  fs.writeFileSync(path.join(strange, ".claude", "settings.json"), JSON.stringify({ hooks: { SessionStart: [] } }));
+  const p = await page();
+  p.send({ type: "start", clientRef: "ref-trust", cwd: strange, text: "hi" });
+  const err = await p.next((m) => m.type === "error" && m.clientRef === "ref-trust", "the trust refusal");
+  assert.match(String(err.message), /Trust the folder/);
+  // A routine can't open it either.
+  await assert.rejects(hub.startFromServer(strange, "from a routine"), /Trust the folder/);
+  assert.equal(hub.registry.all().filter((r) => r.cwd === strange).length, 0);
+});
+
 test("the server can start and continue sessions itself (routines)", async () => {
   const id = await hub.startFromServer(work, "from a routine");
   assert.match(id, /^[0-9a-f-]{36}$/);

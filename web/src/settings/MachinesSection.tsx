@@ -152,6 +152,10 @@ export function MachinesSection() {
           </li>
           <li>Paste the link here.</li>
         </ol>
+        <p className="small mv-warn">
+          Pairing gives this machine full use of the other one: it can start sessions there, and those sessions can run commands and change
+          files. Pair only machines you run yourself, and pair the other way only if you need it.
+        </p>
         <div className="mv-pair">
           <label>
             <span className="sr-only">Pairing link</span>
@@ -179,6 +183,7 @@ export function MachinesSection() {
       {peers && peers.length > 0 && (
         <section className="st-group">
           <h3 className="st-group-h">Machines that can reach this one</h3>
+          <p className="small mv-warn">Each one can start sessions here that run commands and change files. Revoke a key you no longer use.</p>
           <ul className="st-card mv-list">
             {peers.map((p) => (
               <li key={p.id} className="mv-row">

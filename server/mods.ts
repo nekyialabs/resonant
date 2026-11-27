@@ -12,6 +12,7 @@
 import type { SDKUserMessage, SlashCommand } from "@anthropic-ai/claude-agent-sdk";
 import { query } from "./sdk.js";
 import { config } from "./config.js";
+import { onTrustChange, settingSourcesFor } from "./folder-trust.js";
 import type { ModStatus, SlashCommandInfo } from "./protocol.js";
 
 /** The SDK's plugins option for CLOD_PLUGIN_DIRS. */
@@ -57,6 +58,8 @@ export function statusList(map: Map<string, string>): ModStatus[] {
  */
 const cache = new Map<string, { commands: SlashCommandInfo[]; at: number }>();
 const inflight = new Map<string, Promise<SlashCommandInfo[]>>();
+// A folder trusted just now brings its own commands: list them again.
+onTrustChange(() => cache.clear());
 const FRESH_MS = 10 * 60_000;
 
 export function rememberCommands(cwd: string, commands: SlashCommandInfo[]): void {
@@ -105,7 +108,8 @@ async function listCommands(cwd: string, env: Record<string, string | undefined>
       env,
       persistSession: false,
       systemPrompt: { type: "preset", preset: "claude_code" },
-      settingSources: ["user", "project", "local"],
+      // A folder nobody trusted yet lists the person's own commands only: its hooks and servers wait.
+      settingSources: await settingSourcesFor(cwd),
       plugins: extraPlugins(),
       stderr: () => {},
     },

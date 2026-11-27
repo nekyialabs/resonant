@@ -7,7 +7,7 @@ import type { BrowserContext, ConsoleMessage, Page, Request, Response, Route } f
 import { config } from "./config.js";
 import { withBrowser } from "./browser.js";
 import { artifactDocument } from "./artifact-theme.js";
-import { checkAddress, isPreviewListening, mintTicket } from "./preview.js";
+import { checkAddress, isPreviewListening, mintTicket, narrowRoot } from "./preview.js";
 
 // Claude's preview check (T3 Code's html_preview, done Clod's way): render a page in a
 // headless browser on this computer and hand back a screenshot plus what went wrong
@@ -66,8 +66,9 @@ export async function runPreviewCheck(input: CheckInput, ctx: CheckContext): Pro
     label = resolved.rel;
     if (isPreviewListening()) {
       // Through the preview port, like the Preview tab: relative links, modules and fetches work.
-      const root = await fs.promises.realpath(ctx.cwd);
-      const ticket = mintTicket({ kind: "folder", sessionId: "check", root }, "/" + resolved.rel.split("/").map(encodeURIComponent).join("/"));
+      const narrowed = await narrowRoot(await fs.promises.realpath(ctx.cwd), resolved.rel);
+      if ("error" in narrowed) return { text: narrowed.error, isError: true };
+      const ticket = mintTicket({ kind: "folder", sessionId: "check", root: narrowed.root }, "/" + narrowed.rel.split("/").map(encodeURIComponent).join("/"));
       goto = `http://127.0.0.1:${config.preview.port}/__clod/enter?t=${ticket}`;
     } else goto = pathToFileURL(resolved.full).href;
   } else {

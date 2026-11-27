@@ -35,6 +35,7 @@ import { registerSentFiles } from "./sent-files.js";
 import { registerChat } from "./chat-routes.js";
 import { registerPreview, startPreviewServer } from "./preview.js";
 import { registerFolders } from "./folders.js";
+import { registerFolderTrust } from "./folder-trust.js";
 import { registerExtensions } from "./extensions.js";
 import { setPinned } from "./pins.js";
 import { Orchestrator } from "./orchestrator.js";
@@ -231,6 +232,7 @@ registerSentFiles(app);
 registerChat(app, hub);
 registerPreview(app);
 registerFolders(app);
+registerFolderTrust(app);
 registerExtensions(app, { runners: () => hub.registry.all() });
 registerPush(app, {
   resolvePermission: (sessionId, requestId, allow) => hub.registry.get(sessionId)?.resolvePermission(requestId, allow) ?? false,
@@ -241,6 +243,12 @@ app.use("/api", (_req, res) => {
   res.status(404).json({ error: "Not found" });
 });
 
+// The page's own Content-Security-Policy. It can't limit scripts or connections: artifacts and
+// mod panes draw in srcdoc frames, which take this page's policy, and they load scripts from
+// CDNs and run inline code. What it does stop: plugins (object-src), a <base> tag that would
+// point the page's relative addresses elsewhere, forms posting off the site, and framing.
+const PAGE_CSP = "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+
 if (fs.existsSync(path.join(config.webDir, "index.html"))) {
   app.use(
     express.static(config.webDir, {
@@ -250,10 +258,14 @@ if (fs.existsSync(path.join(config.webDir, "index.html"))) {
         if (file.includes(`${path.sep}assets${path.sep}`)) res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
         // Artifacts run in sandboxed frames with no origin of their own, and load Clod's fonts.
         if (/\.(woff2?|ttf|otf)$/i.test(file)) res.setHeader("Access-Control-Allow-Origin", "*");
+        if (/\.html$/i.test(file)) res.setHeader("Content-Security-Policy", PAGE_CSP);
       },
     }),
   );
-  app.get(/.*/, (_req, res) => res.sendFile(path.join(config.webDir, "index.html")));
+  app.get(/.*/, (_req, res) => {
+    res.setHeader("Content-Security-Policy", PAGE_CSP);
+    res.sendFile(path.join(config.webDir, "index.html"));
+  });
 } else {
   app.get(/.*/, (_req, res) => {
     res.type("text/plain").send("The web page isn't built yet. Run: npm run build");

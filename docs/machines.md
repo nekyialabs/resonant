@@ -12,12 +12,14 @@ Clod can show the sessions of several machines on one page. Each machine runs it
 
 - **Pairing.** On the machine you want to reach, `npm run pair` prints a pairing link like `https://vps.tail1234.ts.net/#pair=K7QX-M2PD`. The code works once and only for 10 minutes. Treat it like a password until it's used.
 - **Peer key.** Pasting the link into **Settings › Machines** on another Clod (click the machine name at the bottom of the sidebar, or Ctrl K → Machines) trades the code for a long random key. The machine being reached keeps only a hash of it in `data/peers.json`. The machine holding it keeps it in `data/machines.json`, readable only by its owner.
-- **What a key opens.** A key opens that machine's sessions, usage and search. It can't list, add or reach further machines, so links never chain: if the PC can reach the VPS, the VPS can't use the PC's key to reach anything else.
+- **What a key opens.** A key opens that machine's sessions, usage and search, and it can start and steer sessions there. Those sessions run commands and change files, so a key is full use of that machine: anyone who gets into the machine holding the key can do the same. It can't list, add or reach further machines, so links never chain: if the PC can reach the VPS, the VPS can't use the PC's key to reach anything else.
 - **Passwords stay home.** Each machine keeps its own `APP_PASSWORD`. Pairing never sends it.
 - **Revoking.** **Forget** in Settings › Machines gives the key back if the other machine is up. On the machine being reached, `npm run pair -- list` shows who holds a key and `npm run pair -- revoke <id>` cancels one. Settings › Machines there lists them too, under "Machines that can reach this one".
 - **Network.** Clod listens on `127.0.0.1` only. `tailscale serve` gives it an `https://…ts.net` address that only your tailnet can open. Nothing is opened to the public internet.
 
 Pairing works both ways. Pair the VPS from the PC and the PC from the VPS, and you can sign in to whichever one is up and still see both.
+
+Pair one way only unless you need both. A machine that holds a key to another is only as safe as itself: if the VPS can reach the PC, someone who breaks into the VPS can run things on the PC. Pairing from the PC to the VPS (the PC holds the key) keeps the PC out of reach of the VPS. Pair back only if you need to sign in to the VPS and see the PC from there.
 
 ## Add an Ubuntu machine (a headless VPS is fine)
 
@@ -60,7 +62,7 @@ The script does the same as the Ubuntu one: it installs Node.js with winget if i
 
 ## Pair your Windows PC the other way
 
-So the VPS's Clod can reach the PC too, run this in the PC's Clod folder:
+Skip this unless you need it (see "How machines trust each other" above): it lets the VPS start sessions on the PC. So the VPS's Clod can reach the PC too, run this in the PC's Clod folder:
 
 ```powershell
 npm run pair

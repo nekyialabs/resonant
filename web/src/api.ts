@@ -78,6 +78,10 @@ export function apiFor(machine: string) {
     /** The "/" commands a new session in that folder would have. */
     folderCommands: (cwd: string) =>
       fetch(`${base}/folder/commands?${new URLSearchParams({ cwd })}`).then((r) => json<{ commands: SlashCommandInfo[] }>(r)),
+    /** Whether a new session there needs a yes first: the folder's own hooks or MCP servers, if nobody trusted it yet. */
+    folderTrust: (cwd: string) =>
+      fetch(`${base}/folder/trust?${new URLSearchParams({ cwd })}`).then((r) => json<{ trusted: boolean; found: string[] }>(r)),
+    trustFolder: (cwd: string) => fetch(`${base}/folder/trust`, post({ cwd })).then((r) => json<{ ok: true }>(r)),
     /** The address of a folder's own icon (204 when it has none). */
     folderIconUrl: (cwd: string) => `${base}/folder/icon?${new URLSearchParams({ cwd })}`,
     /** The models that machine's Claude Code offers, and its default model and effort. */

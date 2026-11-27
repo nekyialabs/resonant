@@ -7,6 +7,7 @@ import { cleanAttachments, cleanReplyTo } from "./prompt.js";
 import { REWIND_REFUSED, lastTurn } from "./regenerate.js";
 import { config } from "./config.js";
 import { commandsForFolder } from "./mods.js";
+import { needsTrust, untrustedMessage } from "./folder-trust.js";
 import { readAct, readAddress, readClientEvent } from "./surface.js";
 import { RunnerRegistry, sessionEnv, type Runner } from "./runner.js";
 import { isSessionId, sessionInfo, setArchived } from "./sessions.js";
@@ -167,7 +168,10 @@ export class Hub {
   }
 
   /** Start a new session in a folder from the server side. Resolves with its id. */
-  startFromServer(cwd: string, text: string, mode?: PermissionMode, limits?: RunLimits): Promise<string> {
+  async startFromServer(cwd: string, text: string, mode?: PermissionMode, limits?: RunLimits): Promise<string> {
+    // A folder with its own setup that nobody trusted yet: a routine doesn't open it either.
+    const untrusted = await needsTrust(checkDir(cwd));
+    if (untrusted) throw new Error(untrustedMessage(untrusted));
     // A routine's own mode wins over Clod's default one.
     const settings = { ...clodDefaults(), ...(mode ? { mode } : {}) };
     // A routine Claude set up never takes Full access from the defaults.
@@ -403,6 +407,9 @@ export class Hub {
       }
       case "start": {
         const cwd = checkDir(msg.cwd);
+        // The page asks first (folder-trust.ts); this is the backstop.
+        const untrusted = await needsTrust(cwd);
+        if (untrusted) throw new Error(untrustedMessage(untrusted));
         const attachments = await this.listen(cleanAttachments(msg.attachments));
         const text = cleanText(msg.text, attachments.length > 0);
         // A new session takes Clod's defaults for whatever the page leaves out, the mode too.

@@ -89,6 +89,11 @@ fs.writeFileSync(
 );
 // Files Claude can send in the tests (files.spec.ts): a picture, a song, a PDF.
 for (const name of fs.readdirSync(path.join(here, "fixtures"))) fs.copyFileSync(path.join(here, "fixtures", name), path.join(work, name));
+// A folder that brings its own Claude Code setup and has no sessions yet (trust.spec.ts).
+const strange = path.join(tmp, "strange-repo");
+fs.mkdirSync(path.join(strange, ".claude"), { recursive: true });
+fs.writeFileSync(path.join(strange, ".mcp.json"), JSON.stringify({ mcpServers: {} }));
+fs.writeFileSync(path.join(strange, ".claude", "settings.json"), JSON.stringify({ hooks: {} }));
 console.log(`[e2e] world in ${tmp}, folder ${work}`);
 
 await import(pathToFileURL(path.join(root, "dist", "server", "index.js")).href);

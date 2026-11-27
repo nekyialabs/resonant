@@ -1,5 +1,5 @@
 import { Children, isValidElement, useEffect, useRef, useState, type ReactNode } from "react";
-import { Check, Copy } from "lucide-react";
+import { Check, Copy, ImageIcon } from "lucide-react";
 import ReactMarkdown, { type Options } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
@@ -45,7 +45,38 @@ function CodeBlock({ children }: { children?: ReactNode }) {
   );
 }
 
+/** Where a Markdown picture would be fetched from, when that is somewhere other than Clod itself. */
+export function remoteHost(src: string | undefined): string | null {
+  if (!src) return null;
+  try {
+    const url = new URL(src, window.location.href);
+    if (url.protocol === "data:" || url.protocol === "blob:") return null;
+    if (url.origin === window.location.origin) return null;
+    return url.host || url.protocol;
+  } catch {
+    return null;
+  }
+}
+
+// A picture in a reply that lives on another site waits for a tap. Loading it on its own would tell
+// that site you read the reply (and anything written into its address), so text the agent copied from
+// a web page or a file can't use it to send things out of the chat.
+function MdImage({ src, alt }: { src?: string; alt?: string }) {
+  const [shown, setShown] = useState(false);
+  const host = remoteHost(src);
+  if (!src) return null;
+  if (!host || shown) return <img src={src} alt={alt ?? ""} loading="lazy" decoding="async" referrerPolicy="no-referrer" />;
+  return (
+    <button type="button" className="md-img-wait" onClick={() => setShown(true)} title={src}>
+      <ImageIcon size={14} strokeWidth={1.75} aria-hidden="true" />
+      <span className="md-img-alt">{alt || "Picture"}</span>
+      <span className="md-img-host">Load from {host}</span>
+    </button>
+  );
+}
+
 const components: Options["components"] = {
+  img: ({ src, alt }) => <MdImage src={typeof src === "string" ? src : undefined} alt={alt} />,
   pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
   a: ({ href, children }) => (
     <a href={href} target="_blank" rel="noreferrer noopener">
