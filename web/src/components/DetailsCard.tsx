@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Bot, Brain, ChevronDown, Clock, Coins, ExternalLink, FileDiff, FolderTree, GitBranch, Layers, Palette, Puzzle, Server } from "lucide-react";
+import { Bot, Brain, ChevronDown, Clock, Coins, ExternalLink, FileDiff, FileDown, FolderTree, GitBranch, Layers, Palette, Puzzle, Server } from "lucide-react";
 import { api, type ContextInfo, type SessionUsage } from "../api";
 import { UsageBreakdown, dollars } from "./Usage";
 import { ContextBreakdown, ContextRow } from "./ContextGauge";
@@ -43,9 +43,11 @@ interface Props {
   mods?: { count: number; shown: boolean; onToggle: () => void } | null;
   /** ... and a mod's theme switch. */
   theme?: { label: string; on: boolean; onToggle: () => void } | null;
+  /** Export the whole conversation. */
+  onExport?: (format: "md" | "html") => void;
 }
 
-export function DetailsCard({ sessionId, cwd, branch, added, removed, files, items, onClose, tools, context, onJumpTime, thinkingHidden, onToggleThinking, onGit, gitNote, usage, onOpenUsage, mods, theme }: Props) {
+export function DetailsCard({ sessionId, cwd, branch, added, removed, files, items, onClose, tools, context, onJumpTime, thinkingHidden, onToggleThinking, onGit, gitNote, usage, onOpenUsage, mods, theme, onExport }: Props) {
   const agent = useAgentName();
   const wb = useWorkbench();
   const [host, setHost] = useState("");
@@ -177,6 +179,20 @@ export function DetailsCard({ sessionId, cwd, branch, added, removed, files, ite
           <span className="d-main">{agent}'s thinking</span>
           <span className="end">{thinkingHidden ? "hidden" : "shown"}</span>
         </button>
+      )}
+      {onExport && (
+        <div className="d-row static d-export">
+          <FileDown size={16} strokeWidth={1.75} aria-hidden="true" />
+          <span className="d-main">Export</span>
+          <span className="end d-export-btns">
+            <button type="button" className="btn xs" onClick={() => (onExport("md"), onClose())} title="The whole conversation as a Markdown file">
+              Markdown
+            </button>
+            <button type="button" className="btn xs" onClick={() => (onExport("html"), onClose())} title="The whole conversation as one web page you can open anywhere">
+              Web page
+            </button>
+          </span>
+        </div>
       )}
       {mods && mods.count > 0 && (
         <button className="d-row d-phone" role="switch" aria-checked={mods.shown} onClick={mods.onToggle}>

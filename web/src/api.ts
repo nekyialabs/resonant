@@ -114,8 +114,9 @@ export function apiFor(machine: string) {
       fetch(`${base}/sessions/${encodeURIComponent(id)}/reactions`, post({ uuid, emoji, on, text })).then((r) => json<{ reactions: MessageReactions }>(r)),
     /** How full the context window was after the session's last turn. */
     context: (id: string) => fetch(`${base}/sessions/${encodeURIComponent(id)}/context`).then((r) => json<{ context: ContextInfo | null }>(r)),
-    history: (id: string) =>
-      fetch(`${base}/sessions/${encodeURIComponent(id)}/messages`).then((r) =>
+    /** The last 300 messages, or with `all` every one (for an export). */
+    history: (id: string, all = false) =>
+      fetch(`${base}/sessions/${encodeURIComponent(id)}/messages${all ? "?all=1" : ""}`).then((r) =>
         json<{ total: number; messages: HistoryMessage[]; subagents?: HistoryMessage[]; agents?: AgentFacts[]; info: { cwd?: string } | null }>(r),
       ),
     /** One subagent's steps so far (from its own file) and what the transcript knows about it. */

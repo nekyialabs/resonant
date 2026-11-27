@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
-import { ArrowDown, Bot, Brain, ClipboardList, Clock, FileDiff, Info, Palette, PanelRight, Puzzle, RefreshCw, Server, ShieldCheck, Sparkles } from "lucide-react";
+import { ArrowDown, Bot, Brain, ClipboardList, Clock, FileDiff, FileDown, Info, Palette, PanelRight, Puzzle, RefreshCw, Server, ShieldCheck, Sparkles } from "lucide-react";
+import { toast } from "./components/ui/toast";
 import { useSessionActions } from "./sessionActions";
 import { MODES } from "./components/ModePicker";
 import { SessionTitle } from "./components/SessionTitle";
@@ -20,6 +21,7 @@ import { useToolCalls } from "./toolCalls";
 import { PanelRail, SidePanel, type PanelTab } from "./components/SidePanel";
 import { AgentsPanel } from "./components/AgentsPanel";
 import { MenuButton } from "./components/MenuButton";
+import { FileLinksProvider } from "./components/FileLink";
 import { StatusLabel, stateOf } from "./components/Status";
 import { diffForTool } from "./components/DiffView";
 import { Composer, type SendRequest } from "./components/Composer";
@@ -581,6 +583,17 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
       },
     );
 
+  // Export the whole conversation (read again from the saved history) as Markdown or a web page.
+  const exportAs = useCallback(
+    (format: "md" | "html") => {
+      import("./exportFile")
+        .then((m) => m.exportConversation({ api, sessionId, title: renamed ?? summary?.title ?? "Conversation", cwd: summary?.cwd ?? null, agent, format }))
+        .then((name) => toast({ text: `Saved ${name}`, kind: "done" }))
+        .catch((err) => toast({ text: `Couldn't export: ${err instanceof Error ? err.message : String(err)}`, kind: "error" }));
+    },
+    [api, sessionId, renamed, summary?.title, summary?.cwd, agent],
+  );
+
   // The palette's session actions: pickers in the composer, the Mods section, permission modes.
   const [openPicker, setOpenPicker] = useState<{ which: "model" | "mode" } | null>(null);
   const later = (fn: () => void) => () => window.setTimeout(fn, 60);
@@ -605,10 +618,14 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
       run: () => setHideThinking(!hideThinking),
     },
     { id: "jump-time", label: "Jump to a date or time", keywords: "clock when scroll history", Icon: Clock, run: later(() => setJumpRequest(Date.now())) },
+    { id: "export-md", label: "Export this conversation as Markdown", keywords: "download save share md file", Icon: FileDown, run: () => exportAs("md") },
+    { id: "export-html", label: "Export this conversation as a web page", keywords: "download save share html file", Icon: FileDown, run: () => exportAs("html") },
     ...(canRegenerate && t0HasReply(transcript.current) ? [{ id: "regenerate", label: "Regenerate the last reply", keywords: "retry again redo", Icon: RefreshCw, run: regenerate }] : []),
   ]);
 
   const cwd = summary?.cwd ?? null;
+  // File paths in replies open the Files tab (or the editor, with Ctrl).
+  const fileLinks = useMemo(() => ({ sessionId, cwd, openFile: workbench.openFile, notice }), [sessionId, cwd, workbench.openFile, notice]);
   const t = transcript.current;
   const edits = t.edits();
   let added = 0;
@@ -734,6 +751,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
             onOpenUsage={onOpenUsage}
             mods={mods.docked.length > 0 ? { count: mods.docked.length, shown: modsShown, onToggle: toggleMods } : null}
             theme={modTheme.theme ? { label: modTheme.theme.label, on: modTheme.on, onToggle: () => modTheme.setOn(!modTheme.on) } : null}
+            onExport={exportAs}
             onClose={closeDetails}
             tools={
               <ToolsSection
@@ -751,6 +769,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
           />
         )}
 
+        <FileLinksProvider value={fileLinks}>
         <div
           className="scroll"
           ref={scroller}
@@ -791,6 +810,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
             <StreamingReply draft={draft} busy={busy} waiting={permissions.length > 0} />
           </div>
         </div>
+        </FileLinksProvider>
 
         <div className="sr-only" aria-live="polite">
           {announce}

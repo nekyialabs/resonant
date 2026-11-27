@@ -39,6 +39,10 @@ export interface Workbench {
   keptFrom: (toolId: string) => string | null;
   /** Opens a built-in tab, such as "diff" or "files". */
   openPanel: (panel: string) => void;
+  /** Opens a file in the Files tab, at a line if given (a file path in a reply). */
+  openFile: (path: string, line?: number) => void;
+  /** The file the Files tab was last asked to show; `at` tells two asks for one file apart. */
+  fileTarget: FileTarget | null;
   pins: Pin[];
   isPinned: (key: string) => boolean;
   togglePin: (pin: NewPin) => void;
@@ -50,6 +54,12 @@ export interface Workbench {
   jumpTo: (uuid: string) => void;
   /** A dim line in the conversation. */
   notice: (text: string) => void;
+}
+
+export interface FileTarget {
+  path: string;
+  line?: number;
+  at: number;
 }
 
 const Ctx = createContext<Workbench | null>(null);
@@ -96,12 +106,22 @@ export function useWorkbenchState({ sessionId, cwd, transcript, version, busy, p
   const [pinned, setPinned] = useState<Record<string, number>>({});
   const [pins, setPins] = useState<Pin[]>([]);
   const [tick, setTick] = useState(0);
+  const [fileTarget, setFileTarget] = useState<FileTarget | null>(null);
 
   useEffect(() => {
     setStored(null);
     setOpenTabs([]);
     setPinned({});
+    setFileTarget(null);
   }, [sessionId]);
+
+  const openFile = useCallback(
+    (path: string, line?: number) => {
+      setFileTarget({ path, line, at: Date.now() });
+      onPanel("files");
+    },
+    [onPanel],
+  );
 
   // The library's copy, fetched when the session opens, a new artifact call lands or a turn ends.
   useEffect(() => {
@@ -281,6 +301,8 @@ export function useWorkbenchState({ sessionId, cwd, transcript, version, busy, p
       keepReply,
       keptFrom,
       openPanel: onPanel,
+      openFile,
+      fileTarget,
       pins,
       isPinned,
       togglePin,
@@ -289,6 +311,6 @@ export function useWorkbenchState({ sessionId, cwd, transcript, version, busy, p
       jumpTo,
       notice,
     }),
-    [sessionId, cwd, busy, artifacts, versionsOf, openTabs, pinned, openArtifact, closeArtifact, pinVersion, saveVersion, keepShown, keepFile, keepReply, keptFrom, onPanel, pins, isPinned, togglePin, refParts, sendPrompt, jumpTo, notice],
+    [sessionId, cwd, busy, artifacts, versionsOf, openTabs, pinned, openArtifact, closeArtifact, pinVersion, saveVersion, keepShown, keepFile, keepReply, keptFrom, onPanel, openFile, fileTarget, pins, isPinned, togglePin, refParts, sendPrompt, jumpTo, notice],
   );
 }

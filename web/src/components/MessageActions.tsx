@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowRight, BookmarkPlus, CircleAlert, CornerUpLeft, Ellipsis, GitBranch, Minimize2, Pin, RefreshCw, Reply, SmilePlus } from "lucide-react";
+import { ArrowRight, BookmarkPlus, Check, CircleAlert, CornerUpLeft, Ellipsis, GitBranch, Link2, Minimize2, Pin, RefreshCw, Reply, SmilePlus } from "lucide-react";
+import { promptLink } from "../promptLink";
 import type { MessageReactions } from "../api";
 import type { CompactItem, ReplyRef } from "../transcript";
 import { ActionSheet, type SheetAction } from "./ui/ActionSheet";
@@ -156,6 +157,32 @@ export function ReplyButton({ uuid, text, role }: { uuid?: string; text: string;
   );
 }
 
+/** Copy a link that opens New session with this message written in (one of your own messages). */
+export function PromptLinkButton({ text }: { text: string }) {
+  const wb = useWorkbench();
+  const [done, setDone] = useState(false);
+  if (!text.trim()) return null;
+  const copy = () =>
+    navigator.clipboard
+      ?.writeText(promptLink(text, wb?.cwd))
+      .then(() => {
+        setDone(true);
+        setTimeout(() => setDone(false), 1500);
+      })
+      .catch(() => {});
+  return (
+    <button
+      type="button"
+      className="btn icon xs muted desk-only"
+      aria-label={done ? "Prompt link copied" : "Copy as a prompt link"}
+      data-tip={done ? "Copied. The link opens New session with this written in" : "Copy as a prompt link: opens New session with this written in, never sends"}
+      onClick={copy}
+    >
+      {done ? <Check size={14} strokeWidth={1.75} aria-hidden="true" /> : <Link2 size={14} strokeWidth={1.75} aria-hidden="true" />}
+    </button>
+  );
+}
+
 export function KeepReplyButton({ uuid, text }: { uuid?: string; text: string }) {
   const chat = useChatActions();
   if (!chat || !uuid) return null;
@@ -229,6 +256,8 @@ export function MoreButton({ uuid, text, role, last, changedFiles }: { uuid?: st
   const actions: SheetAction[] = [];
   if (pin) actions.push({ label: pinned ? "Unpin" : "Pin to this conversation", Icon: Pin, run: () => wb!.togglePin(pin) });
   if (role === "assistant") actions.push({ label: "Keep as a document", Icon: BookmarkPlus, run: () => chat.keep(uuid, text) });
+  if (role === "user" && text.trim())
+    actions.push({ label: "Copy as a prompt link", Icon: Link2, run: () => void navigator.clipboard?.writeText(promptLink(text, wb?.cwd)).catch(() => {}) });
   if (role === "assistant" && last && chat.regenerate) actions.push({ label: "Regenerate", Icon: RefreshCw, run: () => setAsking(true) });
   if (role === "assistant" && chat.forkAt) {
     const fork = chat.forkAt;

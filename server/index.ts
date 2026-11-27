@@ -159,7 +159,8 @@ app.get("/api/sessions/:id/messages", requireAuth, async (req, res, next) => {
       return;
     }
     const info = await sessionInfo(id);
-    const [history, agents] = await Promise.all([sessionHistory(id, info?.cwd), agentFacts(id).catch(() => [])]);
+    // ?all=1: every message, not just the last 300 (exporting a whole conversation).
+    const [history, agents] = await Promise.all([sessionHistory(id, info?.cwd, req.query.all === "1" ? Infinity : undefined), agentFacts(id).catch(() => [])]);
     res.json({ info: info ?? null, ...history, agents });
   } catch (err) {
     next(err);

@@ -10,6 +10,7 @@ import { ModePicker, nextMode } from "./ModePicker";
 import { isPhone, isTouch } from "../mobile";
 import { isMac } from "../shortcuts";
 import { useAgentName } from "../agent";
+import { isPasteAsText, PASTE_MAX_BYTES, pasteGoesAsFile, pastedName, pasteSize, byteLength } from "../pasteText";
 import { canRecordVoice, clockOf, useVoiceRecorder } from "../voice";
 import { RecordingPill } from "./RecordingPill";
 
@@ -63,6 +64,8 @@ interface Props {
   onStop?: () => void;
   /** Text to put back in the box (queued messages, after Stop), and files ("Edit from here"). */
   restore?: { text: string; at: number; files?: Attachment[] } | null;
+  /** Text to put in the box instead of what's there (a prompt from a link). */
+  replace?: { text: string; at: number } | null;
   sendLabel?: string;
   /** The message the next send answers (Reply on a message), shown above the box. */
   replyTo?: ReplyRef | null;
@@ -74,6 +77,8 @@ interface Pending extends Attachment {
   size: number;
   /** A preview for images. */
   url?: string;
+  /** Text you pasted, kept as a file because it was big: "1,204 lines · 48 KB". */
+  pasted?: string;
   /** A voice message recorded here: its length in seconds, and a link to play it back. */
   recorded?: { seconds: number; url: string };
 }
@@ -85,7 +90,7 @@ const LIMIT = { image: 5 * 1024 * 1024, pdf: 20 * 1024 * 1024, text: 512 * 1024,
 const AUDIO_EXT = /\.(mp3|m4a|aac|wav|ogg|oga|opus|webm|flac|aiff?|wma|amr)$/i;
 
 const draftKeyOf = (key: string) => `clod.draft.${key}`;
-function readDraft(key: string): string {
+export function readDraft(key: string): string {
   try {
     return localStorage.getItem(draftKeyOf(key)) ?? "";
   } catch {
@@ -272,6 +277,12 @@ export function Composer(props: Props) {
     // Only a new restore (a new `at`) puts text back.
   }, [props.restore?.at]);
 
+  useEffect(() => {
+    if (!props.replace) return;
+    setText(props.replace.text);
+    textarea.current?.focus();
+  }, [props.replace?.at]);
+
   const slash = useSlashMenu(text, commands);
   const mention = useMentionMenu(text, caret, cwd, machine, props.agents);
   useEffect(() => {
@@ -423,11 +434,39 @@ export function Composer(props: Props) {
     el.setSelectionRange(at, at);
   }, [text]);
 
+  // Ctrl+Shift+V was pressed just now: the paste that follows goes in as text, however big.
+  const pasteAsText = useRef(0);
   const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
     const list = [...e.clipboardData.files];
-    if (!list.length) return;
+    if (list.length) {
+      e.preventDefault();
+      void addFiles(list);
+      return;
+    }
+    const asText = Date.now() < pasteAsText.current;
+    pasteAsText.current = 0;
+    const pasted = e.clipboardData.getData("text/plain");
+    if (!pasteGoesAsFile(pasted, asText)) return;
     e.preventDefault();
-    void addFiles(list);
+    if (byteLength(pasted) > PASTE_MAX_BYTES) {
+      setNote(`That paste is over 512 KB. Save it in a file and mention it with @, so ${agent} reads it from disk.`);
+      return;
+    }
+    if (files.length >= MAX_FILES) return setNote(`Attach up to ${MAX_FILES} files at a time.`);
+    const name = pastedName(files.map((f) => f.name));
+    const id = Math.random().toString(36).slice(2);
+    setFiles((prev) => [...prev, { id, kind: "text", name, mediaType: "text/plain", data: pasted, size: byteLength(pasted), pasted: pasteSize(pasted) }]);
+    setNote(phone ? `Big paste kept as ${name}.` : `Big paste kept as ${name}. ${isMac ? "Cmd" : "Ctrl"}+Shift+V pastes as text.`);
+  };
+  /** A pasted-text file back into the box, where the caret is. */
+  const putInBox = (f: Pending) => {
+    removeFile(f.id);
+    const el = textarea.current;
+    const at = el?.selectionStart ?? text.length;
+    const end = el?.selectionEnd ?? at;
+    setText(text.slice(0, at) + f.data + text.slice(end));
+    caretAfter.current = at + f.data.length;
+    setNote("");
   };
   const hasFiles = (e: DragEvent) => [...e.dataTransfer.types].includes("Files");
 
@@ -516,15 +555,26 @@ export function Composer(props: Props) {
             f.recorded ? (
               <VoiceChip key={f.id} file={f as Pending & { recorded: { seconds: number; url: string } }} onRemove={() => removeFile(f.id)} />
             ) : (
-            <li key={f.id} className={`attachment ${f.kind}`} title={f.name}>
-              {f.url ? (
+            <li key={f.id} className={`attachment ${f.kind} ${f.pasted ? "pasted" : ""}`} title={f.name}>
+              {f.pasted ? (
+                <>
+                  <FileText size={16} strokeWidth={1.75} aria-hidden="true" />
+                  <span className="attachment-meta">
+                    <span className="attachment-name">Pasted text</span>
+                    <span className="attachment-size">{f.pasted}</span>
+                  </span>
+                  <button type="button" className="attachment-inline" onClick={() => putInBox(f)} title="Put the text in the message box instead">
+                    Paste as text
+                  </button>
+                </>
+              ) : f.url ? (
                 <img src={f.url} alt="" />
               ) : f.kind === "audio" ? (
                 <AudioLines size={16} strokeWidth={1.75} aria-hidden="true" />
               ) : (
                 <FileText size={16} strokeWidth={1.75} aria-hidden="true" />
               )}
-              {!f.url && <span className="attachment-name">{f.name}</span>}
+              {!f.url && !f.pasted && <span className="attachment-name">{f.name}</span>}
               <button type="button" className="attachment-x" aria-label={`Remove ${f.name}`} onClick={() => removeFile(f.id)}>
                 <X size={12} strokeWidth={2} aria-hidden="true" />
               </button>
@@ -566,6 +616,7 @@ export function Composer(props: Props) {
           onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
           onPaste={onPaste}
           onKeyDown={(e) => {
+            if (isPasteAsText(e, isMac)) pasteAsText.current = Date.now() + 1000;
             if (mention.handleKey(e, pickFile)) return;
             if (slash.handleKey(e, pickCommand)) return;
             if (e.key === "Escape" && props.replyTo) {

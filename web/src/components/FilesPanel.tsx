@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ChevronRight, Code, ExternalLink, File, Folder, FolderOpen, Pin, PinOff, RefreshCw } from "lucide-react";
 import { pinKey, workbenchApi, type FileContent } from "../workbenchApi";
-import { useWorkbench } from "../workbench";
+import { useWorkbench, type FileTarget } from "../workbench";
 import { Markdown } from "./Markdown";
 import { ArtifactFrame } from "./Artifacts";
 import { FileActions, fileKind } from "./FileShow";
@@ -16,15 +16,15 @@ interface Props {
   sessionId: string;
   /** Paths the session changed, relative to its folder with "/" separators. */
   changed: Set<string>;
-  /** A file to show, e.g. from "Open in Files". */
-  initial?: string | null;
+  /** A file to show, at a line: a file path clicked in a reply. */
+  target?: FileTarget | null;
 }
 
-export function FilesPanel({ sessionId, changed, initial }: Props) {
-  const [selected, setSelected] = useState<string | null>(initial ?? null);
+export function FilesPanel({ sessionId, changed, target }: Props) {
+  const [selected, setSelected] = useState<{ path: string; line?: number; at?: number } | null>(target ?? null);
   useEffect(() => {
-    if (initial) setSelected(initial);
-  }, [initial]);
+    if (target) setSelected(target);
+  }, [target]);
   const [tick, setTick] = useState(0);
   // Folders with something changed inside them, so the dot shows on the way down.
   const changedDirs = useMemo(() => {
@@ -36,7 +36,8 @@ export function FilesPanel({ sessionId, changed, initial }: Props) {
     return out;
   }, [changed]);
 
-  if (selected) return <FileViewer sessionId={sessionId} path={selected} onBack={() => setSelected(null)} />;
+  if (selected)
+    return <FileViewer key={`${selected.path}:${selected.at ?? 0}`} sessionId={sessionId} path={selected.path} line={selected.line} onBack={() => setSelected(null)} />;
   return (
     <div className="files">
       <div className="files-bar">
@@ -46,7 +47,7 @@ export function FilesPanel({ sessionId, changed, initial }: Props) {
         </button>
       </div>
       <ul className="tree" role="tree" aria-label="Files">
-        <Dir key={tick} sessionId={sessionId} path="" depth={0} changed={changed} changedDirs={changedDirs} onPick={setSelected} />
+        <Dir key={tick} sessionId={sessionId} path="" depth={0} changed={changed} changedDirs={changedDirs} onPick={(path) => setSelected({ path })} />
       </ul>
     </div>
   );
@@ -153,7 +154,20 @@ const RENDERED = /\.(md|markdown|mdx|html?|svg)$/i;
  * One file: a path inside the session's folder, or (pinned) the absolute path of a pinned
  * file, which may belong to another session's folder.
  */
-export function FileViewer({ sessionId, path, onBack, pinned }: { sessionId: string; path: string; onBack?: () => void; pinned?: boolean }) {
+export function FileViewer({
+  sessionId,
+  path,
+  line,
+  onBack,
+  pinned,
+}: {
+  sessionId: string;
+  path: string;
+  /** Scroll to this line and mark it (a path like runner.ts:581 in a reply). */
+  line?: number;
+  onBack?: () => void;
+  pinned?: boolean;
+}) {
   const wb = useWorkbench();
   const [file, setFile] = useState<FileContent | null>(null);
   const [error, setError] = useState("");
@@ -170,7 +184,8 @@ export function FileViewer({ sessionId, path, onBack, pinned }: { sessionId: str
       cancelled = true;
     };
   }, [sessionId, path, pinned, tick]);
-  const canRender = RENDERED.test(path);
+  // Asked for a line: show the source, since a line means nothing in a drawn page.
+  const canRender = RENDERED.test(path) && !line;
   const kind = fileKind(path);
   const ext = path.split(".").pop()?.toLowerCase() ?? "";
   const full = pinned ? path : file?.full;
@@ -210,7 +225,7 @@ export function FileViewer({ sessionId, path, onBack, pinned }: { sessionId: str
         <button
           className="btn xs"
           disabled={!file}
-          onClick={() => file && workbenchApi.open(sessionId, file.full).then(() => setOpenError("")).catch((err) => setOpenError(err.message))}
+          onClick={() => file && workbenchApi.open(sessionId, file.full, line).then(() => setOpenError("")).catch((err) => setOpenError(err.message))}
         >
           <ExternalLink size={13} strokeWidth={1.75} aria-hidden="true" />
           Open in editor
@@ -237,19 +252,25 @@ export function FileViewer({ sessionId, path, onBack, pinned }: { sessionId: str
         ) : canRender && !source ? (
           <ArtifactFrame artifact={{ type: ext === "svg" ? "svg" : "html", content: file.text ?? "", title: path, toolId: `file:${path}:${file.mtimeMs}` }} />
         ) : (
-          <Numbered text={file.text ?? ""} />
+          <Numbered text={file.text ?? ""} line={line} />
         )}
       </div>
     </div>
   );
 }
 
-function Numbered({ text }: { text: string }) {
+function Numbered({ text, line }: { text: string; line?: number }) {
   const lines = useMemo(() => text.replace(/\r\n/g, "\n").replace(/\n$/, "").split("\n"), [text]);
+  const pre = useRef<HTMLPreElement>(null);
+  // Bring the asked-for line to the middle of the view once the file is drawn.
+  useEffect(() => {
+    if (!line) return;
+    pre.current?.querySelector(".code-line.hit")?.scrollIntoView({ block: "center" });
+  }, [line, lines]);
   return (
-    <pre className="art-code numbered viewer-code">
+    <pre className="art-code numbered viewer-code" ref={pre}>
       {lines.map((l, i) => (
-        <span key={i} className="code-line">
+        <span key={i} className={`code-line ${line === i + 1 ? "hit" : ""}`} aria-current={line === i + 1 ? "true" : undefined}>
           <span className="code-no" aria-hidden="true">
             {i + 1}
           </span>

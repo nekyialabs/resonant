@@ -16,7 +16,8 @@ export default defineConfig({
         // React changes rarely, so it gets its own file that a phone keeps between updates.
         // Markdown and code colouring are split off by the lazy imports in Markdown.tsx.
         codeSplitting: {
-          groups: [{ name: "react", test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/ }],
+          // Not react-dom/server, which only the conversation export loads.
+          groups: [{ name: "react", test: /node_modules[\\/](react|react-dom|scheduler)[\\/](?!server|cjs[\\/]react-dom-server)/ }],
         },
       },
     },

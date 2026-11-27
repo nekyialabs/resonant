@@ -1,0 +1,231 @@
+/* Reading and sharing (SOTA chunk 13): file chips, diagrams, maths, the Files tab's marked
+   line, pasted-text attachments and the banner on a prompt from a link. */
+
+/* A file path in a reply: looks like the code it was written as, and opens the file. */
+.md .file-chip,
+.md .file-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  vertical-align: baseline;
+  padding: 0 5px 0 4px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-xs);
+  background: var(--bg-3);
+  color: var(--amber-bright);
+  font: 0.8em/1.5 var(--mono);
+  cursor: pointer;
+  transition:
+    border-color var(--t-1) var(--ease),
+    background var(--t-1) var(--ease);
+}
+.md .file-link {
+  font: inherit;
+  font-size: 0.95em;
+  color: var(--lavender-bright);
+  background: var(--lavender-wash);
+  border-color: var(--lavender-line);
+}
+.md .file-chip svg,
+.md .file-link svg {
+  flex: none;
+  color: var(--text-3);
+}
+.md .file-chip-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.md .file-chip:hover,
+.md .file-link:hover {
+  border-color: var(--amber-line);
+  background: var(--amber-wash);
+}
+.md .file-chip:focus-visible,
+.md .file-link:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 1px;
+}
+
+/* Diagrams: Pele draws with these variables, so dark and light follow without a redraw. */
+.md .diagram-block .code-head {
+  gap: 2px;
+}
+.md .diagram-block .code-lang {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: auto;
+}
+.md .diagram {
+  --pele-bg: transparent;
+  --pele-fg: var(--text);
+  --pele-muted: var(--text-2);
+  --pele-line: var(--text-3);
+  --pele-surface: var(--bg-3);
+  --pele-surface-alt: var(--surface);
+  --pele-border: var(--line-2);
+  --pele-accent: var(--amber);
+  --pele-critical: var(--st-failed);
+  --pele-font: var(--sans);
+  --pele-font-mono: var(--mono);
+  --pele-radius: 6px;
+  --pele-series-1: var(--amber);
+  --pele-series-2: var(--lavender);
+  --pele-series-3: var(--st-done);
+  --pele-series-4: var(--st-approval);
+  --pele-series-5: var(--st-failed);
+  --pele-series-6: var(--amber-dim);
+  --pele-series-7: var(--lavender-bright);
+  --pele-series-8: var(--text-2);
+  display: flex;
+  justify-content: center;
+  min-height: 48px;
+  padding: 14px;
+  overflow-x: auto;
+}
+.md .diagram[data-state="loading"] {
+  min-height: 120px;
+  background: linear-gradient(90deg, transparent, var(--soft-fill), transparent) 0 0 / 200% 100%;
+  animation: diagram-wait 1.4s linear infinite;
+}
+@keyframes diagram-wait {
+  to {
+    background-position: -200% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .md .diagram[data-state="loading"] {
+    animation: none;
+  }
+}
+.md .diagram svg {
+  max-width: 100%;
+  height: auto;
+}
+.md .diagram-note {
+  margin: 0;
+  padding: 8px 12px 0;
+  font-size: var(--fs-12);
+  color: var(--st-failed);
+}
+.md pre.diagram-source {
+  margin: 0;
+  padding: 10px 14px 12px;
+  border: 0;
+  background: none;
+  font-size: 0.8em;
+  white-space: pre-wrap;
+}
+
+/* Maths: KaTeX sizes to the text around it; long display formulas scroll on their own. */
+.md .katex {
+  font-size: 1.08em;
+}
+.md .katex-display {
+  margin: 0.6em 0 0.9em;
+  padding: 2px 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+.md .katex-error {
+  font-family: var(--mono);
+  font-size: 0.85em;
+}
+
+/* The Files tab, opened at a line from a reply. */
+.viewer-code .code-line.hit {
+  display: inline-block;
+  min-width: 100%;
+  background: var(--amber-wash);
+  box-shadow: inset 2px 0 0 var(--amber);
+}
+.viewer-code .code-line.hit .code-no {
+  color: var(--amber-bright);
+}
+
+/* A big paste kept as an attachment: its size, and a way to put it back in the box. */
+.attachment.pasted {
+  gap: 10px;
+  height: 48px;
+  max-width: min(24rem, 100%);
+  padding-right: 30px;
+}
+.attachment.pasted .attachment-meta {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  line-height: 1.3;
+}
+.attachment.pasted .attachment-size {
+  overflow: hidden;
+  font-size: var(--fs-11);
+  color: var(--text-3);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.attachment-inline {
+  flex: none;
+  height: 22px;
+  padding: 0 7px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--text-2);
+  font: 500 11px var(--sans);
+  cursor: pointer;
+}
+.attachment-inline:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+/* A prompt that came from a link: read it before sending. */
+.linked-prompt {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  margin: 0 0 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--lavender-line);
+  border-radius: var(--r-control);
+  background: var(--lavender-wash);
+  color: var(--text-2);
+  font-size: var(--fs-13);
+  text-align: left;
+}
+.linked-prompt > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--lavender-bright);
+}
+.linked-prompt b {
+  color: var(--text);
+  font-weight: 600;
+}
+.linked-prompt .linked-body {
+  flex: 1;
+  min-width: 0;
+}
+.linked-prompt .linked-warn {
+  display: block;
+  margin-top: 4px;
+  color: var(--st-approval);
+}
+.linked-prompt .linked-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+/* Export, in the session details card. */
+.details .d-export-btns {
+  display: inline-flex;
+  gap: 6px;
+}

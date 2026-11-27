@@ -14,7 +14,7 @@ import type { ToolCalls } from "../transcript";
 import type { BackgroundTask } from "../../../server/protocol";
 import { AgentBackLine } from "./AgentRow";
 import { OPEN_AGENT_EVENT } from "../agents";
-import { CompactRow, KeepReplyButton, MoreButton, MsgTime, ReactButton, ReactionChips, RegenerateButton, ReplyButton, ReplyQuote } from "./MessageActions";
+import { CompactRow, KeepReplyButton, MoreButton, MsgTime, PromptLinkButton, ReactButton, ReactionChips, RegenerateButton, ReplyButton, ReplyQuote } from "./MessageActions";
 import { useWorkbench } from "../workbench";
 import { pinKey } from "../workbenchApi";
 import { useAgentName } from "../agent";
@@ -213,7 +213,9 @@ function BlockView({
               <ReplyButton uuid={item.uuid} text={item.text} role="user" />
               <EditFromHereButton uuid={item.uuid} text={item.text} />
               <CopyButton text={item.text} />
+              <PromptLinkButton text={item.text} />
               <PinButton uuid={item.uuid} text={item.text} role="user" />
+              <MoreButton uuid={item.uuid} text={item.text} role="user" />
             </div>
           )}
         </div>

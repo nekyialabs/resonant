@@ -318,6 +318,15 @@ async function turn(text, uuid, content = text, heard = null) {
     }
     return;
   }
+  // A reply with a diagram, maths and file paths (reading.spec.ts), about a file it writes first.
+  if (/^show (?:me )?a rich reply$/i.test(text.trim())) {
+    const file = path.join(cwd, "src", "beds.ts");
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    if (!fs.existsSync(file)) fs.writeFileSync(file, Array.from({ length: 40 }, (_, i) => (i === 11 ? "export const spacing = 45; // cm between plants" : `// line ${i + 1}`)).join("\n") + "\n");
+    assistant([{ type: "text", text: RICH_REPLY }]);
+    result("Rich reply.");
+    return;
+  }
   const art = /^claude-artifact (publish|read) (\S+)$/.exec(text.trim());
   if (art) {
     if (!artifactsOn) {
@@ -715,6 +724,25 @@ async function callClod(name, args, server = "clod") {
   const content = r?.result?.content ?? [{ type: "text", text: r?.error?.message ?? "No answer" }];
   return { text: content.map((c) => c.text ?? "").join("\n"), isError: Boolean(r?.result?.isError || r?.error) };
 }
+
+const RICH_REPLY = [
+  "The beds are laid out in `src/beds.ts:12`, and the watering plan is in [the schedule](src/beds.ts#L30).",
+  "",
+  "```mermaid",
+  "flowchart LR",
+  "  Seed[Seed tray] --> Pot[Pot on]",
+  "  Pot --> Bed[Plant out]",
+  "  Bed --> Harvest",
+  "```",
+  "",
+  "Each bed holds $n = \\lfloor w / s \\rfloor$ plants across, where $w$ is the width and $s$ the spacing:",
+  "",
+  "$$",
+  "A = \\sum_{i=1}^{k} w_i \\cdot l_i",
+  "$$",
+  "",
+  "Prices like $5 or $10 stay as they are.",
+].join("\n");
 
 function promptText(content) {
   const text = typeof content === "string" ? content : (content || []).filter((b) => b.type === "text").map((b) => b.text).join("\n");

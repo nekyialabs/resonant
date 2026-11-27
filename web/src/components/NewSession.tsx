@@ -1,12 +1,13 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { ChevronLeft, CornerDownLeft, Folder, FolderOpen, FolderPlus, GitBranch, LoaderCircle, Monitor, ShieldAlert } from "lucide-react";
+import { ChevronLeft, CornerDownLeft, Folder, FolderOpen, FolderPlus, GitBranch, Link2, LoaderCircle, Monitor, ShieldAlert, X } from "lucide-react";
 import { LOCAL, apiFor, type FolderListing, type MachineInfo, type Socket } from "../api";
 import type { AgentTypeInfo, SlashCommandInfo } from "../../../server/protocol";
 import type { Row } from "../machines";
 import { folderName } from "../folders";
 import { MenuButton } from "./MenuButton";
 import { saveSettings, useModels, useSessionSettings } from "./ModelPicker";
-import { Composer, type SendRequest } from "./Composer";
+import { Composer, readDraft, type SendRequest } from "./Composer";
+import { forgetPromptLink, peekPromptLink } from "../promptLink";
 import { FolderIcon } from "./FolderIcon";
 import { Select } from "./ui/Select";
 import { AgentNameContext, agentNameOf } from "../agent";
@@ -28,7 +29,13 @@ interface Props {
  * folder is picked inside the question. Sending starts the session and opens it.
  */
 export function NewSession({ machines, sessions, initialMachine, initialFolder, sockets, connected: online, onStarted, onMenu }: Props) {
-  const [machine, setMachine] = useState(() => machines.find((x) => x.id === initialMachine)?.id ?? LOCAL);
+  // A prompt link the page opened with: its words go in the box, for you to read and send.
+  const [linked, setLinked] = useState(() => peekPromptLink());
+  const link = linked?.ok ? linked.prompt : null;
+  const [earlier] = useState(() => (link ? readDraft("new") : ""));
+  const [replace, setReplace] = useState(() => (link ? { text: link.text, at: Date.now() } : null));
+  useEffect(() => forgetPromptLink(), []);
+  const [machine, setMachine] = useState(() => machines.find((x) => x.id === (link?.machine ?? initialMachine))?.id ?? LOCAL);
   // Folders already used on that machine, newest first.
   const folders = useMemo(
     () => [...new Set(sessions.filter((s) => s.machine === machine && s.cwd).sort((a, b) => b.lastModified - a.lastModified).map((s) => s.cwd!))],
@@ -36,7 +43,14 @@ export function NewSession({ machines, sessions, initialMachine, initialFolder, 
   );
   const socket = sockets.get(machine);
   const connected = Boolean(socket && online[machine]);
-  const [cwd, setCwd] = useState(initialFolder ?? folders[0] ?? "");
+  const [cwd, setCwd] = useState(link?.folder ?? initialFolder ?? folders[0] ?? "");
+  // Opened straight from an address (a prompt link, or #new after a reload), the session list
+  // may come in after this page: take the latest folder then.
+  useEffect(() => {
+    if (!cwd && folders[0]) setCwd(folders[0]);
+    // Only when the list arrives; picking a folder never empties it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [folders[0]]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const ref = useRef(`new-${Math.random().toString(36).slice(2)}`);
@@ -163,8 +177,44 @@ export function NewSession({ machines, sessions, initialMachine, initialFolder, 
               </>
             )}
           </h1>
+          {linked && (
+            <div className={`linked-prompt ${linked.ok ? "" : "failed"}`} role="status">
+              <Link2 size={16} strokeWidth={1.75} aria-hidden="true" />
+              <div className="linked-body">
+                {linked.ok ? (
+                  <>
+                    <b>Prompt from a link.</b> Read it before you start: nothing is sent until you do.
+                    {linked.prompt.hidden > 0 && (
+                      <span className="linked-warn">
+                        Clod took out {linked.prompt.hidden} hidden {linked.prompt.hidden === 1 ? "character" : "characters"}. Hidden characters can carry
+                        instructions you can't see, so read it closely.
+                      </span>
+                    )}
+                    {(earlier.trim() || linked.prompt.text) && (
+                      <div className="linked-actions">
+                        {earlier.trim() && earlier.trim() !== linked.prompt.text && (
+                          <button type="button" className="btn xs" onClick={() => (setReplace({ text: earlier, at: Date.now() }), setLinked(null))}>
+                            Bring back my earlier draft
+                          </button>
+                        )}
+                        <button type="button" className="btn xs muted" onClick={() => (setReplace({ text: "", at: Date.now() }), setLinked(null))}>
+                          Clear it
+                        </button>
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <span className="linked-warn">{linked.error}</span>
+                )}
+              </div>
+              <button type="button" className="btn icon xs muted" aria-label="Dismiss" title="Dismiss" onClick={() => setLinked(null)}>
+                <X size={14} strokeWidth={1.75} aria-hidden="true" />
+              </button>
+            </div>
+          )}
           <AgentNameContext.Provider value={agentNameOf(machines, machine)}>
             <Composer
+              replace={replace}
               draftKey="new"
               machine={machine}
               cwd={cwd.trim() || null}
