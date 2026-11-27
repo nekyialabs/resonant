@@ -325,6 +325,19 @@ async function turn(text, uuid, content = text, heard = null) {
     result(said);
     return;
   }
+  // The speed test (streaming.spec.ts): a long saved history, then a long reply streamed in small chunks.
+  const seed = /^bench seed (\d+)$/i.exec(text.trim());
+  if (seed) {
+    seedHistory(Number(seed[1]));
+    assistant([{ type: "text", text: "Seeded." }]);
+    result("Seeded.");
+    return;
+  }
+  const stream = /^stream long(?: (\d+) (\d+))?$/i.exec(text.trim());
+  if (stream) {
+    await streamReply(benchReply(), Number(stream[1] || 1200), Number(stream[2] || 10000));
+    return;
+  }
   // "background agent [for N seconds] [to <job>]": an Agent call that runs in the background,
   // as Claude Code 2.1.332 does by default, and reports back on its own later.
   const agentAsk = /background agent(?: for (\d+) seconds?)?(?: to (.+))?$/i.exec(text.trim());
@@ -335,6 +348,63 @@ async function turn(text, uuid, content = text, heard = null) {
   const answer = `You said: ${text}`;
   assistant([{ type: "text", text: answer }]);
   result(answer);
+}
+
+/** A reply like a real one: headings, lists, prose and code blocks, about 9 KB. */
+function benchReply() {
+  const parts = [];
+  for (let i = 1; parts.join("").length < 9000; i++) {
+    parts.push(
+      `## Step ${i}: the ${["watering", "beds", "seedlings", "greenhouse", "compost"][i % 5]} module\n\n` +
+        `This part reads the **sensor log**, keeps the last reading per bed, and flags a bed that has been dry for more than \`${i * 2}\` hours. ` +
+        `It runs on every tick, so it has to stay cheap; see [the notes](https://example.com/notes/${i}) for why.\n\n` +
+        `- Read the log from \`data/sensors-${i}.jsonl\`\n- Group readings by bed\n- Keep the newest one, and *only* that one\n\n` +
+        "```ts\n" +
+        `export function driest${i}(log: Reading[]): Reading | null {\n  let worst: Reading | null = null;\n  for (const r of log) {\n    if (!worst || r.moisture < worst.moisture) worst = r;\n  }\n  return worst;\n}\n` +
+        "```\n\n" +
+        `| Bed | Moisture | Last watered |\n| --- | --- | --- |\n| North | ${30 + i}% | 08:00 |\n| South | ${20 + i}% | 07:30 |\n\n`,
+    );
+  }
+  return parts.join("") + "That's the whole plan.";
+}
+
+/** Stream `text` as `chunks` text deltas spread over `ms`, then the whole message, as Claude Code does with partial messages on. */
+async function streamReply(text, chunks, ms) {
+  const id = `msg_${crypto.randomUUID()}`;
+  const ev = (event) => out({ type: "stream_event", event, parent_tool_use_id: null, session_id: sessionId, uuid: crypto.randomUUID() });
+  ev({ type: "message_start", message: { id, type: "message", role: "assistant", model, content: [], stop_reason: null, usage: { input_tokens: 10, output_tokens: 1 } } });
+  ev({ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } });
+  const size = Math.ceil(text.length / chunks);
+  const start = Date.now();
+  for (let i = 0; i < chunks; i++) {
+    const piece = text.slice(i * size, (i + 1) * size);
+    if (!piece) break;
+    ev({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: piece } });
+    const wait = start + ((i + 1) * ms) / chunks - Date.now();
+    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+  }
+  ev({ type: "content_block_stop", index: 0 });
+  ev({ type: "message_stop" });
+  assistant([{ type: "text", text }]);
+  result(text);
+}
+
+/** Write `turns` past turns straight to the transcript (six lines each: prompt, reply, a command, an edit, and their results). */
+function seedHistory(turns) {
+  for (let i = 1; i <= turns; i++) {
+    record({ type: "user", message: { role: "user", content: `Turn ${i}: tidy the ${i % 2 ? "watering" : "beds"} code and run the tests` } });
+    const bash = `toolu_seed_b${i}`;
+    const edit = `toolu_seed_e${i}`;
+    const msg = (content) => ({ id: `msg_seed_${i}_${crypto.randomUUID().slice(0, 6)}`, type: "message", role: "assistant", model, content, stop_reason: null, usage: { input_tokens: 10, output_tokens: 5 } });
+    record({ type: "assistant", message: msg([{ type: "text", text: `Looking at it. First the tests for turn ${i}.` }, { type: "tool_use", id: bash, name: "Bash", input: { command: `npm test -- beds-${i}`, description: "Run the tests" } }]) });
+    record({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: bash, content: `ok ${i} - beds\nok ${i + 1} - watering\n# pass 2`, is_error: false }] } });
+    record({ type: "assistant", message: msg([{ type: "tool_use", id: edit, name: "Edit", input: { file_path: `${cwd}/src/beds-${i}.ts`, old_string: `const dry = ${i};\nreturn dry;`, new_string: `const dry = ${i + 1};\nconst wet = false;\nreturn dry;` } }]) });
+    record({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: edit, content: "The file has been updated.", is_error: false }] } });
+    record({
+      type: "assistant",
+      message: msg([{ type: "text", text: `Done with turn ${i}. The change:\n\n\`\`\`ts\nexport function dryness${i}(bed: Bed) {\n  return bed.moisture < ${i % 40} ? "dry" : "ok";\n}\n\`\`\`\n\nTests pass, and **nothing else** changed.` }]),
+    });
+  }
 }
 
 /** Background subagents that haven't reported back yet, by task id: stop_task ends one. */

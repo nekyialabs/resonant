@@ -36,20 +36,26 @@ export const ChatActionsProvider = ({ value, children }: { value: ChatActions; c
 export const useChatActions = () => useContext(Ctx);
 
 /** "14:02", or "Mon 24 Nov, 14:02" when it isn't today. */
+// Made once: toLocaleTimeString builds a new formatter on every call, and every message shows a time.
+const TIME = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
+const DAY = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short" });
+const DAY_YEAR = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+// What toLocaleString() shows.
+const FULL = new Intl.DateTimeFormat(undefined, { year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" });
+
 export function messageTime(at: number, now = Date.now()): string {
   const d = new Date(at);
-  const time = d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  const time = TIME.format(d);
   if (new Date(now).toDateString() === d.toDateString()) return time;
   const sameYear = new Date(now).getFullYear() === d.getFullYear();
-  const day = d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", ...(sameYear ? {} : { year: "numeric" }) });
-  return `${day}, ${time}`;
+  return `${(sameYear ? DAY : DAY_YEAR).format(d)}, ${time}`;
 }
 
 export function MsgTime({ at }: { at?: number }) {
   if (!at) return null;
   const d = new Date(at);
   return (
-    <time className="msg-time" dateTime={d.toISOString()} title={d.toLocaleString()}>
+    <time className="msg-time" dateTime={d.toISOString()} title={FULL.format(d)}>
       {messageTime(at)}
     </time>
   );

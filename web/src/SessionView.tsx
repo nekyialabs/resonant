@@ -6,12 +6,13 @@ import { SessionTitle } from "./components/SessionTitle";
 import { apiFor, newId, noteSessionMachine, type ContextInfo, type MessageReactions, type ServerMessage, type SessionSummary, type SessionUsage, Socket } from "./api";
 import type { ModStatus, OutsideProcess, PermissionMode, PermissionRequest, QueuedMessage, SessionStatus, SlashCommandInfo, AgentTypeInfo } from "../../server/protocol";
 import { ELSEWHERE_BLOCKED, ElsewhereBanner, HOME_BLOCKED, HomeSessionBanner } from "./components/Elsewhere";
-import { Transcript, formatDuration, type ReplyRef } from "./transcript";
+import { Transcript, type ReplyRef } from "./transcript";
 import { ChatActionsProvider, type ChatActions } from "./components/MessageActions";
 import { ContextChip } from "./components/ContextGauge";
 import { JumpToTime } from "./components/JumpToTime";
 import { Timeline } from "./components/Timeline";
 import { Markdown } from "./components/Markdown";
+import { DraftStore, StreamingReply } from "./components/StreamingReply";
 import { PanelRail, SidePanel, type PanelTab } from "./components/SidePanel";
 import { AgentsPanel } from "./components/AgentsPanel";
 import { MenuButton } from "./components/MenuButton";
@@ -72,7 +73,8 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
   const [loading, setLoading] = useState(true);
   const [olderCount, setOlderCount] = useState(0);
   const [status, setStatus] = useState<SessionStatus>(summary?.status ?? "idle");
-  const [draft, setDraft] = useState("");
+  // The reply being written: its own small view draws it, so the conversation doesn't redraw per chunk.
+  const draft = useRef(new DraftStore()).current;
   const [permissions, setPermissions] = useState<PermissionRequest[]>([]);
   const [error, setError] = useState("");
   const [queue, setQueue] = useState<QueuedMessage[]>([]);
@@ -97,6 +99,8 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
   const [jumpRequest, setJumpRequest] = useState(0);
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
+  // Where the view was last pinned to the bottom: scrolling there is the page's own doing, not the reader's.
+  const pinnedAt = useRef(-1);
   // Scrolled up from the bottom: show the "Latest" pill (polish #16).
   const [away, setAway] = useState(false);
   // Mods: status lines, toasts, and the "/" command list (null until it arrives).
@@ -163,6 +167,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
     let cancelled = false;
     const t = (transcript.current = new Transcript());
     historyIn.current = false;
+    draft.reset();
     setLoading(true);
     setModStatus([]);
     setCommands(null);
@@ -236,11 +241,11 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
             const m = msg.message as { type?: string; event?: { type?: string; delta?: { type?: string; text?: string } } };
             if (m.type === "stream_event") {
               const ev = m.event;
-              if (ev?.type === "content_block_delta" && ev.delta?.type === "text_delta") setDraft((d) => d + (ev.delta?.text ?? ""));
-              else if (ev?.type === "message_start") setDraft("");
+              if (ev?.type === "content_block_delta" && ev.delta?.type === "text_delta") draft.append(ev.delta.text ?? "");
+              else if (ev?.type === "message_start") draft.reset();
               return;
             }
-            if (m.type === "assistant" || m.type === "result") setDraft("");
+            if (m.type === "assistant" || m.type === "result") draft.reset();
             const toast = toastFrom(msg.message);
             if (toast) toasts.push(toast);
             if (t.add(msg.message, true)) rerender();
@@ -248,7 +253,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
           }
           case "status":
             setStatus(msg.status);
-            if (msg.status === "idle") setDraft("");
+            if (msg.status === "idle") draft.reset();
             if (msg.status === "idle" && regenerating.current) {
               regenerating.current = false;
               reload();
@@ -314,14 +319,30 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
             break;
         }
       }),
-    [socket, sessionId, onForked, toasts.push],
+    [socket, sessionId, onForked, toasts.push, draft],
   );
 
   // Keep the view pinned to the bottom unless the reader scrolled up.
+  const pinTo = (el: HTMLElement) => {
+    el.scrollTop = el.scrollHeight;
+    pinnedAt.current = el.scrollTop;
+  };
   useLayoutEffect(() => {
     const el = scroller.current;
-    if (el && stick.current) el.scrollTop = el.scrollHeight;
+    if (el && stick.current) pinTo(el);
   });
+  // Also when the conversation grows without a render here: the streaming reply, a picture or code
+  // colour arriving, or a message off screen getting its real height once it's drawn.
+  useEffect(() => {
+    const el = scroller.current;
+    const column = el?.firstElementChild;
+    if (!el || !column) return;
+    const keep = new ResizeObserver(() => {
+      if (stick.current) pinTo(el);
+    });
+    keep.observe(column);
+    return () => keep.disconnect();
+  }, []);
 
   const busy = status !== "idle";
   const agentTasks = useAgentTasks({ sessionId, socket, api, transcript, rerender, busy });
@@ -354,7 +375,6 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
         : [],
     [hasAgents, agentWorking, version, summary?.cwd, panelAgent],
   );
-  const elapsed = useElapsed(busy);
   // The side panel sends prompts too (comments on a diff); `send` is defined further down.
   const sendFromPanel = useRef<(text: string) => boolean>(() => false);
   const sendPrompt = useCallback((text: string) => sendFromPanel.current(text), []);
@@ -710,7 +730,10 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
           ref={scroller}
           onScroll={(e) => {
             const el = e.currentTarget;
-            stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+            // The page pinning the view (the reply grew again before this event came) keeps it pinned;
+            // only scrolling up from there lets go.
+            const pinned = stick.current && pinnedAt.current >= 0 && el.scrollTop >= pinnedAt.current - 2;
+            stick.current = pinned || el.scrollHeight - el.scrollTop - el.clientHeight < 80;
             setAway(el.scrollHeight - el.scrollTop - el.clientHeight > 240);
           }}
         >
@@ -735,17 +758,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
                 node: <ModPlacedRow row={row} />,
               }))}
             />
-            {draft && (
-              <div className="a-prose streaming">
-                <Markdown text={draft} />
-              </div>
-            )}
-            {busy && !draft && !permissions.length && (
-              <div className="working">
-                <span className="orb small live" aria-hidden="true" />
-                <span className="shine">Working{elapsed >= 1000 ? ` for ${formatDuration(elapsed)}` : ""}</span>
-              </div>
-            )}
+            <StreamingReply draft={draft} busy={busy} waiting={permissions.length > 0} />
           </div>
         </div>
 
@@ -952,18 +965,6 @@ function useThinkingHidden(sessionId: string): [boolean, (hide: boolean) => void
   return [hidden, set];
 }
 
-/** Milliseconds since `on` last turned true, ticking once a second. */
-function useElapsed(on: boolean) {
-  const [start, setStart] = useState<number | null>(null);
-  const [, tick] = useReducer((n: number) => n + 1, 0);
-  useEffect(() => {
-    if (!on) return setStart(null);
-    setStart(Date.now());
-    const id = setInterval(tick, 1000);
-    return () => clearInterval(id);
-  }, [on]);
-  return start ? Date.now() - start : 0;
-}
 
 /** An MCP server down or waiting for a sign-in: the header's tools chip says so on a wide screen.
  *  A phone hides that chip, so the details button carries a dot instead. Red beats amber. */

@@ -11,7 +11,13 @@ type Plugins = NonNullable<Options["rehypePlugins"]>;
 let highlight: Plugins | null = null;
 let loading: Promise<Plugins> | null = null;
 function loadHighlight() {
-  loading ??= import("rehype-highlight").then((m) => (highlight = [[m.default, { detect: true, ignoreMissing: true }]]));
+  loading ??= import("rehype-highlight").then((m) => {
+    // rehype-highlight sets up all of its ~35 languages each time a message is parsed; set them up
+    // once and share the result, since the settings never change.
+    let shared: ReturnType<typeof m.default> | null = null;
+    const once = () => (shared ??= m.default({ detect: true }));
+    return (highlight = [once]);
+  });
   return loading;
 }
 
@@ -86,9 +92,10 @@ const components: Options["components"] = {
 };
 
 // Raw HTML in a message is shown as text, never rendered (react-markdown's default).
-export default function MarkdownRenderer({ text }: { text: string }) {
+// `plain`: leave code uncoloured (a code block still being streamed in).
+export default function MarkdownRenderer({ text, plain }: { text: string; plain?: boolean }) {
   const [plugins, setPlugins] = useState<Plugins | null>(highlight);
-  const hasCode = text.includes("```") || /\n {4}\S/.test(text);
+  const hasCode = !plain && (text.includes("```") || text.includes("~~~") || /(^|\n)( {4}|\t)\S/.test(text));
   useEffect(() => {
     if (plugins || !hasCode) return;
     let live = true;
@@ -98,7 +105,7 @@ export default function MarkdownRenderer({ text }: { text: string }) {
     };
   }, [plugins, hasCode]);
   return (
-    <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={plugins ?? undefined} components={components}>
+    <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={hasCode ? (plugins ?? undefined) : undefined} components={components}>
       {text}
     </ReactMarkdown>
   );

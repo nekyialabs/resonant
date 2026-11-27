@@ -210,11 +210,22 @@ input[type="checkbox"]:not(.rt-switch input, .rt-days input, .switch input, [rol
 .code-copy { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border: 0; border-radius: var(--r-sm); background: none; font: 500 11px var(--sans); color: var(--text-3); transition: background var(--t-1) var(--ease), color var(--t-1) var(--ease); }
 .code-copy:hover { background: var(--hover); color: var(--text); }
 .code-copy.done { color: var(--st-done); }
-.u-msg, .a-msg, .column > .a-prose, .work-group, .changed, .approval, .notice, .turn-failed { animation: msg-in var(--t-3) var(--ease) both; }
+/* "backwards", not "both": a finished animation that keeps filling stays live on every message, and
+   with hundreds of messages the browser re-layers all of them on every frame while Claude writes. */
+.u-msg, .a-msg, .column > .a-prose, .work-group, .changed, .approval, .notice, .turn-failed { animation: msg-in var(--t-3) var(--ease) backwards; }
 @keyframes msg-in { from { opacity: 0; transform: translateY(6px); } }
+/* Messages out of view aren't laid out or drawn (each keeps its last real height), so a long
+   conversation costs little while Claude writes at the end of it. Not the newest few: a message is
+   always drawn once before it can be skipped, so a reply that just finished never stands in at a
+   guessed height. Not while one is pointed at or holds focus: its menus reach outside it. Only where
+   the clip can be widened so the hover tools, a search hit's glow and the like still show;
+   elsewhere everything is drawn, as before. */
+@supports (overflow-clip-margin: 1px) {
+  .column > :is(.u-msg, .a-msg, .work-group):nth-last-child(n + 8):not(:hover, :focus-within) { content-visibility: auto; contain-intrinsic-size: auto 120px; overflow-clip-margin: 24px; }
+}
 
 /* Sidebar (#17): rows ease in when a folder opens. */
-.folder > .row-wrap, .folder > .folder-more { animation: row-in var(--t-2) var(--ease) both; }
+.folder > .row-wrap, .folder > .folder-more { animation: row-in var(--t-2) var(--ease) backwards; }
 @keyframes row-in { from { opacity: 0; transform: translateY(-4px); } }
 
 /* Phone (#18): a dim behind the drawer, and menus as bottom sheets. */
