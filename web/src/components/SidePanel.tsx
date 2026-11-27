@@ -144,6 +144,7 @@ export function SidePanel({ transcript, version, sessionId, machine = LOCAL, mac
 
   return (
     <aside className="panel" aria-label="Side panel">
+      <h2 className="sr-only">Side panel</h2>
       <PanelResizer />
       <div className="rp-tabs" role="toolbar" aria-label="Side panel tabs">
         <div className="rp-scroll" ref={stripRef}>
@@ -345,7 +346,14 @@ function savedWidth(): number | null {
 function PanelResizer() {
   const [width, setWidth] = useState<number | null>(savedWidth);
   const drag = useRef<{ x: number; w: number } | null>(null);
-  useEffect(() => applyWidth(width === null ? null : Math.min(width, maxWidth())), [width]);
+  const handle = useRef<HTMLDivElement>(null);
+  // The width as shown, for screen readers: a separator that takes focus says where it stands.
+  const [shown, setShown] = useState<number>(width ?? MIN_W);
+  useEffect(() => {
+    applyWidth(width === null ? null : Math.min(width, maxWidth()));
+    const parent = handle.current?.parentElement;
+    if (parent) setShown(Math.round(parent.getBoundingClientRect().width));
+  }, [width]);
   const save = useCallback((w: number | null) => {
     setWidth(w);
     try {
@@ -359,12 +367,15 @@ function PanelResizer() {
   const current = (el: Element) => (el.parentElement as HTMLElement).getBoundingClientRect().width;
   return (
     <div
+      ref={handle}
       className="panel-resize"
       role="separator"
       aria-orientation="vertical"
       aria-label="Resize the side panel"
-      aria-valuenow={width ?? undefined}
+      aria-valuenow={shown}
       aria-valuemin={MIN_W}
+      aria-valuemax={Math.max(shown, maxWidth())}
+      aria-valuetext={`${shown} pixels wide`}
       tabIndex={0}
       title="Drag to resize. Double-click to reset."
       onPointerDown={(e) => {

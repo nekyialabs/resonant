@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, apiFor, LOCAL, Socket, type ClientMessage, type SearchResult, type SessionSummary } from "./api";
 import {
   Archive,
@@ -77,10 +77,11 @@ import { SHORTCUTS, comboKeys, focusNextRegion, useShortcuts } from "./shortcuts
 import { disablePush, enablePush, onOpenSession, promptInstall, setBadge, testPush, useInstallState, usePushState } from "./pwa";
 import { Offline } from "./components/Offline";
 import { AgentNameContext, agentNameOf } from "./agent";
-import { ActionSheet } from "./components/ui/ActionSheet";
+import { ActionSheet, type SheetAction } from "./components/ui/ActionSheet";
+import { RowMenu } from "./components/ui/RowMenu";
 import { TriesView, WorktreeRowTag } from "./components/Worktrees";
 import { openTries } from "./worktreeApi";
-import { useDrawerSwipe, useInertBehind, useLongPress, watchKeyboard } from "./mobile";
+import { isTouch, useDrawerSwipe, useInertBehind, useLongPress, watchKeyboard } from "./mobile";
 
 /** Extra words the palette matches for each side panel tab. */
 const PANEL_WORDS: Record<string, string> = {
@@ -315,8 +316,10 @@ function Shell({ onLogout }: { onLogout: () => void }) {
   const sidebarRef = useRef<HTMLElement>(null);
   const scrimRef = useRef<HTMLDivElement>(null);
   // A session row's actions, as a sheet on touch screens (long press or its ⋯ button).
-  const [rowSheet, setRowSheet] = useState<Row | null>(null);
-  const closeRowSheet = useCallback(() => setRowSheet(null), []);
+  // A row's actions: a sheet on a phone, a menu at the pointer for right-click or Shift+F10.
+  const [rowActs, setRowActs] = useState<{ row: Row; at?: { x: number; y: number } } | null>(null);
+  const openRowActions = useCallback((row: Row, at?: { x: number; y: number }) => setRowActs({ row, at }), []);
+  const closeRowSheet = useCallback(() => setRowActs(null), []);
   const [settledOpen, setSettledOpen] = useState(false);
   const [newFolder, setNewFolder] = useState<string | null>(null);
   const [newMachine, setNewMachine] = useState<string | null>(null);
@@ -562,7 +565,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
             onOpen={open}
             onSettle={settle}
             onPin={pin}
-            onMore={setRowSheet}
+            onMore={openRowActions}
             inFolder
             folderLabel={other ? folderName(s.worktree?.main ?? s.cwd ?? null) : undefined}
           />
@@ -592,7 +595,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
   const renderMachineBody = (g: MachineGroup<Row>) => (
     <>
       {g.home.map((s) => (
-        <SessionRow key={s.sessionId} s={s} active={isActive(s)} onOpen={open} onSettle={settle} onPin={pin} onMore={setRowSheet} inFolder homeRow />
+        <SessionRow key={s.sessionId} s={s} active={isActive(s)} onOpen={open} onSettle={settle} onPin={pin} onMore={openRowActions} inFolder homeRow />
       ))}
       {g.folders.map(renderFolder)}
       {g.other && renderFolder(g.other)}
@@ -644,7 +647,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
         <div className="machine-body">
           {closed ? (
             stillShown.map((s) => (
-              <SessionRow key={s.sessionId} s={s} active={isActive(s)} onOpen={open} onSettle={settle} onPin={pin} onMore={setRowSheet} inFolder folderLabel={folderName(s.worktree?.main ?? s.cwd ?? null)} />
+              <SessionRow key={s.sessionId} s={s} active={isActive(s)} onOpen={open} onSettle={settle} onPin={pin} onMore={openRowActions} inFolder folderLabel={folderName(s.worktree?.main ?? s.cwd ?? null)} />
             ))
           ) : g.count === 0 ? (
             <p className="machine-empty">Nothing open here</p>
@@ -940,6 +943,18 @@ function Shell({ onLogout }: { onLogout: () => void }) {
   useInertBehind(menuOpen, [selected, newOpen, usageOpen, routinesOpen, homePage, showPanel]);
 
   const agentFor = (machine: string) => agentNameOf(m.machines, machine);
+  const rowActions = (row: Row): SheetAction[] => [
+    { label: "Rename", Icon: Pencil, run: () => askRename(row) },
+    ...(!row.archived ? [{ label: row.pinnedAt ? "Unpin" : "Pin to the top", Icon: row.pinnedAt ? PinOff : Pin, run: () => pin(row) }] : []),
+    ...(stateOf(row.status, row.live)
+      ? []
+      : [{ label: row.archived ? "Bring back" : "Settle", Icon: row.archived ? ArchiveRestore : Archive, run: () => void settle(row).catch(() => {}) }]),
+    ...(row.worktree?.try ? [{ label: `Compare the ${row.worktree.try.of} tries`, Icon: Columns3, run: () => openTries(row.machine, row.worktree!.try!.group) }] : []),
+    ...(row.cwd ? [{ label: `New session in ${folderName(row.worktree?.main ?? row.cwd)}`, Icon: FolderPlus, run: () => startNew(row.worktree?.main ?? row.cwd, row.machine) }] : []),
+    ...(row.offline || (row.live && !row.home)
+      ? []
+      : [{ label: row.home ? "Let Clod open it" : "Make it a home session", Icon: House, run: () => void markHome(row) }]),
+  ];
 
   return (
     <div className={`shell ${showPanel ? "with-panel" : ""} ${menuOpen ? "menu-open" : ""} ${sidebarHidden ? "sb-hidden" : ""}`}>
@@ -962,11 +977,13 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           <Search size={14} strokeWidth={1.75} aria-hidden="true" />
           <span className="sr-only">Search sessions</span>
           <input placeholder="Search" value={filter} onChange={(e) => setFilter(e.target.value)} />
-          <button type="button" className="sb-kbd" title="Command palette" aria-label="Open the command palette" onClick={() => setPaletteOpen(true)}>
-            {keys("palette").map((k) => (
-              <span className="kbd" key={k}>
-                {k}
-              </span>
+          <button type="button" className="sb-kbd" title="Command palette" aria-label={`${keys("palette").join(" ")}: command palette`} onClick={() => setPaletteOpen(true)}>
+            {/* A space between the keys, so the name read out matches the keys shown. */}
+            {keys("palette").map((k, i) => (
+              <Fragment key={k}>
+                {i > 0 && " "}
+                <span className="kbd">{k}</span>
+              </Fragment>
             ))}
           </button>
         </label>
@@ -997,7 +1014,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
                   onOpen={open}
                   onSettle={settle}
                   onPin={pin}
-                  onMore={setRowSheet}
+                  onMore={openRowActions}
                   machineName={tagFor(s)}
                 />
               ))}
@@ -1020,7 +1037,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           )}
           {(settledOpen || filter) &&
             lists.settled.map((s) => (
-              <SessionRow key={s.sessionId} s={s} active={s.sessionId === selected && !newOpen && !usageOpen && !routinesOpen} onOpen={open} onSettle={settle} onMore={setRowSheet} machineName={tagFor(s)} />
+              <SessionRow key={s.sessionId} s={s} active={s.sessionId === selected && !newOpen && !usageOpen && !routinesOpen} onOpen={open} onSettle={settle} onMore={openRowActions} machineName={tagFor(s)} />
             ))}
           {filter.trim().length >= 3 && (found.length > 0 || searching) && (
             <div className="sb-group">
@@ -1111,6 +1128,8 @@ function Shell({ onLogout }: { onLogout: () => void }) {
             {settingsDot && <span className="st-dot" aria-hidden="true" />}
           </button>
         </div>
+        {/* Inside the sidebar, so it belongs to it for screen readers and F6; it floats over the page. */}
+        {rowActs?.at && <RowMenu title={`${rowActs.row.title}, actions`} at={rowActs.at} onClose={closeRowSheet} actions={rowActions(rowActs.row)} />}
       </aside>
       <div ref={scrimRef} className={`scrim ${menuOpen ? "on" : ""}`} aria-hidden="true" onClick={() => setMenuOpen(false)} />
 
@@ -1189,16 +1208,16 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           onMenu={toggleMenu}
         />
       ) : selected && !sockets.get(selectedMachine) ? (
-        <section className="convo">
+        <main className="convo">
           <MenuButton onClick={toggleMenu} floating />
           <div className="empty">
             <div>
               <Server size={28} strokeWidth={1.5} aria-hidden="true" />
-              <h2>{names.get(selectedMachine) ?? "That machine"} isn't reachable</h2>
+              <h1>{names.get(selectedMachine) ?? "That machine"} isn't reachable</h1>
               <p>{m.machines.find((x) => x.id === selectedMachine)?.error ?? "It may be switched off, or no longer paired."} Clod keeps trying.</p>
             </div>
           </div>
-        </section>
+        </main>
       ) : selected ? (
         <AgentNameContext.Provider value={agentFor(selectedMachine)}>
           <SessionView
@@ -1222,12 +1241,12 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           />
         </AgentNameContext.Provider>
       ) : (
-        <section className="convo">
+        <main className="convo">
           <MenuButton onClick={toggleMenu} floating />
           <div className="empty">
             <div>
               <span className="orb big" aria-hidden="true" style={{ display: "inline-block" }} />
-              <h2>Pick up where you left off</h2>
+              <h1>Pick up where you left off</h1>
               <p className="home-wide">Choose a session on the left, or start a new one.</p>
               <p className="home-phone">Open one of your sessions, or start a new one.</p>
               <div className="home-acts">
@@ -1252,7 +1271,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
               </dl>
             </div>
           </div>
-        </section>
+        </main>
       )}
       </Boundary>
       {paletteOpen && (
@@ -1274,28 +1293,8 @@ function Shell({ onLogout }: { onLogout: () => void }) {
         />
       )}
       {helpOpen && <ShortcutsDialog onClose={closeHelp} />}
-      {rowSheet && (
-        <ActionSheet
-          title={rowSheet.title}
-          subtitle={folderName(rowSheet.cwd)}
-          onClose={closeRowSheet}
-          actions={[
-            { label: "Rename", Icon: Pencil, run: () => askRename(rowSheet) },
-            ...(!rowSheet.archived
-              ? [{ label: rowSheet.pinnedAt ? "Unpin" : "Pin to the top", Icon: rowSheet.pinnedAt ? PinOff : Pin, run: () => pin(rowSheet) }]
-              : []),
-            ...(stateOf(rowSheet.status, rowSheet.live)
-              ? []
-              : [{ label: rowSheet.archived ? "Bring back" : "Settle", Icon: rowSheet.archived ? ArchiveRestore : Archive, run: () => void settle(rowSheet).catch(() => {}) }]),
-            ...(rowSheet.worktree?.try ? [{ label: `Compare the ${rowSheet.worktree.try.of} tries`, Icon: Columns3, run: () => openTries(rowSheet.machine, rowSheet.worktree!.try!.group) }] : []),
-            ...(rowSheet.cwd
-              ? [{ label: `New session in ${folderName(rowSheet.worktree?.main ?? rowSheet.cwd)}`, Icon: FolderPlus, run: () => startNew(rowSheet.worktree?.main ?? rowSheet.cwd, rowSheet.machine) }]
-              : []),
-            ...(rowSheet.offline || (rowSheet.live && !rowSheet.home)
-              ? []
-              : [{ label: rowSheet.home ? "Let Clod open it" : "Make it a home session", Icon: House, run: () => void markHome(rowSheet) }]),
-          ]}
-        />
+      {rowActs && !rowActs.at && (
+        <ActionSheet title={rowActs.row.title} subtitle={folderName(rowActs.row.cwd)} onClose={closeRowSheet} actions={rowActions(rowActs.row)} />
       )}
       {settingsSection !== null && (
         <Settings
@@ -1346,8 +1345,8 @@ function SessionRow({
   onOpen: (id: string) => void;
   onSettle: (s: Row) => Promise<unknown>;
   onPin?: (s: Row) => void;
-  /** Touch screens: the row's actions as a sheet. */
-  onMore?: (s: Row) => void;
+  /** The row's actions: a sheet on touch screens; with a point, a menu there (right-click, Shift+F10). */
+  onMore?: (s: Row, at?: { x: number; y: number }) => void;
   inFolder?: boolean;
   /** A home session at the top of its machine, outside any folder. */
   homeRow?: boolean;
@@ -1388,6 +1387,23 @@ function SessionRow({
   // Touch screens have no hover, so the pin and settle buttons live in a sheet: hold the
   // row, or tap its ⋯ button.
   const hold = useLongPress(() => onMore?.(s));
+  // Right-click, Shift+F10 or the Menu key: the same actions as a menu by the row.
+  const menuKeys = onMore && {
+    ...hold,
+    onContextMenu: (e: React.MouseEvent<HTMLElement>) => {
+      e.preventDefault();
+      if (isTouch()) return;
+      const r = e.currentTarget.getBoundingClientRect();
+      const inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+      onMore(s, inside && (e.clientX || e.clientY) ? { x: e.clientX, y: e.clientY } : { x: r.left + 12, y: r.bottom });
+    },
+    onKeyDown: (e: React.KeyboardEvent<HTMLElement>) => {
+      if (!((e.shiftKey && e.key === "F10") || e.key === "ContextMenu")) return;
+      e.preventDefault();
+      const r = e.currentTarget.getBoundingClientRect();
+      onMore(s, { x: r.left + 12, y: r.bottom });
+    },
+  };
   const more = onMore && (
     <button className="row-more" aria-label={`Actions for ${s.title}`} onClick={() => onMore(s)}>
       <MoreHorizontal size={16} strokeWidth={1.75} aria-hidden="true" />
@@ -1396,7 +1412,7 @@ function SessionRow({
   if (inFolder) {
     return (
       <div className={`row-wrap in-folder ${homeRow ? "home-row" : ""} ${s.status === "running" && !active ? "recede" : ""} ${leaving ? "leaving" : ""} ${s.offline ? "is-offline" : ""}`}>
-        <button className={`row ${active ? "active" : ""}`} aria-current={active ? "page" : undefined} onClick={() => onOpen(s.sessionId)} {...(onMore ? hold : {})}>
+        <button className={`row ${active ? "active" : ""}`} aria-current={active ? "page" : undefined} onClick={() => onOpen(s.sessionId)} aria-keyshortcuts={onMore ? "Shift+F10" : undefined} {...menuKeys}>
           {homeRow && <House className="home-row-ic" size={14} strokeWidth={1.75} aria-hidden="true" />}
           <span className="title">{s.title}</span>
           <span className="l3">
@@ -1435,7 +1451,7 @@ function SessionRow({
   }
   return (
     <div className={`row-wrap ${s.status === "running" && !active ? "recede" : ""} ${leaving ? "leaving" : ""} ${s.offline ? "is-offline" : ""}`}>
-      <button className={`row ${active ? "active" : ""}`} aria-current={active ? "page" : undefined} onClick={() => onOpen(s.sessionId)} {...(onMore ? hold : {})}>
+      <button className={`row ${active ? "active" : ""}`} aria-current={active ? "page" : undefined} onClick={() => onOpen(s.sessionId)} aria-keyshortcuts={onMore ? "Shift+F10" : undefined} {...menuKeys}>
         <span className="l1">
           <FolderIcon cwd={s.cwd} machine={s.machine} size={14} />
           <span className="folder" title={s.cwd ?? undefined}>

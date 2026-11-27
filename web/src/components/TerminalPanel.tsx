@@ -146,10 +146,12 @@ export default function TerminalPanel({ sessionId, machine, machineName, cwd, st
   const current = shells.find((t) => t.id === active) ?? null;
   return (
     <div className="term-panel" ref={host}>
-      <div className="term-bar" role="tablist" aria-label="Shells">
+      {/* A toolbar of toggle buttons, like the side panel's tabs: a tablist may hold only tabs,
+          and each shell has its own Close button beside it. */}
+      <div className="term-bar" role="toolbar" aria-label="Shells">
         {shells.map((t) => (
           <span key={t.id} className={`term-chip ${t.id === current?.id ? "on" : ""} ${t.exitCode !== null ? "ended" : ""}`}>
-            <button role="tab" aria-selected={t.id === current?.id} className="term-chip-main" title={`${t.title} in ${t.cwd}`} onClick={() => setActive(t.id)}>
+            <button aria-pressed={t.id === current?.id} className="term-chip-main" title={`${t.title} in ${t.cwd}`} onClick={() => setActive(t.id)}>
               <span className="term-dot" aria-hidden="true" />
               {t.title}
             </button>

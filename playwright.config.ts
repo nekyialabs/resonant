@@ -22,7 +22,7 @@ export default defineConfig({
   },
   projects: [
     { name: "desktop", use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 800 }, launchOptions: { executablePath } }, testIgnore: /phone\.spec\.ts/ },
-    { name: "phone", use: { ...devices["Pixel 7"], launchOptions: { executablePath } }, testMatch: /phone\.spec\.ts/ },
+    { name: "phone", use: { ...devices["Pixel 7"], launchOptions: { executablePath } }, testMatch: /(phone|a11y)\.spec\.ts/ },
   ],
   webServer: {
     command: "node test/e2e/serve.mjs",

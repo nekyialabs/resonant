@@ -241,7 +241,7 @@ input[type="checkbox"]:not(.rt-switch input, .rt-days input, .switch input, [rol
 @keyframes sheet-up { from { transform: translateY(100%); } }
 
 /* Views (#19): each view fades in as you switch. */
-.shell > .convo, .shell > section { animation: view-in var(--t-2) var(--ease); }
+.shell > .convo, .shell > section, .shell > main { animation: view-in var(--t-2) var(--ease); }
 @keyframes view-in { from { opacity: 0; } }
 
 /* Icons follow their control (#21): 24px → 13, 28px → 14, 32px → 16. */
@@ -254,3 +254,10 @@ input[type="checkbox"]:not(.rt-switch input, .rt-days input, .switch input, [rol
 .sessions .row:focus-visible, .folder-toggle:focus-visible { outline-offset: -2px; }
 /* Scrolling inside the sidebar, a sheet or a menu stops at its ends instead of moving the page behind it. */
 .sidebar .sessions, .picker-pop, .usage-card, .details, .slash-list, .select-list, .folder-pop { overscroll-behavior: contain; }
+
+/* A sidebar row's menu (right-click, Shift+F10): the select list's look, with buttons in it. */
+.row-menu { min-width: 13rem; }
+.row-menu .select-opt { width: 100%; border: 0; background: none; font: inherit; font-size: 13px; text-align: left; }
+.row-menu .select-opt svg { flex: none; color: var(--text-3); }
+.row-menu .select-opt:hover, .row-menu .select-opt:focus-visible { background: var(--active); outline: none; }
+.row-menu .select-opt:focus-visible { box-shadow: inset 0 0 0 1px var(--ring); }

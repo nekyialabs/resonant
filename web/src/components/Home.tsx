@@ -105,7 +105,7 @@ export function HomeView(props: Props) {
   const { page, onPage, machines, machine, onMachine, command, onMenu } = props;
   const total = [...command.values()].reduce((n, c) => n + needsCount(c), 0);
   return (
-    <section className="convo home-page">
+    <main className="convo home-page">
       <header className="topbar">
         <MenuButton onClick={onMenu} />
         <div className="crumb">
@@ -139,7 +139,7 @@ export function HomeView(props: Props) {
           {page === "home" ? <HomeBento key={machine} {...props} /> : <CommandBento key={machine} {...props} />}
         </div>
       </div>
-    </section>
+    </main>
   );
 }
 

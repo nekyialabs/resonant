@@ -227,7 +227,6 @@ export function CommandPalette(props: Props) {
                   id={optionId(i)}
                   role="option"
                   aria-selected={i === current}
-                  aria-label={item.label}
                   className="cp-row"
                   onMouseMove={() => i !== current && setActive(i)}
                   onMouseDown={(e) => e.preventDefault()}
@@ -307,7 +306,8 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
           Close
         </button>
       </div>
-      <dl className="cp-help-list">
+      {/* It scrolls on a short screen, so it takes focus for the arrow keys. */}
+      <dl className="cp-help-list" tabIndex={0}>
         {Object.values(SHORTCUTS).map((s) => (
           <div key={s.label}>
             <dt>{s.label}</dt>

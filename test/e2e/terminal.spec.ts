@@ -15,8 +15,8 @@ test("the Terminal tab opens a shell in the session's folder that survives a rel
   await expect(tabs.getByRole("button", { name: "Commands" })).toBeVisible();
 
   await tabs.getByRole("button", { name: "Terminal" }).click();
-  const shells = page.getByRole("tablist", { name: "Shells" });
-  await expect(shells.getByRole("tab")).toHaveCount(1);
+  const shells = page.getByRole("toolbar", { name: "Shells" });
+  await expect(shells.locator("button.term-chip-main")).toHaveCount(1);
   await expect(page.locator(".term-where")).toHaveText("garden-app");
   await expect(screen(page)).not.toBeEmpty();
 
@@ -28,12 +28,12 @@ test("the Terminal tab opens a shell in the session's folder that survives a rel
 
   // Reload: the same shell, with its scrollback.
   await page.reload();
-  await expect(page.getByRole("tablist", { name: "Shells" }).getByRole("tab")).toHaveCount(1);
+  await expect(page.getByRole("toolbar", { name: "Shells" }).locator("button.term-chip-main")).toHaveCount(1);
   await expect(screen(page)).toContainText("tomato-42");
 
   // Another, then close both.
   await page.getByRole("button", { name: "New shell" }).click();
-  await expect(shells.getByRole("tab")).toHaveCount(2);
+  await expect(shells.locator("button.term-chip-main")).toHaveCount(2);
   // bash here, pwsh on Windows.
   for (let i = 0; i < 2; i++)
     await shells

@@ -26,6 +26,7 @@
 .cp-folder, .cp-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cp-path { direction: rtl; text-align: left; font: 12px var(--mono); }
 .cp-time { white-space: nowrap; }
+.cp-row[aria-selected="true"] .cp-meta { color: var(--text-2); }
 .cp-keys { flex: none; display: inline-flex; gap: 3px; }
 .cp-empty { margin: 0; padding: 16px 14px; font-size: 13px; color: var(--text-2); }
 .cp-foot { flex: none; display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 7px 14px; border-top: 1px solid var(--line); font-size: 11px; color: var(--text-3); }

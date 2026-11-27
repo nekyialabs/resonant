@@ -94,7 +94,7 @@ export function RoutinesView({
 
   if (editing) {
     return (
-      <section className="convo">
+      <main className="convo">
         <header className="topbar rt-topbar">
           <MenuButton onClick={onMenu} />
           <div className="crumb">
@@ -114,13 +114,13 @@ export function RoutinesView({
             }}
           />
         </div>
-      </section>
+      </main>
     );
   }
 
   const routines = data?.routines ?? [];
   return (
-    <section className="convo">
+    <main className="convo">
       <header className="topbar rt-topbar">
         <MenuButton onClick={onMenu} />
         <div className="crumb">
@@ -185,7 +185,7 @@ export function RoutinesView({
           )}
         </div>
       </div>
-    </section>
+    </main>
   );
 }
 

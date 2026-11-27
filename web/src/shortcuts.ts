@@ -44,6 +44,8 @@ export const OTHER_KEYS: { keys: string[]; label: string }[] = [
   { keys: ["Shift", "Enter"], label: "New line" },
   { keys: ["/"], label: "Commands, at the start of a message" },
   { keys: ["Esc"], label: "Close a menu or dialog" },
+  { keys: ["↑", "↓"], label: "Move through the sessions in the sidebar" },
+  { keys: ["Shift", "F10"], label: "Actions for a session in the sidebar (or right-click it)" },
 ];
 
 const CODE_LABEL: Record<string, string> = { Backquote: "`", BracketLeft: "[", BracketRight: "]", Slash: "/", Comma: ",", F6: "F6", F2: "F2" };
@@ -94,17 +96,35 @@ export function useShortcuts(handlers: Partial<Record<ShortcutId, () => void>>, 
   }, [enabled]);
 }
 
-/** F6: move focus to the next big area of the page, the way desktop apps do. */
+// Where focus was last in each big area, so F6 brings you back to the same place.
+const REGIONS = [".sidebar", "main", ".panel", ".mod-dock.alone"];
+const lastIn = new WeakMap<HTMLElement, HTMLElement>();
+document.addEventListener("focusin", (e) => {
+  const el = e.target as HTMLElement;
+  const region = el.closest?.<HTMLElement>(REGIONS.join(", "));
+  if (region) lastIn.set(region, el);
+});
+
+const visible = (el: HTMLElement) => el.offsetParent !== null || getComputedStyle(el).position === "fixed";
+
+/** F6: move focus to the next big area of the page (sidebar, the page itself, side panel), the way desktop apps do. */
 export function focusNextRegion(backwards = false) {
-  const regions = [".sidebar", ".convo", ".panel"]
-    .map((s) => document.querySelector<HTMLElement>(s))
-    .filter((el): el is HTMLElement => Boolean(el && el.offsetParent !== null));
+  const regions = REGIONS.map((s) => document.querySelector<HTMLElement>(s)).filter(
+    (el): el is HTMLElement => Boolean(el && visible(el) && !el.closest("[inert]")),
+  );
   if (!regions.length) return;
   const at = regions.findIndex((r) => r.contains(document.activeElement));
   const next = regions[(at + (backwards ? regions.length - 1 : 1) + regions.length) % regions.length];
-  // The message box in the conversation, the first control elsewhere.
+  // Back where you were in that area; otherwise the message box, or its first control.
+  const was = lastIn.get(next);
   const target =
+    (was && was.isConnected && next.contains(was) && visible(was) ? was : null) ??
     next.querySelector<HTMLElement>(".composer textarea") ??
-    next.querySelector<HTMLElement>('[aria-current="page"], button:not([disabled]), input, textarea, [tabindex]:not([tabindex="-1"])');
-  (target ?? next).focus();
+    next.querySelector<HTMLElement>('[aria-current="page"], button:not([disabled]), input, textarea, select, a[href], [tabindex]:not([tabindex="-1"])');
+  if (target) target.focus();
+  else {
+    // Nothing to focus (an empty page): the area itself, without a ring around all of it.
+    if (!next.hasAttribute("tabindex")) next.setAttribute("tabindex", "-1");
+    next.focus();
+  }
 }

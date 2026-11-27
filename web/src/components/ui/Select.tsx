@@ -158,7 +158,7 @@ export function Select({
         ref={btn}
         type="button"
         className="select-btn"
-        aria-label={label}
+        aria-label={current ? `${label}: ${current.label}` : label}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? `${id}-list` : undefined}

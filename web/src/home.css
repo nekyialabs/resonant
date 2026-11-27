@@ -228,6 +228,7 @@ button.tile:hover { border-color: var(--line-2); }
 .hm-row { display: grid; grid-template-columns: auto 1fr auto; gap: 2px 10px; align-items: center; padding: 9px 6px; background: none; border: 0; text-align: left; font: inherit; color: inherit; border-radius: var(--r-control); }
 button.hm-row { cursor: pointer; }
 button.hm-row:hover { background: var(--active); }
+button.hm-row:hover .r, button.hm-row:hover .ico2 { color: var(--text-2); }
 .hm-row + .hm-row { border-top: 1px solid var(--line); border-radius: 0; }
 .hm-row .t { font: 500 var(--fs-14)/1.35 var(--sans); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hm-row .s { grid-column: 2; font: 400 var(--fs-12)/1.4 var(--sans); color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

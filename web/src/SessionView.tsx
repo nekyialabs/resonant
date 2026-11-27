@@ -711,7 +711,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
 
   return (
     <Providers workbench={workbench} mods={modSites} chat={chat} agents={agentTasks.ctx} background={backgroundApi}>
-      <section className="convo">
+      <main className="convo">
         <header className="topbar">
           <MenuButton onClick={onMenu} />
           <div className="heading">
@@ -1009,7 +1009,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
         </div>
         <Toasts toasts={toasts.toasts} onDismiss={toasts.dismiss} />
         {!panel && <PanelRail transcript={t} version={version} onPanel={onPanel} />}
-      </section>
+      </main>
       {panel && (panel !== "mods" || modsShown) && (
         <div className={`panel-col ${modsShown ? "with-mods" : ""}`}>
           {panel !== "mods" && (

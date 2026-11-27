@@ -169,7 +169,7 @@ export function NewSession({ machines, sessions, initialMachine, initialFolder, 
   };
 
   return (
-    <section className="convo">
+    <main className="convo">
       <MenuButton onClick={onMenu} floating />
       <div className="hero">
         <div className="hero-stack">
@@ -280,7 +280,7 @@ export function NewSession({ machines, sessions, initialMachine, initialFolder, 
           {error && <p className="banner error hero-error">{error}</p>}
         </div>
       </div>
-    </section>
+    </main>
   );
 }
 

@@ -156,7 +156,7 @@ export function UsageView({
   const t = fresh?.total;
 
   return (
-    <section className="convo">
+    <main className="convo">
       <header className="topbar">
         <MenuButton onClick={onMenu} />
         <div className="crumb">
@@ -242,7 +242,7 @@ export function UsageView({
           )}
         </div>
       </div>
-    </section>
+    </main>
   );
 }
 

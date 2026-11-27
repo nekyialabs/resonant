@@ -168,3 +168,9 @@ button, a, label, summary, [role="button"], input, select, textarea { -webkit-ta
 }
 @keyframes st-push { from { opacity: 0.4; transform: translateX(28px); } }
 @media (prefers-reduced-motion: reduce) { .st-body, .settings, .as-sheet { animation: none; } }
+
+/* A crowded phone header (status, cost, tools) never squeezes the title to nothing: it keeps
+   a few letters and a tappable width (24px or more, for Rename). */
+@media (max-width: 640px) {
+  .topbar .heading { min-width: 4.5rem; }
+}

@@ -409,7 +409,7 @@ button.d-row:disabled { opacity: 0.55; }
 .term-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--st-done); }
 .term-chip.ended .term-dot { background: var(--text-3); }
 .term-chip.ended .term-chip-main { text-decoration: line-through; text-decoration-color: var(--text-3); }
-.term-chip-x { display: grid; place-items: center; width: 18px; height: 18px; margin-right: 3px; border: 0; border-radius: var(--r-xs); background: none; color: inherit; opacity: 0; transition: opacity 150ms; }
+.term-chip-x { display: grid; place-items: center; width: 24px; height: 24px; margin-right: 0; border: 0; border-radius: var(--r-xs); background: none; color: inherit; opacity: 0; transition: opacity 150ms; }
 .term-chip:hover .term-chip-x, .term-chip.on .term-chip-x, .term-chip-x:focus-visible { opacity: 0.6; }
 .term-chip-x:hover { opacity: 1 !important; background: var(--hover); }
 .term-where { margin-left: auto; padding-left: 10px; font-size: 11px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }

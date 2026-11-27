@@ -107,8 +107,13 @@ test("a prompt link opens New session with the prompt written in, and sends noth
   // Your own message can be copied as a prompt link.
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   await box.fill("Name the paths");
-  await box.press("Enter");
   const mine = page.locator(".u-msg").filter({ hasText: "Name the paths" });
+  // Right after the reload the page may not have reconnected yet, and New session doesn't
+  // start without a connection (the text stays in the box), so press Enter until it goes.
+  await expect(async () => {
+    if (await box.isVisible()) await box.press("Enter");
+    await expect(mine).toBeVisible({ timeout: 1500 });
+  }).toPass({ timeout: 15_000 });
   await mine.hover();
   await mine.getByRole("button", { name: "Copy as a prompt link" }).click();
   const copied = await page.evaluate(() => navigator.clipboard.readText());
