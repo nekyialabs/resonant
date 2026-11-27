@@ -2,7 +2,8 @@ import path from "node:path";
 import type { Express } from "express";
 import { config } from "./config.js";
 import { requireAuth } from "./auth.js";
-import { agentName, claudeArtifacts, keepSettings, tellAgent } from "./clod-settings.js";
+import { agentName, claudeArtifacts, contextNote, keepSettings, tellAgent, terminalSettings, voiceListening } from "./clod-settings.js";
+import { worktreeTag } from "./worktrees.js";
 import { localName, pairedMachines, probe } from "./machines.js";
 import { homeGlance } from "./home-tools.js";
 import { routinesGlance } from "./routine-tools.js";
@@ -27,7 +28,10 @@ function orientationText(): string {
     otherMachines: pairedMachines().map((m) => m.name),
     dataDir: config.dataDir,
     claudeArtifacts: claudeArtifacts(),
-    keep: keepSettings().on,
+    keep: keepSettings().on ? keepSettings().shelves : [],
+    voiceListening: voiceListening(),
+    contextNote: contextNote(),
+    terminal: terminalSettings().enabled,
   });
 }
 
@@ -54,6 +58,11 @@ export async function spaceReport(s: SessionFacts): Promise<string> {
       : "- No other machines paired.",
   );
   lines.push(`- This session: ${s.sessionId ?? "not saved yet"}, folder ${s.cwd}, mode ${s.mode}${s.model ? `, model ${s.model}` : ""}.`);
+  const wt = worktreeTag(s.cwd);
+  if (wt)
+    lines.push(
+      `- This folder is a git worktree of ${wt.main}${wt.branch ? ` on branch ${wt.branch}` : ""}${wt.try ? `, try ${wt.try.index} of ${wt.try.of} (${wt.try.label}) of the same message: they'll compare the tries and keep one` : ""}. Stay in it; they merge back from the page.`,
+    );
   lines.push(`- Now: ${new Date().toString()}.`);
 
   lines.push("", "## MCP servers");
@@ -84,8 +93,10 @@ export async function spaceReport(s: SessionFacts): Promise<string> {
 
   const home = homeGlance();
   const routines = routinesGlance(s.sessionId);
-  lines.push("", "## Home and routines");
+  const keep = keepSettings();
+  lines.push("", keep.on ? "## Home, Keep and routines" : "## Home and routines");
   lines.push(`- Home: ${home ?? "not running here"}. home look shows all of it.`);
+  if (keep.on) lines.push(`- Keep: on here, with ${keep.shelves.length ? keep.shelves.join(", ") : "no shelves"}. keep ledger shows the day.`);
   lines.push(`- Routines: ${routines ?? "not running here"}`);
 
   const d = config.dataDir;
@@ -95,6 +106,7 @@ export async function spaceReport(s: SessionFacts): Promise<string> {
   lines.push(`- Kept artifacts and the person's edits: ${path.join(d, "library")}`);
   lines.push(`- Audio sent in chat: ${path.join(d, "chat-audio")}`);
   lines.push(`- Home's files (audio notes, selfies, pictures of sound): ${path.join(d, "home-files")}`);
+  if (keep.on) lines.push(`- Keep's records, never synced to another machine: ${path.join(d, "keep")}`);
   lines.push(`- Claude Code's own settings, skills and MCP config are where the terminal keeps them; Clod's Settings page changes them.`);
   return lines.join("\n");
 }

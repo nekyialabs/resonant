@@ -51,7 +51,7 @@ test("the page knows a claude.ai page call when it sees one", () => {
 test("the guide tells Claude when to use which artifact tool, only when it's on", () => {
   const facts = { machine: "pc", agentName: "Claude", otherMachines: [], dataDir: "/d" };
   assert.doesNotMatch(orientation(facts), /claude\.ai/);
-  assert.match(orientation({ ...facts, claudeArtifacts: true }), /Publish there only when they ask/);
+  assert.match(orientation({ ...facts, claudeArtifacts: true }), /only when they ask for claude\.ai or a link to share/);
 });
 
 test("the setting is off until turned on", () => {

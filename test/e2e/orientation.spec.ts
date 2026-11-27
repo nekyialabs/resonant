@@ -16,7 +16,7 @@ test("a new session starts with the guide, and Settings can show it and turn it 
     await box.press("Enter");
     await expect(page.getByText("Clod told me:")).toBeVisible();
     await expect(page.getByText("Your space in Clod").first()).toBeVisible();
-    await expect(page.getByText(/When you're not sure what's here: mcp__clod__space/)).toBeVisible();
+    await expect(page.getByText(/When you're not sure what's here .*mcp__clod__space/)).toBeVisible();
 
     // Settings › General: on, with what the agent reads.
     await page.keyboard.press("Control+,");

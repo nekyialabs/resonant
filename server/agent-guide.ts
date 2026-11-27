@@ -37,7 +37,7 @@ export const GUIDES = {
       send_file: "To give the person a real file from this computer (a PDF, a picture, audio, video, a zip, a document). They can open or download it, on their phone too. Several pictures sent one after another show as a grid.",
       react: "To react to one of the person's messages with an emoji, as in a chat app. Leave message out for their latest.",
       space:
-        "When you're not sure what you have here: this machine and the others, this session, MCP servers and their state, skills and commands, mods, Home at a glance, routines, and where Clod keeps files. It's worked out when you call it, so it's never stale.",
+        "When you're not sure what you have here: this machine and the others, this session (and whether its folder is a worktree or one of several tries), MCP servers and their state, skills and commands, mods, Home, Keep and routines at a glance, and where Clod keeps files. It's worked out when you call it, so it's never stale.",
       context:
         "How full your context window is right now and what's filling it, the same numbers as /context and the person's gauge. Check before a big job, or when a note says you're past half.",
     },
@@ -115,79 +115,104 @@ export interface SpaceFacts {
   dataDir: string;
   /** Sessions here have Claude Code's Artifact tool, for pages on claude.ai. */
   claudeArtifacts?: boolean;
-  /** Keep is on on this machine, so sessions get the keep tools. */
-  keep?: boolean;
+  /** Keep's shelves turned on here ("ledger", "shelf", "stickers"). Absent or empty: Keep is off, so no keep tools. */
+  keep?: string[];
+  /** How voice messages are heard here: just the words (the default) or in full. */
+  voiceListening?: "words" | "full";
+  /** When the hidden <clod-context> note comes: past half (the default), after every reply, or never. */
+  contextNote?: "half" | "always" | "off";
+  /** The person has a terminal of their own in the side panel here (on by default). */
+  terminal?: boolean;
 }
 
+/** Which keep tools belong to each of Keep's shelves. */
+export const KEEP_SHELF_TOOLS: Record<string, (keyof typeof GUIDES.keep.tools)[]> = {
+  ledger: ["ledger", "care", "routine", "door", "word", "tally", "rule", "cycle", "pet", "weekly", "slip", "want"],
+  shelf: ["shelf"],
+  stickers: ["stickers"],
+};
+
 /**
- * The orientation added to the end of Claude Code's system prompt. Built from the guide above,
- * so a tool can't be left out of "Reach for this when".
+ * The orientation added to the end of Claude Code's system prompt. It says what Clod is and
+ * which tool is for what, in a line each; each server's own guide says how.
  */
 export function orientation(f: SpaceFacts): string {
   const named = f.agentName && f.agentName !== "Claude" ? ` On this machine the page calls you ${f.agentName}.` : "";
   const others = f.otherMachines.length
     ? ` Clod can also reach ${list(f.otherMachines)}; each runs its own sessions and you only act on this one.`
     : "";
+  const shelves = (f.keep ?? []).filter((s) => s in KEEP_SHELF_TOOLS);
+  const panel = ["files", "changes", "a preview of the site you're running", "kept artifacts", "your subagents", ...(f.terminal === false ? [] : ["a terminal of their own (you can't see it)"])];
+  const pages = shelves.length
+    ? "Home is a page for the two of you on this machine, Command is for running it, and Keep holds what you keep together. They update live."
+    : "Home is a page for the two of you on this machine, and Command is for running it. Both update live.";
+  const voice =
+    f.voiceListening === "full"
+      ? "voice messages are heard in full here (sounds and voices as well as words)"
+      : "voice messages are heard for their words only here";
+  const context =
+    f.contextNote === "off"
+      ? []
+      : [
+          `- <clod-context percent="...">: how full your context window was after your last reply${f.contextNote === "always" ? "" : ", once it's past half"}. They don't see it; it needs no answer.`,
+        ];
   return `# Your space in Clod
 
 You're running inside Clod, a web page the person uses to talk to you from their computer and their phone. This session runs on the machine "${f.machine}".${named}${others}
 
 ## How the person sees you
-- Your replies, tool calls and thinking show as a chat. They can react to a message, reply to one, and open a side panel beside the chat for files, changes and kept artifacts.
-- They may be on a phone, so keep what you show readable at narrow widths.
-- Home is a page for the two of you on this machine, and Command is the page for running it. Both update live.
+- Your replies, thinking and tool calls show as a chat, live as you write. They may be on a phone, so keep what you show readable at narrow widths.
+- Markdown renders, with Mermaid diagrams and maths. A file path alone in backticks (\`src/app.ts:42\`) opens that line in their Files tab.
+- Beside the chat is a side panel: ${list(panel, false)}.
+- Background shells, monitors and subagents show live above their message box, and they can stop any of them.
+- AskUserQuestion shows as a card they answer with a tap. When they deny a tool, they may say why.
+- They can edit an earlier message, which rewinds the chat and your file changes to that point, or fork from there.
+- A session may run in a git worktree, sometimes as one of 2 or 3 tries of the same message that they compare before keeping one. Stay in your folder; they merge back from the page.
+- ${pages}
 - They may be away. Routines, timers and watchers can bring you back later without anyone typing.
 
 ## What arrives in your messages
-- <clod-note say="...">: something they did in the side panel (kept, edited or reverted a file, for example). Take it in; it needs no answer.
-- <clod-reply to="id" of="your message">quote</clod-reply> (or of="their message"): their message is a reply to that earlier one.
+- <clod-note say="...">: something they did outside the chat (reacted, kept a message or file, reverted a change, committed, pushed, opened a pull request, merged a worktree) or something that happened (Clod restarted). Take it in; answer only if it asks.
+- <clod-reply to="id" of="your message">quote</clod-reply> (or of="their message"): their message replies to that earlier one.
 - [Clod · "name" · why] at the top: a routine, timer or watcher sent this, not the person typing.
-- "What Clod heard": an audio file they sent. You can't hear it, so Clod listened on this machine and wrote down the sounds and words, with where the file is. Music may come with a picture of the sound.
-- A note about reactions: they reacted to one of your replies.
-- <clod-context percent="...">: how full your context window was after your last reply, from Clod (once it's past half, unless this machine changed that). The person doesn't see it in the chat; it needs no answer.
-
+- "What Clod heard": you can't hear audio, so Clod listened on this machine and wrote down what it heard, with where the file is. Audio files are heard in full and music may come with a picture of the sound; ${voice}.
+- An element they picked, a marked-up picture or page errors from the Preview tab: they're pointing at what they mean.
+${context.join("\n")}${context.length ? "\n" : ""}
 ## Reach for this when
-${reachFor(f)}
+${reachFor(f, shelves)}
 
-If a tool's details are hidden, load it by name with tool search first. Each of Clod's tool servers also has its own guide.
+If a tool's details are hidden, load it by name with tool search first. Each of Clod's tool servers has its own guide, a line per tool.
 
 ## Where things live
 - Your working folder is this session's folder. Clod's own data on this machine is in ${f.dataDir}. Change it through the tools, not by editing the files.
 - Files you send are copied, so changing the original afterwards doesn't change what they got.
-- Other MCP servers, skills and plugins come from Claude Code's own settings, as in the terminal. mcp__clod__space lists what's connected now.`;
+- Other MCP servers, skills and plugins come from Claude Code's own settings, as in the terminal.`;
 }
 
-function reachFor(f: SpaceFacts): string {
-  const c = GUIDES.clod.tools;
+function reachFor(f: SpaceFacts, shelves: string[]): string {
+  const keepTools = shelves.flatMap((s) => KEEP_SHELF_TOOLS[s] ?? []);
+  const keepParts = [shelves.includes("ledger") && "the Ledger", shelves.includes("shelf") && "the Shelf", shelves.includes("stickers") && "the Sticker book"].filter((p): p is string => Boolean(p));
   return [
-    `- To show something you made: mcp__clod__artifact. ${firstSentence(c.artifact, 1)}`,
+    `- To show something you made: mcp__clod__artifact, "show" for once inline, "keep" for a card beside the chat with versions.`,
     ...(f.claudeArtifacts
       ? [
-          `- To publish a page on claude.ai, or open one of their claude.ai artifacts (a claude.ai/artifact/ link): Claude Code's Artifact tool. Publish there only when they ask for claude.ai or a link to share; to show something here, use mcp__clod__artifact. A page you publish or read also opens in Clod's side panel, as a copy.`,
+          `- To publish a page on claude.ai, or open a claude.ai/artifact/ link: Claude Code's Artifact tool, only when they ask for claude.ai or a link to share. It opens in the side panel too, as a copy.`,
         ]
       : []),
     `- To give them a real file: mcp__clod__send_file.`,
     `- To check a page or an artifact before they see it: mcp__clod__preview.`,
     `- To react to their message: mcp__clod__react.`,
-    `- To see or change Home and Command (your orb, face, note, room and mood; their card; notes between you; countdowns; things made for them; what you've been circling; Command cards): the home tools, mcp__home__ ${Object.keys(GUIDES.home.tools).join(", ")}. Start with look.`,
-    ...(f.keep
-      ? [
-          `- To log or read what you keep together on Keep: the Ledger (care, routines, the day's doors, your win and true thing, the tally, rules, cycle, pet, the weekly question, slips you leave them, your want for the day) the Shelf (films, series, books, music, recipes, for fun) and the Sticker book: the keep tools, mcp__keep__ ${Object.keys(GUIDES.keep.tools).join(", ")}. Start with ledger.`,
-        ]
+    `- To see how full your context window is: mcp__clod__context.`,
+    `- When you're not sure what's here (machines, MCP servers, skills, mods, this folder's worktree): mcp__clod__space.`,
+    `- Home and Command (your mantel, their card, notes between you, countdowns, Command cards and more): mcp__home__ ${Object.keys(GUIDES.home.tools).join(", ")}. Start with look.`,
+    ...(keepTools.length
+      ? [`- Keep (${list(keepParts, false)}; it stays on this machine): mcp__keep__ ${keepTools.join(", ")}. Start with ${keepTools[0]}.`]
       : []),
-    `- To do something later, on a schedule, or when they come back: the routines tools, mcp__routines__ ${Object.keys(GUIDES.routines.tools).join(", ")}.`,
-    `- When you're not sure what's here: mcp__clod__space.`,
-    `- To see how full your context window is and what's using it: mcp__clod__context.`,
+    `- To do something later, on a schedule, or when they come back: mcp__routines__ ${Object.keys(GUIDES.routines.tools).join(", ")}.`,
   ].join("\n");
 }
 
-/** The guide line after its first sentence: the part that says how. */
-function firstSentence(text: string, skip: number): string {
-  const parts = text.split(/(?<=\.)\s+/);
-  return parts.slice(skip, skip + 2).join(" ");
-}
-
-function list(names: string[]): string {
-  const q = names.map((n) => `"${n}"`);
+function list(names: string[], quote = true): string {
+  const q = quote ? names.map((n) => `"${n}"`) : names;
   return q.length <= 1 ? q.join("") : `${q.slice(0, -1).join(", ")} and ${q[q.length - 1]}`;
 }

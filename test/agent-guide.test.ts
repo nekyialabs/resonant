@@ -8,7 +8,7 @@ import { tmp } from "./helpers.ts";
 const express = (await import("express")).default;
 const auth = await import("../server/auth.ts");
 const settings = await import("../server/clod-settings.ts");
-const { GUIDES, guidedTools, orientation, serverInstructions } = await import("../server/agent-guide.ts");
+const { GUIDES, KEEP_SHELF_TOOLS, guidedTools, orientation, serverInstructions } = await import("../server/agent-guide.ts");
 const { CLOD_TOOLS } = await import("../server/clod-tools.ts");
 const { orientationNow, registerAgentSpace, spaceReport } = await import("../server/agent-space.ts");
 const { artifactServer } = await import("../server/artifacts.ts");
@@ -79,11 +79,35 @@ test("the orientation names the machine, the agent, the other machines, and ever
   assert.doesNotMatch(text, /\b\d{1,2}:\d{2}\b/);
 });
 
-test("the keep tools are in the orientation only where Keep is on", () => {
-  const on = orientation({ machine: "PC", agentName: "Sage", otherMachines: [], dataDir: "/d", keep: true });
+test("the keep tools are in the orientation only where Keep is on, shelf by shelf", () => {
+  const on = orientation({ machine: "PC", agentName: "Sage", otherMachines: [], dataDir: "/d", keep: ["ledger", "shelf", "stickers"] });
   for (const t of Object.keys(GUIDES.keep.tools)) assert.ok(on.includes(t), t);
   assert.match(on, /mcp__keep__ ledger/);
-  assert.doesNotMatch(orientation({ machine: "PC", agentName: "Sage", otherMachines: [], dataDir: "/d" }), /mcp__keep__/);
+  assert.match(on, /Keep holds what you keep together/);
+  // Every keep tool belongs to one shelf.
+  assert.deepEqual(Object.values(KEEP_SHELF_TOOLS).flat().sort(), Object.keys(GUIDES.keep.tools).sort());
+  const ledgerOnly = orientation({ machine: "PC", agentName: "Sage", otherMachines: [], dataDir: "/d", keep: ["ledger"] });
+  assert.match(ledgerOnly, /Keep \(the Ledger; /);
+  assert.doesNotMatch(ledgerOnly, /shelf|stickers|Sticker book/);
+  for (const off of [orientation({ machine: "PC", agentName: "Sage", otherMachines: [], dataDir: "/d" }), orientation({ machine: "PC", agentName: "Sage", otherMachines: [], dataDir: "/d", keep: [] })]) {
+    assert.doesNotMatch(off, /mcp__keep__|Keep/);
+  }
+});
+
+test("the orientation follows this machine's switches", () => {
+  const base = { machine: "PC", agentName: "Sage", otherMachines: [], dataDir: "/d" };
+  const plain = orientation(base);
+  assert.match(plain, /heard for their words only here/);
+  assert.match(plain, /<clod-context percent="\.\.\.">: [^\n]*once it's past half/);
+  assert.match(plain, /a terminal of their own/);
+  assert.doesNotMatch(plain, /Claude Code's Artifact tool/);
+  const changed = orientation({ ...base, voiceListening: "full", contextNote: "always", terminal: false, claudeArtifacts: true });
+  assert.match(changed, /heard in full here/);
+  assert.doesNotMatch(changed, /past half/);
+  assert.match(changed, /<clod-context /);
+  assert.doesNotMatch(changed, /terminal of their own/);
+  assert.match(changed, /Claude Code's Artifact tool/);
+  assert.doesNotMatch(orientation({ ...base, contextNote: "off" }), /clod-context/);
 });
 
 test("with the default name, the orientation doesn't rename the agent", () => {
@@ -170,4 +194,11 @@ test("the orientation is on unless this machine turns it off, and the page can r
   assert.match(orientationNow() ?? "", /# Your space in Clod/);
   const saved = JSON.parse(fs.readFileSync(path.join(tmp, "data", "settings.json"), "utf8")) as Record<string, unknown>;
   assert.equal("tellAgent" in saved, false, "on is the default, so nothing is stored");
+});
+
+test("the space report says when this session's folder is a worktree", async () => {
+  const facts = { sessionId: THIS, mode: "default", model: null, mcp: [], commands: [] };
+  const wt = path.join(folder, ".claude", "worktrees", "fix-login");
+  assert.match(await spaceReport({ ...facts, cwd: wt }), new RegExp(`This folder is a git worktree of ${folder.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&")}\\. Stay in it`));
+  assert.doesNotMatch(await spaceReport({ ...facts, cwd: folder }), /worktree of/);
 });
