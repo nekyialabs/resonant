@@ -275,6 +275,25 @@ svg.lucide { flex-shrink: 0; }
 .folder-more { align-self: flex-start; margin-left: 28px; height: 24px; padding: 0 6px; border: 0; border-radius: var(--r-sm); background: none; color: var(--text-3); font-size: 12px; }
 .folder-more:hover { color: var(--text); background: var(--hover); }
 .row-wrap.in-folder .row { padding: 6px 10px 6px 28px; }
+
+/* Machines: with more than one, each gets a section (sidebarGroups.ts), named by who lives
+   there, with its home sessions first and its one-off folders gathered at the bottom. */
+.machine { display: flex; flex-direction: column; gap: 1px; }
+/* Its folders sit one step in, so the machine reads as the parent, not as another folder. */
+.machine-body { display: flex; flex-direction: column; gap: 1px; padding-left: 10px; }
+.machine + .machine { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.machine-toggle { height: 32px; color: var(--text); font-size: 13px; font-weight: 600; }
+.machine-ic { flex: none; color: var(--text-2); }
+.machine-agent { flex: none; max-width: 9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.machine-host { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 11px var(--mono); color: var(--text-3); font-variant-ligatures: none; }
+.machine-conn { flex: none; }
+.machine-off { flex: none; display: inline-flex; align-items: center; gap: 3px; font-weight: 400; font-size: 11px; color: var(--text-3); }
+.machine.is-offline .machine-toggle { color: var(--text-2); }
+.machine-empty { margin: 2px 0 4px; padding-left: 28px; font-size: 12px; color: var(--text-3); }
+/* A home session: the house sits where a folder's chevron would. */
+.row-wrap.home-row .row { position: relative; }
+.home-row-ic { position: absolute; left: 6px; top: 9px; color: var(--amber); }
+.row .row-folder { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row-wrap.in-folder .l3 .time { font-variant-numeric: tabular-nums; }
 .row-wrap.in-folder .row-acts { top: auto; bottom: 6px; }
 .row-wrap.in-folder:hover .l3 .time { opacity: 0; }

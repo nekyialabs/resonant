@@ -17,6 +17,7 @@ import {
   EyeOff,
   FileDiff,
   FolderPlus,
+  Folders,
   GitBranch,
   Keyboard,
   KeyRound,
@@ -62,6 +63,7 @@ import { NewSession } from "./components/NewSession";
 import { FolderIcon } from "./components/FolderIcon";
 import { MachineSwitch } from "./components/Machines";
 import { readHash, useMachines, writeHash, type Row } from "./machines";
+import { groupByMachine, OTHER, type FolderGroup, type MachineGroup } from "./sidebarGroups";
 import { RoutinesView } from "./components/Routines";
 import { HomeView, needsCount, useCommandData, type HomePage } from "./components/Home";
 import { RoutinesApiContext, routinesFor } from "./routines-api";
@@ -453,21 +455,16 @@ function Shell({ onLogout }: { onLogout: () => void }) {
     // Pinned sessions sit at the top, in the order they were pinned, and leave their folder.
     const pinned = shown.filter((s) => s.pinnedAt && !s.archived).sort((a, b) => (a.pinnedAt ?? 0) - (b.pinnedAt ?? 0));
     const open = shown.filter((s) => (busy(s) || !s.archived) && !(s.pinnedAt && !s.archived));
-    // The same path on two machines is two folders. This machine's keep their old key,
-    // so folders folded before machines existed stay folded.
-    const byFolder = new Map<string, { cwd: string; machine: string; list: Row[] }>();
-    for (const s of open) {
-      const cwd = s.cwd ?? "";
-      const key = s.machine === LOCAL ? cwd : `${s.machine}:${cwd}`;
-      if (!byFolder.has(key)) byFolder.set(key, { cwd, machine: s.machine, list: [] });
-      byFolder.get(key)!.list.push(s);
-    }
+    // One section per machine, each with its home sessions first and its one-off folders
+    // gathered at the bottom (sidebarGroups.ts). The same path on two machines is two folders.
+    const ids = shownMachine === "all" ? m.machines.map((x) => x.id) : [shownMachine];
     return {
       pinned,
-      folders: [...byFolder.entries()].map(([key, f]) => ({ key, ...f })),
+      groups: groupByMachine(open, ids, LOCAL),
+      openCount: open.length,
       settled: shown.filter((s) => !busy(s) && s.archived),
     };
-  }, [sessions, filter]);
+  }, [sessions, filter, m.machines, shownMachine]);
   const [closedFolders, setClosedFolders] = useState<Set<string>>(() => new Set(readPref("clod.closedFolders", "").split("\n").filter(Boolean)));
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set());
   const toggleFolder = (cwd: string) => {
@@ -476,6 +473,153 @@ function Shell({ onLogout }: { onLogout: () => void }) {
     else next.add(cwd);
     setClosedFolders(next);
     writePref("clod.closedFolders", [...next].join("\n"));
+  };
+
+  // Several machines, all in view: each gets its own section. One machine (or one picked in the
+  // switcher): the same contents without the heading.
+  const sectioned = multi && shownMachine === "all";
+  const isActive = (s: SessionSummary) => s.sessionId === selected && !newOpen && !usageOpen && !routinesOpen;
+  // A closed or shortened group still shows the open session and anything that needs you.
+  const keepShown = (s: SessionSummary) => isActive(s) || s.status === "waiting";
+  const busyDot = (n: number, className: string) =>
+    n > 0 && (
+      <span className={`status s-working pulse ${className}`} title={`${n} working`}>
+        <span className="dot" aria-hidden="true" />
+        <span className="sr-only">{n} working</span>
+      </span>
+    );
+
+  const renderFolder = ({ key, cwd, machine, list }: FolderGroup<Row>) => {
+    const other = key.endsWith(OTHER);
+    const closed = closedFolders.has(key) && !filter;
+    const limit = expandedFolders.has(key) || filter ? list.length : 5;
+    const visible = closed ? list.filter(keepShown) : list.filter((s, i) => i < limit || keepShown(s));
+    const extra = closed ? 0 : list.length - visible.length;
+    const hiddenWorking = closed ? list.filter((s) => s.status === "running" && !keepShown(s)).length : 0;
+    const online = sockets.has(machine);
+    const label = other ? "Other folders" : folderName(cwd || null);
+    return (
+      <section className={`folder ${other ? "folder-other" : ""} ${online ? "" : "is-offline"}`} key={key || "none"}>
+        <div className="folder-head">
+          <button
+            className="folder-toggle"
+            aria-expanded={!closed}
+            title={other ? "Folders with one session, and sessions with no folder" : cwd || undefined}
+            onClick={() => toggleFolder(key)}
+          >
+            <ChevronRight className="folder-chev" size={14} strokeWidth={1.75} aria-hidden="true" />
+            {other ? <Folders className="folder-ic" size={16} strokeWidth={1.75} aria-hidden="true" /> : <FolderIcon cwd={cwd || null} machine={machine} />}
+            <span className="folder-name">{label}</span>
+            {!online && <span className="sr-only">(offline)</span>}
+            {busyDot(hiddenWorking, "folder-busy")}
+            <span className="folder-count">{list.length}</span>
+          </button>
+          {cwd && online && (
+            <button className="folder-new" aria-label={`New session in ${label}`} title={`New session in ${label}`} onClick={() => startNew(cwd, machine)}>
+              <SquarePen size={14} strokeWidth={1.75} aria-hidden="true" />
+            </button>
+          )}
+        </div>
+        {visible.map((s) => (
+          <SessionRow
+            key={s.sessionId}
+            s={s}
+            active={isActive(s)}
+            onOpen={open}
+            onSettle={settle}
+            onPin={pin}
+            onMore={setRowSheet}
+            inFolder
+            folderLabel={other ? folderName(s.cwd ?? null) : undefined}
+          />
+        ))}
+        {extra > 0 && (
+          <button className="folder-more" onClick={() => setExpandedFolders(new Set(expandedFolders).add(key))}>
+            Show {extra} more
+          </button>
+        )}
+        {!closed && !filter && expandedFolders.has(key) && list.length > 5 && (
+          <button
+            className="folder-more"
+            onClick={() => {
+              const next = new Set(expandedFolders);
+              next.delete(key);
+              setExpandedFolders(next);
+            }}
+          >
+            Show less
+          </button>
+        )}
+      </section>
+    );
+  };
+
+  // Home sessions sit first, on their own, with the house in the chevron's place.
+  const renderMachineBody = (g: MachineGroup<Row>) => (
+    <>
+      {g.home.map((s) => (
+        <SessionRow key={s.sessionId} s={s} active={isActive(s)} onOpen={open} onSettle={settle} onPin={pin} onMore={setRowSheet} inFolder homeRow />
+      ))}
+      {g.folders.map(renderFolder)}
+      {g.other && renderFolder(g.other)}
+    </>
+  );
+
+  const renderMachine = (g: MachineGroup<Row>) => {
+    const info = m.machines.find((x) => x.id === g.machine);
+    const online = sockets.has(g.machine);
+    const key = `@${g.machine}`;
+    const closed = closedFolders.has(key) && !filter;
+    const name = names.get(g.machine) || info?.hostname || "This computer";
+    const agent = info?.agentName;
+    const Icon = info?.platform === "linux" ? Server : Monitor;
+    const all = [...g.home, ...g.folders.flatMap((f) => f.list), ...(g.other?.list ?? [])];
+    const stillShown = all.filter(keepShown);
+    const hiddenWorking = closed ? all.filter((s) => s.status === "running" && !keepShown(s)).length : 0;
+    return (
+      <section className={`machine ${online ? "" : "is-offline"}`} key={g.machine} aria-label={agent ? `${agent} on ${name}` : name}>
+        <div className="folder-head machine-head">
+          <button className="folder-toggle machine-toggle" aria-expanded={!closed} title={online ? `${name}: ${info?.local ? "this computer" : "paired"}` : `${name} is offline`} onClick={() => toggleFolder(key)}>
+            <ChevronRight className="folder-chev" size={14} strokeWidth={1.75} aria-hidden="true" />
+            <Icon className="machine-ic" size={15} strokeWidth={1.75} aria-hidden="true" />
+            {agent ? (
+              <>
+                <span className="machine-agent">{agent}</span>
+                <span className="machine-host">{name}</span>
+              </>
+            ) : (
+              <span className="machine-agent">{name}</span>
+            )}
+            {online ? (
+              <span className="conn on machine-conn" aria-hidden="true" />
+            ) : (
+              <span className="machine-off">
+                <CloudOff size={11} strokeWidth={1.75} aria-hidden="true" />
+                offline
+              </span>
+            )}
+            {busyDot(hiddenWorking, "folder-busy")}
+            <span className="folder-count">{g.count}</span>
+          </button>
+          {online && (
+            <button className="folder-new" aria-label={`New session on ${name}`} title={`New session on ${name}`} onClick={() => startNew(null, g.machine)}>
+              <SquarePen size={14} strokeWidth={1.75} aria-hidden="true" />
+            </button>
+          )}
+        </div>
+        <div className="machine-body">
+          {closed ? (
+            stillShown.map((s) => (
+              <SessionRow key={s.sessionId} s={s} active={isActive(s)} onOpen={open} onSettle={settle} onPin={pin} onMore={setRowSheet} inFolder folderLabel={folderName(s.cwd ?? null)} />
+            ))
+          ) : g.count === 0 ? (
+            <p className="machine-empty">Nothing open here</p>
+          ) : (
+            renderMachineBody(g)
+          )}
+        </div>
+      </section>
+    );
   };
 
   // Full-text search through every message, once the query is long enough to be useful.
@@ -816,72 +960,12 @@ function Shell({ onLogout }: { onLogout: () => void }) {
               ))}
             </section>
           )}
-          {lists.pinned.length > 0 && lists.folders.length > 0 && (
+          {lists.pinned.length > 0 && lists.openCount > 0 && !sectioned && (
             <div className="sb-group">
               <span>Folders</span>
             </div>
           )}
-          {lists.folders.map(({ key, cwd, machine, list }) => {
-            const closed = closedFolders.has(key) && !filter;
-            const limit = expandedFolders.has(key) || filter ? list.length : 5;
-            const isActive = (s: SessionSummary) => s.sessionId === selected && !newOpen && !usageOpen && !routinesOpen;
-            const tag = multi && shownMachine === "all" ? names.get(machine) : undefined;
-            // A closed or shortened folder still shows the open session and anything that needs you.
-            const pinned = (s: SessionSummary) => isActive(s) || s.status === "waiting";
-            const visible = closed ? list.filter(pinned) : list.filter((s, i) => i < limit || pinned(s));
-            const extra = closed ? 0 : list.length - visible.length;
-            const hiddenWorking = closed ? list.filter((s) => s.status === "running" && !pinned(s)).length : 0;
-            return (
-              <section className={`folder ${sockets.has(machine) ? "" : "is-offline"}`} key={key || "none"}>
-                <div className="folder-head">
-                  <button className="folder-toggle" aria-expanded={!closed} title={tag ? `${cwd} on ${tag}` : cwd || undefined} onClick={() => toggleFolder(key)}>
-                    <ChevronRight className="folder-chev" size={14} strokeWidth={1.75} aria-hidden="true" />
-                    <FolderIcon cwd={cwd || null} machine={machine} />
-                    <span className="folder-name">{folderName(cwd || null)}</span>
-                    {tag && <span className="machine-tag">{tag}</span>}
-                    {!sockets.has(machine) && <span className="sr-only">(offline)</span>}
-                    {hiddenWorking > 0 && (
-                      <span className="status s-working pulse folder-busy" title={`${hiddenWorking} working`}>
-                        <span className="dot" aria-hidden="true" />
-                        <span className="sr-only">{hiddenWorking} working</span>
-                      </span>
-                    )}
-                    <span className="folder-count">{list.length}</span>
-                  </button>
-                  {cwd && sockets.has(machine) && (
-                    <button
-                      className="folder-new"
-                      aria-label={`New session in ${folderName(cwd)}`}
-                      title={`New session in ${folderName(cwd)}`}
-                      onClick={() => startNew(cwd, machine)}
-                    >
-                      <SquarePen size={14} strokeWidth={1.75} aria-hidden="true" />
-                    </button>
-                  )}
-                </div>
-                {visible.map((s) => (
-                  <SessionRow key={s.sessionId} s={s} active={isActive(s)} onOpen={open} onSettle={settle} onPin={pin} onMore={setRowSheet} inFolder />
-                ))}
-                {extra > 0 && (
-                  <button className="folder-more" onClick={() => setExpandedFolders(new Set(expandedFolders).add(key))}>
-                    Show {extra} more
-                  </button>
-                )}
-                {!closed && !filter && expandedFolders.has(key) && list.length > 5 && (
-                  <button
-                    className="folder-more"
-                    onClick={() => {
-                      const next = new Set(expandedFolders);
-                      next.delete(key);
-                      setExpandedFolders(next);
-                    }}
-                  >
-                    Show less
-                  </button>
-                )}
-              </section>
-            );
-          })}
+          {lists.groups.map((g) => (sectioned ? renderMachine(g) : <div key={g.machine}>{renderMachineBody(g)}</div>))}
           {lists.settled.length > 0 && (
             <button className="sb-group fold" aria-expanded={settledOpen || Boolean(filter)} onClick={() => setSettledOpen(!settledOpen)}>
               <span>Settled</span>
@@ -936,7 +1020,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
               Sessions you start here or in a terminal show up in this list.
             </Empty>
           )}
-          {sessions.length > 0 && filter && !searching && !found.length && !lists.folders.length && !lists.settled.length && (
+          {sessions.length > 0 && filter && !searching && !found.length && !lists.openCount && !lists.settled.length && (
             <Empty compact Icon={SearchX} title="Nothing matches">
               No session titles or messages contain “{filter}”.
             </Empty>
@@ -1191,6 +1275,8 @@ function SessionRow({
   onPin,
   onMore,
   inFolder,
+  homeRow,
+  folderLabel,
   machineName,
 }: {
   s: Row;
@@ -1201,6 +1287,10 @@ function SessionRow({
   /** Touch screens: the row's actions as a sheet. */
   onMore?: (s: Row) => void;
   inFolder?: boolean;
+  /** A home session at the top of its machine, outside any folder. */
+  homeRow?: boolean;
+  /** In "Other folders" and a folded machine: which folder the session is in. */
+  folderLabel?: string;
   /** Shown when the list mixes machines. */
   machineName?: string;
 }) {
@@ -1243,11 +1333,13 @@ function SessionRow({
   );
   if (inFolder) {
     return (
-      <div className={`row-wrap in-folder ${s.status === "running" && !active ? "recede" : ""} ${leaving ? "leaving" : ""} ${s.offline ? "is-offline" : ""}`}>
+      <div className={`row-wrap in-folder ${homeRow ? "home-row" : ""} ${s.status === "running" && !active ? "recede" : ""} ${leaving ? "leaving" : ""} ${s.offline ? "is-offline" : ""}`}>
         <button className={`row ${active ? "active" : ""}`} aria-current={active ? "page" : undefined} onClick={() => onOpen(s.sessionId)} {...(onMore ? hold : {})}>
+          {homeRow && <House className="home-row-ic" size={14} strokeWidth={1.75} aria-hidden="true" />}
           <span className="title">{s.title}</span>
           <span className="l3">
             {when}
+            {folderLabel && <span className="row-folder">{folderLabel}</span>}
             {branch && (
               <span className="branch">
                 <GitBranch size={11} strokeWidth={1.75} aria-hidden="true" />
