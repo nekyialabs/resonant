@@ -260,6 +260,29 @@ test("a routine's mode lasts for its run, then the session goes back to its own"
   assert.equal(runner.permissions.size, 0, "nothing waited for an approval");
 });
 
+test("a routine Claude set up asks before acting in a Full access session, for that run only", async () => {
+  const id = await hub.startFromServer(work, "you have full access", "bypassPermissions");
+  const runner = hub.registry.get(id)!;
+  const idle = () =>
+    new Promise<void>((resolve) => {
+      const t = setInterval(() => runner.status === "idle" && (clearInterval(t), resolve()), 20);
+    });
+  await idle();
+  assert.equal(runner.mode, "bypassPermissions");
+  const modes: string[] = [];
+  const set = runner.setMode.bind(runner);
+  runner.setMode = (m) => (modes.push(m), set(m));
+  assert.equal(await hub.sendFromServer(id, "from Claude's routine", undefined, { noFullAccess: true }), null);
+  await idle();
+  for (let i = 0; i < 100 && runner.mode !== "bypassPermissions"; i++) await new Promise((res) => setTimeout(res, 20));
+  assert.deepEqual(modes, ["default", "bypassPermissions"], "Ask for the run, then Full access again");
+  // Your own routines (no limit) still run in the session's mode.
+  modes.length = 0;
+  assert.equal(await hub.sendFromServer(id, "from your routine"), null);
+  await idle();
+  assert.deepEqual(modes, []);
+});
+
 test("sessions don't inherit a parent Claude Code's variables", () => {
   const env = sessionEnv({ PATH: "/bin", CLAUDECODE: "1", CLAUDE_CODE_ENTRYPOINT: "cli", CLAUDE_CONFIG_DIR: "/c", ANTHROPIC_BASE_URL: "http://x", ANTHROPIC_API_KEY: "k" });
   assert.deepEqual(env, { PATH: "/bin", CLAUDE_CONFIG_DIR: "/c", ANTHROPIC_API_KEY: "k" });

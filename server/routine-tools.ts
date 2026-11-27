@@ -64,7 +64,7 @@ const modeField = z
   .enum(["default", "acceptEdits", "plan"])
   .nullable()
   .optional()
-  .describe("Permission mode for its runs: default (ask before acting), acceptEdits, or plan. null: as the session would have it.");
+  .describe("Permission mode for its runs: default (ask before acting), acceptEdits, or plan. null: as the session would have it, except Full access: a routine you set up or change asks before acting instead.");
 
 const KIND = z.enum(["routine", "timer", "watcher"]);
 const KIND_TO_SCHEDULE = { routine: "cron", timer: "once", watcher: "when" } as const;
@@ -143,7 +143,7 @@ export function routineServer(ctx: ToolContext) {
             }
             if (args.mode !== undefined) patch.mode = args.mode;
             guardFullAccess(existing, patch);
-            o.update(args.id, patch);
+            o.update(args.id, patch, "claude");
             return `Changed ${describe(view(o, args.id), o)}`;
           }),
       ),

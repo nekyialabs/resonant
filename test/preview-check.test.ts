@@ -74,3 +74,34 @@ test("a stopped dev server reads as such", { skip }, async () => {
   assert.equal(r.isError, true);
   assert.match(r.text, /Nothing is answering/);
 });
+
+const { isPrivateAddress, mayReach } = await import("../server/preview-check.ts");
+
+test("a checked page can't reach private addresses: the LAN, the tailnet, cloud metadata", async () => {
+  for (const ip of ["127.0.0.1", "10.1.2.3", "172.20.0.1", "192.168.1.1", "169.254.169.254", "100.101.102.103", "::1", "fd7a:115c:a1e0::1", "fe80::1", "::ffff:10.0.0.1"]) {
+    assert.equal(isPrivateAddress(ip), true, ip);
+  }
+  for (const ip of ["8.8.8.8", "151.101.1.1", "2606:4700::1111", "100.200.0.1"]) assert.equal(isPrivateAddress(ip), false, ip);
+  const lookup = async (host: string) => (host === "desk-pc" ? ["100.64.0.5"] : host === "cdn.example" ? ["151.101.1.1"] : []);
+  // This computer's dev servers, as Preview would show them.
+  assert.equal(await mayReach(`http://localhost:${devPort}/api`, [], lookup), true);
+  assert.equal(await mayReach(`ws://127.0.0.1:${devPort}/hmr`, [], lookup), true);
+  // Clod's own ports, unless named (the preview port, for a file).
+  assert.equal(await mayReach("http://127.0.0.1:3199/api/pair", [], lookup), false);
+  assert.equal(await mayReach("http://127.0.0.1:3198/x", [], lookup), false);
+  assert.equal(await mayReach("http://127.0.0.1:3198/x", ["127.0.0.1:3198"], lookup), true);
+  // The rest of the private world, by address or by name.
+  assert.equal(await mayReach("http://169.254.169.254/latest/meta-data/", [], lookup), false);
+  assert.equal(await mayReach("http://192.168.1.1/", [], lookup), false);
+  assert.equal(await mayReach("https://desk-pc/", [], lookup), false);
+  assert.equal(await mayReach("http://nowhere.invalid/", [], lookup), false);
+  // The public internet (fonts, CDNs) and data: stay open.
+  assert.equal(await mayReach("https://cdn.example/lib.js", [], lookup), true);
+  assert.equal(await mayReach("data:image/png;base64,AAAA", [], lookup), true);
+});
+
+test("a checked page's request to a private address is blocked and listed", { skip }, async () => {
+  const r = await runPreviewCheck({ html: `<img src="http://169.254.169.254/latest/meta-data/x.png"><img src="http://localhost:${devPort}/missing.png">` }, { cwd: null });
+  assert.match(r.text, /169\.254\.169\.254\/latest\/meta-data\/x\.png: net::ERR_BLOCKED_BY_CLIENT/);
+  assert.match(r.text, /localhost:\d+\/missing\.png: 404/, "this computer's dev server still answers");
+});

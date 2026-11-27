@@ -238,6 +238,15 @@ test("requests that change things are refused from another origin, like the prev
   assert.notEqual(same.status, 403);
 });
 
+test("a same-site page (the preview port) can't read Clod or set off a GET either", async () => {
+  const get = (headers: Record<string, string>) => fetch(`${base}/api/preview`, { headers: { cookie, ...headers } });
+  assert.equal((await get({ "Sec-Fetch-Site": "same-site" })).status, 403);
+  assert.equal((await post("/api/preview/open", { address: "localhost:5173" }, { "Sec-Fetch-Site": "same-site" })).status, 403);
+  // Clod's own page, a typed address or a notification, and clients that don't say.
+  for (const site of ["same-origin", "none"]) assert.equal((await get({ "Sec-Fetch-Site": site })).status, 200, site);
+  assert.equal((await get({})).status, 200);
+});
+
 test("an .html file Claude wrote can be kept as an artifact, and Claude is told", async () => {
   const res = await post(`/api/sessions/${SESSION}/artifacts/from-file`, { path: path.join(folder, "page.html") });
   assert.equal(res.status, 200);

@@ -51,7 +51,16 @@ export interface Routine {
   done: boolean;
   /** Made by Claude from a session (its routine tools), or by you on the page when absent. */
   madeBy?: { kind: "claude"; sessionId: string | null } | null;
+  /**
+   * Claude made it, or last changed what it sends, where, or its mode, and you haven't saved it
+   * on the page since. Its runs never take Full access from the session or Clod's defaults, so a
+   * session that only asks before acting can't use a routine to act without asking.
+   */
+  claudeChanged?: boolean;
 }
+
+/** Who is making a change: you on the Routines page, or Claude with its routine tools. */
+export type ChangedBy = "person" | "claude";
 
 export type RunReason = "schedule" | "manual" | "retry";
 export type RunOutcome = "started" | "waiting" | "skipped" | "failed";
@@ -81,14 +90,20 @@ export interface RoutinesOverview {
 /** How the orchestrator reaches Claude Code. The Hub implements it; tests use a fake. */
 export interface Driver {
   /** Start a new session in a folder. Resolves with its id once Claude Code gives one. */
-  startNew(cwd: string, text: string, mode?: PermissionMode): Promise<string>;
+  startNew(cwd: string, text: string, mode?: PermissionMode, opts?: RunLimits): Promise<string>;
   /**
    * Send to an existing session, in this mode for this run when given. Resolves with a reason
    * to wait if it can't take a prompt now.
    */
-  sendTo(sessionId: string, text: string, mode?: PermissionMode): Promise<{ wait: string } | null>;
+  sendTo(sessionId: string, text: string, mode?: PermissionMode, opts?: RunLimits): Promise<{ wait: string } | null>;
   /** Something in the list changed: tell open pages. */
   changed(): void;
+}
+
+/** Limits on a run, beyond its mode. */
+export interface RunLimits {
+  /** With no mode of its own, don't take Full access from the session or the defaults: ask instead. */
+  noFullAccess?: boolean;
 }
 
 export interface OrchestratorOptions {
@@ -184,6 +199,7 @@ export class Orchestrator {
       waitingReason: null,
       done: false,
       madeBy,
+      ...(madeBy?.kind === "claude" ? { claudeChanged: true } : {}),
     };
     this.routines.push(routine);
     this.schedule(routine);
@@ -191,14 +207,19 @@ export class Orchestrator {
     return routine;
   }
 
-  update(id: string, body: unknown): Routine {
+  update(id: string, body: unknown, by: ChangedBy = "person"): Routine {
     const routine = this.get(id);
     if (!routine) throw new NotFound();
     const patch = (body ?? {}) as Record<string, unknown>;
     const fields = this.clean({ ...routine, ...patch }, routine);
     const timingChanged =
       JSON.stringify(fields.schedule) !== JSON.stringify(routine.schedule) || JSON.stringify(fields.target) !== JSON.stringify(routine.target);
+    const whatChanged =
+      fields.prompt !== routine.prompt || JSON.stringify(fields.target) !== JSON.stringify(routine.target) || (fields.mode ?? null) !== (routine.mode ?? null);
     Object.assign(routine, fields, { updatedAt: this.now().toISOString() });
+    // Claude changing what it sends, where or how marks it; you saving the whole form on the page clears that.
+    if (by === "claude" && whatChanged) routine.claudeChanged = true;
+    else if (by === "person" && "prompt" in patch) delete routine.claudeChanged;
     if (timingChanged) {
       routine.waitingSince = null;
       routine.waitingReason = null;
@@ -300,11 +321,11 @@ export class Orchestrator {
       if (r.target.kind === "new") {
         // Mark it run before starting, so a slow start can't let the next tick fire it again.
         this.markRun(r, reason);
-        const sessionId = await this.driver.startNew(r.target.cwd, text, r.mode ?? undefined);
+        const sessionId = await this.driver.startNew(r.target.cwd, text, r.mode ?? undefined, this.limits(r));
         r.lastSessionId = sessionId;
         return this.log(r, reason, "started", sessionId, null);
       }
-      const wait = await this.driver.sendTo(r.target.sessionId, text, r.mode ?? undefined);
+      const wait = await this.driver.sendTo(r.target.sessionId, text, r.mode ?? undefined, this.limits(r));
       if (wait) {
         // A run by hand doesn't queue: you're here, so say why and let you try again.
         if (reason === "manual") return this.log(r, reason, "skipped", r.target.sessionId, wait.wait);
@@ -325,6 +346,10 @@ export class Orchestrator {
       this.firing.delete(r.id);
       this.changed();
     }
+  }
+
+  private limits(r: Routine): RunLimits | undefined {
+    return r.claudeChanged ? { noFullAccess: true } : undefined;
   }
 
   private markRun(r: Routine, reason: RunReason): void {

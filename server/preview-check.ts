@@ -1,7 +1,9 @@
+import dns from "node:dns";
 import fs from "node:fs";
+import net from "node:net";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import type { ConsoleMessage, Page, Request, Response } from "playwright-core";
+import type { BrowserContext, ConsoleMessage, Page, Request, Response, Route } from "playwright-core";
 import { config } from "./config.js";
 import { withBrowser } from "./browser.js";
 import { artifactDocument } from "./artifact-theme.js";
@@ -89,6 +91,10 @@ export async function runPreviewCheck(input: CheckInput, ctx: CheckContext): Pro
       colorScheme: scheme,
       ignoreHTTPSErrors: true,
     });
+    // What the page may reach beyond its own address: the same as Preview could show, and the
+    // public internet (fonts, CDNs). Never this machine's other services, its LAN or tailnet,
+    // or a cloud's metadata address, since Claude runs this without asking.
+    await guardNetwork(context, input.file && isPreviewListening() ? [`127.0.0.1:${config.preview.port}`] : []);
     const errors: string[] = [];
     const warnings: string[] = [];
     const failed: string[] = [];
@@ -194,6 +200,76 @@ async function insideFolder(cwd: string, file: string): Promise<{ ok: true; full
   } catch {
     return { ok: false, error: `${file} isn't there.` };
   }
+}
+
+// ---- What a checked page may reach ----
+
+/** Loopback, private, link-local (cloud metadata), CGNAT (Tailscale) and unique-local addresses. */
+export function isPrivateAddress(ip: string): boolean {
+  const kind = net.isIP(ip);
+  if (kind === 4) {
+    const [a, b] = ip.split(".").map(Number) as [number, number];
+    return a === 0 || a === 10 || a === 127 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || a >= 224;
+  }
+  if (kind === 6) {
+    const v = ip.toLowerCase();
+    const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(v);
+    if (mapped) return isPrivateAddress(mapped[1]!);
+    return v === "::" || v === "::1" || /^f[cd]/.test(v) || /^fe[89ab]/.test(v) || /^ff/.test(v);
+  }
+  return false;
+}
+
+/**
+ * Whether a checked page may make this request. Addresses Preview may show pass (this
+ * computer's dev servers, CLOD_PREVIEW_HOSTS), and so does `also` (the preview port, for a
+ * file). Other private addresses don't, by name or by what the name resolves to.
+ */
+export async function mayReach(raw: string, also: string[] = [], lookup: (host: string) => Promise<string[]> = resolveAll): Promise<boolean> {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return false;
+  }
+  if (!/^(https?|wss?):$/.test(url.protocol)) return true;
+  const web = url.protocol.replace(/^ws/, "http");
+  const port = Number(url.port || (web === "https:" ? 443 : 80));
+  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (also.includes(`${host}:${port}`)) return true;
+  if (checkAddress(`${web}//${url.host}/`).ok) return true;
+  if (host === "localhost" || host.endsWith(".localhost")) return false;
+  if (net.isIP(host)) return !isPrivateAddress(host);
+  try {
+    const ips = await lookup(host);
+    return ips.length > 0 && !ips.some(isPrivateAddress);
+  } catch {
+    return false;
+  }
+}
+
+const resolveAll = async (host: string) => (await dns.promises.lookup(host, { all: true })).map((a) => a.address);
+
+async function guardNetwork(context: BrowserContext, also: string[]): Promise<void> {
+  const known = new Map<string, Promise<boolean>>();
+  const allowed = (u: string) => {
+    let key = u;
+    try {
+      key = new URL(u).host;
+    } catch {
+      // keep the whole thing
+    }
+    if (!known.has(key)) known.set(key, mayReach(u, also));
+    return known.get(key)!;
+  };
+  await context.route("**/*", async (route: Route) => {
+    if (await allowed(route.request().url())) await route.fallback();
+    else await route.abort("blockedbyclient");
+  });
+  await context.routeWebSocket(/.*/, async (ws) => {
+    if (await allowed(ws.url())) ws.connectToServer();
+    else await ws.close({ code: 1008, reason: "Blocked" });
+  });
 }
 
 const clamp = (n: number, lo: number, hi: number) => Math.round(Math.min(hi, Math.max(lo, Number.isFinite(n) ? n : lo)));

@@ -18,18 +18,18 @@ let fileNo = 0;
 /** An orchestrator with a fake clock and a fake Claude Code. */
 function setup(start = "2026-11-26T10:00:00Z") {
   let now = new Date(start);
-  const sent: { to: string; text: string; mode?: string }[] = [];
+  const sent: { to: string; text: string; mode?: string; noFullAccess?: boolean }[] = [];
   let busy: string | null = null;
   let failNew: string | null = null;
   const driver = {
-    startNew: async (cwd: string, text: string, mode?: string) => {
+    startNew: async (cwd: string, text: string, mode?: string, limits?: { noFullAccess?: boolean }) => {
       if (failNew) throw new Error(failNew);
-      sent.push({ to: `new:${cwd}`, text, ...(mode ? { mode } : {}) });
+      sent.push({ to: `new:${cwd}`, text, ...(mode ? { mode } : {}), ...(limits?.noFullAccess ? { noFullAccess: true } : {}) });
       return "44444444-4444-4444-8444-444444444444";
     },
-    sendTo: async (sessionId: string, text: string, mode?: string) => {
+    sendTo: async (sessionId: string, text: string, mode?: string, limits?: { noFullAccess?: boolean }) => {
       if (busy) return { wait: busy };
-      sent.push({ to: sessionId, text, ...(mode ? { mode } : {}) });
+      sent.push({ to: sessionId, text, ...(mode ? { mode } : {}), ...(limits?.noFullAccess ? { noFullAccess: true } : {}) });
       return null;
     },
     changed: () => {},
@@ -242,6 +242,32 @@ test("a routine's own permission mode goes with each run, and stays when it's pa
   assert.equal(o.get(full.id)!.mode, "bypassPermissions");
   o.update(full.id, { mode: null });
   assert.equal(o.get(full.id)!.mode, null);
+});
+
+test("a routine Claude set up or changed never takes Full access from the session or the defaults", async () => {
+  const { o, sent } = setup();
+  const target = { kind: "session", sessionId: SESSION };
+  const schedule = { kind: "cron", cron: "0 9 * * *" };
+  const byClaude = o.create({ prompt: "Check the build", target, schedule }, { kind: "claude", sessionId: SESSION });
+  const yours = o.create({ prompt: "Morning notes", target, schedule });
+  await o.runNow(byClaude.id);
+  await o.runNow(yours.id);
+  assert.equal(sent[0].noFullAccess, true);
+  assert.equal(sent[1].noFullAccess, undefined, "yours runs as before");
+  // Claude rewording yours marks it; Claude only moving its time doesn't.
+  o.update(yours.id, { schedule: { kind: "cron", cron: "0 10 * * *" } }, "claude");
+  assert.equal(o.get(yours.id)!.claudeChanged, undefined);
+  o.update(yours.id, { prompt: "Something else" }, "claude");
+  assert.equal(o.get(yours.id)!.claudeChanged, true);
+  o.update(yours.id, { mode: null, target: { kind: "new", cwd: folder } }, "claude");
+  // Pausing it on the page leaves the mark; saving the whole form clears it.
+  o.update(yours.id, { enabled: false });
+  assert.equal(o.get(yours.id)!.claudeChanged, true);
+  o.update(yours.id, { prompt: "Something else", enabled: true, target: { kind: "new", cwd: folder }, schedule });
+  assert.equal(o.get(yours.id)!.claudeChanged, undefined);
+  o.update(byClaude.id, { prompt: "Check the build", target, schedule });
+  await o.runNow(byClaude.id);
+  assert.equal(sent[2].noFullAccess, undefined, "you saved it: it's yours now");
 });
 
 test("routines survive a restart, and a cron routine shows its next run", () => {

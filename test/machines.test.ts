@@ -135,6 +135,8 @@ test("requests to /api/m/:id/ reach that machine's API", async () => {
   const body = (await res.json()) as { results: { sessionId: string }[] };
   assert.equal(res.status, 200);
   assert.equal(body.results[0]?.sessionId, SESSION_A);
+  // What another machine answers can never run as this page.
+  assert.match(res.headers.get("content-security-policy") ?? "", /sandbox/);
   assert.equal((await owner(`/api/m/nope/search?q=otters`)).status, 404);
 });
 

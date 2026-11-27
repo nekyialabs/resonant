@@ -87,3 +87,14 @@ test("the agent's name saves per machine, goes back to Claude when cleared, and 
   await call("/api/settings", "PATCH", { agentName: null });
   stop();
 });
+
+test("signing out everywhere (a new password) makes every old cookie worthless", async () => {
+  const fresh = (await fetch(`${base}/api/login`, { method: "POST" })).headers.get("set-cookie")!.split(";")[0]!;
+  const asks = (c: string) => fetch(`${base}/api/settings`, { headers: { cookie: c } }).then((r) => r.status);
+  assert.equal(await asks(fresh), 200);
+  auth.signOutEverywhere();
+  assert.equal(await asks(fresh), 401);
+  assert.equal(await asks(cookie), 401);
+  const after = (await fetch(`${base}/api/login`, { method: "POST" })).headers.get("set-cookie")!.split(";")[0]!;
+  assert.equal(await asks(after), 200, "signing in again works");
+});

@@ -206,7 +206,7 @@ function PasswordForm() {
           setCurrent("");
           setNext("");
           setAgain("");
-          setNote({ ok: true, text: "Changed. Devices that are signed in stay signed in." });
+          setNote({ ok: true, text: "Changed. Your other devices sign in again with the new password or a passkey." });
         } catch (err) {
           setNote({ ok: false, text: (err as Error).message });
         } finally {

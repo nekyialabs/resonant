@@ -23,7 +23,26 @@ function loadSecret(): Buffer {
   fs.writeFileSync(secretFile, fresh, { mode: 0o600 });
   return fresh;
 }
-const secret = loadSecret();
+let secret = loadSecret();
+
+/**
+ * Sign every device out: a new secret makes every cookie signed with the old one worthless
+ * (preview cookies too). Called when the password changes, so a cookie someone else got hold
+ * of stops working along with the old password. The caller signs its own device in again.
+ */
+export function signOutEverywhere(): void {
+  const fresh = crypto.randomBytes(32);
+  const tmp = `${secretFile}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, fresh, { mode: 0o600 });
+  fs.renameSync(tmp, secretFile);
+  secret = fresh;
+  for (const fn of signOutListeners) fn();
+}
+const signOutListeners: (() => void)[] = [];
+/** index.ts closes pages' open sockets, which were let in with a cookie that no longer works. */
+export function onSignOutEverywhere(fn: () => void): void {
+  signOutListeners.push(fn);
+}
 
 function sign(value: string): string {
   return crypto.createHmac("sha256", secret).update(value).digest("base64url");
@@ -115,9 +134,19 @@ export function sameOrigin(req: IncomingMessage): boolean {
  * A page on another origin can't change anything here. Same-site pages, like the Preview
  * port's, would otherwise send Clod's cookie with a plain form post. Browsers send Origin
  * on every such request; another machine signing in with its peer key has none to check.
+ *
+ * Same-site pages can't read Clod either, or set off what a GET does (an <img> pointing at
+ * /api/folder/commands starts Claude Code in a folder). Browsers say where a request comes
+ * from in Sec-Fetch-Site: Clod's own page is "same-origin", a typed address or a notification
+ * is "none", and only another port or name on the same site, like the Preview port, is "same-site".
  */
 export function refuseOtherOrigins(req: Request, res: Response, next: NextFunction): void {
-  if (req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS" || peerOf(req)) return next();
+  if (peerOf(req)) return next();
+  if (req.headers["sec-fetch-site"] === "same-site") {
+    res.status(403).json({ error: "Refused a request from another page." });
+    return;
+  }
+  if (req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS") return next();
   if (req.headers.origin && !sameOrigin(req)) {
     res.status(403).json({ error: "Refused a request from another page." });
     return;

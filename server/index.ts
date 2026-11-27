@@ -10,6 +10,7 @@ import {
   clearSessionCookie,
   isAuthenticated,
   loginAllowed,
+  onSignOutEverywhere,
   passwordMatches,
   recordFailure,
   requireAuth,
@@ -49,8 +50,8 @@ import { isSessionId, listAllSessions, sessionHistory, sessionInfo, setArchived,
 
 const hub = new Hub();
 const orchestrator = new Orchestrator({
-  startNew: (cwd, text, mode) => hub.startFromServer(cwd, text, mode),
-  sendTo: (sessionId, text, mode) => hub.sendFromServer(sessionId, text, mode),
+  startNew: (cwd, text, mode, limits) => hub.startFromServer(cwd, text, mode, limits),
+  sendTo: (sessionId, text, mode, limits) => hub.sendFromServer(sessionId, text, mode, limits),
   changed: () => hub.notifyRoutinesChanged(),
 });
 hub.onPresence = () => orchestrator.notePresence();
@@ -266,6 +267,13 @@ app.use((err: unknown, _req: express.Request, res: express.Response, _next: expr
 
 const server = http.createServer(app);
 const wss = new WebSocketServer({ noServer: true, maxPayload: 32 * 1024 * 1024 });
+// Sockets other machines opened with their peer key. Every other one came in with a cookie.
+const peerSockets = new WeakSet<import("ws").WebSocket>();
+// A new password signs every device out, so pages' open sockets close too (they reconnect,
+// and only the device that changed it still has a cookie that works).
+onSignOutEverywhere(() => {
+  for (const ws of wss.clients) if (!peerSockets.has(ws)) ws.close(4401, "Signed out");
+});
 
 server.on("upgrade", (req, socket, head) => {
   const url = new URL(req.url ?? "/", "http://localhost");
@@ -286,7 +294,11 @@ server.on("upgrade", (req, socket, head) => {
     bridgeSocket(wss, req, socket, head, machine);
     return;
   }
-  wss.handleUpgrade(req, socket, head, (ws) => hub.attach(ws));
+  const byPeer = Boolean(peerOf(req));
+  wss.handleUpgrade(req, socket, head, (ws) => {
+    if (byPeer) peerSockets.add(ws);
+    hub.attach(ws);
+  });
 });
 
 server.listen(config.port, config.host, () => {

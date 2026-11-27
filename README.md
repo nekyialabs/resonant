@@ -69,7 +69,7 @@ Panes use an internal part of the Agent SDK, so a Claude Code update could chang
 
 The clock button in the sidebar opens Resonant's orchestrator, rebuilt for Claude Code. A routine sends a prompt on a schedule (weekdays at 9:00, every 4 hours, or any cron), a timer sends one once at a set time, and a watcher sends one when something is true (you've been away for 2 hours, or you've just come back) and then rests for a while. Each one goes to a new session in a folder or continues a session you pick. If that session is busy or may be open in a terminal, the run waits and tries again every minute for up to 6 hours. Runs ask before using tools like any session (or use the mode from Settings › Defaults), so one may wait for you in the sidebar. "Away" means no Clod page has seen a key, click or tap from you. Times follow this computer's time zone, or `CLOD_TIMEZONE` in `.env`. Everything is kept in `data/routines.json`.
 
-Claude has the same control from inside any session: its `routines` tools (list, add, change, delete) can set up, retime, reword, retarget, pause or remove any of them without asking, and the ones it makes say "Set up by Claude" on the page.
+Claude has the same control from inside any session: its `routines` tools (list, add, change, delete) can set up, retime, reword, retarget, pause or remove any of them without asking, and the ones it makes say "Set up by Claude" on the page. A routine Claude set up, or whose prompt, target or mode it changed, never takes Full access from the session it continues or from Settings › Defaults: that run asks before acting instead, until you save the routine yourself on the Routines page. Only you can give a routine Full access.
 
 ### More machines
 
@@ -108,7 +108,7 @@ Settings › Notifications and app turns on notifications for that device: one w
 
 ### Sign-in
 
-Clod refuses to serve anything until `APP_PASSWORD` is set. Signing in sets a cookie that lasts 7 days. By default it only listens on `127.0.0.1`, so only this computer can open it; use Tailscale (`tailscale serve`) to reach it from your phone and other machines.
+Clod refuses to serve anything until `APP_PASSWORD` is set. Signing in sets a cookie that lasts 7 days. Changing the password in Settings signs every other device out (the one you changed it on stays in). By default it only listens on `127.0.0.1`, so only this computer can open it; use Tailscale (`tailscale serve`) to reach it from your phone and other machines.
 
 **Passkeys.** Settings › General › **Add a passkey** lets you sign in with Face ID, Touch ID, Windows Hello or a password manager instead of typing the password; the sign-in page then shows **Sign in with a passkey** and offers it in the password field's suggestions. After a password sign-in at an address with no passkey yet, Clod offers to make one there (**Not now**, or **Don't ask again on this device**). To sign in on a computer with the passkey on your phone, pick the browser's "use a phone or tablet" option and scan its QR code with the phone (the computer needs Bluetooth on). The password keeps working on its own. A passkey works only at the address it was made at (the Tailscale `https://….ts.net` name, or `localhost`; a plain `http://` LAN address can't use passkeys), and only on the machine you sign in to: paired machines are reached through it. The list of passkeys (public keys only) is in `data/passkeys.json`; removing one in Settings stops it working.
 

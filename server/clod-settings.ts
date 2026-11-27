@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Express } from "express";
 import { config, ROOT } from "./config.js";
-import { passwordMatches, requireAuth, requireOwner } from "./auth.js";
+import { passwordMatches, requireAuth, requireOwner, setSessionCookie, signOutEverywhere } from "./auth.js";
 import { cleanSettings, defaultSettings } from "./models.js";
 import type { ClodSettings, SessionSettings } from "./protocol.js";
 
@@ -175,7 +175,7 @@ export function updateSettings(body: Record<string, unknown>): ClodSettings {
   return currentSettings();
 }
 
-/** Change APP_PASSWORD in .env and in the running server. Sign-ins stay signed in. */
+/** Change APP_PASSWORD in .env and in the running server. The route then signs other devices out. */
 export function changePassword(current: unknown, next: unknown): void {
   if (!passwordMatches(current)) throw Object.assign(new Error("The current password isn't right."), { status: 403 });
   if (typeof next !== "string" || next.length < 8) throw Object.assign(new Error("Use at least 8 characters."), { status: 400 });
@@ -202,6 +202,9 @@ export function registerSettings(app: Express): void {
   app.post("/api/settings/password", requireOwner, (req, res) => {
     try {
       changePassword(req.body?.current, req.body?.next);
+      // Every other device signs in again with the new password (or a passkey); this one stays in.
+      signOutEverywhere();
+      setSessionCookie(req, res);
       res.json({ ok: true });
     } catch (err) {
       res.status((err as { status?: number }).status ?? 400).json({ error: (err as Error).message });

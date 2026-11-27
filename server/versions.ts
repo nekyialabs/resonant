@@ -208,6 +208,11 @@ export function registerVersions(app: Express, opts: { busy: () => boolean; name
         res.status(502).json({ error: "Couldn't reach the npm registry to find the newest version." });
         return;
       }
+      // It becomes a folder name and an npm argument (through a shell on Windows): only a plain version.
+      if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?$/.test(newest)) {
+        res.status(502).json({ error: `The npm registry named a version Clod won't use (${newest.slice(0, 40)}).` });
+        return;
+      }
       if (compareVersions(newest, sdkPackage().version) <= 0) {
         res.status(409).json({ error: "Clod already runs the newest Claude Code." });
         return;

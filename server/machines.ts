@@ -271,6 +271,9 @@ export function registerMachines(app: Express): void {
   app.all("/api/m/:id/{*rest}", requireOwner, (req, res) => relay(req, res));
 }
 
+/** The sandbox for anything relayed: pictures, audio and video still show, nothing runs. */
+const RELAYED_CSP = "default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'; sandbox";
+
 async function relay(req: Request, res: Response): Promise<void> {
   const machine = findMachine(String(req.params.id));
   if (!machine) {
@@ -296,11 +299,17 @@ async function relay(req: Request, res: Response): Promise<void> {
     const type = upstream.headers.get("content-type");
     if (type) res.type(type);
     res.setHeader("Cache-Control", "no-store");
+    // What another machine answers is shown under this machine's address, so it never runs as
+    // this page: a machine that was broken into can't reach past itself to this one.
+    res.setHeader("Content-Security-Policy", RELAYED_CSP);
     if (sent) {
-      for (const h of ["content-length", "content-range", "accept-ranges", "content-disposition", "content-security-policy", "x-content-type-options", "x-frame-options", "etag", "last-modified"]) {
+      for (const h of ["content-length", "content-range", "accept-ranges", "content-disposition", "x-content-type-options", "x-frame-options", "etag", "last-modified"]) {
         const v = upstream.headers.get(h);
         if (v) res.setHeader(h, v);
       }
+      // A PDF is the one kind sent-files.ts serves unsandboxed (Chrome's viewer needs it), and
+      // a PDF can't script this page. Anything else keeps the sandbox, whatever the machine said.
+      if (/^application\/pdf\b/i.test(type ?? "")) res.removeHeader("Content-Security-Policy");
       if (!upstream.body) res.end();
       // pipeline, not pipe: when the page lets go (the viewer closes, audio seeks), the download
       // from the other machine stops too, instead of running on until its timeout.

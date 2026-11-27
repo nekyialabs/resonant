@@ -15,6 +15,7 @@ import { ChangedError, outsideProcesses, takeOver } from "./live-processes.js";
 import { observeForPush } from "./push.js";
 import { hearAttachments, type Hearing } from "./hearing.js";
 import type { Attachment, ClientMessage, ModNode, OutsideProcess, PermissionMode, ServerMessage } from "./protocol.js";
+import type { RunLimits } from "./orchestrator.js";
 
 /** Routes WebSocket traffic between pages and the sessions loaded in this server. */
 export class Hub {
@@ -166,9 +167,12 @@ export class Hub {
   }
 
   /** Start a new session in a folder from the server side. Resolves with its id. */
-  startFromServer(cwd: string, text: string, mode?: PermissionMode): Promise<string> {
+  startFromServer(cwd: string, text: string, mode?: PermissionMode, limits?: RunLimits): Promise<string> {
     // A routine's own mode wins over Clod's default one.
-    const runner = this.registry.create(checkDir(cwd), null, { ...clodDefaults(), ...(mode ? { mode } : {}) });
+    const settings = { ...clodDefaults(), ...(mode ? { mode } : {}) };
+    // A routine Claude set up never takes Full access from the defaults.
+    if (!mode && limits?.noFullAccess && settings.mode === "bypassPermissions") settings.mode = "default";
+    const runner = this.registry.create(checkDir(cwd), null, settings);
     const started = new Promise<string>((resolve, reject) => this.serverStarts.set(runner, { resolve, reject }));
     runner.send(text);
     return started;
@@ -179,12 +183,14 @@ export class Hub {
    * With a mode, that run uses it and the session goes back to its own mode afterwards.
    * Resolves with a reason to wait when it can't take a prompt now.
    */
-  async sendFromServer(sessionId: string, text: string, mode?: PermissionMode): Promise<{ wait: string } | null> {
+  async sendFromServer(sessionId: string, text: string, mode?: PermissionMode, limits?: RunLimits): Promise<{ wait: string } | null> {
     const busy = { wait: `${agentName()} is busy in that session.` };
     // A routine never opens a home session, and never takes one over.
     if (isNoResume(sessionId)) return { wait: NO_RESUME_MESSAGE };
     let runner = this.registry.get(sessionId);
     if (runner && runner.status !== "idle") return busy;
+    // A routine Claude set up never takes Full access from the session: that run asks instead.
+    if (!mode && limits?.noFullAccess && runner?.mode === "bypassPermissions") mode = "default";
     // The mode to go back to after this run: the session's own, or Ask for one not open here.
     const back: PermissionMode = runner?.mode ?? "default";
     // Full access needs Claude Code started in it: reopen an idle session that wasn't.
