@@ -33,7 +33,10 @@ if (args.includes("--version")) {
   process.exit(0);
 }
 
-const cwd = process.cwd();
+// Claude Code names a project's folder after its real path, except on Linux. On Windows the
+// real path can differ from the one it was started in (C:\Users\RUNNER~1\... is a short name
+// for C:\Users\runneradmin\...), and the Agent SDK looks sessions up under the real one.
+const cwd = process.platform === "linux" ? process.cwd() : fs.realpathSync.native(process.cwd());
 const configDir = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude");
 const projects = path.join(configDir, "projects");
 const resume = flag("--resume");

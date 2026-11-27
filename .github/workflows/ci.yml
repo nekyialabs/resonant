@@ -1,12 +1,16 @@
 # Every pull request and every push to main: type check, server tests, build, then the page
 # tests in a real browser. The page tests use a stand-in Claude Code (test/fake-claude), so
 # no sign-in or API key is needed here.
+#
+# The same steps run on Linux and on Windows: Clod runs on Robin's Windows PC and a Linux VPS,
+# and Windows-only slips (backslash paths, line endings, how programs start) only show there.
 name: CI
 
 on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -17,8 +21,16 @@ permissions:
 
 jobs:
   check:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    name: check (${{ matrix.os == 'windows-latest' && 'Windows' || 'Linux' }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -26,13 +38,16 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci --no-audit --no-fund
+      # The same on both, so Linux alone checks types.
       - name: Type check
+        if: runner.os == 'Linux'
         run: npm run check
       - name: Keep the sound model between runs
         uses: actions/cache@v4
         with:
           path: .cache/sound-model
           key: yamnet-13c3308955bb
+          enableCrossOsArchive: true
       - name: Sound model for the hearing tests (YAMNet, checked)
         run: |
           mkdir -p .cache/sound-model
@@ -45,14 +60,14 @@ jobs:
       - name: Build
         run: npm run build
       - name: Install Chromium for the page tests
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install ${{ runner.os == 'Linux' && '--with-deps' || '' }} chromium
       - name: Page tests
         run: npm run test:e2e
       - name: Keep the page test report
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-report
+          name: playwright-report-${{ runner.os }}
           path: |
             playwright-report/
             test-results/

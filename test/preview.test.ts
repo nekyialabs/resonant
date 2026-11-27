@@ -163,7 +163,9 @@ test("a session's folder is served as files, never hidden ones or anything outsi
   } catch {
     // symlinks need rights on Windows
   }
-  const cookie = await enter({ kind: "folder", sessionId: "s", root: fs.realpathSync(root) }, "/");
+  // The real path as the server finds it (fs.promises.realpath), which on Windows also turns
+  // short names like RUNNER~1 into long ones; fs.realpathSync leaves them, and the folder check fails.
+  const cookie = await enter({ kind: "folder", sessionId: "s", root: fs.realpathSync.native(root) }, "/");
   const get = (p: string) => fetch(`${pbase}${p}`, { headers: { cookie }, redirect: "manual" });
   const index = await get("/");
   assert.equal(index.status, 200);

@@ -8,7 +8,9 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..", "..");
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "clod-e2e-"));
+// The real path, as Claude Code would record it: on Windows the temp folder can be a short name
+// (C:\Users\RUNNER~1\...) and the Agent SDK looks sessions up under the long one.
+const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "clod-e2e-")));
 const work = path.join(tmp, "garden-app");
 fs.mkdirSync(work, { recursive: true });
 
