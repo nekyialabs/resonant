@@ -5,6 +5,7 @@ import { cleanEmoji, excerpt, MESSAGE_ID, sessionReactions, setReaction } from "
 import { dropNote, keepReply, queueNote, syncSession } from "./library.js";
 import { storedContext } from "./context.js";
 import type { Hub } from "./hub.js";
+import { agentName } from "./clod-settings.js";
 
 // Routes for the conversation's extras: reactions, the context gauge, and keeping a reply.
 //
@@ -74,7 +75,7 @@ export function registerChat(app: Express, hub: Hub): void {
       const artifact = await keepReply(id, uuid, text, info?.cwd ?? null);
       await queueNote(
         id,
-        `Told Claude you kept "${artifact.versions[0].title}"`,
+        `Told ${agentName()} you kept "${artifact.versions[0].title}"`,
         `The person kept your message ${uuid} as a document in Clod (artifact id ${artifact.id}), so it opens beside the chat with versions. To make a new version, call the artifact tool with mode "keep", type "markdown" and id "${artifact.id}".`,
         `artifact:${artifact.id}`,
       );

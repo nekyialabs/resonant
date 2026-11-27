@@ -24,6 +24,7 @@ import {
 import { isInside, readForPanel, sendImage } from "./workbench.js";
 import { sessionChanges } from "./changes.js";
 import { sessionInfo } from "./sessions.js";
+import { agentName } from "./clod-settings.js";
 
 // Routes for the artifact library, pins and notes (library.ts). registerWorkbench calls this.
 //
@@ -68,7 +69,7 @@ export function registerLibrary(app: Express): void {
       const last = artifact.versions[artifact.versions.length - 1];
       await queueNote(
         id,
-        `Told Claude you kept "${last.title}"`,
+        `Told ${agentName()} you kept "${last.title}"`,
         `The person kept "${last.title}", which you showed, so it's now a kept artifact (id ${artifact.id}, v${last.n}) beside the chat in Clod. To make a new version, call the artifact tool with mode "keep" and id "${artifact.id}".`,
         `artifact:${artifact.id}`,
       );
@@ -105,7 +106,7 @@ export function registerLibrary(app: Express): void {
       const last = artifact.versions[artifact.versions.length - 1];
       await queueNote(
         id,
-        `Told Claude you kept ${last.title}`,
+        `Told ${agentName()} you kept ${last.title}`,
         `The person kept ${file} as an artifact in Clod (id ${artifact.id}, v${last.n}), so it opens beside the chat with versions. It's a copy: later changes to the file don't update it. To publish a new version, call the artifact tool with mode "keep" and id "${artifact.id}".`,
         `artifact:${artifact.id}`,
       );
@@ -152,7 +153,7 @@ export function registerLibrary(app: Express): void {
           : `It's too long to include here (${content.length} characters), so ask the person to paste the parts you need before you change it.`;
       await queueNote(
         ref.sessionId,
-        `Told Claude you edited "${last.title}" (v${last.n})`,
+        `Told ${agentName()} you edited "${last.title}" (v${last.n})`,
         `The person edited your kept artifact "${last.title}" (id ${artifact.id}) in Clod and saved it as v${last.n}, now the latest version. Build on this version if you make another one. ${body}`,
         `artifact:${artifact.id}`,
       );

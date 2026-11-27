@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, apiFor, LOCAL, Socket, type MachineInfo, type SessionSummary } from "./api";
+import { onAgentRenamed } from "./agent";
 
 /**
  * A session and the machine it lives on. Session ids are unique across machines. `offline`:
@@ -84,7 +85,11 @@ export function useMachines(onLogout: () => void) {
   useEffect(() => {
     void reloadMachines();
     const timer = setInterval(reloadMachines, 30_000);
-    return () => clearInterval(timer);
+    const stop = onAgentRenamed(() => void reloadMachines());
+    return () => {
+      clearInterval(timer);
+      stop();
+    };
   }, [reloadMachines]);
 
   // One socket per reachable machine, opened and closed as machines come and go.

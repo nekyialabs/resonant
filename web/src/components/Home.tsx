@@ -36,6 +36,7 @@ import { toolSummary } from "../transcript";
 import { MenuButton } from "./MenuButton";
 import { toast } from "./ui/toast";
 import "../home.css";
+import { agentRenamed, useAgentName, withAgent } from "../agent";
 
 // Home (the two of you) and Command (the machine): two bento pages per machine.
 // Home shows what Claude set with its home tools and what you set here; Command shows what
@@ -232,7 +233,7 @@ function HomeBento({ machine, socket, sessions, command, onOpen, onPage }: Props
             {c.approvals.slice(0, 2).map((a) => (
               <span key={a.request.requestId}>
                 <ShieldAlert size={13} strokeWidth={1.75} aria-hidden="true" />
-                <span>{a.request.title ?? (a.request.toolName === "Bash" ? "Allow a command" : `Allow ${a.request.toolName}`)}</span>
+                <span>{a.request.title ? withAgent(a.request.title, name) : a.request.toolName === "Bash" ? "Allow a command" : `Allow ${a.request.toolName}`}</span>
               </span>
             ))}
             {c.signIns.slice(0, 1).map((s) => (
@@ -262,7 +263,7 @@ function HomeBento({ machine, socket, sessions, command, onOpen, onPage }: Props
       {/* Claude's card and yours. */}
       <div className="tile him c3">
         <div className="who-h">
-          <CompanionName name={name} onSave={(v) => act(() => homeApi.setCompanion(v))} />
+          <CompanionName name={name} onSave={(v) => act(() => homeApi.setCompanion(v).then((h) => (agentRenamed(), h)))} />
           {m.updatedAt && <span className="ts">written {clock(m.updatedAt)}</span>}
         </div>
         {m.mood || m.thoughts ? (
@@ -545,6 +546,7 @@ function NoteRow({ note, name, homeApi, onRemove, earlier }: { note: Note; name:
 
 /** What Clod heard in a note's audio: the sounds, voices and instruments, for both of you to see. */
 function HeardLine({ heard }: { heard: Note["heard"] }) {
+  const agent = useAgentName();
   if (!heard) {
     return (
       <span className="hm-heard listening">
@@ -560,7 +562,7 @@ function HeardLine({ heard }: { heard: Note["heard"] }) {
     );
   }
   return (
-    <span className="hm-heard" title="What Clod heard, which Claude reads too">
+    <span className="hm-heard" title={`What Clod heard, which ${agent} reads too`}>
       <Ear size={12} strokeWidth={1.75} aria-hidden="true" /> {heard.summary}
     </span>
   );
@@ -842,6 +844,7 @@ const folder = (cwd: string | null | undefined) => (cwd ? cwd.split(/[\\/]/).fil
 // ───────────────────────────── Command ─────────────────────────────
 
 function CommandBento({ machine, socket, sessions, command, onOpen, onSettings }: Props) {
+  const agent = useAgentName();
   const c = command.get(machine) ?? null;
   const homeApi = useMemo(() => homeFor(machine), [machine]);
   const routinesApi = useMemo(() => routinesFor(machine), [machine]);
@@ -919,7 +922,7 @@ function CommandBento({ machine, socket, sessions, command, onOpen, onSettings }
                   </button>
                 </span>
                 <span className="s">
-                  <code>{a.request.title ?? (toolSummary(a.request.toolName, a.request.input, a.cwd) || a.request.toolName)}</code>
+                  <code>{a.request.title ? withAgent(a.request.title, agent) : toolSummary(a.request.toolName, a.request.input, a.cwd) || a.request.toolName}</code>
                   <span className="sep">·</span>
                   {folder(a.cwd)}
                 </span>

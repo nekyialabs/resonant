@@ -5,6 +5,7 @@ import type { CompactItem, ReplyRef } from "../transcript";
 import { ActionSheet, type SheetAction } from "./ui/ActionSheet";
 import { useWorkbench } from "../workbench";
 import { pinKey } from "../workbenchApi";
+import { useAgentName } from "../agent";
 
 // What a message offers besides Copy and Pin: emoji reactions (both ways), Reply, keeping a
 // reply as a document, Regenerate on the last reply, and the time it was written. Also the
@@ -52,15 +53,16 @@ export function MsgTime({ at }: { at?: number }) {
 
 /** The emoji on a message: the person's (tap to take back) and Claude's. */
 export function ReactionChips({ uuid, text, align }: { uuid?: string; text: string; align: "start" | "end" }) {
+  const agent = useAgentName();
   const chat = useChatActions();
   const r = uuid ? chat?.reactions[uuid] : undefined;
   if (!chat || !uuid || !r || (!r.you?.length && !r.claude?.length)) return null;
   return (
     <div className={`reacts ${align}`} aria-label="Reactions">
       {r.claude?.map((e) => (
-        <span key={`c${e}`} className="react-chip claude" data-tip={`Claude reacted ${e}`}>
+        <span key={`c${e}`} className="react-chip claude" data-tip={`${agent} reacted ${e}`}>
           <span aria-hidden="true">{e}</span>
-          <span className="sr-only">Claude reacted {e}</span>
+          <span className="sr-only">{agent} reacted {e}</span>
         </span>
       ))}
       {r.you?.map((e) => (
@@ -184,10 +186,11 @@ export function RegenerateButton({ changedFiles }: { changedFiles: boolean }) {
 }
 
 function RegenerateAsk({ changedFiles, onCancel, onRun }: { changedFiles: boolean; onCancel: () => void; onRun: () => void }) {
+  const agent = useAgentName();
   return (
     <div className="regen-pop" role="dialog" aria-label="Regenerate this reply">
       <p>
-        Claude answers your last message again, and this reply leaves the conversation.
+        {agent} answers your last message again, and this reply leaves the conversation.
         {changedFiles && " Files it changed stay as they are."}
       </p>
       <div className="regen-acts">
@@ -205,6 +208,7 @@ function RegenerateAsk({ changedFiles, onCancel, onRun }: { changedFiles: boolea
 
 /** On a phone: what doesn't fit in the row (keep, regenerate, pin), in an action sheet. */
 export function MoreButton({ uuid, text, role, last, changedFiles }: { uuid?: string; text: string; role: "user" | "assistant"; last?: boolean; changedFiles?: boolean }) {
+  const agent = useAgentName();
   const chat = useChatActions();
   const wb = useWorkbench();
   const [open, setOpen] = useState(false);
@@ -222,7 +226,7 @@ export function MoreButton({ uuid, text, role, last, changedFiles }: { uuid?: st
       <button type="button" className="btn icon xs muted" aria-label="More" onClick={() => setOpen(true)}>
         <Ellipsis size={14} strokeWidth={1.75} aria-hidden="true" />
       </button>
-      {open && <ActionSheet title={role === "assistant" ? "Claude's message" : "Your message"} subtitle={quoteOf(text, 80)} actions={actions} onClose={() => setOpen(false)} />}
+      {open && <ActionSheet title={role === "assistant" ? `${agent}'s message` : "Your message"} subtitle={quoteOf(text, 80)} actions={actions} onClose={() => setOpen(false)} />}
       {asking && run && <RegenerateAsk changedFiles={Boolean(changedFiles)} onCancel={() => setAsking(false)} onRun={() => (setAsking(false), run())} />}
     </span>
   );
@@ -230,11 +234,12 @@ export function MoreButton({ uuid, text, role, last, changedFiles }: { uuid?: st
 
 /** The message a prompt answered, above it; a click goes there. */
 export function ReplyQuote({ reply }: { reply: ReplyRef }) {
+  const agent = useAgentName();
   const chat = useChatActions();
   return (
     <button type="button" className={`reply-quote ${reply.role === "user" ? "own" : ""}`} onClick={() => chat?.jump(reply.uuid)} data-tip="Go to that message">
       <CornerUpLeft size={12} strokeWidth={1.75} aria-hidden="true" />
-      <span className="sr-only">{reply.role === "user" ? "Replying to your message: " : "Replying to Claude: "}</span>
+      <span className="sr-only">{reply.role === "user" ? "Replying to your message: " : `Replying to ${agent}: `}</span>
       <span className="reply-text">{reply.text}</span>
     </button>
   );

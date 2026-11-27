@@ -7,6 +7,7 @@ import { useSettings } from "./sections";
 import { SettingsGroup, SettingsRow, SavedNote } from "./ui";
 import { useMachineSettings } from "./useMachineSettings";
 import { Select } from "../components/ui/Select";
+import { useAgentName, withAgent } from "../agent";
 
 const EFFORTS: { value: Effort; label: string }[] = [
   { value: "low", label: "Low" },
@@ -18,6 +19,7 @@ const EFFORTS: { value: Effort; label: string }[] = [
 
 /** The model, effort and permission mode a new session starts with on this machine. */
 export function DefaultsSection() {
+  const agent = useAgentName();
   const { machine } = useSettings();
   const { settings, error, saved, save } = useMachineSettings(machine);
   const [models, setModels] = useState<ModelOption[] | null>(null);
@@ -58,7 +60,7 @@ export function DefaultsSection() {
             options={[{ value: "", label: "Claude Code's choice" }, ...(models ?? []).map((m) => ({ value: m.value, label: m.displayName }))]}
           />
         </SettingsRow>
-        <SettingsRow title="Effort" hint="How long Claude thinks before it answers. Higher is slower and more thorough.">
+        <SettingsRow title="Effort" hint={`How long ${agent} thinks before it answers. Higher is slower and more thorough.`}>
           <Select
             className="align-end"
             label="Default effort"
@@ -71,7 +73,7 @@ export function DefaultsSection() {
             ]}
           />
         </SettingsRow>
-        <SettingsRow title="Permission mode" hint={MODES.find((m) => m.value === (d.mode ?? "default"))?.desc}>
+        <SettingsRow title="Permission mode" hint={withAgent(MODES.find((m) => m.value === (d.mode ?? "default"))?.desc ?? "", agent)}>
           <Select
             className="align-end"
             label="Default permission mode"

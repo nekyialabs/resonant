@@ -73,6 +73,7 @@ import { CommandPalette, ShortcutsDialog, type PaletteAction } from "./component
 import { SHORTCUTS, comboKeys, focusNextRegion, useShortcuts } from "./shortcuts";
 import { disablePush, enablePush, onOpenSession, promptInstall, setBadge, testPush, useInstallState, usePushState } from "./pwa";
 import { Offline } from "./components/Offline";
+import { AgentNameContext, agentNameOf } from "./agent";
 import { ActionSheet } from "./components/ui/ActionSheet";
 import { isTouch, useDrawerSwipe, useInertBehind, useLongPress, watchKeyboard } from "./mobile";
 
@@ -658,6 +659,8 @@ function Shell({ onLogout }: { onLogout: () => void }) {
   useDrawerSwipe({ sidebar: sidebarRef, scrim: scrimRef, open: menuOpen, onChange: setMenuOpen, blocked: showPanel || settingsSection !== null || paletteOpen || helpOpen });
   useInertBehind(menuOpen, [selected, newOpen, usageOpen, routinesOpen, homePage, showPanel]);
 
+  const agentFor = (machine: string) => agentNameOf(m.machines, machine);
+
   return (
     <div className={`shell ${showPanel ? "with-panel" : ""} ${menuOpen ? "menu-open" : ""} ${sidebarHidden ? "sb-hidden" : ""}`}>
       <aside className="sidebar" ref={sidebarRef}>
@@ -828,7 +831,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
                   <span className="title">{s?.title ?? "Untitled session"}</span>
                   {hit && (
                     <span className="snippet">
-                      <span className="who">{hit.role === "user" ? "You" : "Claude"}:</span> {hit.snippet}
+                      <span className="who">{hit.role === "user" ? "You" : agentFor(r.machine)}:</span> {hit.snippet}
                     </span>
                   )}
                 </button>
@@ -892,22 +895,24 @@ function Shell({ onLogout }: { onLogout: () => void }) {
       <div ref={scrimRef} className={`scrim ${menuOpen ? "on" : ""}`} aria-hidden="true" onClick={() => setMenuOpen(false)} />
 
       {homePage && sockets.get(homeMachine) ? (
-        <HomeView
-          page={homePage}
-          onPage={(p) => openHome(p)}
-          machines={m.machines}
-          machine={homeMachine}
-          onMachine={setHomePick}
-          socket={sockets.get(homeMachine)!}
-          sessions={m.sessions.filter((s) => s.machine === homeMachine)}
-          command={commandData}
-          onOpen={(id) => open(id, null, homeMachine)}
-          onMenu={toggleMenu}
-          onSettings={(section) => {
-            setSettingsMachine(homeMachine);
-            openSettings(section);
-          }}
-        />
+        <AgentNameContext.Provider value={agentFor(homeMachine)}>
+          <HomeView
+            page={homePage}
+            onPage={(p) => openHome(p)}
+            machines={m.machines}
+            machine={homeMachine}
+            onMachine={setHomePick}
+            socket={sockets.get(homeMachine)!}
+            sessions={m.sessions.filter((s) => s.machine === homeMachine)}
+            command={commandData}
+            onOpen={(id) => open(id, null, homeMachine)}
+            onMenu={toggleMenu}
+            onSettings={(section) => {
+              setSettingsMachine(homeMachine);
+              openSettings(section);
+            }}
+          />
+        </AgentNameContext.Provider>
       ) : newOpen ? (
         <NewSession
           key={`${newMachine ?? "any"}:${newFolder ?? "any"}`}
@@ -927,17 +932,19 @@ function Shell({ onLogout }: { onLogout: () => void }) {
         />
       ) : routinesOpen ? (
         <RoutinesApiContext.Provider value={routinesApi}>
-          <RoutinesView
-            key={routinesMachine}
-            socket={sockets.get(routinesMachine)!}
-            sessions={routinesSessions}
-            folders={routinesFolders}
-            machines={m.machines.filter((x) => sockets.has(x.id))}
-            machine={routinesMachine}
-            onMachine={setRoutinesPick}
-            onOpen={(id) => open(id, null, routinesMachine)}
-            onMenu={toggleMenu}
-          />
+          <AgentNameContext.Provider value={agentFor(routinesMachine)}>
+            <RoutinesView
+              key={routinesMachine}
+              socket={sockets.get(routinesMachine)!}
+              sessions={routinesSessions}
+              folders={routinesFolders}
+              machines={m.machines.filter((x) => sockets.has(x.id))}
+              machine={routinesMachine}
+              onMachine={setRoutinesPick}
+              onOpen={(id) => open(id, null, routinesMachine)}
+              onMenu={toggleMenu}
+            />
+          </AgentNameContext.Provider>
         </RoutinesApiContext.Provider>
       ) : usageOpen ? (
         <UsageView
@@ -958,25 +965,27 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           </div>
         </section>
       ) : selected ? (
-        <SessionView
-          key={`${selectedMachine}/${selected}`}
-          sessionId={selected}
-          summary={current}
-          socket={sockets.get(selectedMachine)!}
-          connected={Boolean(m.connected[selectedMachine])}
-          panel={panel}
-          onPanel={choosePanel}
-          onMenu={toggleMenu}
-          onForked={(id) => {
-            setSelected(id);
-            setFocus(null);
-          }}
-          focus={focus}
-          onOpenUsage={openUsage}
-          machineName={multi ? names.get(selectedMachine) : undefined}
-          renameRequest={renameAsk?.id === selected && Date.now() - renameAsk.at < 3000 ? renameAsk.at : 0}
-          onRenamed={() => refresh(selectedMachine)}
-        />
+        <AgentNameContext.Provider value={agentFor(selectedMachine)}>
+          <SessionView
+            key={`${selectedMachine}/${selected}`}
+            sessionId={selected}
+            summary={current}
+            socket={sockets.get(selectedMachine)!}
+            connected={Boolean(m.connected[selectedMachine])}
+            panel={panel}
+            onPanel={choosePanel}
+            onMenu={toggleMenu}
+            onForked={(id) => {
+              setSelected(id);
+              setFocus(null);
+            }}
+            focus={focus}
+            onOpenUsage={openUsage}
+            machineName={multi ? names.get(selectedMachine) : undefined}
+            renameRequest={renameAsk?.id === selected && Date.now() - renameAsk.at < 3000 ? renameAsk.at : 0}
+            onRenamed={() => refresh(selectedMachine)}
+          />
+        </AgentNameContext.Provider>
       ) : (
         <section className="convo">
           <MenuButton onClick={toggleMenu} floating />

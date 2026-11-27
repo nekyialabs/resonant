@@ -57,6 +57,21 @@ test("earlier notes and their audio go after 30 days; expired cards go too", () 
   assert.equal(later.filePath(audio.id), null, "the audio file is deleted with its note");
 });
 
+test("with a name source (Settings), Home shows and changes the agent's name there", () => {
+  let name = "Claude";
+  const dir = fs.mkdtempSync(path.join(tmp, `home-${++dirNo}-`));
+  // Before the name moved to Settings, Home kept its own.
+  fs.writeFileSync(path.join(dir, "home.json"), JSON.stringify({ companion: "Sage" }));
+  const h = new HomeStore(dir, undefined, { get: () => name, set: (n) => void (name = n) });
+  assert.equal(h.legacyCompanion, "Sage");
+  assert.equal(h.get().companion, "Claude");
+  h.setCompanion("  Wren ");
+  assert.equal(name, "Wren");
+  assert.equal(h.get().companion, "Wren");
+  assert.throws(() => h.setCompanion(""), /empty/);
+  assert.equal(fresh().legacyCompanion, null);
+});
+
 test("the mantel keeps what isn't changed, and moving rooms stamps the time", () => {
   const s = fresh();
   s.setMantel({ orb: { color: "lavender", shape: "halo" }, room: "den", note: "Quiet tonight." }, { kind: "claude", sessionId: THIS });

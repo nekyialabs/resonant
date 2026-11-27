@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { findTranscript, subagentFiles } from "./transcripts.js";
+import { agentName } from "./clod-settings.js";
 
 // What a session changed on disk, file by file, for the side panel's Diff tab and its
 // Revert button. It reads the session's own transcript (and its subagents'), where
@@ -73,7 +74,7 @@ export async function revertFile(sessionId: string, file: string, force: boolean
   if (!change) return { ok: false, status: 404, error: "This session didn't change that file." };
   if (!change.known) return { ok: false, status: 409, error: change.reason ?? "Clod can't tell what this file looked like before." };
   if (change.drifted && !force) {
-    return { ok: false, status: 409, drifted: true, error: "The file changed after Claude's last edit. Reverting will undo those changes too." };
+    return { ok: false, status: 409, drifted: true, error: `The file changed after ${agentName()}'s last edit. Reverting will undo those changes too.` };
   }
   if (change.original === null) {
     await fs.promises.rm(change.path, { force: true });

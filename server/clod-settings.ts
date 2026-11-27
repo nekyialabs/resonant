@@ -9,14 +9,18 @@ import type { ClodSettings, SessionSettings } from "./protocol.js";
 // Settings this machine's Clod keeps for itself, changed from Settings on the page.
 //
 //   GET   /api/settings           what's set now
-//   PATCH /api/settings           { defaults?, idleCloseMinutes?, liveWindowMinutes?, modPanes? }
+//   PATCH /api/settings           { defaults?, idleCloseMinutes?, liveWindowMinutes?, modPanes?, agentName? }
 //   POST  /api/settings/password  { current, next }  (signed-in owner only, never a peer key)
 //
 // They live in data/settings.json and win over the matching lines in .env. Defaults are
 // Clod's own: a session Clod opens uses them when the page doesn't pick, ahead of the
 // model and effort in Claude Code's settings.json, which the terminal keeps using.
 
-type Stored = { defaults?: SessionSettings; idleCloseMinutes?: number; liveWindowMinutes?: number; modPanes?: boolean };
+type Stored = { defaults?: SessionSettings; idleCloseMinutes?: number; liveWindowMinutes?: number; modPanes?: boolean; agentName?: string };
+
+/** What the page calls the agent on a machine until it's given a name of its own. */
+export const DEFAULT_AGENT_NAME = "Claude";
+const MAX_AGENT_NAME = 40;
 
 const file = () => path.join(config.dataDir, "settings.json");
 const fromEnv = { idleCloseMinutes: config.idleCloseMinutes, liveWindowMinutes: config.liveWindowMinutes, modPanes: config.modPanes };
@@ -37,6 +41,37 @@ function apply(): void {
   config.idleCloseMinutes = stored.idleCloseMinutes ?? fromEnv.idleCloseMinutes;
   config.liveWindowMinutes = stored.liveWindowMinutes ?? fromEnv.liveWindowMinutes;
   config.modPanes = stored.modPanes ?? fromEnv.modPanes;
+}
+
+/**
+ * The agent's name on this machine ("Sage", "Wren"), shown wherever the page and its
+ * notifications speak of who you're talking to. Claude Code and model names stay as they are.
+ */
+export const agentName = (): string => stored.agentName || DEFAULT_AGENT_NAME;
+
+/** A line written with "Claude" in it (like Claude Code's approval titles), with the agent's name. */
+export const withAgentName = (text: string): string => (agentName() === DEFAULT_AGENT_NAME ? text : text.replace(/\bClaude\b(?! Code)/g, agentName()));
+
+const listeners = new Set<() => void>();
+/** Hear about a change to the settings, such as a new agent name. */
+export function onSettingsChange(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+function cleanAgentName(v: unknown): string | null {
+  if (v === null) return null;
+  if (typeof v !== "string") throw new Error("The name must be text.");
+  const name = v.replace(/\s+/g, " ").trim();
+  if (name.length > MAX_AGENT_NAME) throw new Error(`Keep the name to ${MAX_AGENT_NAME} characters.`);
+  return name && name !== DEFAULT_AGENT_NAME ? name : null;
+}
+
+/** Take a name set before it lived here (Home's own), unless one is set already. */
+export function adoptAgentName(name: string): void {
+  if (stored.agentName) return;
+  const clean = cleanAgentName(name);
+  if (clean) updateSettings({ agentName: clean });
 }
 
 /** Clod's own defaults for sessions it opens. */
@@ -62,6 +97,7 @@ export function currentSettings(): ClodSettings {
     modPanes: config.modPanes,
     timeZone: process.env.CLOD_TIMEZONE || Intl.DateTimeFormat().resolvedOptions().timeZone,
     pluginDirs: config.pluginDirs,
+    agentName: agentName(),
   };
 }
 
@@ -81,9 +117,15 @@ export function updateSettings(body: Record<string, unknown>): ClodSettings {
     else if (v !== undefined) next[key] = v;
   }
   if (typeof body.modPanes === "boolean") next.modPanes = body.modPanes;
+  if ("agentName" in body) {
+    const name = cleanAgentName(body.agentName);
+    if (name) next.agentName = name;
+    else delete next.agentName;
+  }
   stored = next;
   fs.writeFileSync(file(), JSON.stringify(stored, null, 2));
   apply();
+  for (const fn of listeners) fn();
   return currentSettings();
 }
 

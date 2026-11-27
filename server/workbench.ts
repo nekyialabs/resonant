@@ -7,6 +7,7 @@ import { fileKey, revertFile, sessionChanges } from "./changes.js";
 import { isSessionId, sessionInfo } from "./sessions.js";
 import { listPins, queueNote } from "./library.js";
 import { registerLibrary } from "./library-routes.js";
+import { agentName } from "./clod-settings.js";
 
 // Routes behind the side panel (the Workbench). index.ts calls registerWorkbench(app).
 //
@@ -61,7 +62,7 @@ export function registerWorkbench(app: Express): void {
         const shown = info?.cwd && isInside(path.resolve(info.cwd), path.resolve(file)) ? path.relative(info.cwd, file).split(path.sep).join("/") : file;
         await queueNote(
           id,
-          `Told Claude you reverted ${shown}`,
+          `Told ${agentName()} you reverted ${shown}`,
           `The person reverted ${file} in Clod's side panel. It is back to how it was before this session, so your changes to it are gone. Read it again before you change it.`,
           `revert:${fileKey(file)}`,
         );

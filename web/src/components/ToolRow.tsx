@@ -26,6 +26,7 @@ import { DiffView, diffForTool } from "./DiffView";
 import { FileShowToggle, fileKind } from "./FileShow";
 import { Markdown } from "./Markdown";
 import { ModToolSite } from "./modSites";
+import { useAgentName } from "../agent";
 
 type Icon = ComponentType<LucideProps>;
 
@@ -191,10 +192,11 @@ export function previewProblems(text: string): number {
 
 /** The screenshot Claude got from a preview check: small under the row, bigger on a click. */
 function PreviewShot({ src, label }: { src: string; label: string }) {
+  const agent = useAgentName();
   const [big, setBig] = useState(false);
   return (
     <button className={`w-shot ${big ? "big" : ""}`} aria-expanded={big} title={big ? "Smaller" : "Larger"} onClick={() => setBig(!big)}>
-      <img src={src} alt={`What Claude saw: ${label}`} loading="lazy" />
+      <img src={src} alt={`What ${agent} saw: ${label}`} loading="lazy" />
     </button>
   );
 }

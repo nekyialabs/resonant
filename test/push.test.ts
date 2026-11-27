@@ -195,6 +195,25 @@ test("a finished turn sends the first line of the reply; a failed one says so", 
   assert.equal(failed.payload.body, "Reached the turn limit.");
 });
 
+test("notifications use the agent's name from Settings", async () => {
+  const settings = await import("../server/clod-settings.ts");
+  settings.updateSettings({ agentName: "Sage" });
+  try {
+    const done = await push.payloadFor(SESSION_B, { type: "sdk", sessionId: SESSION_B, message: { type: "result", subtype: "success", result: "Done" } });
+    assert.equal(done?.title, "Sage replied · Tidy the README");
+    const ask = (title?: string) =>
+      push.payloadFor(SESSION_B, {
+        type: "permission_request",
+        sessionId: SESSION_B,
+        request: { requestId: `r-${Math.random()}`, toolName: "Bash", input: { command: "ls" }, ...(title ? { title } : {}) },
+      } as never);
+    assert.match((await ask())!.body, /^Sage wants to use Bash/);
+    assert.match((await ask("Claude wants to run ls"))!.body, /^Sage wants to run ls/);
+  } finally {
+    settings.updateSettings({ agentName: null });
+  }
+});
+
 test("a device the push service says is gone is dropped", async () => {
   await call("/api/push/subscribe", { subscription: sub("https://push.example/gone") });
   push.observeForPush(SESSION_B, { type: "sdk", sessionId: SESSION_B, message: { type: "result", subtype: "success", result: "ok" } });

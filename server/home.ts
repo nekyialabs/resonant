@@ -190,6 +190,12 @@ export interface MantelPatch {
   thoughts?: string | null;
 }
 
+/** Where the agent's name lives when it isn't Home's own (Settings, per machine). */
+export interface AgentNameSource {
+  get(): string;
+  set(name: string): void;
+}
+
 export class HomeStore {
   private state: HomeState;
   private readonly file: string;
@@ -198,6 +204,7 @@ export class HomeStore {
   constructor(
     dir = config.dataDir,
     private readonly changed: () => void = () => {},
+    private readonly agent?: AgentNameSource,
   ) {
     this.file = path.join(dir, "home.json");
     this.filesDir = path.join(dir, "home-files");
@@ -208,11 +215,21 @@ export class HomeStore {
   /** Everything, after dropping expired pins and old earlier notes. */
   get(): HomeState {
     this.sweep();
-    return structuredClone(this.state);
+    const state = structuredClone(this.state);
+    if (this.agent) state.companion = this.agent.get();
+    return state;
+  }
+
+  /** A name given on Home before the agent's name moved to Settings, or null. */
+  get legacyCompanion(): string | null {
+    const name = this.state.companion;
+    return name && name !== empty().companion ? name : null;
   }
 
   setCompanion(name: unknown): void {
-    this.state.companion = text(name, 40, "The name");
+    const t = text(name, 40, "The name");
+    if (this.agent) return this.agent.set(t);
+    this.state.companion = t;
     this.commit();
   }
 
@@ -323,7 +340,7 @@ export class HomeStore {
   editNote(noteId: string, body: string, from: "claude" | "you"): Note {
     const note = this.state.notes.find((n) => n.id === noteId);
     if (!note) throw new NotFound("That note");
-    if (note.from !== from) throw new Invalid(from === "claude" ? "That note is the person's; only they can change it." : "That note is Claude's.");
+    if (note.from !== from) throw new Invalid(from === "claude" ? "That note is the person's; only they can change it." : `That note is ${this.get().companion}'s.`);
     note.text = text(body, 2000, "The note");
     note.editedAt = now();
     this.commit();

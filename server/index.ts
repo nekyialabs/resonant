@@ -25,7 +25,7 @@ import { sessionEnv } from "./runner.js";
 import { LOCAL, bridgeSocket, localName, registerMachines, startWatchers } from "./machines.js";
 import { clodCommit, registerVersions } from "./versions.js";
 import { confirmSdkStart } from "./sdk.js";
-import { registerSettings, sessionDefaults } from "./clod-settings.js";
+import { adoptAgentName, agentName, onSettingsChange, registerSettings, sessionDefaults, updateSettings } from "./clod-settings.js";
 import { peerOf } from "./peers.js";
 import { registerWorkbench } from "./workbench.js";
 import { registerChat } from "./chat-routes.js";
@@ -52,7 +52,13 @@ const orchestrator = new Orchestrator({
 });
 hub.onPresence = () => orchestrator.notePresence();
 setRoutineBackend(orchestrator);
-const home = new HomeStore(undefined, () => hub.notifyHomeChanged());
+const home = new HomeStore(undefined, () => hub.notifyHomeChanged(), {
+  get: agentName,
+  set: (name) => void updateSettings({ agentName: name }),
+});
+// Home kept its own name for the agent before Settings did; carry it over once.
+if (home.legacyCompanion) adoptAgentName(home.legacyCompanion);
+onSettingsChange(() => hub.notifyHomeChanged());
 setHomeBackend(home);
 // Claude can't hear audio, so Clod listens: voice notes on Home and audio sent in chat.
 const hearing = new Hearing();
@@ -112,7 +118,7 @@ app.get("/api/me", (req, res) => {
 registerPasskeys(app);
 
 app.get("/api/info", requireAuth, (_req, res) => {
-  res.json({ hostname: os.hostname(), name: localName(), platform: process.platform, commit: clodCommit() });
+  res.json({ hostname: os.hostname(), name: localName(), platform: process.platform, commit: clodCommit(), agentName: agentName() });
 });
 
 app.get("/api/sessions", requireAuth, async (_req, res, next) => {

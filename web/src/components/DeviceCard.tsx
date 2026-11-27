@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Bell, BellOff, BellRing, Download, Share } from "lucide-react";
 import { PUSH_HINT, disablePush, enablePush, getPushPrefs, isIOS, promptInstall, savePushPrefs, testPush, useInstallState, usePushState, type PushPrefs } from "../pwa";
 import "../palette.css";
+import { useAgentName, withAgent } from "../agent";
 
 // A bell in the sidebar footer. It opens a small card for this device: notifications on or
 // off, a test, and installing Clod as an app where the browser offers it.
@@ -51,6 +52,7 @@ export function DeviceButton() {
 }
 
 export function DeviceCard() {
+  const agent = useAgentName();
   const push = usePushState();
   const install = useInstallState();
   const [busy, setBusy] = useState(false);
@@ -73,7 +75,7 @@ export function DeviceCard() {
     <div className="device-card" role="group" aria-label="This device">
       <section>
         <h3>Notifications</h3>
-        <p>{PUSH_HINT[push]}</p>
+        <p>{withAgent(PUSH_HINT[push], agent)}</p>
         <div className="device-acts">
           {push === "off" && (
             <button className="btn sm primary" disabled={busy} onClick={() => act(enablePush)}>
@@ -130,6 +132,7 @@ const EVENTS: { key: "approval" | "done" | "failed"; label: string; hint?: strin
 
 /** Which events this device hears about, and its quiet hours. Saved on the server per device. */
 function NotifyPrefs() {
+  const agent = useAgentName();
   const [prefs, setPrefs] = useState<PushPrefs | null>(null);
   const [note, setNote] = useState("");
   const timer = useRef<number | null>(null);
@@ -166,7 +169,7 @@ function NotifyPrefs() {
           <label className="device-check" key={e.key}>
             <input type="checkbox" checked={prefs[e.key]} onChange={(ev) => change({ ...prefs, [e.key]: ev.target.checked })} />
             <span>
-              {e.label}
+              {withAgent(e.label, agent)}
               {e.hint && <small>{e.hint}</small>}
             </span>
           </label>

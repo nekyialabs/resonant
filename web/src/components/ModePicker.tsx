@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Check, ChevronDown, ClipboardList, FilePen, ShieldCheck, ShieldOff, type LucideIcon } from "lucide-react";
 import type { PermissionMode } from "../../../server/protocol";
+import { useAgentName, withAgent } from "../agent";
 
 // The permission mode chip in the composer: how much Claude may do without asking.
 // Shift+Tab in the composer steps through the first three, as in the terminal.
@@ -46,6 +47,7 @@ export function ModePicker({
   /** Opens the picker each time it changes (from the command palette). */
   openRequest?: number;
 }) {
+  const agent = useAgentName();
   const [open, setOpen] = useState(false);
   useEffect(() => {
     if (openRequest) setOpen(true);
@@ -103,7 +105,7 @@ export function ModePicker({
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? `${ids}-pop` : undefined}
-        title={`${now.desc} Shift+Tab switches mode.`}
+        title={`${withAgent(now.desc, agent)} Shift+Tab switches mode.`}
         onClick={() => setOpen(!open)}
       >
         <Icon size={14} strokeWidth={1.75} aria-hidden="true" />
@@ -113,7 +115,7 @@ export function ModePicker({
       {open && (
         <div className="picker-pop mode-pop" id={`${ids}-pop`} role="dialog" aria-label="Permission mode">
           <fieldset>
-            <legend>What Claude may do without asking</legend>
+            <legend>What {agent} may do without asking</legend>
             {MODES.map((m) => {
               const MIcon = m.icon;
               return (
@@ -128,7 +130,7 @@ export function ModePicker({
                   />
                   <MIcon className="mode-ic" size={15} strokeWidth={1.75} aria-hidden="true" />
                   <span className="picker-name">{m.label}</span>
-                  <span className="picker-desc">{m.desc}</span>
+                  <span className="picker-desc">{withAgent(m.desc, agent)}</span>
                   <Check className="picker-check" size={14} strokeWidth={2} aria-hidden="true" />
                 </label>
               );
@@ -136,7 +138,7 @@ export function ModePicker({
           </fieldset>
           {confirm && (
             <div className="mode-confirm" role="alert">
-              <p>Full access lets Claude delete files and run commands without asking. Use it in folders you could restore.</p>
+              <p>Full access lets {agent} delete files and run commands without asking. Use it in folders you could restore.</p>
               <span className="acts">
                 <button type="button" className="btn sm" autoFocus onClick={() => setConfirm(false)}>
                   Cancel

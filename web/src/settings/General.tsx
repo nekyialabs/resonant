@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api, LOCAL } from "../api";
 import { useSettings } from "./sections";
 import { MinutesField, SavedNote, SettingsGroup, SettingsRow } from "./ui";
+import { agentRenamed, DEFAULT_AGENT } from "../agent";
 import { useMachineSettings } from "./useMachineSettings";
 import { PasskeysGroup } from "./Passkeys";
 
@@ -14,6 +15,18 @@ export function GeneralSection() {
   return (
     <>
       <SettingsGroup>
+        <SettingsRow
+          title="Agent's name"
+          hint={`What the agent on ${name} is called: in the message box, on Home, in reactions and notifications. Claude Code and model names stay as they are.`}
+        >
+          <AgentNameField
+            value={settings?.agentName}
+            onSave={async (v) => {
+              await save({ agentName: v || null });
+              agentRenamed();
+            }}
+          />
+        </SettingsRow>
         <SettingsRow
           title="Close idle sessions after"
           hint="A session open in Clod keeps its Claude Code process running between messages. It closes after this long with nothing happening, and picks up again from where it was."
@@ -47,6 +60,33 @@ export function GeneralSection() {
         <p className="st-note">To change {name}'s password, open its own Clod. Paired machines can't change each other's.</p>
       )}
     </>
+  );
+}
+
+/** The agent's name, saved when you leave the field or press Enter. Empty goes back to Claude. */
+function AgentNameField({ value, onSave }: { value: string | undefined; onSave: (name: string) => Promise<void> }) {
+  const saved = value === undefined || value === DEFAULT_AGENT ? "" : value;
+  const [text, setText] = useState(saved);
+  useEffect(() => setText(saved), [saved]);
+  const commit = () => {
+    const next = text.replace(/\s+/g, " ").trim();
+    if (next !== text) setText(next);
+    if (next !== saved) void onSave(next);
+  };
+  return (
+    <input
+      className="field st-agent-name"
+      aria-label="Agent's name"
+      placeholder={DEFAULT_AGENT}
+      maxLength={40}
+      autoComplete="off"
+      spellCheck={false}
+      value={text}
+      disabled={value === undefined}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => e.key === "Enter" && commit()}
+    />
   );
 }
 

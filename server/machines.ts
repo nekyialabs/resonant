@@ -11,6 +11,7 @@ import { loginAllowed, recordFailure, clearFailures, requireOwner } from "./auth
 import { peerKeys, redeemPairingCode, revokePeerKey, peerOf } from "./peers.js";
 import { clodCommit } from "./versions.js";
 import type { MachineInfo, Notice } from "./protocol.js";
+import { agentName } from "./clod-settings.js";
 
 // Other machines this Clod reaches. Each runs its own Clod; this one keeps a peer key
 // for each and passes requests through, so a page signed in here sees every machine.
@@ -118,8 +119,8 @@ async function probe(machine: Machine): Promise<MachineInfo> {
     const res = await call(machine, "/api/info", {}, 4000);
     if (res.status === 401) return { ...base, online: false, error: "Its key was revoked. Pair it again." };
     if (!res.ok) return { ...base, online: false, error: `It answered ${res.status}` };
-    const info = (await res.json()) as { hostname?: string; platform?: string; commit?: string | null };
-    return { ...base, online: true, hostname: info.hostname, platform: info.platform, commit: info.commit ?? null };
+    const info = (await res.json()) as { hostname?: string; platform?: string; commit?: string | null; agentName?: string };
+    return { ...base, online: true, hostname: info.hostname, platform: info.platform, commit: info.commit ?? null, agentName: info.agentName };
   } catch (err) {
     return { ...base, online: false, error: reason(err) };
   }
@@ -178,6 +179,7 @@ export function registerMachines(app: Express): void {
       hostname: os.hostname(),
       platform: process.platform,
       commit: clodCommit(),
+      agentName: agentName(),
     };
     res.json({ machines: [local, ...(await Promise.all(load().map(probe)))] });
   });

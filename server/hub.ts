@@ -10,7 +10,7 @@ import { commandsForFolder } from "./mods.js";
 import { readAct, readAddress, readClientEvent } from "./surface.js";
 import { RunnerRegistry, sessionEnv, type Runner } from "./runner.js";
 import { isSessionId, sessionInfo, setArchived } from "./sessions.js";
-import { clodDefaults } from "./clod-settings.js";
+import { agentName, clodDefaults } from "./clod-settings.js";
 import { observeForPush } from "./push.js";
 import { hearAttachments, type Hearing } from "./hearing.js";
 import type { Attachment, ClientMessage, ModNode, ServerMessage } from "./protocol.js";
@@ -82,7 +82,7 @@ export class Hub {
       if (error && !this.refused.has(runner)) {
         const message = rewinding
           ? REWIND_REFUSED.test(error.message)
-            ? REFUSED
+            ? REFUSED()
             : `Couldn't regenerate: ${error.message}`
           : `Claude Code stopped: ${error.message}`;
         console.error(`[session ${runner.sessionId ?? "new"}]`, error);
@@ -123,7 +123,7 @@ export class Hub {
     for (const r of this.rewinding) {
       if (r.sessionId !== sessionId) continue;
       if (m.subtype !== "success" && REWIND_REFUSED.test([m.result, ...(m.errors ?? [])].join(" "))) {
-        this.publish(sessionId, { type: "error", sessionId, message: REFUSED });
+        this.publish(sessionId, { type: "error", sessionId, message: REFUSED() });
         this.refused.add(r);
       }
       this.rewinding.delete(r);
@@ -185,7 +185,7 @@ export class Hub {
       runner = this.registry.create(checkDir(info.cwd), sessionId);
       this.broadcast({ type: "sessions_changed" });
     }
-    if (runner.status !== "idle") return { wait: "Claude is busy in that session." };
+    if (runner.status !== "idle") return { wait: `${agentName()} is busy in that session.` };
     runner.send(text);
     return null;
   }
@@ -258,7 +258,7 @@ export class Hub {
       case "regenerate": {
         if (!isSessionId(msg.sessionId)) throw new Error("Unknown session");
         const old = this.registry.get(msg.sessionId);
-        if (old && old.status !== "idle") throw new Error("Claude is working. Regenerate once this turn ends.");
+        if (old && old.status !== "idle") throw new Error(`${agentName()} is working. Regenerate once this turn ends.`);
         const info = await sessionInfo(msg.sessionId);
         if (!info) throw new Error("Session not found");
         const cwd = checkDir(info.cwd);
@@ -509,7 +509,7 @@ export class Hub {
   }
 }
 
-const REFUSED = "Couldn't regenerate: something else went into that turn (a message sent while Claude worked), and it would be lost too. The conversation is as it was.";
+const REFUSED = () => `Couldn't regenerate: something else went into that turn (a message sent while ${agentName()} worked), and it would be lost too. The conversation is as it was.`;
 
 function cleanText(text: unknown, hasFiles = false): string {
   if (typeof text !== "string") throw new Error("Write a message first.");

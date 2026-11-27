@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, LogOut, Server, X } from "lucide-react";
 import { LOCAL, type MachineInfo } from "../api";
+import { AgentNameContext, agentNameOf, agentNamesOf } from "../agent";
 import { GROUP_LABEL, SETTINGS_SECTIONS, SettingsContext, type SettingsContextValue } from "./sections";
 import "./settings.css";
 import { Select } from "../components/ui/Select";
@@ -203,7 +204,9 @@ export function Settings({
             <div className="st-scroll">
               <div className="st-content">
                 <SettingsContext.Provider value={ctx}>
-                  <Body key={current.group === "machine" ? machine : undefined} />
+                  <AgentNameContext.Provider value={current.group === "machine" ? agentNameOf(machines, machine) : agentNamesOf(reachable)}>
+                    <Body key={current.group === "machine" ? machine : undefined} />
+                  </AgentNameContext.Provider>
                 </SettingsContext.Provider>
               </div>
             </div>

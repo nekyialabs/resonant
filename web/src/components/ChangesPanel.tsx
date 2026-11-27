@@ -7,6 +7,7 @@ import { DiffView } from "./DiffView";
 import { PatchRows, firstChangedLine, patchRows, type Row } from "./PatchView";
 import { ListSkeleton } from "./ui/Skeleton";
 import { Empty } from "./ui/Empty";
+import { useAgentName } from "../agent";
 
 // The Diff tab: a tree of the files the session changed, then each file as one diff from
 // before the session to the file on disk now, with real line numbers. Revert puts a file
@@ -42,6 +43,7 @@ const TREE_KEY = "clod.diffTree";
 const at = (c: { side: "new" | "old"; line: number }, r: Row) => (c.side === "new" ? r.kind !== "del" && r.newNo === c.line : r.kind === "del" && r.oldNo === c.line);
 
 export function ChangesPanel({ sessionId, cwd, edits, refreshKey, onNotice }: Props) {
+  const agent = useAgentName();
   const wb = useWorkbench();
   const [files, setFiles] = useState<FileChange[] | null>(null);
   const [error, setError] = useState("");
@@ -106,7 +108,7 @@ export function ChangesPanel({ sessionId, cwd, edits, refreshKey, onNotice }: Pr
   if (error && !files) return <p className="panel-empty">Couldn't read the changes: {error}</p>;
   const none = (
     <Empty compact Icon={FileDiff} title="No changes yet">
-      Files Claude edits in this session show up here, ready to review.
+      Files {agent} edits in this session show up here, ready to review.
     </Empty>
   );
   if (!files) return edits.length ? <ListSkeleton label="Reading the changes" rows={4} /> : none;
@@ -133,7 +135,7 @@ export function ChangesPanel({ sessionId, cwd, edits, refreshKey, onNotice }: Pr
     if (wb.sendPrompt(commentsPrompt(comments))) {
       setComments([]);
       setSendNote("");
-    } else setSendNote(wb.busy ? "Claude is working. Send when it's done." : "Can't send right now. Check the connection.");
+    } else setSendNote(wb.busy ? `${agent} is working. Send when it's done.` : "Can't send right now. Check the connection.");
   };
 
   return (
@@ -203,7 +205,7 @@ export function ChangesPanel({ sessionId, cwd, edits, refreshKey, onNotice }: Pr
         );
       })}
       {comments.length > 0 && (
-        <div className="cm-bar" role="group" aria-label="Comments for Claude">
+        <div className="cm-bar" role="group" aria-label={`Comments for ${agent}`}>
           <MessageSquare size={13} strokeWidth={1.75} aria-hidden="true" />
           <span className="cm-n">
             {sendNote ||
@@ -213,9 +215,9 @@ export function ChangesPanel({ sessionId, cwd, edits, refreshKey, onNotice }: Pr
             <button className="btn xs" onClick={() => setComments([])}>
               Discard
             </button>
-            <button className="btn xs primary" onClick={send} disabled={wb?.busy} title={wb?.busy ? "Claude is working. Send when it's done." : undefined}>
+            <button className="btn xs primary" onClick={send} disabled={wb?.busy} title={wb?.busy ? `${agent} is working. Send when it's done.` : undefined}>
               <Send size={12} strokeWidth={1.75} aria-hidden="true" />
-              Send to Claude
+              Send to {agent}
             </button>
           </span>
         </div>
@@ -391,6 +393,7 @@ function FileBlock({
   onComment?: (row: Row) => void;
   after: (row: Row) => ReactNode;
 }) {
+  const agent = useAgentName();
   const big = (diff?.rows.length ?? 0) > FOLD_ROWS;
   const [open, setOpen] = useState(!big);
   const section = useRef<HTMLElement>(null);
@@ -416,7 +419,7 @@ function FileBlock({
     try {
       await workbenchApi.revert(sessionId, file.path, force);
       setConfirm(null);
-      onNotice(`Reverted ${name}. Claude gets told with your next message.`);
+      onNotice(`Reverted ${name}. ${agent} gets told with your next message.`);
       onChanged();
     } catch (err) {
       const body = (err as { body?: { drifted?: boolean } }).body;
@@ -448,7 +451,7 @@ function FileBlock({
           {file.drifted && (
             <p className="wb-note warn">
               <TriangleAlert size={13} strokeWidth={1.75} aria-hidden="true" />
-              Changed since Claude's last edit, so this diff includes those changes too.
+              Changed since {agent}'s last edit, so this diff includes those changes too.
             </p>
           )}
           {diff ? (
@@ -475,7 +478,7 @@ function FileBlock({
             <div className="cf-confirm" role="group" aria-label="Confirm revert">
               <span>
                 {confirm === "drifted"
-                  ? `${name} changed after Claude's last edit. Reverting puts it back as it was before the session and drops those changes too.`
+                  ? `${name} changed after ${agent}'s last edit. Reverting puts it back as it was before the session and drops those changes too.`
                   : created
                     ? `Delete ${name}? The session created it.`
                     : `Put ${name} back as it was before this session?`}

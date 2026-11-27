@@ -55,3 +55,35 @@ test("the password only changes with the current one, to something long enough",
   assert.equal((await call("/api/settings/password", "POST", { current: "test-password", next: "short" })).status, 400);
   assert.equal(config.password, "test-password");
 });
+
+test("the agent's name saves per machine, goes back to Claude when cleared, and leaves Claude Code alone", async () => {
+  let heard = 0;
+  const stop = settings.onSettingsChange(() => heard++);
+  assert.equal(settings.agentName(), "Claude");
+  const body = (await (await call("/api/settings", "PATCH", { agentName: "  Sage   the  Second " })).json()) as { agentName: string };
+  assert.equal(body.agentName, "Sage the Second");
+  assert.equal(settings.agentName(), "Sage the Second");
+  assert.equal(heard, 1);
+  assert.equal(
+    settings.withAgentName("Claude wants to run a command. Claude Code asked."),
+    "Sage the Second wants to run a command. Claude Code asked.",
+  );
+
+  assert.equal((await call("/api/settings", "PATCH", { agentName: "x".repeat(41) })).status, 400);
+  assert.equal((await call("/api/settings", "PATCH", { agentName: 7 })).status, 400);
+  assert.equal(settings.agentName(), "Sage the Second");
+
+  // A name from before (Home's own) is taken only when none is set.
+  settings.adoptAgentName("Wren");
+  assert.equal(settings.agentName(), "Sage the Second");
+
+  for (const clear of ["", "Claude", null]) {
+    await call("/api/settings", "PATCH", { agentName: "Wren" });
+    assert.equal(settings.agentName(), "Wren");
+    assert.equal(((await (await call("/api/settings", "PATCH", { agentName: clear })).json()) as { agentName: string }).agentName, "Claude");
+  }
+  settings.adoptAgentName("Wren");
+  assert.equal(settings.agentName(), "Wren");
+  await call("/api/settings", "PATCH", { agentName: null });
+  stop();
+});

@@ -9,6 +9,7 @@ import { ModelPicker, useModels } from "./ModelPicker";
 import { ModePicker, nextMode } from "./ModePicker";
 import { isPhone, isTouch } from "../mobile";
 import { isMac } from "../shortcuts";
+import { useAgentName } from "../agent";
 
 // The message box, shared by a session and the New session page: a draft kept per session,
 // "/" commands, "@" files, attached and pasted files, the model, effort and permission mode,
@@ -109,34 +110,35 @@ function readAs(file: File, how: "base64" | "text"): Promise<string> {
   });
 }
 
-/** Turn a picked, pasted or dropped file into something Claude can read, or say why not. */
-async function toPending(file: File): Promise<Pending> {
+/** Turn a picked, pasted or dropped file into something the agent can read, or say why not. */
+async function toPending(file: File, agent: string): Promise<Pending> {
   const name = file.name || (file.type.startsWith("image/") ? "pasted image" : "file");
   const id = Math.random().toString(36).slice(2);
   if (IMAGE_TYPES.includes(file.type)) {
-    if (file.size > LIMIT.image) throw new Error(`${name} is over 5 MB, the most Claude takes for an image.`);
+    if (file.size > LIMIT.image) throw new Error(`${name} is over 5 MB, the most ${agent} takes for an image.`);
     return { id, kind: "image", name, mediaType: file.type, data: await readAs(file, "base64"), size: file.size, url: URL.createObjectURL(file) };
   }
   if (file.type === "application/pdf" || /\.pdf$/i.test(name)) {
     if (file.size > LIMIT.pdf) throw new Error(`${name} is over 20 MB.`);
     return { id, kind: "pdf", name, mediaType: "application/pdf", data: await readAs(file, "base64"), size: file.size };
   }
-  if (file.type.startsWith("image/")) throw new Error(`${name}: Claude reads PNG, JPEG, GIF and WebP images.`);
+  if (file.type.startsWith("image/")) throw new Error(`${name}: ${agent} reads PNG, JPEG, GIF and WebP images.`);
   // Claude can't hear: Clod listens on the machine and sends Claude what it heard.
   if (file.type.startsWith("audio/") || AUDIO_EXT.test(name)) {
-    if (file.size > LIMIT.audio) throw new Error(`${name} is over 15 MB. Save it in the project and ask Claude to listen to it there.`);
+    if (file.size > LIMIT.audio) throw new Error(`${name} is over 15 MB. Save it in the project and ask ${agent} to listen to it there.`);
     return { id, kind: "audio", name, mediaType: file.type || "audio/mpeg", data: await readAs(file, "base64"), size: file.size };
   }
   const texty = file.type.startsWith("text/") || /json|xml|javascript|typescript|yaml|toml|x-sh/.test(file.type) || TEXT_EXT.test(name);
   if (file.size > LIMIT.text) {
-    throw new Error(texty ? `${name} is over 512 KB. Mention it with @ instead, so Claude reads it from disk.` : `Claude can't read ${name}.`);
+    throw new Error(texty ? `${name} is over 512 KB. Mention it with @ instead, so ${agent} reads it from disk.` : `${agent} can't read ${name}.`);
   }
   const text = await readAs(file, "text");
-  if (!texty && (text.includes("\u0000") || text.includes("�"))) throw new Error(`Claude can't read ${name}.`);
+  if (!texty && (text.includes("\u0000") || text.includes("�"))) throw new Error(`${agent} can't read ${name}.`);
   return { id, kind: "text", name, mediaType: "text/plain", data: text, size: file.size };
 }
 
 export function Composer(props: Props) {
+  const agent = useAgentName();
   const {
     draftKey,
     machine = LOCAL,
@@ -212,7 +214,7 @@ export function Composer(props: Props) {
     setNote("");
     const room = MAX_FILES - files.length;
     if (room <= 0) return setNote(`Attach up to ${MAX_FILES} files at a time.`);
-    const results = await Promise.allSettled(list.slice(0, room).map(toPending));
+    const results = await Promise.allSettled(list.slice(0, room).map((f) => toPending(f, agent)));
     const ok = results.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
     const bad = results.flatMap((r) => (r.status === "rejected" ? [r.reason instanceof Error ? r.reason.message : String(r.reason)] : []));
     if (list.length > room) bad.push(`Attach up to ${MAX_FILES} files at a time.`);
@@ -321,8 +323,8 @@ export function Composer(props: Props) {
   const phone = isPhone() && isTouch();
   const placeholder = working
     ? phone
-      ? "Claude is working. Send: it reads this at its next step. The clock: after this turn."
-      : "Claude is working. Enter: it reads this at its next step. Ctrl+Enter: after this turn."
+      ? `${agent} is working. Send: it reads this at its next step. The clock: after this turn.`
+      : `${agent} is working. Enter: it reads this at its next step. Ctrl+Enter: after this turn.`
     : props.placeholder;
   const sendTitle = !connected
     ? "Connecting…"
@@ -331,7 +333,7 @@ export function Composer(props: Props) {
       : starting
         ? "Starting…"
         : working
-          ? "Send now: Claude reads it at its next step"
+          ? `Send now: ${agent} reads it at its next step`
           : (props.sendLabel ?? "Send");
   const comboProps = mention.inputProps ?? slash.inputProps;
 
@@ -416,7 +418,7 @@ export function Composer(props: Props) {
       {props.replyTo && (
         <div className={`reply-strip ${props.replyTo.role === "user" ? "own" : ""}`}>
           <Reply size={14} strokeWidth={1.75} aria-hidden="true" />
-          <span className="reply-who">{props.replyTo.role === "user" ? "Replying to yourself" : "Replying to Claude"}</span>
+          <span className="reply-who">{props.replyTo.role === "user" ? "Replying to yourself" : `Replying to ${agent}`}</span>
           <span className="reply-text">{props.replyTo.text}</span>
           <button type="button" className="btn icon xs muted" aria-label="Don't reply to this message" title="Don't reply (Esc)" onClick={() => props.onClearReply?.()}>
             <X size={14} strokeWidth={1.75} aria-hidden="true" />
@@ -481,7 +483,7 @@ export function Composer(props: Props) {
           type="button"
           className="btn icon sm muted"
           aria-label="Attach files"
-          title="Attach images, PDFs, text or audio (or paste or drop them here). Clod listens to audio and tells Claude what it heard."
+          title={`Attach images, PDFs, text or audio (or paste or drop them here). Clod listens to audio and tells ${agent} what it heard.`}
           onClick={() => fileInput.current?.click()}
         >
           <Paperclip size={16} strokeWidth={1.75} aria-hidden="true" />

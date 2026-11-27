@@ -3,6 +3,7 @@ import { ExternalLink, Plug, Power, RefreshCw, RotateCw, Settings2 } from "lucid
 import type { ElicitationAsk, McpServerInfo } from "../api";
 import type { ClientMessage } from "../../../server/protocol";
 import { Select } from "./ui/Select";
+import { useAgentName } from "../agent";
 
 // The session's own MCP servers and tools: a section of the details card (reconnect a
 // server, reload plugins and skills, restart Claude Code), a chip in the top bar when a
@@ -17,6 +18,7 @@ export const mcpProblems = (list: McpServerInfo[]) => list.filter((s) => !clodOw
 
 /** Rows for the details card. live: Claude Code runs this session here now. */
 export function ToolsSection({ sessionId, servers, live, busy, send, onSettings }: { sessionId: string; servers: McpServerInfo[]; live: boolean; busy: boolean; send: Send; onSettings: () => void }) {
+  const agent = useAgentName();
   const [working, setWorking] = useState("");
   const list = servers.filter((s) => !clodOwn(s));
   const connected = list.filter((s) => s.status === "connected").length;
@@ -79,7 +81,7 @@ export function ToolsSection({ sessionId, servers, live, busy, send, onSettings 
             className="d-row"
             disabled={busy || working === "restart"}
             onClick={() => act("restart", { type: "restart", sessionId })}
-            title={busy ? "Claude is working: restart once the turn ends" : "Close Claude Code and start it again on this conversation"}
+            title={busy ? `${agent} is working: restart once the turn ends` : "Close Claude Code and start it again on this conversation"}
           >
             <Power size={16} strokeWidth={1.75} aria-hidden="true" />
             <span className="d-main">Restart Claude Code</span>

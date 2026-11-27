@@ -7,6 +7,7 @@ import { Markdown } from "./Markdown";
 import { PatchView, patchRows } from "./PatchView";
 import { thumbRef } from "./ui/thumb";
 import { Select } from "./ui/Select";
+import { useAgentName } from "../agent";
 
 // Artifacts in two kinds. "Show" draws inline in the conversation, T3 Code's way;
 // "Keep" is a card in the conversation that opens as a side panel tab with versions,
@@ -126,6 +127,7 @@ function ArtifactCard({ artifact }: { artifact: Omit<ArtifactVersion, "version">
 /** A kept artifact as a side panel tab: this session's (ref = id) or another's (ref = session/id). */
 export function ArtifactPanel({ refId }: { refId: string }) {
   const wb = useWorkbench();
+  const agent = useAgentName();
   const versions = wb?.versionsOf(refId) ?? [];
   const latest = versions.length;
   const shown = Math.min(wb?.pinned[refId] ?? latest, latest);
@@ -157,7 +159,7 @@ export function ArtifactPanel({ refId }: { refId: string }) {
     try {
       const n = await wb.saveVersion(refId, draft);
       setDraft(null);
-      if (!elsewhere) wb.notice(`Saved your edit of "${a.title}" as v${n}. Claude gets it with your next message.`);
+      if (!elsewhere) wb.notice(`Saved your edit of "${a.title}" as v${n}. ${agent} gets it with your next message.`);
     } catch (err) {
       setSaveError((err as Error).message);
     } finally {
@@ -221,7 +223,7 @@ export function ArtifactPanel({ refId }: { refId: string }) {
           <CopyIcon text={a.content} label="Copy" plain />
         </span>
       </div>
-      {elsewhere && !editing && <p className="wb-note ap-from">From another conversation. Edits go to that conversation's Claude.</p>}
+      {elsewhere && !editing && <p className="wb-note ap-from">From another conversation. Edits go to that conversation's {agent}.</p>}
       <div className="ap-body">
         {editing ? (
           <label className="ap-edit">
@@ -263,7 +265,7 @@ export function ArtifactPanel({ refId }: { refId: string }) {
       {editing ? (
         <div className="ap-foot editing">
           <Pencil size={12} strokeWidth={1.75} aria-hidden="true" />
-          <span>{saveError || `Saves as v${latest + 1}${elsewhere ? "" : ". Claude gets it with your next message"}`}</span>
+          <span>{saveError || `Saves as v${latest + 1}${elsewhere ? "" : `. ${agent} gets it with your next message`}`}</span>
           <span className="push acts">
             <button className="btn xs" onClick={() => setDraft(null)} disabled={saving}>
               Cancel
@@ -276,7 +278,7 @@ export function ArtifactPanel({ refId }: { refId: string }) {
       ) : (
         <div className="ap-foot">
           <History size={12} strokeWidth={1.75} aria-hidden="true" />
-          <span>{footLine(a, prev, changed, shown)}</span>
+          <span>{footLine(a, prev, changed, shown, agent)}</span>
           {prev && (
             <button className="inline-btn muted push" aria-pressed={compare} onClick={() => setCompare(!compare)}>
               {compare ? "Back to the artifact" : `Compare with v${prev.version}`}
@@ -288,12 +290,12 @@ export function ArtifactPanel({ refId }: { refId: string }) {
   );
 }
 
-function footLine(a: ArtifactVersion, prev: ArtifactVersion | undefined, changed: string | null, shown: number) {
-  if (a.from === "show") return prev ? `You kept what Claude showed as v${shown}` : "Kept from the conversation";
-  if (a.from === "file") return prev ? `You kept the file again as v${shown}` : "Kept from a file Claude wrote";
+function footLine(a: ArtifactVersion, prev: ArtifactVersion | undefined, changed: string | null, shown: number, agent: string) {
+  if (a.from === "show") return prev ? `You kept what ${agent} showed as v${shown}` : "Kept from the conversation";
+  if (a.from === "file") return prev ? `You kept the file again as v${shown}` : `Kept from a file ${agent} wrote`;
   if (a.from === "reply") return "Kept from a reply";
   if (!prev) return a.by === "you" ? "First version, yours" : "First version";
-  return `${a.by === "you" ? "You" : "Claude"} ${changed} in v${shown}`;
+  return `${a.by === "you" ? "You" : agent} ${changed} in v${shown}`;
 }
 
 function describeChange(before: string, after: string) {

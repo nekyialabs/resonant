@@ -7,6 +7,7 @@ import crypto from "node:crypto";
 import { requireAuth, requireOwner } from "./auth.js";
 import { sessionInfo } from "./sessions.js";
 import type { ServerMessage } from "./protocol.js";
+import { agentName, withAgentName } from "./clod-settings.js";
 
 // Web push: a phone or browser that turned notifications on gets one when a session needs
 // approval, finishes a turn, or stops with an error, even with Clod closed. The service
@@ -256,7 +257,7 @@ export async function payloadFor(sessionId: string, message: ServerMessage): Pro
   if (message.type === "permission_request") {
     const r = message.request;
     const detail = describeTool(r.toolName, r.input);
-    const headline = r.title ?? `Claude wants to use ${r.toolName}`;
+    const headline = r.title ? withAgentName(r.title) : `${agentName()} wants to use ${r.toolName}`;
     remember(pushedApprovals, r.requestId);
     return {
       kind: "approval",
@@ -281,7 +282,7 @@ export async function payloadFor(sessionId: string, message: ServerMessage): Pro
       kind: failed ? "failed" : "done",
       sessionId,
       needsYou: hooks.needsYou(),
-      title: failed ? `Stopped · ${title}` : `Claude replied · ${title}`,
+      title: failed ? `Stopped · ${title}` : `${agentName()} replied · ${title}`,
       body: failed ? stoppedReason(m.subtype) : firstLine(m.result) || "Your turn.",
     };
   }

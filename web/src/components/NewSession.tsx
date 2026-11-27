@@ -9,6 +9,7 @@ import { saveSettings, useModels, useSessionSettings } from "./ModelPicker";
 import { Composer, type SendRequest } from "./Composer";
 import { FolderIcon } from "./FolderIcon";
 import { Select } from "./ui/Select";
+import { AgentNameContext, agentNameOf } from "../agent";
 
 interface Props {
   /** The machines a session can start on: this one and the paired ones that are online. */
@@ -125,26 +126,28 @@ export function NewSession({ machines, sessions, initialMachine, initialFolder, 
               </>
             )}
           </h1>
-          <Composer
-            draftKey="new"
-            machine={machine}
-            cwd={cwd.trim() || null}
-            label="First message"
-            placeholder="Describe what you want Claude to do"
-            rows={3}
-            autoFocus
-            connected={connected}
-            blocked={cwd.trim() ? null : "Pick a folder first"}
-            starting={busy}
-            commands={commands}
-            onWantCommands={wantCommands}
-            settings={settings}
-            onSettings={setSettings}
-            mode={settings.mode ?? defaultMode}
-            onMode={(m) => setSettings({ ...settings, mode: m === defaultMode ? undefined : m })}
-            onSend={start}
-            sendLabel="Start session"
-          />
+          <AgentNameContext.Provider value={agentNameOf(machines, machine)}>
+            <Composer
+              draftKey="new"
+              machine={machine}
+              cwd={cwd.trim() || null}
+              label="First message"
+              placeholder={`Describe what you want ${agentNameOf(machines, machine)} to do`}
+              rows={3}
+              autoFocus
+              connected={connected}
+              blocked={cwd.trim() ? null : "Pick a folder first"}
+              starting={busy}
+              commands={commands}
+              onWantCommands={wantCommands}
+              settings={settings}
+              onSettings={setSettings}
+              mode={settings.mode ?? defaultMode}
+              onMode={(m) => setSettings({ ...settings, mode: m === defaultMode ? undefined : m })}
+              onSend={start}
+              sendLabel="Start session"
+            />
+          </AgentNameContext.Provider>
           {(cwd || machines.length > 1) && (
             <p className="hero-path">
               {machines.length > 1 && (

@@ -13,6 +13,7 @@ import { toContent, withNotes, withReply, type ContentBlock, type ReplyTo } from
 import { extraPlugins, noteTerminalCommands, readModStatus, rememberCommands, statusList, toCommandInfo } from "./mods.js";
 import { ModSurface } from "./surface.js";
 import { sameMcp, toMcpInfo } from "./mcp-info.js";
+import { agentName } from "./clod-settings.js";
 import type {
   Attachment,
   ContextInfo,
@@ -768,7 +769,7 @@ export class RunnerRegistry {
   async restart(sessionId: string): Promise<Runner> {
     const old = this.get(sessionId);
     if (!old) throw new Error("This session isn't open here.");
-    if (old.status !== "idle") throw new Error("Claude is working. Restart once this turn ends.");
+    if (old.status !== "idle") throw new Error(`${agentName()} is working. Restart once this turn ends.`);
     const settings = old.settings;
     old.close();
     await old.closed;

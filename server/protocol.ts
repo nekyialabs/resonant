@@ -33,6 +33,8 @@ export interface MachineInfo {
   error?: string;
   /** The git commit its Clod was built from; different commits may not work together. */
   commit?: string | null;
+  /** What the agent there is called ("Claude" until it's named in Settings). */
+  agentName?: string;
 }
 
 /** What a machine runs, for Settings › Machines. */
@@ -517,6 +519,8 @@ export interface ClodSettings {
   modPanes: boolean;
   timeZone: string;
   pluginDirs: string[];
+  /** What the agent on this machine is called on the page and in notifications. */
+  agentName: string;
 }
 
 // ---- Skills, MCP servers and plugins (Settings and the session's tools) ----

@@ -10,6 +10,7 @@ import { PreviewPanel, localUrls } from "./PreviewPanel";
 import { attachThumb } from "./ui/thumb";
 import "../workbench.css";
 import { Empty } from "./ui/Empty";
+import { useAgentName } from "../agent";
 
 // The side panel (mockup C, the Workbench): small tabs like a browser's for the
 // session's changes, commands, files, preview and the artifact library, then what's
@@ -51,6 +52,7 @@ interface Props {
 }
 
 export function SidePanel({ transcript, version, sessionId, cwd, busy, panel, onPanel, extraTabs = [], onNotice }: Props) {
+  const agent = useAgentName();
   const wb = useWorkbench();
   const edits = useMemo(() => transcript.edits(), [transcript, version]);
   const commands = useMemo(() => collectCommands(transcript), [transcript, version]);
@@ -189,7 +191,7 @@ export function SidePanel({ transcript, version, sessionId, cwd, busy, panel, on
             ))
           ) : (
             <Empty compact Icon={Terminal} title="No commands yet">
-              Commands Claude runs in this session show up here, with their output.
+              Commands {agent} runs in this session show up here, with their output.
             </Empty>
           ))}
         {active === "files" && (cwd ? <FilesPanel sessionId={sessionId} changed={changed} /> : <Empty compact Icon={FolderTree} title="No folder">

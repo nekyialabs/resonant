@@ -1,4 +1,5 @@
 import type { Attachment, ReplyTo } from "./protocol.js";
+import { agentName } from "./clod-settings.js";
 export type { ReplyTo };
 
 // What a person sends: their words plus any files, turned into the content of one user message.
@@ -28,10 +29,10 @@ export function cleanAttachments(raw: unknown): Attachment[] {
     const label = typeof name === "string" && name.trim() ? name.trim().slice(0, 200) : "file";
     let size: number;
     if (kind === "image") {
-      if (!IMAGE_TYPES.has(mediaType)) throw new Error(`${label}: Claude reads PNG, JPEG, GIF and WebP images.`);
+      if (!IMAGE_TYPES.has(mediaType)) throw new Error(`${label}: ${agentName()} reads PNG, JPEG, GIF and WebP images.`);
       if (!/^[A-Za-z0-9+/]*={0,2}$/.test(data)) throw new Error(`${label}: the image didn't arrive whole.`);
       size = decodedSize(data);
-      if (size > MAX_IMAGE) throw new Error(`${label} is over 5 MB, the most Claude takes for an image.`);
+      if (size > MAX_IMAGE) throw new Error(`${label} is over 5 MB, the most ${agentName()} takes for an image.`);
     } else if (kind === "pdf") {
       if (mediaType !== "application/pdf") throw new Error(`${label}: not a PDF.`);
       if (!/^[A-Za-z0-9+/]*={0,2}$/.test(data)) throw new Error(`${label}: the PDF didn't arrive whole.`);
@@ -44,9 +45,9 @@ export function cleanAttachments(raw: unknown): Attachment[] {
       if (size > MAX_AUDIO) throw new Error(`${label} is over 15 MB. Save it in the project and ask Claude to listen to it there.`);
     } else if (kind === "text") {
       size = Buffer.byteLength(data);
-      if (size > MAX_TEXT) throw new Error(`${label} is over 512 KB. Mention it with @ instead, so Claude reads it from disk.`);
+      if (size > MAX_TEXT) throw new Error(`${label} is over 512 KB. Mention it with @ instead, so ${agentName()} reads it from disk.`);
     } else {
-      throw new Error(`${label}: Claude can't read this kind of file.`);
+      throw new Error(`${label}: ${agentName()} can't read this kind of file.`);
     }
     total += size;
     if (total > MAX_TOTAL) throw new Error("These files are over 24 MB together. Send fewer at a time.");

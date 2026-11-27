@@ -31,6 +31,7 @@ import { toast as appToast } from "./components/ui/toast";
 import type { ElicitationAsk, McpServerInfo } from "./api";
 import { WorkbenchProvider, useWorkbenchState } from "./workbench";
 import { HistorySkeleton } from "./components/ui/Skeleton";
+import { useAgentName, withAgent } from "./agent";
 
 interface Props {
   sessionId: string;
@@ -55,6 +56,7 @@ interface Props {
 export { folderName };
 
 export function SessionView({ sessionId, summary, socket, connected, onForked, panel, onPanel, onMenu, focus, onOpenUsage, machineName, renameRequest, onRenamed }: Props) {
+  const agent = useAgentName();
   // Each machine answers for its own sessions; the socket says which one this is.
   const api = useMemo(() => apiFor(socket.machine), [socket]);
   noteSessionMachine(sessionId, socket.machine);
@@ -338,9 +340,9 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
   }, []);
   const wasBusy = useRef(busy);
   useEffect(() => {
-    if (wasBusy.current && !busy) setAnnounce("Claude replied");
+    if (wasBusy.current && !busy) setAnnounce(`${agent} replied`);
     wasBusy.current = busy;
-  }, [busy, setAnnounce]);
+  }, [busy, setAnnounce, agent]);
   const firstPermission = permissions[0];
   useEffect(() => {
     if (firstPermission) setAnnounce(`Needs approval: ${firstPermission.toolName}`);
@@ -470,7 +472,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
       : []),
     {
       id: "thinking",
-      label: hideThinking ? "Show Claude's thinking in this session" : "Hide Claude's thinking in this session",
+      label: hideThinking ? `Show ${agent}'s thinking in this session` : `Hide ${agent}'s thinking in this session`,
       keywords: "reasoning eye",
       Icon: Brain,
       run: () => setHideThinking(!hideThinking),
@@ -527,8 +529,8 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
             <button
               className="btn icon sm muted thinking-toggle"
               aria-pressed={!hideThinking}
-              aria-label={hideThinking ? "Show Claude's thinking" : "Hide Claude's thinking"}
-              data-tip={hideThinking ? "Thinking is hidden in this session. Click to show it" : "Hide Claude's thinking in this session"}
+              aria-label={hideThinking ? `Show ${agent}'s thinking` : `Hide ${agent}'s thinking`}
+              data-tip={hideThinking ? "Thinking is hidden in this session. Click to show it" : `Hide ${agent}'s thinking in this session`}
               onClick={() => setHideThinking(!hideThinking)}
             >
               <Brain size={16} strokeWidth={1.75} aria-hidden="true" className={hideThinking ? "off" : ""} />
@@ -708,13 +710,13 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
                 </div>
               )}
               <span className="acts">
-                <button className="btn sm" onClick={() => answer(pending.requestId, false)} title="Tell Claude to keep planning">
+                <button className="btn sm" onClick={() => answer(pending.requestId, false)} title={`Tell ${agent} to keep planning`}>
                   Keep planning
                 </button>
-                <button className="btn sm" onClick={() => answer(pending.requestId, true, "default")} title="Claude asks before each edit">
+                <button className="btn sm" onClick={() => answer(pending.requestId, true, "default")} title={`${agent} asks before each edit`}>
                   Build, asking first
                 </button>
-                <button className="btn sm primary" onClick={() => answer(pending.requestId, true, "acceptEdits")} title="Claude edits files without asking">
+                <button className="btn sm primary" onClick={() => answer(pending.requestId, true, "acceptEdits")} title={`${agent} edits files without asking`}>
                   Build and accept edits
                 </button>
               </span>
@@ -724,7 +726,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
               <div className="banner approval-banner">
                 <span className="what">
                   <ShieldAlert size={16} strokeWidth={1.75} aria-hidden="true" />
-                  <span>{pending.title ?? `Claude wants to use ${pending.toolName}`}</span>
+                  <span>{pending.title ? withAgent(pending.title, agent) : `${agent} wants to use ${pending.toolName}`}</span>
                   <code>{toolSummary(pending.toolName, pending.input, cwd)}</code>
                 </span>
                 <span className="acts">
@@ -744,7 +746,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
             machine={socket.machine}
             cwd={cwd}
             label="Message"
-            placeholder={summary?.live ? "Reply to Claude" : "Message Claude to pick this session up here"}
+            placeholder={summary?.live ? `Reply to ${agent}` : `Message ${agent} to pick this session up here`}
             connected={connected}
             working={busy}
             attached={Boolean(pending || asks[0])}

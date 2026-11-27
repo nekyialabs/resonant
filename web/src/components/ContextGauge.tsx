@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Minimize2 } from "lucide-react";
 import type { ContextInfo } from "../api";
 import { modelName } from "../transcript";
+import { useAgentName } from "../agent";
 
 // How full the conversation's context window is, as Claude Code counts it (what /context
 // shows). A chip in the session header and a row in the details card, after T3 Code's
@@ -27,6 +28,7 @@ function Bar({ pct }: { pct: number }) {
 
 /** The header chip; its card says what the number means and offers /compact. */
 export function ContextChip({ context, onCompact }: { context: ContextInfo; onCompact?: () => void }) {
+  const agent = useAgentName();
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLSpanElement>(null);
   const cardId = useId();
@@ -62,7 +64,7 @@ export function ContextChip({ context, onCompact }: { context: ContextInfo; onCo
           <p className="ctx-note">
             {t
               ? "When it fills, Claude Code compacts the conversation: a summary takes the place of the older messages."
-              : "Everything Claude has in mind for this conversation: your messages, its replies, tool results, and its instructions. When it fills, Claude Code compacts it into a summary."}
+              : `Everything ${agent} has in mind for this conversation: your messages, its replies, tool results, and its instructions. When it fills, Claude Code compacts it into a summary.`}
           </p>
           {context.model && <p className="ctx-note dim">Measured for {modelName(context.model)}, after the last turn.</p>}
           {onCompact && (

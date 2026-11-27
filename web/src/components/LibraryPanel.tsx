@@ -5,6 +5,7 @@ import { ARTIFACT_TAB, FILE_TAB, useWorkbench } from "../workbench";
 import { pinKey, workbenchApi, type LibSummary, type Pin as PinT } from "../workbenchApi";
 import { ListSkeleton } from "./ui/Skeleton";
 import { Empty } from "./ui/Empty";
+import { useAgentName } from "../agent";
 
 // The Library tab: what's pinned, then every kept artifact on this computer, from every
 // session, newest first. Replies pinned in this conversation come first; click one to
@@ -13,6 +14,7 @@ import { Empty } from "./ui/Empty";
 const TYPE_ICON = { html: FileCode, svg: Image, markdown: FileText, code: Code } as const;
 
 export function LibraryPanel() {
+  const agent = useAgentName();
   const wb = useWorkbench();
   const [list, setList] = useState<LibSummary[] | null>(null);
   const [error, setError] = useState("");
@@ -59,7 +61,7 @@ export function LibraryPanel() {
                 </span>
                 <span className="lib-t">
                   <span className="lib-quote">{p.text || "(no text)"}</span>
-                  <small>{p.role === "user" ? "Your message" : "Claude's reply"}</small>
+                  <small>{p.role === "user" ? "Your message" : `${agent}'s reply`}</small>
                 </span>
               </button>
               <Unpin pin={p} />
@@ -111,7 +113,7 @@ export function LibraryPanel() {
             </Empty>
           ) : (
             <Empty compact Icon={Library} title="Nothing kept yet">
-              When Claude keeps an artifact, or you keep one it showed, it lands here for every session.
+              When {agent} keeps an artifact, or you keep one it showed, it lands here for every session.
             </Empty>
           )
         ) : (

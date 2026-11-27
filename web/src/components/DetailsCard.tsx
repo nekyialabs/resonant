@@ -5,6 +5,7 @@ import { ContextRow } from "./ContextGauge";
 import type { Item, ToolItem } from "../transcript";
 import { useWorkbench } from "../workbench";
 import { workbenchApi } from "../workbenchApi";
+import { useAgentName } from "../agent";
 
 // The session details card (T3 Code's thread details card): which computer and folder,
 // the branch, what changed, the kept artifacts and the subagents. It floats at the top
@@ -32,6 +33,7 @@ interface Props {
 }
 
 export function DetailsCard({ sessionId, cwd, branch, added, removed, files, items, onClose, tools, context, onJumpTime, thinkingHidden, onToggleThinking }: Props) {
+  const agent = useAgentName();
   const wb = useWorkbench();
   const [host, setHost] = useState("");
   const [error, setError] = useState("");
@@ -123,7 +125,7 @@ export function DetailsCard({ sessionId, cwd, branch, added, removed, files, ite
       {onToggleThinking && (
         <button className="d-row" role="switch" aria-checked={!thinkingHidden} onClick={onToggleThinking}>
           <Brain size={16} strokeWidth={1.75} aria-hidden="true" />
-          <span className="d-main">Claude's thinking</span>
+          <span className="d-main">{agent}'s thinking</span>
           <span className="end">{thinkingHidden ? "hidden" : "shown"}</span>
         </button>
       )}

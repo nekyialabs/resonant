@@ -7,6 +7,7 @@ import { toast } from "../components/ui/toast";
 import { useSettings } from "./sections";
 import { ConfirmButton, ExtBar, ExtGroup, ExtSkeleton, StatusDot, Switch } from "./ext";
 import { folderLabel, parseMcpJson, parsePairs, splitCommand, useExtensions } from "./useExtensions";
+import { useAgentName } from "../agent";
 
 // Settings › MCP servers: the servers a new session in a folder connects to, whether each
 // one connected, its tools, and turning servers on and off, reconnecting, adding and
@@ -36,6 +37,7 @@ export function statusOf(s: McpServerInfo): { tone: "ok" | "bad" | "warn" | "wai
 }
 
 export function McpSection() {
+  const agent = useAgentName();
   const { machine } = useSettings();
   const ext = useExtensions(machine);
   const [adding, setAdding] = useState(false);
@@ -62,7 +64,7 @@ export function McpSection() {
 
   return (
     <>
-      <p className="st-lead">MCP servers give Claude extra tools, like a browser, a database or an app you use. Turn one off here, reconnect it after you change it, or add a new one.</p>
+      <p className="st-lead">MCP servers give {agent} extra tools, like a browser, a database or an app you use. Turn one off here, reconnect it after you change it, or add a new one.</p>
       <ExtBar machine={machine} info={info} folder={ext.folder} onFolder={ext.setFolder} loading={ext.loading} onRefresh={() => void ext.reload()} />
       {ext.error && <p className="error small">{ext.error}</p>}
       {!info && ext.loading && <ExtSkeleton label="Asking Claude Code for its MCP servers" />}
@@ -133,6 +135,7 @@ function McpRow({
   onReconnect: () => Promise<void>;
   onRemove: () => Promise<void>;
 }) {
+  const agent = useAgentName();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<"" | "toggle" | "reconnect" | "remove">("");
   const st = statusOf(s);
@@ -159,7 +162,7 @@ function McpRow({
         {s.error && s.status !== "disabled" && <div className="ext-err">{s.error}</div>}
         {s.status === "needs-auth" && (
           <div className="ext-hint">
-            Sign in from a session: ask Claude to use {name} and it shows a sign-in link. On this machine's own terminal, <code>/mcp</code> does it too.
+            Sign in from a session: ask {agent} to use {name} and it shows a sign-in link. On this machine's own terminal, <code>/mcp</code> does it too.
           </div>
         )}
         {s.tools.length > 0 && (

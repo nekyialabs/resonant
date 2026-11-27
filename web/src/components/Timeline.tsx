@@ -9,6 +9,7 @@ import { WorkList } from "./ToolRow";
 import { CompactRow, KeepReplyButton, MoreButton, MsgTime, ReactButton, ReactionChips, RegenerateButton, ReplyButton, ReplyQuote } from "./MessageActions";
 import { useWorkbench } from "../workbench";
 import { pinKey } from "../workbenchApi";
+import { useAgentName } from "../agent";
 
 interface Props {
   items: Item[];
@@ -110,6 +111,7 @@ function BlockView({
   /** The newest reply: it can be regenerated. */
   last?: boolean;
 }) {
+  const agent = useAgentName();
   if (block.kind === "work") return <WorkGroup block={block} cwd={cwd} latestTodoId={latestTodoId} focusUuid={focusUuid} />;
   if (block.kind === "answer") {
     return (
@@ -165,7 +167,7 @@ function BlockView({
                 <AudioLines size={13} strokeWidth={1.75} aria-hidden="true" />
                 {h.name}
               </span>
-              <span className={`msg-heard-what ${h.ok ? "" : "off"}`} title="What Clod heard in it. Claude got this, not the audio.">
+              <span className={`msg-heard-what ${h.ok ? "" : "off"}`} title={`What Clod heard in it. ${agent} got this, not the audio.`}>
                 <Ear size={12} strokeWidth={1.75} aria-hidden="true" /> {h.ok ? h.summary : `Couldn't listen: ${h.summary}`}
               </span>
             </div>

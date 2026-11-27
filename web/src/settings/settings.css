@@ -89,6 +89,7 @@
 .st-paths { display: grid; gap: 2px; }
 .st-paths code { font: 12px var(--mono); color: var(--text-2); overflow-wrap: anywhere; }
 .st-minutes { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-3); }
+.st-row-ctl .field.st-agent-name { min-width: 0; width: 11rem; }
 .st-minutes .field { width: 5.5rem; min-width: 0; height: 32px; font: 13px var(--mono); text-align: right; }
 .st-form { padding: 14px; gap: 12px; }
 .st-card.st-form > * + * { border-top: 0; }

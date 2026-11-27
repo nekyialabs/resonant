@@ -17,6 +17,7 @@ import {
 import { thumbRef } from "./ui/thumb";
 import { Select } from "./ui/Select";
 import { ListSkeleton } from "./ui/Skeleton";
+import { useAgentName } from "../agent";
 
 // Resonant's orchestrator, for Claude Code: prompts that run on a schedule (routines),
 // once at a set time (timers), or when something is true (watchers).
@@ -52,6 +53,7 @@ export function RoutinesView({
   machine?: string;
   onMachine?: (id: string) => void;
 }) {
+  const agent = useAgentName();
   const routinesApi = useRoutinesApi();
   const [data, setData] = useState<RoutinesOverview | null>(null);
   const [error, setError] = useState("");
@@ -146,7 +148,7 @@ export function RoutinesView({
           {!data && !error && <ListSkeleton label="Loading routines" rows={4} />}
           {data && routines.length === 0 && (
             <div className="rt-empty">
-              <h2>Let Claude pick things up on its own</h2>
+              <h2>Let {agent} pick things up on its own</h2>
               <p>Send a prompt to a new session or one you already have, on a schedule, at a set time, or when something happens.</p>
               <div className="rt-starters">
                 {KINDS.map(({ id, label, Icon, blurb }) => (
@@ -308,19 +310,20 @@ function RoutineCard({
 
 /** Routines Claude set up itself say so, with a way back to the conversation it came from. */
 function MadeBy({ sessionId, titles, onOpen }: { sessionId: string | null; titles: Map<string, SessionSummary>; onOpen: (id: string) => void }) {
+  const agent = useAgentName();
   const from = sessionId ? titles.get(sessionId) : undefined;
   return (
     <p className="rt-by">
       <Sparkles size={12} strokeWidth={1.75} aria-hidden="true" />
       {from ? (
         <>
-          <span className="rt-by-lead">Set up by Claude in</span>
+          <span className="rt-by-lead">Set up by {agent} in</span>
           <button className="inline-btn" title={from.title} onClick={() => onOpen(sessionId!)}>
             {from.title}
           </button>
         </>
       ) : (
-        "Set up by Claude"
+        `Set up by ${agent}`
       )}
     </p>
   );
@@ -503,6 +506,7 @@ function RoutineForm({
   timeZone: string;
   onDone: () => void;
 }) {
+  const agent = useAgentName();
   const routinesApi = useRoutinesApi();
   const [s, setS] = useState<FormState>(() => initialState(initial, initialKind, folders));
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => setS((prev) => ({ ...prev, [key]: value }));
@@ -564,7 +568,7 @@ function RoutineForm({
 
       <label>
         Prompt
-        <textarea className="field" rows={5} value={s.prompt} onChange={(e) => set("prompt", e.target.value)} placeholder="What should Claude do?" />
+        <textarea className="field" rows={5} value={s.prompt} onChange={(e) => set("prompt", e.target.value)} placeholder={`What should ${agent} do?`} />
       </label>
       <label>
         <span>

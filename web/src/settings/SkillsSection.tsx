@@ -7,6 +7,7 @@ import { toast } from "../components/ui/toast";
 import { useSettings } from "./sections";
 import { ExtBar, ExtGroup, ExtSkeleton } from "./ext";
 import { folderLabel, useExtensions } from "./useExtensions";
+import { useAgentName, withAgent } from "../agent";
 
 // Settings › Skills: every skill and custom command Claude Code has on that machine, where
 // each comes from, and how much Claude sees of it (Claude Code's skillOverrides, saved in
@@ -20,6 +21,7 @@ const STATES: { value: SkillState; label: string; sub: string }[] = [
 ];
 
 export function SkillsSection() {
+  const agent = useAgentName();
   const { machine } = useSettings();
   const ext = useExtensions(machine);
   const [q, setQ] = useState("");
@@ -62,13 +64,13 @@ export function SkillsSection() {
   return (
     <>
       <p className="st-lead">
-        Skills teach Claude how to do a particular job. Claude reads each one's description to decide when to use it, and you can run any of them with <code>/name</code>. Your
+        Skills teach {agent} how to do a particular job. {agent} reads each one's description to decide when to use it, and you can run any of them with <code>/name</code>. Your
         choices here also apply in the terminal.
       </p>
       <p className="st-note ext-legend">
         {STATES.map((x, i) => (
           <span key={x.value}>
-            <b>{x.label}</b>: {x.sub}
+            <b>{x.label}</b>: {withAgent(x.sub, agent)}
             {i < STATES.length - 1 ? ". " : "."}
           </span>
         ))}
@@ -102,7 +104,7 @@ export function SkillsSection() {
                 <Select
                   className="ext-state-pick"
                   variant="bare"
-                  label={`How Claude sees /${s.name}`}
+                  label={`How ${agent} sees /${s.name}`}
                   value={s.state}
                   disabled={saving === s.name}
                   onChange={(v) => void set(s, v as SkillState)}
@@ -116,7 +118,7 @@ export function SkillsSection() {
       {info && info.agents.length > 0 && !q && (
         <details className="ext-details">
           <summary>Subagents · {info.agents.length}</summary>
-          <p className="st-note">Helpers Claude can hand a task to. They come from Claude Code, your ~/.claude/agents folder, projects and plugins.</p>
+          <p className="st-note">Helpers {agent} can hand a task to. They come from Claude Code, your ~/.claude/agents folder, projects and plugins.</p>
           <div className="st-card">
             {info.agents.map((a) => (
               <div key={a.name} className="ext-row">
