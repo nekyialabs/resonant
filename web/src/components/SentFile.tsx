@@ -23,7 +23,7 @@ import type { ToolItem } from "../transcript";
 import { sessionApiBase } from "../api";
 import { useWorkbench } from "../workbench";
 import { isTouch } from "../mobile";
-import { formatBytes, kindOf, sentOf, sentText, sentUrl, typeLabel, type SentRef } from "../sentFiles";
+import { attachedPictures, formatBytes, kindOf, sentOf, sentText, sentUrl, typeLabel, type SentRef } from "../sentFiles";
 import "../sent-files.css";
 
 // A file Claude sent with send_file, as the conversation shows it: a picture inline (tap for the
@@ -166,6 +166,33 @@ export function SentPictures({ tools }: { tools: ToolItem[] }) {
         </p>
       ))}
       {viewing !== null && <FileViewer files={files} start={viewing} base={base} onClose={() => setViewing(null)} />}
+    </div>
+  );
+}
+
+/**
+ * Pictures attached to a message (yours, in the conversation): square thumbnails side by side,
+ * cropped from the middle, so tall screenshots don't fill the screen. A tap opens the viewer on
+ * that picture full size, where pinch zooms and a swipe goes through the rest.
+ */
+export function AttachedPictures({ images }: { images: string[] }) {
+  const files = useMemo(() => attachedPictures(images), [images]);
+  const [viewing, setViewing] = useState<number | null>(null);
+  if (!files.length) return null;
+  const shown = files.slice(0, 9);
+  const more = files.length - shown.length;
+  const n = shown.length;
+  // One, two or three in a row; four as two by two; more in rows of three.
+  const cols = n === 4 ? 2 : Math.min(n, 3);
+  return (
+    <div className={`pics c${cols}${n === 1 ? " one" : ""}`}>
+      {shown.map((f, i) => (
+        <button key={f.id} className="sent-tile" onClick={() => setViewing(i)} aria-label={files.length > 1 ? `Open picture ${i + 1} of ${files.length}` : "Open the picture"}>
+          <img src={f.src} alt="" decoding="async" />
+          {more > 0 && i === n - 1 && <span className="more">+{more}</span>}
+        </button>
+      ))}
+      {viewing !== null && <FileViewer files={files} start={viewing} base="" onClose={() => setViewing(null)} />}
     </div>
   );
 }

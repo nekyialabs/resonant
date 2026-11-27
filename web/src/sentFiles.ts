@@ -10,6 +10,8 @@ export interface SentRef {
   name: string;
   mime: string;
   bytes: number;
+  /** A picture that's already in the page (a data: URL, like one Robin attached): shown as is. */
+  src?: string;
 }
 
 /** A finished send_file call that sent a picture. */
@@ -49,7 +51,8 @@ export function kindOf(mime: string): SentKind {
 }
 
 /** Where the file is, on the machine whose API is at `base` ("/api" or "/api/m/<id>"). */
-export function sentUrl(base: string, f: Pick<SentRef, "id" | "name">, download = false): string {
+export function sentUrl(base: string, f: Pick<SentRef, "id" | "name" | "src">, download = false): string {
+  if (f.src) return f.src;
   return `${base}/sent/${f.id}/${encodeURIComponent(f.name)}${download ? "?download=1" : ""}`;
 }
 
@@ -66,4 +69,15 @@ export function formatBytes(n: number): string {
   if (n < 1024) return `${n} bytes`;
   if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
   return `${(n / (1024 * 1024)).toFixed(n < 10 * 1024 * 1024 ? 1 : 0)} MB`;
+}
+
+/** Pictures attached to a message (data: URLs) as files the viewer can show: "Picture 1.png" and so on. */
+export function attachedPictures(images: string[]): SentRef[] {
+  return images.map((src, i) => {
+    const mime = /^data:([^;,]+)/.exec(src)?.[1] ?? "image/png";
+    const ext = { "image/jpeg": "jpg", "image/svg+xml": "svg" }[mime] ?? mime.split("/")[1] ?? "png";
+    const data = src.slice(src.indexOf(",") + 1);
+    const bytes = src.startsWith("data:") && /;base64,/.test(src.slice(0, 64)) ? Math.floor((data.length * 3) / 4) - (data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0) : 0;
+    return { id: `picture-${i}`, name: images.length > 1 ? `Picture ${i + 1}.${ext}` : `Picture.${ext}`, mime, bytes, src };
+  });
 }

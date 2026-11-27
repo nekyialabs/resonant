@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { test, expect } from "@playwright/test";
 import { composer, signIn } from "./helpers";
 
@@ -115,5 +116,34 @@ test("music sent in chat also reaches Claude as a picture of the sound", async (
   const heard = page.locator(".msg-heard", { hasText: "tune.mp3" });
   await expect(heard.locator(".msg-heard-what")).toContainText("mostly music (97%)");
   const msg = page.locator(".u-msg", { has: heard });
-  await expect(msg.locator("img.msg-image")).toHaveCount(1);
+  await expect(msg.locator(".pics img")).toHaveCount(1);
+});
+
+test("pictures you attach show as square thumbnails that open full size", async ({ page }) => {
+  await signIn(page);
+  await page.getByRole("button", { name: "New session" }).first().click();
+  const box = page.getByPlaceholder("Describe what you want Claude to do");
+  const fixture = (name: string) => fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url));
+  await page.locator(".bar input[type=file]").setInputFiles([fixture("tall-dark.jpg"), fixture("tall-light.jpg")]);
+  await box.fill("Two?");
+  await box.press("Enter");
+  const msg = page.locator(".u-msg", { hasText: "Two?" });
+  const tiles = msg.locator(".pics .sent-tile");
+  await expect(tiles).toHaveCount(2);
+  // Tall screenshots are cropped to squares, side by side, not stacked full height.
+  const [a, b] = [await tiles.nth(0).boundingBox(), await tiles.nth(1).boundingBox()];
+  expect(Math.abs(a!.width - a!.height)).toBeLessThan(2);
+  expect(Math.abs(a!.y - b!.y)).toBeLessThan(1);
+  expect(a!.height).toBeLessThan(160);
+
+  // A tap opens the viewer full size; the arrows go to the other one.
+  await tiles.nth(1).click();
+  const viewer = page.getByRole("dialog", { name: "Picture 2.jpg" });
+  await expect(viewer).toContainText("2 of 2");
+  // The whole picture, not the crop: taller than it is wide.
+  await expect.poll(async () => viewer.locator("img.fv-img").evaluate((i: HTMLImageElement) => i.naturalHeight / i.naturalWidth)).toBeGreaterThan(2);
+  await page.keyboard.press("ArrowLeft");
+  await expect(page.getByRole("dialog", { name: "Picture 1.jpg" })).toContainText("1 of 2");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 });

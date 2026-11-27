@@ -5,7 +5,7 @@ import { subagentLabel } from "./Approval";
 import type { PermissionRequest } from "../../../server/protocol";
 import { SEND_FILE_TOOL, formatDuration, isArtifact, modelName, toBlocks, toolSummary, type TimelineBlock as Block, type Item, type ToolItem } from "../transcript";
 import { ArtifactBlock } from "./Artifacts";
-import { AudioPlayer, SentFileBlock, SentPictures } from "./SentFile";
+import { AttachedPictures, AudioPlayer, SentFileBlock, SentPictures } from "./SentFile";
 import { sessionApiBase } from "../api";
 import { diffForTool } from "./DiffView";
 import { Markdown } from "./Markdown";
@@ -160,9 +160,7 @@ function BlockView({
       return (
         <div className="u-msg" data-uuid={item.uuid}>
           {item.replyTo && <ReplyQuote reply={item.replyTo} />}
-          {item.images.map((src, i) => (
-            <img key={i} src={src} alt="Attached image" className="msg-image" />
-          ))}
+          {item.images.length > 0 && <AttachedPictures images={item.images} />}
           {item.files && (
             <div className="msg-files">
               {item.files.map((name, i) => (

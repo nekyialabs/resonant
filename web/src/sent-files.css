@@ -58,6 +58,11 @@ a.sent-main:active { transform: scale(0.985); }
 /* Three in a row look best as one wide one over two. */
 .sent-grid.n3 { grid-template-columns: repeat(2, 1fr); }
 .sent-grid.n3 .sent-tile:first-child { grid-column: span 2; aspect-ratio: 2; }
+/* Pictures attached to your message: square, cropped from the middle, joined like a photo message. */
+.pics { display: grid; gap: 2px; width: 18rem; max-width: 100%; border-radius: var(--r-bubble); overflow: hidden; border: 1px solid var(--line); background: var(--line); }
+.pics.c2 { grid-template-columns: repeat(2, 1fr); width: 15rem; }
+.pics.c3 { grid-template-columns: repeat(3, 1fr); }
+.pics.one { width: 12rem; }
 .sent-grid-cap { margin: 5px 2px 0; font-size: 12px; color: var(--text-3); }
 
 /* Home's "made for you" with a picture: the picture is the thumbnail. */
