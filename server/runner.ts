@@ -5,7 +5,7 @@ import { ARTIFACT_SERVER, artifactServer, type ReactArgs } from "./artifacts.js"
 import { CLOD_TOOLS } from "./clod-tools.js";
 import { orientationNow, spaceReport } from "./agent-space.js";
 import { cleanEmoji, excerpt, findPrompt, promptText, savedPrompts, setReaction, type Prompt } from "./reactions.js";
-import { rememberContext, toContextInfo } from "./context.js";
+import { contextLine, contextReport, rememberContext, storedContext, toContextInfo, wantsContextLine } from "./context.js";
 import { ROUTINE_SERVER, routineServer } from "./routine-tools.js";
 import { HOME_SERVER, homeServer } from "./home-tools.js";
 import { config } from "./config.js";
@@ -15,7 +15,7 @@ import { toContent, withNotes, withReply, type ContentBlock, type ReplyTo } from
 import { extraPlugins, noteTerminalCommands, readModStatus, rememberCommands, statusList, toCommandInfo } from "./mods.js";
 import { ModSurface } from "./surface.js";
 import { sameMcp, toMcpInfo } from "./mcp-info.js";
-import { agentName } from "./clod-settings.js";
+import { agentName, contextNote } from "./clod-settings.js";
 import type {
   Attachment,
   ContextInfo,
@@ -214,7 +214,7 @@ export class Runner {
         // routine tools are allowed too, so Claude can manage its own routines without asking,
         // and so are the home tools, which only change this machine's Home and Command pages.
         mcpServers: {
-          [ARTIFACT_SERVER]: artifactServer({ cwd, react: (args) => this.react(args), sessionId: () => this.sessionId, space: () => this.space() }),
+          [ARTIFACT_SERVER]: artifactServer({ cwd, react: (args) => this.react(args), sessionId: () => this.sessionId, space: () => this.space(), context: () => this.contextNow() }),
           [ROUTINE_SERVER]: routineServer({ sessionId: () => this.sessionId, cwd }),
           [HOME_SERVER]: homeServer({ sessionId: () => this.sessionId, cwd }),
         },
@@ -234,6 +234,8 @@ export class Runner {
       (rows) => this.emit({ type: "mod_placed", sessionId: this.sessionId!, rows }),
     );
     void this.pump();
+    // A resumed session starts from where its gauge last stood, so the first message can say so.
+    if (resumeId && !rewind) storedContext(resumeId).then((c) => (this.context ??= c)).catch(() => {});
     this.q
       .supportedCommands()
       .then((list) => this.setCommands(toCommandInfo(list)))
@@ -426,7 +428,7 @@ export class Runner {
    */
   async begin(content: string | ContentBlock[], settings?: SessionSettings, uuid: string = crypto.randomUUID()): Promise<void> {
     this.setStatus("running");
-    const notes = await takeNotes(this.sessionId).catch(() => "");
+    const notes = (await takeNotes(this.sessionId).catch(() => "")) + (wantsContextLine(contextNote(), this.context) ? contextLine(this.context) : "");
     const prompt = withNotes(notes, content);
     this.startTurn(prompt.content, uuid);
     if (settings) await this.applySettings(settings);
@@ -464,17 +466,28 @@ export class Runner {
   // ---- Context window ----
 
   /** Ask Claude Code how full the context window is, and tell the pages. */
-  private async refreshContext(): Promise<void> {
-    if (this.exited) return;
+  private async refreshContext(): Promise<ContextInfo | null> {
+    if (this.exited) return null;
     try {
-      const info = toContextInfo(await this.q.getContextUsage({ detail: "summary" }));
-      if (!info || !this.sessionId) return;
+      // Asked mid-turn too (the context tool), so don't wait on it forever.
+      const raw = await Promise.race([this.q.getContextUsage({ detail: "summary" }), new Promise<null>((r) => setTimeout(() => r(null), 15_000).unref())]);
+      const info = toContextInfo(raw);
+      if (!info || !this.sessionId) return info;
       this.context = info;
       this.emit({ type: "context", sessionId: this.sessionId, context: info });
       rememberContext(this.sessionId, info).catch(() => {});
+      return info;
     } catch {
       // An older Claude Code, or the process is going: the gauge keeps its last reading.
+      return null;
     }
+  }
+
+  /** The context tool: measured now, mid-turn, so it counts the work so far. The gauge moves too. */
+  private async contextNow(): Promise<string> {
+    const info = await this.refreshContext();
+    if (!info) throw new Error("Claude Code didn't say how full the context window is. An older Claude Code may not measure it.");
+    return contextReport(info);
   }
 
   get queue(): QueuedMessage[] {

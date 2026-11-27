@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Bot, Brain, Clock, ExternalLink, FileDiff, FolderTree, GitBranch, Layers, Server } from "lucide-react";
 import { api, type ContextInfo } from "../api";
-import { ContextRow } from "./ContextGauge";
+import { ContextBreakdown, ContextRow } from "./ContextGauge";
 import type { Item, ToolItem } from "../transcript";
 import { useWorkbench } from "../workbench";
 import { workbenchApi } from "../workbenchApi";
@@ -37,6 +37,7 @@ export function DetailsCard({ sessionId, cwd, branch, added, removed, files, ite
   const wb = useWorkbench();
   const [host, setHost] = useState("");
   const [error, setError] = useState("");
+  const [ctxOpen, setCtxOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     hostname ??= api.info().then((r) => r.hostname);
@@ -112,7 +113,15 @@ export function DetailsCard({ sessionId, cwd, branch, added, removed, files, ite
       </button>
       {context && (
         <div className="d-ctx">
-          <ContextRow context={context} />
+          {ctxOpen ? (
+            <div className="d-ctx-break">
+              <ContextBreakdown context={context} onClose={() => setCtxOpen(false)} />
+            </div>
+          ) : (
+            <button type="button" className="d-ctx-toggle" aria-expanded={false} onClick={() => setCtxOpen(true)} title="What fills the context window">
+              <ContextRow context={context} />
+            </button>
+          )}
         </div>
       )}
       {(onJumpTime || onToggleThinking) && <hr />}

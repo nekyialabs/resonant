@@ -10,6 +10,7 @@
 //                          in-process MCP server), so the page shows the file
 //   "clod-tool <server> <tool> <json>"  calls any of Clod's in-process tools with those arguments
 //   "what were you told?"  replies with what Clod added to the system prompt, or that it added nothing
+//   "how full am i?"       replies with the <clod-context> line that came with the message, or says none came
 //   anything else          replies "You said: <prompt>"
 // It writes the conversation to a transcript under CLAUDE_CONFIG_DIR, as Claude Code does,
 // keeping a prompt's own uuid when the page gave one, and starting a resumed session at
@@ -120,7 +121,7 @@ function init() {
   });
 }
 
-async function turn(text, uuid, content = text) {
+async function turn(text, uuid, content = text, heard = null) {
   init();
   turns++;
   // Saved as sent, files included, the way Claude Code keeps a prompt.
@@ -134,6 +135,12 @@ async function turn(text, uuid, content = text) {
   }
   if (/^what were you told\?$/i.test(text.trim())) {
     const said = appended ? `Clod told me:\n\n${appended}` : "Clod added nothing to my system prompt.";
+    assistant([{ type: "text", text: said }]);
+    result(said);
+    return;
+  }
+  if (/^how full am i\?$/i.test(text.trim())) {
+    const said = heard ? `Clod says: ${heard}` : "No context note came with this message.";
     assistant([{ type: "text", text: said }]);
     result(said);
     return;
@@ -202,9 +209,14 @@ async function callClod(name, args, server = "clod") {
 }
 
 function promptText(content) {
-  if (typeof content === "string") return content;
-  return (content || []).filter((b) => b.type === "text").map((b) => b.text).join("\n");
+  const text = typeof content === "string" ? content : (content || []).filter((b) => b.type === "text").map((b) => b.text).join("\n");
+  // Clod's context line rides at the front; the scripts below match on the person's words.
+  const m = CONTEXT_LINE.exec(text);
+  heardContext = m ? m[1] : null;
+  return m ? text.slice(m[0].length) : text;
 }
+const CONTEXT_LINE = /^\s*<clod-context\b[^>]*>([\s\S]*?)<\/clod-context>\s*/;
+let heardContext = null;
 
 let chain = Promise.resolve();
 const rl = readline.createInterface({ input: process.stdin });
@@ -239,8 +251,41 @@ rl.on("line", (line) => {
         reply(msg.request_id, { mode });
         return;
       case "get_context_usage": {
-        const used = 30000 + turns * 70000;
-        reply(msg.request_id, { categories: [], totalTokens: used, maxTokens: 200000, rawMaxTokens: 200000, percentage: Math.round((used / 200000) * 100), gridRows: [], model, memoryFiles: [], mcpTools: [], agents: [] });
+        // Shaped like real Claude Code's answer: rows that add up to the window, a compaction
+        // reserve, and the Messages row split up. Each turn adds 70k of messages.
+        const max = 200000, buffer = 33000;
+        const fixed = { system_prompt: 5200, system_tools: 16800, mcp_tools: 3400, memory_files: 2100, skills: 2500 };
+        const messages = Math.max(0, 30000 + turns * 70000 - Object.values(fixed).reduce((a, b) => a + b, 0));
+        const used = Object.values(fixed).reduce((a, b) => a + b, 0) + messages;
+        const names = { system_prompt: "System prompt", system_tools: "System tools", mcp_tools: "MCP tools", memory_files: "Memory files", skills: "Skills" };
+        const categories = [
+          ...Object.entries(fixed).map(([id, tokens]) => ({ id, name: names[id], tokens, color: "inactive", kind: "used" })),
+          { id: "system_tools_deferred", name: "System tools (deferred)", tokens: 21000, color: "inactive", isDeferred: true, kind: "deferred" },
+          ...(messages ? [{ id: "messages", name: "Messages", tokens: messages, color: "purple", kind: "used" }] : []),
+          { id: "autocompact_buffer", name: "Autocompact buffer", tokens: buffer, color: "inactive", kind: "buffer" },
+          { id: "free_space", name: "Free space", tokens: Math.max(0, max - used - buffer), color: "promptBorder", kind: "free" },
+        ];
+        const share = (f) => Math.round(messages * f);
+        reply(msg.request_id, {
+          categories, totalTokens: used, maxTokens: max, rawMaxTokens: max, percentage: Math.round((used / max) * 100), gridRows: [], model,
+          autoCompactThreshold: max - buffer, isAutoCompactEnabled: true,
+          memoryFiles: [{ path: "/home/fake/.claude/CLAUDE.md", type: "User", tokens: 1300 }, { path: `${process.cwd()}/CLAUDE.md`, type: "Project", tokens: 800 }],
+          mcpTools: [
+            { name: "mcp__clod__artifact", serverName: "clod", tokens: 1600, isLoaded: true },
+            { name: "mcp__clod__context", serverName: "clod", tokens: 300, isLoaded: true },
+            { name: "mcp__home__look", serverName: "home", tokens: 1500, isLoaded: true },
+            { name: "mcp__routines__add", serverName: "routines", tokens: 900, isLoaded: false },
+          ],
+          agents: [],
+          skills: { totalSkills: 3, includedSkills: 3, tokens: 2500, skillFrontmatter: [{ name: "dataviz", source: "built-in", tokens: 1400 }, { name: "code-review", source: "built-in", tokens: 700 }, { name: "loop", source: "built-in", tokens: 400 }] },
+          messageBreakdown: {
+            userMessageTokens: share(0.08), assistantMessageTokens: share(0.22), toolCallTokens: share(0.1), toolResultTokens: share(0.55), attachmentTokens: share(0.05),
+            redirectedContextTokens: 0, unattributedTokens: 0,
+            toolCallsByType: messages ? [{ name: "Read", callTokens: share(0.02), resultTokens: share(0.35) }, { name: "Bash", callTokens: share(0.05), resultTokens: share(0.15) }, { name: "Grep", callTokens: share(0.03), resultTokens: share(0.05) }] : [],
+            attachmentsByType: [],
+          },
+          apiUsage: null,
+        });
         return;
       }
       case "set_model":
@@ -265,7 +310,8 @@ rl.on("line", (line) => {
       return;
     }
     const text = promptText(msg.message?.content);
-    chain = chain.then(() => turn(text, msg.uuid, msg.message?.content ?? text)).catch((err) => process.stderr.write(String(err?.stack || err) + "\n"));
+    const heard = heardContext;
+    chain = chain.then(() => turn(text, msg.uuid, msg.message?.content ?? text, heard)).catch((err) => process.stderr.write(String(err?.stack || err) + "\n"));
   }
 });
 rl.on("close", () => chain.then(() => process.exit(0)));

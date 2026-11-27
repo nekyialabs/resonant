@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { House, X } from "lucide-react";
 import { api, apiFor, LOCAL, type SessionSummary } from "../api";
+import type { ContextNoteMode } from "../../../server/protocol";
 import { Select, type SelectOption } from "../components/ui/Select";
 import { folderName } from "../folders";
 import { ago } from "../time";
@@ -10,6 +11,12 @@ import { agentRenamed, DEFAULT_AGENT } from "../agent";
 import { Switch } from "./ext";
 import { useMachineSettings } from "./useMachineSettings";
 import { PasskeysGroup } from "./Passkeys";
+
+const CONTEXT_NOTE_OPTIONS: SelectOption[] = [
+  { value: "half", label: "Once it's past half" },
+  { value: "always", label: "With every message" },
+  { value: "off", label: "Only when it asks" },
+];
 
 /** How a machine's Clod behaves, and this machine's password and passkeys. */
 export function GeneralSection() {
@@ -40,6 +47,23 @@ export function GeneralSection() {
           supported={!settings || settings.tellAgent !== undefined}
           onChange={(on) => void save({ tellAgent: on })}
         />
+        <SettingsRow
+          title={`Tell ${settings?.agentName || DEFAULT_AGENT} how full its context is`}
+          hint={
+            settings && settings.contextNote === undefined
+              ? `${name}'s Clod is older than this setting. Update it to let ${settings.agentName || DEFAULT_AGENT} hear how full its context window is.`
+              : `A hidden line in front of your message with how full the context window was after the last reply, and how much room is left before Claude Code compacts. You don't see it in the chat. ${settings?.agentName || DEFAULT_AGENT} can also check any time with Clod's context tool.`
+          }
+        >
+          <Select
+            className="align-end"
+            label="When to tell the agent how full its context is"
+            disabled={!settings || settings.contextNote === undefined}
+            value={settings?.contextNote ?? "half"}
+            onChange={(v) => void save({ contextNote: v as ContextNoteMode })}
+            options={CONTEXT_NOTE_OPTIONS}
+          />
+        </SettingsRow>
         <SettingsRow
           title="Close idle sessions after"
           hint="A session open in Clod keeps its Claude Code process running between messages. It closes after this long with nothing happening, and picks up again from where it was."

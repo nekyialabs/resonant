@@ -19,7 +19,8 @@ const { registerChat } = await import("../server/chat-routes.ts");
 const { cleanEmoji, findPrompt, promptText, setReaction, sessionReactions } = await import("../server/reactions.ts");
 const { withReply, withNotes, cleanReplyTo } = await import("../server/prompt.ts");
 const { pendingNotes, replyTitle } = await import("../server/library.ts");
-const { toContextInfo } = await import("../server/context.ts");
+const { toContextInfo, contextLine, contextReport, wantsContextLine } = await import("../server/context.ts");
+const { updateSettings, contextNote } = await import("../server/clod-settings.ts");
 const { getSessionMessages } = await import("../server/sdk.ts");
 const { Transcript, splitReply, toBlocks } = await import("../web/src/transcript.ts");
 
@@ -126,6 +127,104 @@ test("the gauge reads Claude Code's context usage", () => {
   assert.equal(toContextInfo(null), null);
 });
 
+// What real Claude Code answers (trimmed), so the breakdown is read the way it's sent.
+const REAL_USAGE = {
+  categories: [
+    { id: "system_prompt", name: "System prompt", tokens: 5048, color: "promptBorder", kind: "used" },
+    { id: "system_tools", name: "System tools", tokens: 22448, color: "inactive", kind: "used" },
+    { id: "system_tools_deferred", name: "System tools (deferred)", tokens: 23421, color: "inactive", isDeferred: true, kind: "deferred" },
+    { id: "mcp_tools", name: "MCP tools", tokens: 3100, color: "cyan", kind: "used" },
+    { id: "memory_files", name: "Memory files", tokens: 2100, color: "claude", kind: "used" },
+    { id: "skills", name: "Skills", tokens: 2446, color: "warning", kind: "used" },
+    { id: "messages", name: "Messages", tokens: 90000, color: "purple", kind: "used" },
+    { id: "autocompact_buffer", name: "Autocompact buffer", tokens: 33000, color: "inactive", kind: "buffer" },
+    { id: "free_space", name: "Free space", tokens: 341858, color: "promptBorder", kind: "free" },
+    { name: "Something new", tokens: 0, color: "x", kind: "used" },
+  ],
+  totalTokens: 125142,
+  maxTokens: 500000,
+  rawMaxTokens: 500000,
+  percentage: 25,
+  model: "claude-opus-5-5",
+  autoCompactThreshold: 467000,
+  isAutoCompactEnabled: true,
+  memoryFiles: [
+    { path: "C:\\Users\\me\\.claude\\CLAUDE.md", type: "User", tokens: 1300 },
+    { path: "/work/garden/CLAUDE.md", type: "Project", tokens: 800 },
+  ],
+  mcpTools: [
+    { name: "mcp__clod__artifact", serverName: "clod", tokens: 1600, isLoaded: true },
+    { name: "mcp__clod__context", serverName: "clod", tokens: 300 },
+    { name: "mcp__home__look", serverName: "home", tokens: 1200, isLoaded: true },
+    { name: "mcp__routines__add", serverName: "routines", tokens: 900, isLoaded: false },
+  ],
+  skills: { totalSkills: 2, includedSkills: 2, tokens: 2446, skillFrontmatter: [{ name: "loop", source: "built-in", tokens: 115 }, { name: "dataviz", source: "built-in", tokens: 482 }] },
+  messageBreakdown: {
+    toolCallTokens: 9000, toolResultTokens: 50000, attachmentTokens: 1000, assistantMessageTokens: 20000, userMessageTokens: 10000, redirectedContextTokens: 0, unattributedTokens: 0,
+    toolCallsByType: [{ name: "Bash", callTokens: 4000, resultTokens: 8000 }, { name: "Read", callTokens: 1000, resultTokens: 30000 }],
+    attachmentsByType: [],
+  },
+};
+
+test("the breakdown reads Claude Code's rows: in use, then the reserve, then free; deferred set aside", () => {
+  const info = toContextInfo(REAL_USAGE)!;
+  assert.deepEqual(
+    info.parts!.map((p) => [p.id, p.tokens, p.kind]),
+    [
+      ["system_prompt", 5048, "used"],
+      ["system_tools", 22448, "used"],
+      ["mcp_tools", 3100, "used"],
+      ["memory_files", 2100, "used"],
+      ["skills", 2446, "used"],
+      ["messages", 90000, "used"],
+      ["buffer", 33000, "buffer"],
+      ["free", 341858, "free"],
+    ],
+  );
+  assert.equal(info.deferred, 23421);
+  assert.equal(info.compactAt, 467000);
+  assert.deepEqual(info.memory, [{ name: ".claude/CLAUDE.md", tokens: 1300 }, { name: "garden/CLAUDE.md", tokens: 800 }]);
+  // Only tools in the window count; one waiting behind tool search doesn't.
+  assert.deepEqual(info.mcp, [{ name: "clod", tokens: 1900 }, { name: "home", tokens: 1200 }]);
+  assert.deepEqual(info.skills?.map((s) => s.name), ["dataviz", "loop"]);
+  assert.deepEqual(info.messages, { you: 10000, replies: 20000, toolCalls: 9000, toolResults: 50000, attachments: 1000, other: 0, byTool: [{ name: "Read", tokens: 31000 }, { name: "Bash", tokens: 12000 }] });
+  // An older Claude Code without rows still gives the gauge.
+  assert.equal(toContextInfo({ totalTokens: 5, rawMaxTokens: 10 })!.parts, undefined);
+  assert.equal(toContextInfo({ ...REAL_USAGE, isAutoCompactEnabled: false })!.compactAt, null);
+});
+
+test("the agent hears how full it is past half by default, every time, or never", () => {
+  const info = toContextInfo(REAL_USAGE)!;
+  const half = { ...info, percent: 50 };
+  assert.equal(contextNote(), "half");
+  assert.equal(wantsContextLine("half", info), false);
+  assert.equal(wantsContextLine("half", half), true);
+  assert.equal(wantsContextLine("always", info), true);
+  assert.equal(wantsContextLine("off", half), false);
+  assert.equal(wantsContextLine("always", null), false);
+  const line = contextLine(half);
+  assert.match(line, /^<clod-context percent="50">Your context window is 50% full: 125k of 500k tokens after your last reply, about 342k left before it compacts\. Claude Code compacts on its own at about 467k\./);
+  assert.ok(line.endsWith("</clod-context>\n\n"));
+  // The page and the react tool read past it, like Clod's other notes.
+  assert.equal(promptText(line + "Plan the beds"), "Plan the beds");
+  const t = new Transcript();
+  t.add({ type: "user", uuid: "u-ctx", message: { role: "user", content: line + "Plan the beds" } }, false);
+  const shown = t.items.find((i) => i.kind === "user") as { text: string; notes?: string[] };
+  assert.equal(shown.text, "Plan the beds");
+  assert.ok(!shown.notes?.length);
+  assert.throws(() => updateSettings({ contextNote: "sometimes" }), /always/);
+});
+
+test("the context tool's answer says how full, where it compacts, and what's using the room", () => {
+  const text = contextReport(toContextInfo(REAL_USAGE)!);
+  assert.match(text, /^Context window: 25% full, 125,142 of 500,000 tokens \(claude-opus-5-5\)\./);
+  assert.match(text, /compacts on its own at about 467k: 342k from now/);
+  assert.match(text, /- MCP tools: 3\.1k \(0\.6%\) \(clod 1\.9k, home 1\.2k\)/);
+  assert.match(text, /- Messages: 90k \(18%\) \(the person's messages 10k, your replies 20k, tool calls 9k, tool results 50k, attachments 1k\)\. Heaviest tools: Read 31k, Bash 12k/);
+  assert.match(text, /- Kept free for compacting: 33k/);
+  assert.match(text, /Not loaded: 23k of tool details/);
+});
+
 test("a kept reply is titled by its heading or first line", () => {
   assert.equal(replyTitle("## The plan\n\nThree beds."), "The plan");
   assert.equal(replyTitle("\n**Three beds**, south facing.\n\nMore."), "Three beds, south facing.");
@@ -201,7 +300,8 @@ async function chain(sessionId: string) {
   return all.map((m) => {
     const c = (m.message as { content?: unknown })?.content;
     const text = typeof c === "string" ? c : Array.isArray(c) ? c.map((b: { text?: string }) => b.text ?? "").join("") : "";
-    return `${m.type}: ${text}`;
+    // The context line Clod adds once the window is past half (tested on its own below).
+    return `${m.type}: ${text.replace(/^<clod-context\b[^>]*>[\s\S]*?<\/clod-context>\s*/, "")}`;
   });
 }
 
@@ -282,6 +382,37 @@ test("Regenerate on a session's first reply starts it again as a new session", a
   const moved = await p.next((m) => m.type === "session_started" && m.forkedFrom === first, "the new session");
   assert.notEqual(moved.sessionId, first);
   await p.next(saysText("You said: just one"), "the new reply");
+});
+
+test("past half, Claude's next message says how full; the context tool measures it mid-turn", async () => {
+  const p = await page();
+  p.send({ type: "start", clientRef: "ctx-1", cwd: work, text: "fill it up" });
+  const id = String((await p.next((m) => m.type === "session_started" && m.clientRef === "ctx-1", "session_started")).sessionId);
+  await p.next(isIdle, "idle");
+  // The fake is at 50% after one turn.
+  assert.equal(((await p.next((m) => m.type === "context", "the gauge")).context as { percent: number }).percent, 50);
+  p.mark();
+  p.send({ type: "send", sessionId: id, text: "how full am i?" });
+  await p.next(saysText("Clod says: Your context window is 50% full: 100k of 200k tokens after your last reply"), "the context line");
+  await p.next(isIdle, "idle");
+  // The person doesn't see it: the echo and the saved prompt read as typed.
+  assert.ok((await chain(id)).includes("user: how full am i?"));
+  updateSettings({ contextNote: "off" });
+  try {
+    p.mark();
+    p.send({ type: "send", sessionId: id, text: "how full am i?" });
+    await p.next(saysText("No context note came with this message."), "no context line");
+    await p.next(isIdle, "idle");
+  } finally {
+    updateSettings({ contextNote: null });
+  }
+  p.mark();
+  p.send({ type: "send", sessionId: id, text: 'clod-tool clod context {}' });
+  const res = await p.next((m) => m.type === "sdk" && JSON.stringify(m.message).includes("Context window: "), "the context tool's answer");
+  assert.match(JSON.stringify(res.message), /What's in it:.*Messages/);
+  // Measuring mid-turn moves the gauge too.
+  await p.next((m) => m.type === "context", "the gauge, from the tool");
+  await p.next(isIdle, "idle");
 });
 
 test("compaction shows up live, and nothing to regenerate says so", async () => {

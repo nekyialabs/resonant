@@ -89,7 +89,54 @@
 .ctx-note.dim { color: var(--text-3); }
 .ctx-card .btn { justify-self: start; }
 .ctx-card .btn svg { margin-right: 4px; }
-.d-ctx { padding: 6px 12px 8px 38px; }
+.d-ctx { padding: 2px 6px 6px 32px; }
+.d-ctx-toggle { display: block; width: 100%; padding: 6px 6px; border: 0; border-radius: var(--r-control); background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.d-ctx-toggle:hover, .d-ctx-toggle[aria-expanded="true"] { background: var(--hover); }
+.d-ctx-break { padding: 0 6px 2px; }
+button.ctx-head { width: calc(100% + 12px); margin: 0 -6px; padding: 6px; border: 0; border-radius: var(--r-control); background: var(--hover); font: inherit; color: inherit; text-align: left; cursor: pointer; align-items: center; }
+button.ctx-head .ctx-chev.open { transform: rotate(90deg); flex: none; }
+
+/* ---- Context breakdown (like /context): a segmented bar and what fills it ----
+   Six hues for the parts, stepped for each theme and checked for colour-blind separation
+   (adjacent pairs, ΔE ≥ 8) and ≥ 3:1 against the card. Messages keep Claude's amber, memory
+   files the person's lavender. Unknown parts fold into Other, in grey. */
+.ctx-card { width: 20rem; }
+.ctx-break { --c1: #4f8ac6; --c2: #59b387; --c3: #b25d5f; --c4: #a98ed9; --c5: #00939a; --c6: #c39553; display: grid; gap: 8px; }
+:root[data-theme="light"] .ctx-break { --c1: #3c7ebe; --c2: #42a878; --c3: #b65a5c; --c4: #9e80d1; --c5: #008e96; --c6: #bd8630; }
+.ctx-head { display: flex; align-items: baseline; gap: 8px; font-size: 12px; }
+.ctx-head .ctx-label { color: var(--text-2); }
+.ctx-pct { font: 600 13px var(--sans); color: var(--text); font-variant-numeric: tabular-nums; }
+.ctx-break.warn .ctx-pct { color: var(--st-approval); }
+.ctx-break.full .ctx-pct { color: var(--st-failed); }
+.ctx-head .ctx-value { margin-left: auto; font: 12px var(--mono); color: var(--text-2); font-variant-numeric: tabular-nums; }
+.ctx-stack { position: relative; display: flex; gap: 2px; height: 8px; margin: 2px 0; }
+.ctx-seg { min-width: 2px; height: 100%; border-radius: 2px; transition: opacity var(--t-1) var(--ease); }
+.ctx-seg:first-child { border-radius: var(--r-pill) 2px 2px var(--r-pill); }
+.ctx-seg:last-of-type { border-radius: 2px var(--r-pill) var(--r-pill) 2px; }
+.ctx-seg.dim { opacity: 0.35; }
+.s-c1 { background: var(--c1); } .s-c2 { background: var(--c2); } .s-c3 { background: var(--c3); }
+.s-c4 { background: var(--c4); } .s-c5 { background: var(--c5); } .s-c6 { background: var(--c6); }
+.s-other { background: var(--text-3); }
+.s-buffer { background: repeating-linear-gradient(135deg, var(--line-2) 0 2px, transparent 2px 4px); box-shadow: inset 0 0 0 1px var(--line-2); }
+.s-free { background: var(--line); box-shadow: inset 0 0 0 1px var(--line-2); }
+.ctx-tick { position: absolute; top: -3px; bottom: -3px; width: 1.5px; margin-left: -0.75px; border-radius: 1px; background: var(--text); opacity: 0.75; pointer-events: none; }
+.ctx-sub { margin: 0; font-size: 12px; color: var(--text-3); }
+.ctx-sub b { font-weight: 500; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.ctx-legend, .ctx-items { list-style: none; margin: 0; padding: 0; }
+.ctx-legend { display: grid; gap: 1px; margin: 0 -6px; }
+.ctx-line { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto 2.6rem 13px; align-items: center; gap: 8px; width: 100%; min-height: 26px; padding: 0 6px; border: 0; border-radius: var(--r-sm); background: none; font: 12px var(--sans); color: var(--text-2); text-align: left; }
+button.ctx-line { cursor: pointer; }
+.ctx-legend > li.hot > .ctx-line, button.ctx-line:hover { background: var(--hover); color: var(--text); }
+.ctx-sw { width: 8px; height: 8px; border-radius: 2px; }
+.ctx-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ctx-tok { font: 11.5px var(--mono); color: var(--text-2); font-variant-numeric: tabular-nums; text-align: right; }
+.ctx-share { font: 11.5px var(--mono); color: var(--text-3); font-variant-numeric: tabular-nums; text-align: right; }
+.ctx-chev { color: var(--text-3); transition: transform var(--t-1) var(--ease); }
+button.ctx-line[aria-expanded="true"] .ctx-chev { transform: rotate(90deg); }
+.ctx-items { display: grid; gap: 0; margin: 0 0 4px 22px; padding: 2px 0 2px 10px; border-left: 1px solid var(--line-2); }
+.ctx-items > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; min-height: 22px; padding-right: calc(2.6rem + 13px + 22px - 6px); font-size: 12px; color: var(--text-3); }
+.ctx-items > li.ctx-items-head { grid-template-columns: 1fr; padding-right: 6px; font-size: 11.5px; }
+.ctx-items-head .ctx-name { white-space: normal; }
 
 /* ---- Jump to a time ---- */
 .jump-card { width: 19rem; }

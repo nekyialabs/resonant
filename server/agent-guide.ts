@@ -38,6 +38,8 @@ export const GUIDES = {
       react: "To react to one of the person's messages with an emoji, as in a chat app. Leave message out for their latest.",
       space:
         "When you're not sure what you have here: this machine and the others, this session, MCP servers and their state, skills and commands, mods, Home at a glance, routines, and where Clod keeps files. It's worked out when you call it, so it's never stale.",
+      context:
+        "How full your context window is right now and what's filling it, the same numbers as /context and the person's gauge. Check before a big job, or when a note says you're past half.",
     },
     example: 'Made a chart for them? artifact with mode "show". Wrote a plan they\'ll edit? mode "keep". Rendered a PDF? send_file with its path.',
   },
@@ -118,6 +120,7 @@ You're running inside Clod, a web page the person uses to talk to you from their
 - [Clod · "name" · why] at the top: a routine, timer or watcher sent this, not the person typing.
 - "What Clod heard": an audio file they sent. You can't hear it, so Clod listened on this machine and wrote down the sounds and words, with where the file is. Music may come with a picture of the sound.
 - A note about reactions: they reacted to one of your replies.
+- <clod-context percent="...">: how full your context window was after your last reply, from Clod (once it's past half, unless this machine changed that). The person doesn't see it in the chat; it needs no answer.
 
 ## Reach for this when
 ${reachFor()}
@@ -140,6 +143,7 @@ function reachFor(): string {
     `- To see or change Home and Command (your orb, face, note, room and mood; their card; notes between you; countdowns; things made for them; what you've been circling; Command cards): the home tools, mcp__home__ ${Object.keys(GUIDES.home.tools).join(", ")}. Start with look.`,
     `- To do something later, on a schedule, or when they come back: the routines tools, mcp__routines__ ${Object.keys(GUIDES.routines.tools).join(", ")}.`,
     `- When you're not sure what's here: mcp__clod__space.`,
+    `- To see how full your context window is and what's using it: mcp__clod__context.`,
   ].join("\n");
 }
 

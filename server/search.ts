@@ -51,6 +51,8 @@ export function messageFromEntry(entry: any): SearchMessage | null {
       .map((block: any) => block.text)
       .join("\n");
   }
+  // How full the context was (context.ts): for Claude, not something the person wrote.
+  if (entry.type === "user") text = text.replace(/<clod-context\b[^>]*>[\s\S]*?<\/clod-context>\s*/g, "");
   text = text.trim();
   if (!text) return null;
   // Command wrappers and system reminders the CLI inserts aren't conversation.

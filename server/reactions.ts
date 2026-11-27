@@ -113,6 +113,7 @@ export interface Prompt {
 
 const NOTE = /^\s*<clod-note say="[^"]*">[\s\S]*?<\/clod-note>\s*/;
 const REPLY = /^\s*<clod-reply\b[^>]*>[\s\S]*?<\/clod-reply>\s*/;
+const CONTEXT = /^\s*<clod-context\b[^>]*>[\s\S]*?<\/clod-context>\s*/;
 
 /** The person's words in a prompt, without the notes Clod put in front. */
 export function promptText(content: unknown): string {
@@ -126,7 +127,7 @@ export function promptText(content: unknown): string {
       .join("\n\n");
   }
   for (;;) {
-    const m = NOTE.exec(text) ?? REPLY.exec(text);
+    const m = NOTE.exec(text) ?? CONTEXT.exec(text) ?? REPLY.exec(text);
     if (!m) break;
     text = text.slice(m[0].length);
   }

@@ -21,6 +21,16 @@ test("react, reply, regenerate: the conversation's extras", async ({ page }) => 
 
   // The context gauge says how full the window is.
   await expect(page.locator(".ctx-chip")).toHaveText(/\d+%/);
+  // Opened, it breaks the window down like /context, and the conversation opens into its parts.
+  await page.locator(".ctx-chip").click();
+  const card = page.locator(".ctx-card");
+  await expect(card.getByRole("meter", { name: "Context window" })).toBeVisible();
+  await expect(card.locator(".ctx-line", { hasText: "System prompt" })).toBeVisible();
+  await expect(card).toContainText(/Compacts on its own at 167k/);
+  await card.getByRole("button", { name: /Conversation/ }).click();
+  await expect(card.locator(".ctx-items")).toContainText("Tool results");
+  await page.keyboard.press("Escape");
+  await expect(card).toHaveCount(0);
 
   // React with a heart: it shows on the reply, and a click takes it back.
   await reply.hover();

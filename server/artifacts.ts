@@ -19,6 +19,11 @@ export const PREVIEW_TOOL = `mcp__${ARTIFACT_SERVER}__preview`;
 export const REACT_TOOL = `mcp__${ARTIFACT_SERVER}__react`;
 export const SEND_FILE_TOOL = `mcp__${ARTIFACT_SERVER}__send_file`;
 export const SPACE_TOOL = `mcp__${ARTIFACT_SERVER}__space`;
+export const CONTEXT_TOOL = `mcp__${ARTIFACT_SERVER}__context`;
+
+const CONTEXT_DESCRIPTION = `How full your context window is right now, measured by Claude Code the way /context does: tokens used out of the window, where Claude Code compacts on its own and how much room is left before it does, and what's taking the room (system prompt, tools, MCP tools by server, memory files, skills, and your messages split into the person's, your replies, tool calls and tool results, with the heaviest tools). The person sees the same numbers in Clod's context gauge.
+
+Call it before a big job (reading many files, a long run of tool calls), when a note says the window is past half, or whenever you want to know how much room you have.`;
 
 const SEND_FILE_DESCRIPTION = `Send the person a real file from this computer, as an attachment in the conversation: a PDF, a picture, a song or voice memo, a video, a zip, a Word document, a spreadsheet, anything. They see a card they can open or download, on their phone too. Pictures show inline and open full screen (they can save them to their photos), audio and video play in place, PDFs open.
 
@@ -73,6 +78,8 @@ export function artifactServer(
     sentRoot?: string;
     /** The space tool's answer, from the running session. */
     space?: () => Promise<string>;
+    /** The context tool's answer, from the running session. */
+    context?: () => Promise<string>;
   } = { cwd: null },
 ) {
   return createSdkMcpServer({
@@ -175,6 +182,14 @@ export function artifactServer(
         try {
           if (!ctx.space) throw new Error("This session can't look around yet.");
           return { content: [{ type: "text", text: await ctx.space() }] };
+        } catch (err) {
+          return { content: [{ type: "text", text: (err as Error).message || String(err) }], isError: true };
+        }
+      }),
+      tool("context", CONTEXT_DESCRIPTION, {}, async () => {
+        try {
+          if (!ctx.context) throw new Error("This session can't measure its context yet.");
+          return { content: [{ type: "text", text: await ctx.context() }] };
         } catch (err) {
           return { content: [{ type: "text", text: (err as Error).message || String(err) }], isError: true };
         }

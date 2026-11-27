@@ -250,7 +250,65 @@ export interface ContextInfo {
   model: string | null;
   /** When it was read, ms. */
   at: number;
+  /**
+   * What fills the window, as /context lists it: the rows in use in Claude Code's order, then the
+   * compaction reserve and the free space. Missing from a reading taken before Clod kept them.
+   */
+  parts?: ContextPart[];
+  /** Where Claude Code compacts on its own, in tokens. Null when auto-compact is off. */
+  compactAt?: number | null;
+  /** Tool details waiting behind tool search: not in the window until loaded. */
+  deferred?: number;
+  /** The Messages row split up: what the person wrote, Claude's replies, tool calls and results. */
+  messages?: ContextMessages;
+  /** Memory files (CLAUDE.md and friends) by size, largest first. */
+  memory?: ContextItem[];
+  /** MCP tools loaded into the window, by server, largest first. */
+  mcp?: ContextItem[];
+  /** Skills listed to Claude, by size, largest first. */
+  skills?: ContextItem[];
 }
+
+/** Which row of /context a part is. Unknown ids from a newer Claude Code come through as "other". */
+export type ContextPartId =
+  | "system_prompt"
+  | "system_tools"
+  | "mcp_tools"
+  | "mcp_instructions"
+  | "custom_agents"
+  | "memory_files"
+  | "skills"
+  | "messages"
+  | "buffer"
+  | "free"
+  | "other";
+
+export interface ContextPart {
+  id: ContextPartId;
+  /** Claude Code's own name for the row ("System prompt", "MCP tools"). */
+  name: string;
+  tokens: number;
+  kind: "used" | "buffer" | "free";
+}
+
+export interface ContextItem {
+  name: string;
+  tokens: number;
+}
+
+export interface ContextMessages {
+  you: number;
+  replies: number;
+  toolCalls: number;
+  toolResults: number;
+  attachments: number;
+  other: number;
+  /** The tools whose calls and results take the most room, largest first. */
+  byTool: ContextItem[];
+}
+
+/** When the agent hears how full its context is, with each message (Settings › General). */
+export type ContextNoteMode = "always" | "half" | "off";
 
 /** Emoji on one message: the person's ("you") and Claude's. */
 export interface MessageReactions {
@@ -549,6 +607,12 @@ export interface ClodSettings {
   agentName: string;
   /** Sessions here start with Clod's "your space" orientation. Missing from a Clod older than it. */
   tellAgent?: boolean;
+  /**
+   * How the agent hears how full its context window is: a hidden line on every message, only
+   * once it's past half, or never (it can still ask with mcp__clod__context). Missing from a
+   * Clod older than it.
+   */
+  contextNote?: ContextNoteMode;
   /** Home sessions: run by another app, so Clod shows them but never opens them. */
   noResume: string[];
 }

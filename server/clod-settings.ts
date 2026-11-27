@@ -4,12 +4,12 @@ import type { Express } from "express";
 import { config, ROOT } from "./config.js";
 import { passwordMatches, requireAuth, requireOwner, setSessionCookie, signOutEverywhere } from "./auth.js";
 import { cleanSettings, defaultSettings } from "./models.js";
-import type { ClodSettings, SessionSettings } from "./protocol.js";
+import type { ClodSettings, ContextNoteMode, SessionSettings } from "./protocol.js";
 
 // Settings this machine's Clod keeps for itself, changed from Settings on the page.
 //
 //   GET   /api/settings           what's set now
-//   PATCH /api/settings           { defaults?, idleCloseMinutes?, liveWindowMinutes?, modPanes?, agentName?, tellAgent?, noResume? }
+//   PATCH /api/settings           { defaults?, idleCloseMinutes?, liveWindowMinutes?, modPanes?, agentName?, tellAgent?, contextNote?, noResume? }
 //   POST  /api/settings/password  { current, next }  (signed-in owner only, never a peer key)
 //
 // They live in data/settings.json and win over the matching lines in .env. Defaults are
@@ -24,6 +24,8 @@ type Stored = {
   agentName?: string;
   /** false: sessions don't get Clod's "your space" orientation (agent-guide.ts). On unless turned off. */
   tellAgent?: boolean;
+  /** When the agent hears how full its context is. "half" unless set. */
+  contextNote?: ContextNoteMode;
   noResume?: string[];
 };
 
@@ -72,6 +74,13 @@ export const withAgentName = (text: string): string => (agentName() === DEFAULT_
 
 /** Whether sessions here start with Clod's orientation at the end of the system prompt. */
 export const tellAgent = (): boolean => stored.tellAgent !== false;
+
+/** What a machine does when it hasn't chosen: tell the agent once its window is past half full. */
+export const DEFAULT_CONTEXT_NOTE: ContextNoteMode = "half";
+const CONTEXT_NOTES: ContextNoteMode[] = ["always", "half", "off"];
+
+/** When sessions here hear how full their context window is, with each message. */
+export const contextNote = (): ContextNoteMode => stored.contextNote ?? DEFAULT_CONTEXT_NOTE;
 
 const listeners = new Set<(changed: string[]) => void>();
 /** Hear about a change to the settings, such as a new agent name, with the names of the parts sent. */
@@ -143,6 +152,7 @@ export function currentSettings(): ClodSettings {
     pluginDirs: config.pluginDirs,
     agentName: agentName(),
     tellAgent: tellAgent(),
+    contextNote: contextNote(),
     noResume: noResume(),
   };
 }
@@ -166,6 +176,12 @@ export function updateSettings(body: Record<string, unknown>): ClodSettings {
   if (typeof body.tellAgent === "boolean") {
     if (body.tellAgent) delete next.tellAgent;
     else next.tellAgent = false;
+  }
+  if ("contextNote" in body) {
+    const v = body.contextNote;
+    if (v !== null && !CONTEXT_NOTES.includes(v as ContextNoteMode)) throw new Error('contextNote is "always", "half" or "off".');
+    if (v === null || v === DEFAULT_CONTEXT_NOTE) delete next.contextNote;
+    else next.contextNote = v as ContextNoteMode;
   }
   if ("agentName" in body) {
     const name = cleanAgentName(body.agentName);
