@@ -798,6 +798,9 @@ export function shortPath(path: unknown, cwd?: string | null): string {
 export function toolSummary(name: string, input: unknown, cwd?: string | null): string {
   const i = (input ?? {}) as Record<string, unknown>;
   const clip = (s: string) => (s.length > 160 ? s.slice(0, 160) + "…" : s);
+  // Claude Code's own worktree tools: which worktree, and whether it stayed on disk.
+  if (name === "EnterWorktree") return typeof i.name === "string" ? i.name : typeof i.path === "string" ? shortPath(i.path, cwd) : "";
+  if (name === "ExitWorktree") return i.action === "remove" ? "and removed it" : "kept on disk";
   if (typeof i.file_path === "string") return shortPath(i.file_path, cwd);
   if (typeof i.notebook_path === "string") return shortPath(i.notebook_path, cwd);
   if (typeof i.command === "string") return clip(i.command.split("\n")[0]);

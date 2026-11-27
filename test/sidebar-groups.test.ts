@@ -60,3 +60,22 @@ test("a machine with nothing open still gets its (empty) section", () => {
   const groups = groupByMachine([row("local", "C:/x", 1)], ["local", "vps"], "local");
   assert.equal(groups[1].count, 0);
 });
+
+test("worktree sessions sit in their repository's folder", () => {
+  const rows = [
+    { ...row("local", "C:/AI/clod/.claude/worktrees/tidy-basket-1", 9), worktree: { main: "C:/AI/clod" } },
+    { ...row("local", "C:/AI/clod/.claude/worktrees/tidy-basket-2", 8), worktree: { main: "C:/AI/clod" } },
+    row("local", "C:/AI/clod", 7),
+    row("local", "C:/AI/Wren", 6),
+    row("local", "C:/AI/Wren", 5),
+  ];
+  const [g] = groupByMachine(rows, ["local"], "local");
+  assert.deepEqual(
+    g.folders.map((f) => [f.cwd, f.list.length]),
+    [
+      ["C:/AI/clod", 3],
+      ["C:/AI/Wren", 2],
+    ],
+  );
+  assert.equal(g.other, null);
+});

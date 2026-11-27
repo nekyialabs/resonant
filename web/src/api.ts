@@ -47,6 +47,7 @@ export const apiBase = (machine: string) => (machine === LOCAL ? "/api" : `/api/
 const sessionMachines = new Map<string, string>();
 export const noteSessionMachine = (sessionId: string, machine: string) => void sessionMachines.set(sessionId, machine);
 export const sessionApiBase = (sessionId: string) => apiBase(sessionMachines.get(sessionId) ?? LOCAL);
+export const sessionMachine = (sessionId: string) => sessionMachines.get(sessionId) ?? LOCAL;
 
 /** The calls that answer for one machine's sessions. */
 export function apiFor(machine: string) {

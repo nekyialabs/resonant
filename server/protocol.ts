@@ -31,6 +31,22 @@ export interface SessionSummary {
   archived: boolean;
   /** When it was pinned to the top of the sidebar, or null. */
   pinnedAt: number | null;
+  /** Its folder is a git worktree (Clod's or Claude Code's): the repository it belongs to, and which try it is. */
+  worktree?: WorktreeTag;
+}
+
+export interface WorktreeTag {
+  /** The repository's main folder, which the sidebar groups it under. */
+  main: string;
+  /** The worktree's folder name. */
+  name: string;
+  branch?: string;
+  /** Clod made it; otherwise Claude Code did (its EnterWorktree tool). */
+  clod: boolean;
+  /** One of several sessions started from one message ("Try 2 ways"). */
+  try?: { group: string; index: number; of: number; label: string };
+  /** Its folder was removed. */
+  gone?: boolean;
 }
 
 /** A machine running Clod: this one ("local") or one paired with it. */
@@ -469,7 +485,20 @@ export type ClientMessage =
   /** Copy the conversation up to and including this message into a new session, and open it. */
   | { type: "fork_at"; sessionId: string; uuid: string }
   /** Start a brand-new session in a folder. clientRef lets the page match the reply. */
-  | { type: "start"; clientRef: string; cwd: string; text: string; settings?: SessionSettings; attachments?: Attachment[] }
+  | {
+      type: "start";
+      clientRef: string;
+      cwd: string;
+      text: string;
+      settings?: SessionSettings;
+      attachments?: Attachment[];
+      /**
+       * Start in a new git worktree of the folder's repository instead of the folder itself, on a
+       * branch named `branch` (or one Claude suggests from the message). With `tries`, the same
+       * message starts one session per entry, each in its own worktree with those settings.
+       */
+      worktree?: { branch?: string; tries?: (SessionSettings & { label?: string })[] };
+    }
   /** Switch a running session's permission mode now. */
   | { type: "mode"; sessionId: string; mode: PermissionMode }
   /** Take back a message still waiting for the turn to end. */
@@ -628,7 +657,7 @@ export type ServerMessage =
    * A fork or a new session got its real id. forkedFrom: the session it continues, which the
    * page should leave for this one (a fork, or /clear starting a fresh conversation).
    */
-  | { type: "session_started"; sessionId: string; clientRef?: string; forkedFrom?: string }
+  | { type: "session_started"; sessionId: string; clientRef?: string; forkedFrom?: string; tryGroup?: string }
   /** The session's permission mode now (changed from the page, by a command, or by Claude leaving plan mode). */
   | { type: "mode"; sessionId: string; mode: PermissionMode }
   /** Messages sent while Claude works that it hasn't taken in yet. */

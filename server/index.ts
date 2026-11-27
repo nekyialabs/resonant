@@ -36,6 +36,7 @@ import { adoptAgentName, agentName, carryOnAfterRestart, onSettingsChange, regis
 import { peerOf } from "./peers.js";
 import { registerWorkbench } from "./workbench.js";
 import { registerGit } from "./git-routes.js";
+import { registerWorktrees } from "./worktree-routes.js";
 import { registerChatAudio, registerSentFiles } from "./sent-files.js";
 import { registerChat } from "./chat-routes.js";
 import { registerPreview, startPreviewServer } from "./preview.js";
@@ -271,6 +272,7 @@ registerRoutines(app, orchestrator);
 registerHome(app, home, { runners: () => hub.registry.all(), limits: () => planLimits.list(), hearing: () => hearing.known });
 registerWorkbench(app);
 registerGit(app);
+registerWorktrees(app, { runners: () => hub.registry.all() });
 registerSentFiles(app);
 registerChatAudio(app);
 registerChat(app, hub);

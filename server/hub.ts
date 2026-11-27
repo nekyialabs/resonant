@@ -20,6 +20,8 @@ import { carryOnNote, spell, stoppedNote, TurnStore, type SavedTurns } from "./t
 import { readExtras } from "./answers.js";
 import { MESSAGE_ID, absolutePaths, backupFiles, clearRewind, pendingRewind, restoreBackup, rewindPoint, saveRewind, shownPath, toState, type StoredRewind } from "./rewind.js";
 import type { Attachment, ClientMessage, ModNode, OutsideProcess, PermissionMode, RewindPreview, ServerMessage, SessionSettings } from "./protocol.js";
+import { createWorktree, newTryGroup, slugify } from "./worktrees.js";
+import { suggestName } from "./worktree-routes.js";
 import type { RunLimits } from "./orchestrator.js";
 
 /** What became of one turn a restart cut off. */
@@ -43,7 +45,7 @@ export class Hub {
   private readonly watchers = new Set<WebSocket>();
   private readonly subscriptions = new Map<string, Set<WebSocket>>();
   /** Who started a new session, so they can be told its id or its failure. */
-  private readonly starters = new Map<Runner, { socket: WebSocket; clientRef: string }>();
+  private readonly starters = new Map<Runner, { socket: WebSocket; clientRef: string; tryGroup?: string }>();
   /** New sessions started by the server itself (routines), waiting for their id. */
   private readonly serverStarts = new Map<Runner, { resolve: (id: string) => void; reject: (err: Error) => void }>();
   /** Runners started by Regenerate, until their turn ends: a failure there gets its own words. */
@@ -93,7 +95,7 @@ export class Hub {
       if (starter) {
         this.starters.delete(runner);
         this.subscribe(starter.socket, sessionId);
-        this.send(starter.socket, { type: "session_started", sessionId, clientRef: starter.clientRef });
+        this.send(starter.socket, { type: "session_started", sessionId, clientRef: starter.clientRef, ...(starter.tryGroup ? { tryGroup: starter.tryGroup } : {}) });
       }
       this.broadcast({ type: "sessions_changed" });
     },
@@ -129,6 +131,34 @@ export class Hub {
       this.broadcast({ type: "sessions_changed" });
     },
   });
+
+  /**
+   * The worktrees a "start" asks for: one on a branch the page named or Claude suggests, or one
+   * per try (up to three), named <name>-1, <name>-2... and sharing a try group for the compare view.
+   */
+  private async makeWorktrees(
+    cwd: string,
+    text: string,
+    settings: SessionSettings,
+    ask: { branch?: unknown; tries?: unknown },
+  ): Promise<{ cwd: string; settings: SessionSettings; tryGroup?: string }[]> {
+    const typed = typeof ask.branch === "string" ? ask.branch.trim().slice(0, 80) : "";
+    const tries = Array.isArray(ask.tries) ? ask.tries.slice(0, 3) : [];
+    const name = typed ? slugify(typed) : (await suggestName(text, cwd)).name;
+    if (tries.length < 2) {
+      const rec = await createWorktree(cwd, { name, prompt: text });
+      return [{ cwd: rec.path, settings }];
+    }
+    const group = newTryGroup();
+    const out: { cwd: string; settings: SessionSettings; tryGroup?: string }[] = [];
+    for (const [i, t] of tries.entries()) {
+      const own = { ...settings, ...cleanSettings(t) };
+      const label = t && typeof (t as { label?: unknown }).label === "string" ? String((t as { label: string }).label).slice(0, 60) : `Try ${i + 1}`;
+      const rec = await createWorktree(cwd, { name: `${name}-${i + 1}`, prompt: text, try: { group, index: i + 1, of: tries.length, label } });
+      out.push({ cwd: rec.path, settings: own, tryGroup: group });
+    }
+    return out;
+  }
 
   attach(socket: WebSocket): void {
     this.sockets.add(socket);
@@ -571,6 +601,16 @@ export class Hub {
         const text = cleanText(msg.text, attachments.length > 0);
         // A new session takes Clod's defaults for whatever the page leaves out, the mode too.
         const settings = { ...clodDefaults(), ...cleanSettings(msg.settings) };
+        if (msg.worktree && typeof msg.worktree === "object") {
+          // In new worktrees: one, or one per try, each on its own branch (worktrees.ts).
+          const starts = await this.makeWorktrees(cwd, text, settings, msg.worktree);
+          for (const s of starts) {
+            const runner = this.registry.create(s.cwd, null, s.settings);
+            this.starters.set(runner, { socket, clientRef: String(msg.clientRef), tryGroup: s.tryGroup });
+            await runner.send(text, s.settings, { attachments });
+          }
+          return;
+        }
         const runner = this.registry.create(cwd, null, settings);
         this.starters.set(runner, { socket, clientRef: String(msg.clientRef) });
         await runner.send(text, settings, { attachments });

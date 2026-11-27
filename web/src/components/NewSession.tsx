@@ -11,6 +11,7 @@ import { forgetPromptLink, peekPromptLink } from "../promptLink";
 import { FolderIcon } from "./FolderIcon";
 import { Select } from "./ui/Select";
 import { AgentNameContext, agentNameOf } from "../agent";
+import { HERE, WorkspaceOptions, WorkspaceSelect, startLabel, worktreeAsk, type Workspace } from "./Worktrees";
 
 interface Props {
   /** The machines a session can start on: this one and the paired ones that are online. */
@@ -20,7 +21,8 @@ interface Props {
   initialFolder: string | null;
   sockets: ReadonlyMap<string, Socket>;
   connected: Record<string, boolean>;
-  onStarted: (id: string, machine: string) => void;
+  /** With tryGroup when several tries started: the page shows them side by side. */
+  onStarted: (id: string, machine: string, tryGroup?: string) => void;
   onMenu: () => void;
 }
 
@@ -36,9 +38,10 @@ export function NewSession({ machines, sessions, initialMachine, initialFolder, 
   const [replace, setReplace] = useState(() => (link ? { text: link.text, at: Date.now() } : null));
   useEffect(() => forgetPromptLink(), []);
   const [machine, setMachine] = useState(() => machines.find((x) => x.id === (link?.machine ?? initialMachine))?.id ?? LOCAL);
-  // Folders already used on that machine, newest first.
+  // Folders already used on that machine, newest first. A worktree counts as its repository: its
+  // folder is short-lived (and may be gone), and a new session there would need "New worktree" anyway.
   const folders = useMemo(
-    () => [...new Set(sessions.filter((s) => s.machine === machine && s.cwd).sort((a, b) => b.lastModified - a.lastModified).map((s) => s.cwd!))],
+    () => [...new Set(sessions.filter((s) => s.machine === machine && s.cwd).sort((a, b) => b.lastModified - a.lastModified).map((s) => s.worktree?.main ?? s.cwd!))],
     [sessions, machine],
   );
   const socket = sockets.get(machine);
@@ -57,13 +60,17 @@ export function NewSession({ machines, sessions, initialMachine, initialFolder, 
   // The last pick for a new session, carried over to the session it starts.
   const [settings, setSettings] = useSessionSettings("new");
   // The mode a new session gets when none is picked here: Settings › Defaults on that machine.
-  const defaultMode = useModels(machine)?.defaults.mode ?? "default";
+  const models = useModels(machine);
+  const defaultMode = models?.defaults.mode ?? "default";
+  // In this folder as it is, or in a new git worktree (one, or one per try).
+  const [workspace, setWorkspace] = useState<Workspace>(HERE);
   const focusBox = () => document.querySelector<HTMLTextAreaElement>(".hero .composer textarea")?.focus();
 
   // The chosen folder's git branch, from the machine it's on.
   const [branch, setBranch] = useState<string | null>(null);
   useEffect(() => {
     setBranch(null);
+    setWorkspace((w) => (w.kind === "here" ? w : HERE));
     const folder = cwd.trim();
     if (!folder) return;
     let cancelled = false;
@@ -81,7 +88,7 @@ export function NewSession({ machines, sessions, initialMachine, initialFolder, 
       socket?.on((msg) => {
         if (msg.type === "session_started" && msg.clientRef === ref.current) {
           saveSettings(msg.sessionId, settings);
-          onStarted(msg.sessionId, machine);
+          onStarted(msg.sessionId, machine, msg.tryGroup);
         }
         if (msg.type === "error" && msg.clientRef === ref.current) {
           setError(msg.message);
@@ -156,6 +163,7 @@ export function NewSession({ machines, sessions, initialMachine, initialFolder, 
       text: req.text,
       settings,
       attachments: req.attachments.length ? req.attachments : undefined,
+      worktree: branch ? worktreeAsk(workspace, models) : undefined,
     });
     return true;
   };
@@ -233,8 +241,9 @@ export function NewSession({ machines, sessions, initialMachine, initialFolder, 
               mode={settings.mode ?? defaultMode}
               onMode={(m) => setSettings({ ...settings, mode: m === defaultMode ? undefined : m })}
               onSend={start}
-              sendLabel="Start session"
+              sendLabel={branch ? startLabel(workspace) : "Start session"}
             />
+            {branch && <WorkspaceOptions value={workspace} onChange={setWorkspace} settings={settings} machine={machine} base={branch} />}
           </AgentNameContext.Provider>
           {(cwd || machines.length > 1) && (
             <p className="hero-path">
@@ -264,6 +273,7 @@ export function NewSession({ machines, sessions, initialMachine, initialFolder, 
                   {branch}
                 </span>
               )}
+              {cwd && branch && <WorkspaceSelect value={workspace} onChange={setWorkspace} disabled={busy} />}
             </p>
           )}
           {untrusted && <TrustCard cwd={untrusted.cwd} found={untrusted.found} busy={trusting} onTrust={trust} />}

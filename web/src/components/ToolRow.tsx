@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useReducer, useState, type ComponentType } from "react";
-import { BookOpen, Bot, Brain, ChevronRight, Compass, Eye, FilePlus, FolderSearch, Globe, Hammer, ListTodo, MessageCircleQuestion, MonitorCheck, Search, ShieldX, Sparkles, SquarePen, Terminal, type LucideProps, Wrench, X } from "lucide-react";
+import { BookOpen, Bot, Brain, ChevronRight, Compass, Eye, FilePlus, FolderGit2, FolderSearch, Globe, Hammer, ListTodo, MessageCircleQuestion, MonitorCheck, Search, ShieldX, Sparkles, SquarePen, Terminal, type LucideProps, Wrench, X } from "lucide-react";
 import type { BackgroundTask } from "../../../server/protocol";
 import { BackgroundOutput } from "./BackgroundStrip";
 import { clock } from "../agents";
@@ -56,6 +56,8 @@ const ICONS: Record<string, Icon> = {
   AskUserQuestion: MessageCircleQuestion,
   [PREVIEW_TOOL]: MonitorCheck,
   [SPACE_TOOL]: Compass,
+  EnterWorktree: FolderGit2,
+  ExitWorktree: FolderGit2,
 };
 
 export function toolIcon(name: string): Icon {
@@ -81,6 +83,8 @@ const VERBS: Record<string, [done: string, running: string]> = {
   AskUserQuestion: ["Asked you", "Asking you"],
   [PREVIEW_TOOL]: ["Checked", "Checking"],
   [SPACE_TOOL]: ["Looked around", "Looking around"],
+  EnterWorktree: ["Moved into a worktree", "Moving into a worktree"],
+  ExitWorktree: ["Left the worktree", "Leaving the worktree"],
 };
 
 export function verbFor(name: string, running: boolean) {

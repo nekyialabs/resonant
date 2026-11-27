@@ -10,6 +10,7 @@ import {
   CloudUpload,
   ExternalLink,
   FileDiff,
+  FolderGit2,
   GitBranch,
   GitCommitHorizontal,
   GitMerge,
@@ -26,6 +27,9 @@ import { setDiffSource } from "./ChangesPanel";
 import { toast } from "./ui/toast";
 import { useThumb } from "./ui/thumb";
 import { useAgentName } from "../agent";
+import { sessionMachine } from "../api";
+import { openSession } from "../worktreeApi";
+import { WorktreeSection, WorktreesDialog } from "./Worktrees";
 
 // Git from the page (SOTA chunk 6, after T3 Code's Git button and commit dialog):
 // - a branch chip in the session header: branch, commits to push or pull, files not committed,
@@ -46,11 +50,13 @@ interface Options {
   machineName?: string | null;
   /** Opens a side panel tab (the Diff tab). */
   onPanel: (panel: string) => void;
+  /** The session works in a git worktree: the chip shows a worktree, not just a branch. */
+  inWorktree?: boolean;
 }
 
-type Dialog = { kind: "commit"; then?: "none" | "push" | "pr" } | { kind: "pr" };
+type Dialog = { kind: "commit"; then?: "none" | "push" | "pr" } | { kind: "pr" } | { kind: "worktrees"; cwd: string };
 
-export function useGitControls({ sessionId, refreshKey, branch, machineName, onPanel }: Options) {
+export function useGitControls({ sessionId, refreshKey, branch, machineName, onPanel, inWorktree }: Options) {
   const { status, error, loading } = useGitStatus(sessionId, refreshKey);
   const [card, setCard] = useState<null | { at: DOMRect | null }>(null);
   const [dialog, setDialog] = useState<Dialog | null>(null);
@@ -111,7 +117,7 @@ export function useGitControls({ sessionId, refreshKey, branch, machineName, onP
         aria-label={chipLabel(st, shownBranch)}
         onClick={(e) => (card ? setCard(null) : openCard(e.currentTarget))}
       >
-        <GitBranch size={11} strokeWidth={1.75} aria-hidden="true" />
+        {inWorktree ? <FolderGit2 size={11} strokeWidth={1.75} aria-hidden="true" className="git-wt-ic" /> : <GitBranch size={11} strokeWidth={1.75} aria-hidden="true" />}
         <span className="git-name">{shownBranch ?? `detached at ${st?.head ?? "?"}`}</span>
         {st && st.ahead > 0 && (
           <span className="git-ab" aria-hidden="true">
@@ -160,6 +166,27 @@ export function useGitControls({ sessionId, refreshKey, branch, machineName, onP
           onCommit={(then) => (setCard(null), setDialog({ kind: "commit", then }))}
           onPr={() => (setCard(null), setDialog({ kind: "pr" }))}
           onRun={(what, then) => (setCard(null), void run(what, then))}
+          worktree={
+            st ? (
+              <WorktreeSection
+                sessionId={sessionId}
+                machine={sessionMachine(sessionId)}
+                refreshKey={`${refreshKey}:${st.head}:${st.files.length}`}
+                onManage={(cwd) => (setCard(null), setDialog({ kind: "worktrees", cwd: cwd || st.root || "" }))}
+                onCommit={() => (setCard(null), setDialog({ kind: "commit" }))}
+                onDone={() => void refreshGit(sessionId, true)}
+              />
+            ) : null
+          }
+        />
+      )}
+      {dialog?.kind === "worktrees" && dialog.cwd && (
+        <WorktreesDialog
+          machine={sessionMachine(sessionId)}
+          cwd={dialog.cwd}
+          current={sessionId}
+          onClose={() => setDialog(null)}
+          onOpen={(id) => openSession(sessionMachine(sessionId), id)}
         />
       )}
       {dialog?.kind === "commit" && st && (
@@ -218,7 +245,10 @@ function GitCard({
   onCommit,
   onPr,
   onRun,
+  worktree,
 }: {
+  /** The worktree part (components/Worktrees.tsx). */
+  worktree?: ReactNode;
   status: GitStatus | null;
   error: string;
   loading: boolean;
@@ -307,6 +337,8 @@ function GitCard({
               </button>
             )}
           </div>
+
+          {worktree}
 
           {st.pr && <PrSection pr={st.pr} />}
 
@@ -452,7 +484,7 @@ function PrSection({ pr }: { pr: PullRequest }) {
 
 // ---- Dialogs ----
 
-function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+export function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
   const id = useId();
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {

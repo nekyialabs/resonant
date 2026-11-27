@@ -46,6 +46,7 @@ import {
   Sun,
   type LucideIcon,
   House,
+  Columns3,
 } from "lucide-react";
 import { readTheme, setTheme, type ThemePref } from "./theme";
 import { ago } from "./time";
@@ -77,6 +78,8 @@ import { disablePush, enablePush, onOpenSession, promptInstall, setBadge, testPu
 import { Offline } from "./components/Offline";
 import { AgentNameContext, agentNameOf } from "./agent";
 import { ActionSheet } from "./components/ui/ActionSheet";
+import { TriesView, WorktreeRowTag } from "./components/Worktrees";
+import { openTries } from "./worktreeApi";
 import { useDrawerSwipe, useInertBehind, useLongPress, watchKeyboard } from "./mobile";
 
 /** Extra words the palette matches for each side panel tab. */
@@ -341,7 +344,24 @@ function Shell({ onLogout }: { onLogout: () => void }) {
   // A message to scroll to after opening a session from a search hit.
   const [focus, setFocus] = useState<{ uuid: string; at: number } | null>(null);
 
+  // The tries started from one message, side by side (components/Worktrees.tsx).
+  const [tries, setTries] = useState<{ machine: string; group: string } | null>(null);
+  useEffect(() => {
+    const on = (e: Event) => {
+      const d = (e as CustomEvent<{ machine: string; group: string }>).detail;
+      if (!d?.group) return;
+      setTries({ machine: d.machine, group: d.group });
+      setNewOpen(false);
+      setUsageOpen(false);
+      setRoutinesOpen(false);
+      setHomePage(null);
+      setMenuOpen(false);
+    };
+    window.addEventListener("clod:tries", on);
+    return () => window.removeEventListener("clod:tries", on);
+  }, []);
   const open = (id: string, uuid?: string | null, machine?: string) => {
+    setTries(null);
     setSelected(id);
     setSelectedMachine(machine ?? m.sessions.find((s) => s.sessionId === id)?.machine ?? selectedMachine);
     setFocus(uuid ? { uuid, at: Date.now() } : null);
@@ -352,6 +372,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
     setMenuOpen(false);
   };
   const openUsage = () => {
+    setTries(null);
     setUsageOpen(true);
     setRoutinesOpen(false);
     setNewOpen(false);
@@ -359,6 +380,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
     setMenuOpen(false);
   };
   const openRoutines = () => {
+    setTries(null);
     setRoutinesOpen(true);
     setUsageOpen(false);
     setNewOpen(false);
@@ -366,6 +388,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
     setMenuOpen(false);
   };
   const openHome = (page: HomePage, machine?: string) => {
+    setTries(null);
     setHomePage(page);
     if (machine) setHomePick(machine);
     setRoutinesOpen(false);
@@ -398,6 +421,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
   };
 
   const startNew = (folder: string | null, machine?: string | null) => {
+    setTries(null);
     setNewFolder(folder);
     // A folder named without a machine is on whichever machine has sessions there.
     setNewMachine(machine ?? (folder ? (m.sessions.find((s) => s.cwd === folder)?.machine ?? null) : null));
@@ -446,6 +470,15 @@ function Shell({ onLogout }: { onLogout: () => void }) {
 
   // A tapped notification, while Clod is already open, shows its session.
   useEffect(() => onOpenSession((id, machine) => open(id, null, machine)));
+  // A worktree list asks to open one of its sessions.
+  useEffect(() => {
+    const on = (e: Event) => {
+      const d = (e as CustomEvent<{ machine: string; sessionId: string }>).detail;
+      if (d?.sessionId) open(d.sessionId, null, d.machine);
+    };
+    window.addEventListener("clod:open-session", on);
+    return () => window.removeEventListener("clod:open-session", on);
+  });
 
   const lists = useMemo(() => {
     const q = filter.trim().toLowerCase();
@@ -531,7 +564,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
             onPin={pin}
             onMore={setRowSheet}
             inFolder
-            folderLabel={other ? folderName(s.cwd ?? null) : undefined}
+            folderLabel={other ? folderName(s.worktree?.main ?? s.cwd ?? null) : undefined}
           />
         ))}
         {extra > 0 && (
@@ -611,7 +644,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
         <div className="machine-body">
           {closed ? (
             stillShown.map((s) => (
-              <SessionRow key={s.sessionId} s={s} active={isActive(s)} onOpen={open} onSettle={settle} onPin={pin} onMore={setRowSheet} inFolder folderLabel={folderName(s.cwd ?? null)} />
+              <SessionRow key={s.sessionId} s={s} active={isActive(s)} onOpen={open} onSettle={settle} onPin={pin} onMore={setRowSheet} inFolder folderLabel={folderName(s.worktree?.main ?? s.cwd ?? null)} />
             ))
           ) : g.count === 0 ? (
             <p className="machine-empty">Nothing open here</p>
@@ -1112,11 +1145,24 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           sockets={sockets}
           connected={m.connected}
           onMenu={toggleMenu}
-          onStarted={(id, machine) => {
+          onStarted={(id, machine, tryGroup) => {
             setNewOpen(false);
             setSelected(id);
             setSelectedMachine(machine);
             refresh(machine);
+            if (tryGroup) setTries({ machine, group: tryGroup });
+          }}
+        />
+      ) : tries && sockets.get(tries.machine) ? (
+        <TriesView
+          key={`${tries.machine}:${tries.group}`}
+          machine={tries.machine}
+          group={tries.group}
+          sessions={m.sessions}
+          onMenu={toggleMenu}
+          onOpen={(id, p) => {
+            if (p) choosePanel(p);
+            open(id, null, tries.machine);
           }}
         />
       ) : routinesOpen ? (
@@ -1241,7 +1287,10 @@ function Shell({ onLogout }: { onLogout: () => void }) {
             ...(stateOf(rowSheet.status, rowSheet.live)
               ? []
               : [{ label: rowSheet.archived ? "Bring back" : "Settle", Icon: rowSheet.archived ? ArchiveRestore : Archive, run: () => void settle(rowSheet).catch(() => {}) }]),
-            ...(rowSheet.cwd ? [{ label: `New session in ${folderName(rowSheet.cwd)}`, Icon: FolderPlus, run: () => startNew(rowSheet.cwd, rowSheet.machine) }] : []),
+            ...(rowSheet.worktree?.try ? [{ label: `Compare the ${rowSheet.worktree.try.of} tries`, Icon: Columns3, run: () => openTries(rowSheet.machine, rowSheet.worktree!.try!.group) }] : []),
+            ...(rowSheet.cwd
+              ? [{ label: `New session in ${folderName(rowSheet.worktree?.main ?? rowSheet.cwd)}`, Icon: FolderPlus, run: () => startNew(rowSheet.worktree?.main ?? rowSheet.cwd, rowSheet.machine) }]
+              : []),
             ...(rowSheet.offline || (rowSheet.live && !rowSheet.home)
               ? []
               : [{ label: rowSheet.home ? "Let Clod open it" : "Make it a home session", Icon: House, run: () => void markHome(rowSheet) }]),
@@ -1353,11 +1402,15 @@ function SessionRow({
           <span className="l3">
             {when}
             {folderLabel && <span className="row-folder">{folderLabel}</span>}
-            {branch && (
-              <span className="branch">
-                <GitBranch size={11} strokeWidth={1.75} aria-hidden="true" />
-                {branch}
-              </span>
+            {s.worktree ? (
+              <WorktreeRowTag tag={s.worktree} />
+            ) : (
+              branch && (
+                <span className="branch">
+                  <GitBranch size={11} strokeWidth={1.75} aria-hidden="true" />
+                  {branch}
+                </span>
+              )
             )}
             {s.home && (
               <span className="home-tag" title="Runs in another app. Clod shows it but won't open it.">
@@ -1392,13 +1445,17 @@ function SessionRow({
           <span className="right">{when}</span>
         </span>
         <span className="title">{s.title}</span>
-        {(branch || s.maybeOpenElsewhere || s.home) && (
+        {(branch || s.worktree || s.maybeOpenElsewhere || s.home) && (
           <span className="l3">
-            {branch && (
-              <span className="branch">
-                <GitBranch size={11} strokeWidth={1.75} aria-hidden="true" />
-                {branch}
-              </span>
+            {s.worktree ? (
+              <WorktreeRowTag tag={s.worktree} />
+            ) : (
+              branch && (
+                <span className="branch">
+                  <GitBranch size={11} strokeWidth={1.75} aria-hidden="true" />
+                  {branch}
+                </span>
+              )
             )}
             {s.home ? (
               <span className="elsewhere home-tag" title="Runs in another app. Clod shows it but won't open it.">

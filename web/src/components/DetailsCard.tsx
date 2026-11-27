@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Bot, Brain, ChevronDown, Clock, Coins, ExternalLink, FileDiff, FileDown, FolderTree, GitBranch, Layers, Palette, Puzzle, Server } from "lucide-react";
+import { Bot, Brain, ChevronDown, Clock, Coins, ExternalLink, FileDiff, FileDown, FolderGit2, FolderTree, GitBranch, Layers, Palette, Puzzle, Server } from "lucide-react";
 import { api, type ContextInfo, type SessionUsage } from "../api";
 import { UsageBreakdown, dollars } from "./Usage";
 import { ContextBreakdown, ContextRow } from "./ContextGauge";
@@ -34,6 +34,8 @@ interface Props {
   onToggleThinking?: () => void;
   /** Opens the Git card (commit, push, pull request): the branch row becomes a button. */
   onGit?: () => void;
+  /** The session works in a git worktree: the branch row says so. */
+  inWorktree?: boolean;
   /** What waits in git, shown at the end of the branch row. */
   gitNote?: string;
   /** Phone only (the header has chips for these on a wider screen): the cost so far, ... */
@@ -47,7 +49,7 @@ interface Props {
   onExport?: (format: "md" | "html") => void;
 }
 
-export function DetailsCard({ sessionId, cwd, branch, added, removed, files, items, onClose, tools, context, onJumpTime, thinkingHidden, onToggleThinking, onGit, gitNote, usage, onOpenUsage, mods, theme, onExport }: Props) {
+export function DetailsCard({ sessionId, cwd, branch, added, removed, files, items, onClose, tools, context, onJumpTime, thinkingHidden, onToggleThinking, onGit, gitNote, inWorktree, usage, onOpenUsage, mods, theme, onExport }: Props) {
   const agent = useAgentName();
   const wb = useWorkbench();
   const [host, setHost] = useState("");
@@ -111,8 +113,8 @@ export function DetailsCard({ sessionId, cwd, branch, added, removed, files, ite
       <hr />
       {branch &&
         (onGit ? (
-          <button className="d-row" onClick={onGit} aria-label={`Git: ${branch}${gitNote ? `, ${gitNote}` : ""}`}>
-            <GitBranch size={16} strokeWidth={1.75} aria-hidden="true" />
+          <button className="d-row" onClick={onGit} aria-label={`Git${inWorktree ? ", in a worktree" : ""}: ${branch}${gitNote ? `, ${gitNote}` : ""}`}>
+            {inWorktree ? <FolderGit2 size={16} strokeWidth={1.75} aria-hidden="true" className="git-wt-ic" /> : <GitBranch size={16} strokeWidth={1.75} aria-hidden="true" />}
             <span className="d-main mono">{branch}</span>
             {gitNote && <span className="end">{gitNote}</span>}
           </button>

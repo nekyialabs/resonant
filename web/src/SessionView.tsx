@@ -705,7 +705,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
   const branch = summary?.gitBranch && summary.gitBranch !== "HEAD" ? summary.gitBranch : null;
   const pending = permissions[0];
   // Git from the page: the branch chip (wide screens) and the Git card, commit and PR dialogs.
-  const git = useGitControls({ sessionId, refreshKey: `${edits.length}:${busy}`, branch, machineName, onPanel });
+  const git = useGitControls({ sessionId, refreshKey: `${edits.length}:${busy}`, branch, machineName, onPanel, inWorktree: Boolean(summary?.worktree && !summary.worktree.gone) });
   // What the phone header's details button flags with a dot, since the chip saying it is hidden there.
   const attention = headerAttention(mcp);
 
@@ -804,6 +804,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
             branch={git.status?.branch ?? branch}
             onGit={git.status ? () => (closeDetails(), git.openCard()) : undefined}
             gitNote={git.status ? gitNote(git.status) : undefined}
+            inWorktree={Boolean(summary?.worktree && !summary.worktree.gone)}
             added={added}
             removed={removed}
             files={fileCount}

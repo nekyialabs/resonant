@@ -2,12 +2,15 @@
  * How the sidebar sorts open sessions once there is more than one machine: one section per
  * machine (in the machine list's order, so they don't swap places as you work), each with its
  * home sessions first, then its folders by recent activity, then the one-off folders gathered
- * into "Other folders". Pure, so it can be tested without a page.
+ * into "Other folders". Sessions in a git worktree sit in their repository's folder. Pure, so it
+ * can be tested without a page.
  */
 
 export interface GroupRow {
   machine: string;
   cwd?: string | null;
+  /** A session in a git worktree goes under its repository's main folder, not the worktree's own. */
+  worktree?: { main: string } | null;
   home?: boolean;
   lastModified: number;
 }
@@ -50,7 +53,7 @@ export function groupMachine<T extends GroupRow>(rows: readonly T[], machine: st
   const byFolder = new Map<string, FolderGroup<T>>();
   for (const r of rows) {
     if (r.home) continue;
-    const cwd = r.cwd ?? "";
+    const cwd = r.worktree?.main ?? r.cwd ?? "";
     const key = folderKey(machine, cwd, local);
     if (!byFolder.has(key)) byFolder.set(key, { key, cwd, machine, list: [] });
     byFolder.get(key)!.list.push(r);

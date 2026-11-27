@@ -4,7 +4,7 @@ import { LOCAL, apiFor } from "../api";
 import type { Effort, ModelOption, SessionSettings } from "../../../server/protocol";
 import { thumbRef } from "./ui/thumb";
 
-const EFFORT_LABEL: Record<Effort, string> = {
+export const EFFORT_LABEL: Record<Effort, string> = {
   low: "Low",
   medium: "Medium",
   high: "High",
@@ -82,7 +82,7 @@ export function useSessionSettings(id: string): [SessionSettings, (s: SessionSet
 }
 
 /** "Sonnet 5.5" from "Sonnet 5.5 · Efficient for routine tasks"; the display name otherwise. */
-function shortName(m: ModelOption) {
+export function shortName(m: ModelOption) {
   const head = m.description.split(" · ")[0]?.trim();
   return head && head.length <= 24 && /\d/.test(head) ? head : m.displayName;
 }

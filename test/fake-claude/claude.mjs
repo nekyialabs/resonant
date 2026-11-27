@@ -26,6 +26,8 @@
 //                          get_task_output reads and stop_task ends
 //   "long command"         a Bash command that runs until it ends (30 s) or is moved to the background
 //   "how full am i?"       replies with the <clod-context> line that came with the message, or says none came
+//   "Name a git branch"    replies "plant-labels" (Clod naming a worktree's branch)
+//   "plant labels"         writes src/labels.ts in its folder: longest with Opus, shorter with Sonnet, one line with Haiku
 //   "please run the dev server on <port>"  runs a Bash command that prints http://localhost:<port>/, as a dev server does
 //                          (not "start ...": a session named that would match the phone test's Send/Start button)
 //   "what did i attach?"   lists the pictures and documents that came with the message (each document's title and
@@ -402,6 +404,35 @@ async function turn(text, uuid, content = text, heard = null) {
       failed ||= res.isError;
     }
     const said = failed ? "I couldn't send it." : "Sent it.";
+    assistant([{ type: "text", text: said }]);
+    result(said);
+    return;
+  }
+  if (/^Name a git branch/.test(text)) {
+    assistant([{ type: "text", text: "plant-labels" }]);
+    result("plant-labels");
+    return;
+  }
+  // "plant labels": writes a file in its folder, differently per model, so tries in worktrees differ.
+  if (/plant labels/i.test(text)) {
+    const big = !/sonnet|haiku/i.test(model);
+    const tiny = /haiku/i.test(model);
+    const body = big
+      ? 'export interface Label {\n  name: string;\n  sown: string;\n}\n\nexport function label(l: Label) {\n  return `${l.name}, sown ${l.sown}`;\n}\n'
+      : tiny
+        ? "export const label = (name: string) => name.toUpperCase();\n"
+        : 'export function label(name: string, sown = new Date()) {\n  return `${name} (${sown.toLocaleDateString()})`;\n}\n';
+    fs.mkdirSync(path.join(cwd, "src"), { recursive: true });
+    fs.writeFileSync(path.join(cwd, "src", "labels.ts"), body);
+    if (big) {
+      fs.mkdirSync(path.join(cwd, "notes"), { recursive: true });
+      fs.writeFileSync(path.join(cwd, "notes", "labels.md"), "# Labels\n\nName and sowing date on every pot.\n");
+    }
+    const said = big
+      ? "Added **plant labels** in `src/labels.ts`: each label has the plant's name and the day it was sown, and `notes/labels.md` says how to use them."
+      : tiny
+        ? "Added a one-line `label()` in `src/labels.ts` that prints the plant's name in capitals."
+        : "Added `label()` in `src/labels.ts`: the plant's name with today's date after it. No notes file; say if you want one.";
     assistant([{ type: "text", text: said }]);
     result(said);
     return;
@@ -825,7 +856,12 @@ rl.on("line", (line) => {
             { name: "security-reviewer", description: "Reviews sign-in, secrets and anything that touches the network." },
           ],
           output_style: "default", available_output_styles: ["default"],
-          models: [{ value: "default", displayName: "Default", description: "The fake model" }],
+          models: [
+            { value: "default", displayName: "Default", description: "The fake model" },
+            { value: "opus", displayName: "Opus", description: "Opus 4.7 · Most capable for complex work", supportsEffort: true, supportedEffortLevels: ["low", "medium", "high", "max"] },
+            { value: "sonnet", displayName: "Sonnet", description: "Sonnet 5.5 · Efficient for routine tasks", supportsEffort: true, supportedEffortLevels: ["low", "medium", "high"] },
+            { value: "haiku", displayName: "Haiku", description: "Haiku 4.5 · Fastest for quick answers" },
+          ],
           account: {}, pid: process.pid,
         });
         return;

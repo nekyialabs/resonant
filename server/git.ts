@@ -129,7 +129,7 @@ function run(program: string, args: string[], cwd: string, timeout = QUICK_MS, i
   });
 }
 
-async function git(cwd: string, args: string[], timeout = QUICK_MS): Promise<string> {
+export async function git(cwd: string, args: string[], timeout = QUICK_MS): Promise<string> {
   let r: Ran;
   try {
     r = await run(gitPath(), args, cwd, timeout);
@@ -142,7 +142,7 @@ async function git(cwd: string, args: string[], timeout = QUICK_MS): Promise<str
 }
 
 /** git, but a failure gives null instead of an error. */
-const tryGit = (cwd: string, args: string[]) => git(cwd, args).catch(() => null);
+export const tryGit = (cwd: string, args: string[]) => git(cwd, args).catch(() => null);
 
 /** The useful part of what git printed when it refused: hints and blank lines dropped. */
 export function cleanOutput(text: string): string {

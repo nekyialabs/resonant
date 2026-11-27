@@ -14,6 +14,7 @@ import { config } from "./config.js";
 import { listTranscripts } from "./transcripts.js";
 import { pins } from "./pins.js";
 import { isNoResume } from "./clod-settings.js";
+import { worktreeTag } from "./worktrees.js";
 import type { RunnerRegistry } from "./runner.js";
 import type { SessionSummary } from "./protocol.js";
 
@@ -44,9 +45,15 @@ export async function listAllSessions(registry: RunnerRegistry): Promise<Session
         archived: Boolean(info.archived),
         ...(isNoResume(info.sessionId) ? { home: true } : {}),
         pinnedAt: pinned[info.sessionId] ?? null,
+        ...worktreeField(info.cwd ?? runner?.cwd),
       };
     })
     .sort((a, b) => b.lastModified - a.lastModified);
+}
+
+function worktreeField(cwd: string | null | undefined) {
+  const worktree = worktreeTag(cwd);
+  return worktree ? { worktree } : {};
 }
 
 export async function sessionInfo(sessionId: string) {

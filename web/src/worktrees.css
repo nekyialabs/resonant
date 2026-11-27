@@ -1,0 +1,105 @@
+/* Parallel work in worktrees (components/Worktrees.tsx): New session's workspace picker, the
+   sidebar's worktree tag, the Git card's worktree box, the worktree list and the compare view. */
+
+/* New session */
+.hero-workspace-select .select-btn { height: 24px; padding: 0 4px; margin-left: -4px; font: inherit; color: var(--text-2); }
+.wt-options { display: grid; gap: 10px; width: 100%; padding: 12px 14px; border-radius: var(--r-card); border: 1px solid var(--line); background: var(--soft-fill); font-size: 13px; color: var(--text-2); animation: git-in 180ms var(--curve); }
+.wt-branch { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.wt-branch-k, .wt-try-k { flex: none; width: 3.6rem; font-size: 12px; color: var(--text-3); }
+.wt-branch-field { flex: 1; min-width: 0; display: flex; align-items: center; height: 30px; padding: 0 8px; border-radius: var(--r-control); border: 1px solid var(--line-2); background: var(--input); font: 12.5px var(--mono); }
+.wt-branch-field:focus-within { border-color: var(--amber-line); box-shadow: 0 0 0 3px var(--field-glow); }
+.wt-branch-pre { flex: none; color: var(--text-3); }
+.wt-branch-field input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; padding: 0 2px; }
+.wt-branch-field input::placeholder { font-family: var(--sans); color: var(--text-3); }
+.wt-tries { display: grid; gap: 6px; }
+.wt-try-pick { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.wt-hint { margin: 0; font-size: 12px; line-height: 1.5; color: var(--text-3); }
+
+/* Sidebar row */
+.wt-tag { display: inline-flex; align-items: center; gap: 4px; min-width: 0; font: 11px var(--mono); color: var(--lavender); }
+.wt-tag > svg { flex: none; }
+.wt-tag-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wt-tag-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); font-family: var(--sans); }
+.wt-tag.gone { color: var(--text-3); text-decoration: line-through; text-decoration-color: var(--line-2); }
+.wt-tag.gone .wt-tag-label { text-decoration: none; }
+
+/* Git card box */
+.wt-box { display: grid; gap: 6px; padding: 9px 10px; border-radius: var(--r-control); border: 1px solid var(--lavender-line); background: var(--lavender-wash); }
+.wt-box-head { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--text); font-size: 13px; }
+.wt-box-head > svg { flex: none; color: var(--lavender); }
+.wt-box-title { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.4; }
+.wt-box-title b { font-weight: 500; }
+.wt-box-title .mono { font: 12px var(--mono); color: var(--text-2); }
+.wt-box-acts { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 2px; }
+.wt-pill { flex: none; display: inline-flex; align-items: center; gap: 3px; padding: 1px 7px; border-radius: var(--r-pill); font: 500 10.5px var(--sans); letter-spacing: 0.02em; color: var(--lavender); background: var(--lavender-wash); border: 1px solid var(--lavender-line); }
+.wt-pill.quiet { color: var(--text-3); background: var(--hover); border-color: transparent; }
+.wt-pill.done { color: var(--st-done); background: color-mix(in srgb, var(--st-done) 10%, transparent); border-color: transparent; }
+
+/* The list of a repository's worktrees */
+.wt-dlg code { font: 11px var(--mono); padding: 0 4px; border-radius: var(--r-xs); background: var(--hover); color: var(--text-2); }
+.wt-tidy { justify-self: start; }
+.wt-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.wt-item { display: grid; gap: 4px; padding: 10px 12px; border-radius: var(--r-control); border: 1px solid var(--line); background: var(--soft-fill); }
+.wt-item.current { border-color: var(--lavender-line); }
+.wt-item-head { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--text); }
+.wt-item-head > svg { flex: none; color: var(--lavender); }
+.wt-item-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 13px var(--mono); }
+.wt-item-when { margin-left: auto; flex: none; font-size: 11.5px; color: var(--text-3); }
+.wt-item-sub { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--text-3); }
+.wt-item-sub .mono { font: 11.5px var(--mono); color: var(--text-2); }
+.wt-item-sub .warn, .wt-gone-list .warn { color: var(--st-approval); }
+.wt-sessions { list-style: none; margin: 2px 0 0; padding: 0; display: grid; gap: 1px; }
+.wt-session { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 28px; padding: 0 6px; margin: 0 -6px; border: 0; border-radius: var(--r-sm); background: none; color: var(--text-2); font: 12.5px var(--sans); text-align: left; }
+.wt-session:hover { background: var(--hover); color: var(--text); }
+.wt-session-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wt-item-acts { display: flex; justify-content: flex-end; gap: 6px; margin: 0 -6px -4px 0; }
+.wt-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; border-radius: var(--r-control); background: var(--st-approval-wash); border: 1px solid var(--st-approval-line); color: var(--st-approval); font-size: 12px; }
+.wt-confirm > span { flex: 1 1 12rem; }
+.wt-gone-list { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 12.5px; }
+.wt-gone-list .mono { font: 12px var(--mono); color: var(--text); }
+
+/* Compare tries */
+.wt-crumb { gap: 10px; }
+.wt-crumb-sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12px var(--mono); color: var(--text-3); }
+.wt-compare-wrap { max-width: 82rem; margin: 0 auto; padding: 20px 20px 40px; display: grid; gap: 16px; }
+.wt-prompt { margin: 0; padding: 10px 14px; border-left: 2px solid var(--amber-line); background: var(--soft-fill); border-radius: 0 var(--r-control) var(--r-control) 0; font: 14px/1.55 var(--serif); color: var(--text); white-space: pre-wrap; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.wt-compare { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); align-items: start; }
+.wt-col { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 14px; border-radius: var(--r-card); border: 1px solid var(--line-2); background: var(--surface); }
+.wt-col-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.wt-col-n { flex: none; font: 500 15px var(--serif); color: var(--text); }
+.wt-col-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: var(--text-2); }
+.wt-done { flex: none; font-size: 12px; color: var(--text-3); }
+.wt-col-branch { margin: -6px 0 0; font: 11.5px var(--mono); color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wt-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0; padding: 8px 10px; border-radius: var(--r-control); background: var(--soft-fill); border: 1px solid var(--line); }
+.wt-stats dt { font-size: 11px; color: var(--text-3); }
+.wt-stats dd { margin: 0; font: 500 15px var(--mono); color: var(--text); font-variant-numeric: tabular-nums; }
+.wt-stats .add-n, .wt-files .add-n { color: var(--add); }
+.wt-stats .del-n, .wt-files .del-n { color: var(--del); }
+.wt-stats .add-n, .wt-stats .del-n { font-size: 13px; }
+.wt-files { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; font: 12px var(--mono); }
+.wt-files li { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--text-2); }
+.wt-f-st { flex: none; width: 2.4rem; font: 10.5px var(--sans); color: var(--text-3); }
+.wt-f-st.A { color: var(--add); }
+.wt-f-st.D { color: var(--del); }
+.wt-f-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
+.wt-f-n { flex: none; font-size: 11px; }
+.wt-f-more { color: var(--text-3); font-family: var(--sans); }
+.wt-reply { position: relative; max-height: 15rem; overflow: hidden; padding-top: 10px; border-top: 1px solid var(--line); font-size: 13.5px; color: var(--text); }
+.wt-reply.long::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2.5rem; background: linear-gradient(to bottom, transparent, var(--surface)); pointer-events: none; }
+.wt-reply > *:first-child { margin-top: 0; }
+.wt-col-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; }
+.wt-keep { margin-left: auto; }
+
+@media (max-width: 760px) {
+  .wt-compare-wrap { padding: 14px 12px 32px; gap: 12px; }
+  .wt-compare { grid-template-columns: minmax(0, 1fr); }
+  .wt-col-acts .btn { height: 34px; }
+  .wt-branch-k, .wt-try-k { width: 3rem; }
+  .wt-options { padding: 10px 12px; }
+}
+.git-wt-ic { color: var(--lavender); }
+.hero-path { flex-wrap: wrap; row-gap: 4px; }
+.hero-path .hero-workspace-select { flex: none; }
+.wt-dlg > *, .wt-list > li, .wt-sessions > li { min-width: 0; }
+.wt-session { width: calc(100% + 12px); }
+.hero-path .hero-workspace-select .select-val { flex: none; overflow: visible; }
