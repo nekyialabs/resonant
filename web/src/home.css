@@ -107,7 +107,19 @@ button.tile:hover { border-color: var(--line-2); }
 .cd2 b { font: 500 var(--fs-15)/1 var(--serif); color: var(--text); display: inline-flex; align-items: center; gap: 4px; }
 .cd-x { background: none; border: 0; padding: 2px; color: var(--text-3); align-self: center; margin-left: 4px; display: inline-flex; }
 .cd-edit b { font: 400 var(--fs-12)/1 var(--mono); color: var(--text-2); }
-.cd-form { display: grid; gap: 6px; }
+.cd-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
+.cd-form > .field { grid-column: 1 / -1; min-width: 0; }
+.cd-form > .btn.sm { height: auto; align-self: stretch; padding: 0 16px; }
+@media (pointer: coarse) { .cd-x { padding: 10px; margin: -10px -10px -10px -4px; } }
+.cd-when { position: relative; display: grid; min-width: 0; }
+/* A date box keeps its own width unless told otherwise (on an iPhone it ran past the tile). */
+.cd-when input { min-width: 0; width: 100%; color-scheme: light dark; }
+.cd-ph { display: none; }
+@supports (-webkit-touch-callout: none) {
+  .cd-when input { -webkit-appearance: none; appearance: none; text-align: left; }
+  .cd-when input::-webkit-date-and-time-value { text-align: left; }
+  .cd-when input:invalid + .cd-ph { display: block; position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--text-3); pointer-events: none; font: 400 16px/1 var(--sans); }
+}
 
 /* Claude's card and yours. */
 .who-h { display: flex; align-items: center; gap: 8px; font: 600 var(--fs-14)/1 var(--sans); color: var(--text); min-height: 24px; }
@@ -228,6 +240,8 @@ button.hm-row:hover { background: var(--active); }
   .bn { grid-template-columns: 1fr 1fr; gap: 10px; }
   .tile.c2, .tile.c3, .tile.c4, .tile.c6 { grid-column: span 2; }
   .tile.sm { grid-column: span 1; }
+  /* Adding a countdown needs the whole width: both small tiles take a row each meanwhile. */
+  .bn:has(.countdown.adding) > .tile.sm { grid-column: span 2; }
   .tile.r2 { grid-row: auto; }
   .bn > .tile { border-radius: 14px; }
   .tile.mantel { min-height: 330px; }

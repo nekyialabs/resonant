@@ -399,7 +399,7 @@ function Countdowns({ home, homeApi, act }: { home: HomeState; homeApi: HomeApi;
   const upcoming = home.countdowns.map((c) => ({ ...c, days: daysUntil(c.date) })).filter((c) => c.days >= 0);
   const [first, ...rest] = upcoming;
   return (
-    <div className="tile c2 sm countdown">
+    <div className={`tile c2 sm countdown${adding ? " adding" : ""}`}>
       <span className="eb">
         <CalendarDays size={12} strokeWidth={1.75} aria-hidden="true" /> Counting down
         <button className="btn icon xs muted r" aria-label={adding ? "Done" : "Add or remove countdowns"} title={adding ? "Done" : "Add or remove"} onClick={() => setAdding((a) => !a)}>
@@ -431,7 +431,13 @@ function Countdowns({ home, homeApi, act }: { home: HomeState; homeApi: HomeApi;
           }}
         >
           <input className="field sm" placeholder="What" value={label} maxLength={60} onChange={(e) => setLabel(e.target.value)} aria-label="What" required />
-          <input className="field sm" type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Date" required />
+          <span className="cd-when">
+            <input className="field sm" type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Date" required />
+            {/* An empty date box on an iPhone is blank, so it says what it's for. */}
+            <span className="cd-ph" aria-hidden="true">
+              Date
+            </span>
+          </span>
           <button className="btn sm primary">Add</button>
         </form>
         </>
