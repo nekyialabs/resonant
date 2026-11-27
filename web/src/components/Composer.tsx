@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type
 import { ArrowUp, AudioLines, Clock3, CornerDownRight, FileText, LoaderCircle, Mic, Paperclip, Pause, Pencil, Play, Reply, Square, X } from "lucide-react";
 import type { ReplyRef } from "../transcript";
 import type { Attachment, Effort, PermissionMode, QueuedMessage, AgentTypeInfo, SessionSettings, SlashCommandInfo } from "../../../server/protocol";
-import { LOCAL } from "../api";
+import { LOCAL, newId } from "../api";
 import { SlashMenu, useSlashMenu, type PickHandler } from "./SlashMenu";
 import { MentionMenu, mentionText, useMentionMenu, type MentionPick } from "./MentionMenu";
 import { ModelPicker, useModels } from "./ModelPicker";
@@ -61,8 +61,8 @@ interface Props {
   /** Returns false when the message couldn't go, so the box keeps it. */
   onSend: (req: SendRequest) => boolean;
   onStop?: () => void;
-  /** Text to put back in the box (queued messages, after Stop). */
-  restore?: { text: string; at: number } | null;
+  /** Text to put back in the box (queued messages, after Stop), and files ("Edit from here"). */
+  restore?: { text: string; at: number; files?: Attachment[] } | null;
   sendLabel?: string;
   /** The message the next send answers (Reply on a message), shown above the box. */
   replyTo?: ReplyRef | null;
@@ -256,6 +256,18 @@ export function Composer(props: Props) {
     if (!props.restore) return;
     const back = props.restore.text;
     setText((prev) => [back, prev].filter((s) => s.trim()).join("\n\n"));
+    const files = props.restore.files ?? [];
+    if (files.length) {
+      setFiles((prev) => [
+        ...prev,
+        ...files.slice(0, Math.max(0, MAX_FILES - prev.length)).map((f) => ({
+          ...f,
+          id: newId(),
+          size: Math.round((f.data.length * 3) / 4),
+          ...(f.kind === "image" ? { url: `data:${f.mediaType};base64,${f.data}` } : {}),
+        })),
+      ]);
+    }
     textarea.current?.focus();
     // Only a new restore (a new `at`) puts text back.
   }, [props.restore?.at]);

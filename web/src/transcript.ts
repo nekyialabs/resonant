@@ -294,6 +294,18 @@ export class Transcript {
     return true;
   }
 
+  /**
+   * "Edit from here": the person's message with this id and everything after it leave the
+   * conversation, with the notes shown just before it. False when it isn't here.
+   */
+  cutFrom(uuid: string): boolean {
+    let i = this.items.findIndex((item) => item.kind === "user" && item.uuid === uuid);
+    if (i < 0) return false;
+    while (i > 0 && this.items[i - 1].kind === "notice" && !(this.items[i - 1] as { source?: string }).source) i--;
+    for (const item of this.items.splice(i)) if ("uuid" in item && item.uuid) this.seen.delete(item.uuid);
+    return true;
+  }
+
   notice(text: string): void {
     this.items.push({ kind: "notice", key: this.key(), text });
   }

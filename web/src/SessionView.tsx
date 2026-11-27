@@ -35,6 +35,7 @@ import type { ElicitationAsk, McpServerInfo } from "./api";
 import { WorkbenchProvider, useWorkbenchState } from "./workbench";
 import { HistorySkeleton } from "./components/ui/Skeleton";
 import { useAgentName } from "./agent";
+import { RewindBand, RewindDialog, useRewind, type Restore } from "./components/Rewind";
 import { AgentsProvider, PANEL_AGENT_EVENT, type AgentsContext } from "./agents";
 import { useAgentTasks } from "./useAgentTasks";
 import { AgentStrip } from "./components/AgentRow";
@@ -77,7 +78,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
   const [queue, setQueue] = useState<QueuedMessage[]>([]);
   // The mode the running session reports; a closed one uses the last pick.
   const [liveMode, setLiveMode] = useState<PermissionMode | null>(null);
-  const [restore, setRestore] = useState<{ text: string; at: number } | null>(null);
+  const [restore, setRestore] = useState<Restore | null>(null);
   const [fork, setFork] = useState(false);
   // Other apps running this session now, as the server last found them.
   const [elsewhere, setElsewhere] = useState<OutsideProcess[]>([]);
@@ -136,6 +137,16 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
   const [panelFocus, setPanelFocus] = useState<{ uuid: string; at: number } | null>(null);
   const activeFocus = !panelFocus ? (focus ?? null) : !focus || panelFocus.at > focus.at ? panelFocus : focus;
   const jump = useJumpTo(scroller, stick, activeFocus, loading, olderCount);
+  // "Edit from here": going back to before one of your messages (components/Rewind.tsx).
+  const rewinds = useRewind({
+    socket,
+    sessionId,
+    transcript,
+    rerender,
+    reload,
+    afterTurn: () => (regenerating.current = true),
+    onRestore: setRestore,
+  });
 
   // Default to forking when the session looks like it's still open in a terminal.
   useEffect(() => setFork(Boolean(summary?.maybeOpenElsewhere)), [summary?.maybeOpenElsewhere]);
@@ -474,7 +485,10 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
     socket.send({ type: "regenerate", sessionId, settings });
   };
   const openElsewhere = elsewhere.length > 0 && !summary?.live && !home;
-  const canRegenerate = connected && !busy && !home && !openElsewhere && !(summary?.maybeOpenElsewhere && !summary.live);
+  const canRegenerate = connected && !busy && !home && !openElsewhere && !(summary?.maybeOpenElsewhere && !summary.live) && !rewinds.rewind;
+  // Going back: not while Claude works, and never in a home session. Files need the session
+  // here, so another app holding it is said in the dialog.
+  const canRewind = connected && !busy && !home;
   const takeOver = (pids: number[]) => {
     setError("");
     socket.send({ type: "take_over", sessionId, pids, settings });
@@ -502,6 +516,8 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
         .catch((err: Error) => setError(`Couldn't keep it: ${err.message}`));
     },
     regenerate: canRegenerate ? regenerate : undefined,
+    editFrom: canRewind ? rewinds.open : undefined,
+    forkAt: connected && !busy && !home ? rewinds.forkAt : undefined,
   };
 
   // The new title shows at once; the list catches up when it refreshes.
@@ -782,6 +798,11 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
             </label>
           )}
 
+          {rewinds.rewind && !pending && !asks[0] && (
+            <RewindBand rewind={rewinds.rewind} onUndo={rewinds.undo} onOpen={(id) => onForked(id)} />
+          )}
+          {rewinds.ask && <RewindDialog ask={rewinds.ask} preview={rewinds.preview} going={rewinds.going} onCancel={rewinds.cancel} onGo={rewinds.go} />}
+
           {asks[0] && (
             <ElicitationCard
               key={asks[0].id}
@@ -828,7 +849,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
             blocked={home ? HOME_BLOCKED : openElsewhere && !fork ? ELSEWHERE_BLOCKED : null}
             connected={connected}
             working={busy}
-            attached={Boolean(pending || asks[0])}
+            attached={Boolean(pending || asks[0] || rewinds.rewind)}
             commands={commands}
             onWantCommands={wantCommands}
             agents={agentTypes}

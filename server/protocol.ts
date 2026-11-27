@@ -262,6 +262,34 @@ export interface SessionSettings {
  * A file sent with a message: an image, a PDF, a text file, or audio. data is base64, or the text
  * itself. Audio never reaches Claude as audio: Clod listens to it and sends what it heard as text.
  */
+/** What going back to before a message would do, shown before it happens. */
+export interface RewindPreview {
+  /** The conversation can go back (not past a compaction, say). Otherwise why not. */
+  conversation: true | string;
+  /** Files Claude changed since, which would go back as they were, as the page names them. */
+  files: string[];
+  insertions: number;
+  deletions: number;
+  /** Why files can't go back, when they can't (no checkpoint for this message, say). */
+  filesNote?: string;
+}
+
+/** A rewind waiting for the next message. */
+export interface RewindState {
+  sessionId: string;
+  /** The message gone back before; it and everything after it are out of the conversation. */
+  uuid: string;
+  /** Its words, for the band above the box. */
+  text: string;
+  at: number;
+  /** Files put back as they were, as the page names them. */
+  files: string[];
+  /** Undo can put the files back as they were before the rewind. */
+  undoFiles: boolean;
+  /** The conversation as it was, kept as a session of its own. */
+  keptAs?: { id: string; title: string };
+}
+
 export interface Attachment {
   kind: "image" | "pdf" | "text" | "audio";
   name: string;
@@ -401,6 +429,21 @@ export type ClientMessage =
    * point before it (Claude Code's resume-at), so the old reply leaves the conversation.
    */
   | { type: "regenerate"; sessionId: string; settings?: SessionSettings }
+  /**
+   * "Edit from here": what going back to before one of your messages would do. Answered
+   * with "rewind_preview". Opens the session here when files can go back, to ask Claude Code.
+   */
+  | { type: "rewind_preview"; sessionId: string; uuid: string }
+  /**
+   * Go back to before one of your messages. files: put the files Claude changed since back as
+   * they were. keep: copy the conversation as it is now into a session of its own first.
+   * Answered with "rewind_state"; the next "send" carries on from there.
+   */
+  | { type: "rewind"; sessionId: string; uuid: string; files: boolean; keep: boolean }
+  /** Take back a rewind that's waiting for the next message, files too. */
+  | { type: "rewind_undo"; sessionId: string }
+  /** Copy the conversation up to and including this message into a new session, and open it. */
+  | { type: "fork_at"; sessionId: string; uuid: string }
   /** Start a brand-new session in a folder. clientRef lets the page match the reply. */
   | { type: "start"; clientRef: string; cwd: string; text: string; settings?: SessionSettings; attachments?: Attachment[] }
   /** Switch a running session's permission mode now. */
@@ -530,6 +573,13 @@ export type ServerMessage =
   | { type: "reactions"; sessionId: string; uuid: string; reactions: MessageReactions }
   /** Regenerate started: pages drop the last turn and show the new one as it comes. */
   | { type: "rewound"; sessionId: string }
+  /** What "Edit from here" on this message would do. */
+  | { type: "rewind_preview"; sessionId: string; uuid: string; preview: RewindPreview }
+  /**
+   * A rewind waits for the next message (or Undo), or null when there's none now. carriedOn: the
+   * next message went, so the page keeps what it shows. attachments: the message's files, for the box.
+   */
+  | { type: "rewind_state"; sessionId: string; rewind: RewindState | null; attachments?: Attachment[]; carriedOn?: boolean }
   | {
       type: "permission_request";
       sessionId: string;

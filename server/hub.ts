@@ -16,7 +16,8 @@ import { ChangedError, outsideProcesses, takeOver } from "./live-processes.js";
 import { observeForPush } from "./push.js";
 import { hearAttachments, type Hearing } from "./hearing.js";
 import { readExtras } from "./answers.js";
-import type { Attachment, ClientMessage, ModNode, OutsideProcess, PermissionMode, ServerMessage } from "./protocol.js";
+import { MESSAGE_ID, absolutePaths, backupFiles, clearRewind, pendingRewind, restoreBackup, rewindPoint, saveRewind, shownPath, toState, type StoredRewind } from "./rewind.js";
+import type { Attachment, ClientMessage, ModNode, OutsideProcess, PermissionMode, RewindPreview, ServerMessage, SessionSettings } from "./protocol.js";
 import type { RunLimits } from "./orchestrator.js";
 
 /** Routes WebSocket traffic between pages and the sessions loaded in this server. */
@@ -192,6 +193,8 @@ export class Hub {
     const busy = { wait: `${agentName()} is busy in that session.` };
     // A routine never opens a home session, and never takes one over.
     if (isNoResume(sessionId)) return { wait: NO_RESUME_MESSAGE };
+    // The person went back in it and hasn't sent yet: a run now would land on the old branch.
+    if (await pendingRewind(sessionId)) return { wait: "You went back in that session and haven't sent yet." };
     let runner = this.registry.get(sessionId);
     if (runner && runner.status !== "idle") return busy;
     // A routine Claude set up never takes Full access from the session: that run asks instead.
@@ -262,6 +265,8 @@ export class Hub {
           // Not open here: say whether another app has it, before anyone types.
           void this.checkElsewhere(socket, msg.sessionId);
         }
+        const waiting = await pendingRewind(msg.sessionId);
+        if (waiting) this.send(socket, { type: "rewind_state", sessionId: msg.sessionId, rewind: toState(waiting) });
         return;
       }
       case "check_elsewhere": {
@@ -317,6 +322,8 @@ export class Hub {
         // Model and effort the page leaves out mean Clod's defaults (Settings › Defaults).
         const { model, effort } = clodDefaults();
         const settings = { model, effort, ...cleanSettings(msg.settings) };
+        const waiting = await pendingRewind(msg.sessionId);
+        if (waiting) return this.carryOnFrom(socket, waiting, text, settings, attachments, cleanReplyTo(msg.replyTo));
         let runner = this.registry.get(msg.sessionId);
         if (runner && msg.fork) throw new Error("This session is already open here, so there is nothing to fork from.");
         // Full access needs Claude Code started in it: reopen an idle session that wasn't.
@@ -357,6 +364,7 @@ export class Hub {
         if (isNoResume(msg.sessionId)) throw new Error(NO_RESUME_MESSAGE);
         const old = this.registry.get(msg.sessionId);
         if (old && old.status !== "idle") throw new Error(`${agentName()} is working. Regenerate once this turn ends.`);
+        if (await pendingRewind(msg.sessionId)) throw new Error("You went back in this conversation. Send a message, or Undo, first.");
         const info = await sessionInfo(msg.sessionId);
         if (!info) throw new Error("Session not found");
         const cwd = checkDir(info.cwd);
@@ -405,6 +413,59 @@ export class Hub {
         this.publish(msg.sessionId, { type: "rewound", sessionId: msg.sessionId });
         this.broadcast({ type: "sessions_changed" });
         await runner.begin(turn.content, settings);
+        return;
+      }
+      case "rewind_preview": {
+        if (!isSessionId(msg.sessionId) || !MESSAGE_ID.test(String(msg.uuid))) throw new Error("Unknown message");
+        if (isNoResume(msg.sessionId)) throw new Error(NO_RESUME_MESSAGE);
+        const preview = await this.rewindPreview(msg.sessionId, msg.uuid);
+        this.send(socket, { type: "rewind_preview", sessionId: msg.sessionId, uuid: msg.uuid, preview });
+        return;
+      }
+      case "rewind": {
+        if (!isSessionId(msg.sessionId) || !MESSAGE_ID.test(String(msg.uuid))) throw new Error("Unknown message");
+        if (isNoResume(msg.sessionId)) throw new Error(NO_RESUME_MESSAGE);
+        await this.rewind(socket, msg.sessionId, msg.uuid, Boolean(msg.files), Boolean(msg.keep));
+        return;
+      }
+      case "rewind_undo": {
+        if (!isSessionId(msg.sessionId)) throw new Error("Unknown session");
+        const r = await clearRewind(msg.sessionId, true);
+        if (!r) return this.publish(msg.sessionId, { type: "rewind_state", sessionId: msg.sessionId, rewind: null });
+        let restored = 0;
+        let failed = "";
+        if (r.backup) {
+          try {
+            restored = await restoreBackup(r.backup);
+          } catch (err) {
+            failed = err instanceof Error ? err.message : String(err);
+          }
+          await fs.promises.rm(r.backup, { force: true }).catch(() => {});
+        }
+        // The copy made of the conversation isn't needed now that it's back as it was.
+        if (r.keptAs && r.keptAs.id !== msg.sessionId) await setArchived(r.keptAs.id, true).catch(() => {});
+        this.publish(msg.sessionId, { type: "rewind_state", sessionId: msg.sessionId, rewind: null });
+        this.broadcast({ type: "sessions_changed" });
+        const text = failed
+          ? `The conversation is back, but the files couldn't all go back: ${failed}`
+          : restored
+            ? `Undone. The conversation is back, and ${restored} ${restored === 1 ? "file is" : "files are"} as ${restored === 1 ? "it was" : "they were"}.`
+            : "Undone. The conversation is back.";
+        this.send(socket, { type: "tools_note", sessionId: msg.sessionId, text, ok: !failed });
+        return;
+      }
+      case "fork_at": {
+        if (!isSessionId(msg.sessionId) || !MESSAGE_ID.test(String(msg.uuid))) throw new Error("Unknown message");
+        // A home session stays whole and in its own app: no copies of it from here either.
+        if (isNoResume(msg.sessionId)) throw new Error(NO_RESUME_MESSAGE);
+        const info = await sessionInfo(msg.sessionId);
+        if (!info) throw new Error("Session not found");
+        const cwd = checkDir(info.cwd);
+        // A copy, so another app holding the session doesn't matter.
+        const forked = await forkSession(msg.sessionId, { dir: cwd, upToMessageId: msg.uuid });
+        this.subscribe(socket, forked.sessionId);
+        this.send(socket, { type: "session_started", sessionId: forked.sessionId, forkedFrom: msg.sessionId });
+        this.broadcast({ type: "sessions_changed" });
         return;
       }
       case "start": {
@@ -607,6 +668,129 @@ export class Hub {
     }
   }
 
+  // ---- Edit from here (rewind.ts) ----
+
+  /**
+   * The session open here, idle, to ask Claude Code about its files. Opens it when it isn't,
+   * with the same checks as sending: never alongside another app. Returns why not otherwise.
+   */
+  private async openForFiles(sessionId: string, cwd: string): Promise<Runner | string> {
+    const open = this.registry.get(sessionId);
+    if (open) return open.status === "idle" ? open : `${agentName()} is working. Go back once this turn ends.`;
+    const outside = await outsideProcesses(sessionId);
+    if (outside.length) return `${openElsewhere(outside)} Files can only go back from the app that has it open.`;
+    const info = await sessionInfo(sessionId);
+    const closedHere = this.registry.closedAt.get(sessionId) ?? 0;
+    const recent = Date.now() - config.liveWindowMinutes * 60_000;
+    if (info && info.lastModified > recent && info.lastModified > closedHere + 5_000) {
+      return "This session changed in the last few minutes, so it may be open in a terminal. Files can go back once it's closed there, or after you send a message here.";
+    }
+    // Opened here while this looked: use that one.
+    const runner = this.registry.get(sessionId) ?? this.registry.create(cwd, sessionId, clodDefaults());
+    this.broadcast({ type: "sessions_changed" });
+    return runner;
+  }
+
+  private async rewindPreview(sessionId: string, uuid: string): Promise<RewindPreview> {
+    const info = await sessionInfo(sessionId);
+    if (!info) throw new Error("Session not found");
+    const cwd = checkDir(info.cwd);
+    const point = await rewindPoint(sessionId, uuid, cwd);
+    const preview: RewindPreview = { conversation: point.compactedAfter ? COMPACTED : true, files: [], insertions: 0, deletions: 0 };
+    const runner = await this.openForFiles(sessionId, cwd);
+    if (typeof runner === "string") return { ...preview, filesNote: runner };
+    try {
+      const dry = await runner.rewindFiles(uuid, true);
+      if (!dry.canRewind) return { ...preview, filesNote: filesError(dry.error) };
+      return { ...preview, files: absolutePaths(dry.filesChanged, cwd).map((f) => shownPath(f, cwd)), insertions: dry.insertions ?? 0, deletions: dry.deletions ?? 0 };
+    } catch (err) {
+      return { ...preview, filesNote: filesError(err instanceof Error ? err.message : String(err)) };
+    }
+  }
+
+  private async rewind(socket: WebSocket, sessionId: string, uuid: string, files: boolean, keep: boolean): Promise<void> {
+    const open = this.registry.get(sessionId);
+    if (open && open.status !== "idle") throw new Error(`${agentName()} is working. Go back once this turn ends.`);
+    const info = await sessionInfo(sessionId);
+    if (!info) throw new Error("Session not found");
+    const cwd = checkDir(info.cwd);
+    const point = await rewindPoint(sessionId, uuid, cwd);
+    if (point.compactedAfter) throw new Error(COMPACTED);
+    const title = info.customTitle || info.summary || info.firstPrompt || "Untitled session";
+    let restored: string[] = [];
+    let backup: string | null = null;
+    if (files) {
+      const runner = await this.openForFiles(sessionId, cwd);
+      if (typeof runner === "string") throw new Error(runner);
+      const dry = await runner.rewindFiles(uuid, true);
+      if (!dry.canRewind) throw new Error(filesError(dry.error));
+      const changing = absolutePaths(dry.filesChanged, cwd);
+      // A copy of the files as they are now, so Undo can put them back.
+      if (changing.length) backup = await backupFiles(sessionId, changing, cwd);
+      const done = await runner.rewindFiles(uuid, false).catch((err: unknown) => ({ canRewind: false, error: err instanceof Error ? err.message : String(err) }));
+      if (!done.canRewind) {
+        if (backup) await fs.promises.rm(backup, { force: true }).catch(() => {});
+        throw new Error(filesError(done.error));
+      }
+      restored = changing.map((f) => shownPath(f, cwd));
+    }
+    let keptAs: StoredRewind["keptAs"];
+    if (keep) {
+      // Going back to the first message starts a new conversation, so this one stays as it is.
+      keptAs = point.parent === null ? { id: sessionId, title } : { id: (await forkSession(sessionId, { dir: cwd, title: `${title} (before going back)` })).sessionId, title: `${title} (before going back)` };
+    }
+    const r: StoredRewind = { sessionId, uuid, text: point.text, at: Date.now(), files: restored, undoFiles: Boolean(backup), parent: point.parent, ...(backup ? { backup } : {}), ...(keptAs ? { keptAs } : {}) };
+    await saveRewind(r);
+    // Every page on it sees the band; the one that asked also gets the message's files back.
+    this.subscribe(socket, sessionId);
+    for (const s of this.subscriptions.get(sessionId) ?? []) {
+      this.send(s, { type: "rewind_state", sessionId, rewind: toState(r), ...(s === socket && point.attachments.length ? { attachments: point.attachments } : {}) });
+    }
+    this.broadcast({ type: "sessions_changed" });
+  }
+
+  /** The first message after going back: Claude Code resumes at the point before that message. */
+  private async carryOnFrom(socket: WebSocket, r: StoredRewind, text: string, settings: SessionSettings, attachments: Attachment[], replyTo: ReturnType<typeof cleanReplyTo>): Promise<void> {
+    const id = r.sessionId;
+    const old = this.registry.get(id);
+    if (old && old.status !== "idle") throw new Error(`${agentName()} is working. Send once this turn ends.`);
+    const info = await sessionInfo(id);
+    if (!info) throw new Error("Session not found");
+    const cwd = checkDir(info.cwd);
+    if (!old) {
+      const outside = await outsideProcesses(id);
+      if (outside.length) {
+        this.send(socket, { type: "elsewhere", sessionId: id, processes: outside, text });
+        return;
+      }
+    } else {
+      old.close();
+      await old.closed;
+      this.registry.closedAt.set(id, Date.now());
+    }
+    if (this.registry.get(id)) throw new Error(`${agentName()} is working. Send once this turn ends.`);
+    await clearRewind(id);
+    this.publish(id, { type: "rewind_state", sessionId: id, rewind: null, carriedOn: true });
+    if (r.parent === null) {
+      // Back before the first message: the new one starts a new conversation in the same folder.
+      const runner = this.registry.create(cwd, null, settings);
+      const started = new Promise<string>((resolve, reject) => this.serverStarts.set(runner, { resolve, reject }));
+      await runner.send(text, settings, { attachments, replyTo });
+      const next = await started;
+      for (const s of this.subscriptions.get(id) ?? []) {
+        this.subscribe(s, next);
+        this.send(s, { type: "session_started", sessionId: next, forkedFrom: id });
+      }
+      // Kept: the old conversation stays in the sidebar as it was. Otherwise it's put away.
+      if (!r.keptAs) await setArchived(id, true).catch(() => {});
+      this.broadcast({ type: "sessions_changed" });
+      return;
+    }
+    const runner = this.registry.create(cwd, id, settings, { at: r.parent });
+    this.broadcast({ type: "sessions_changed" });
+    await runner.send(text, settings, { attachments, replyTo });
+  }
+
   /** Tell a page which other apps run a session now. */
   private async checkElsewhere(socket: WebSocket, sessionId: string, fresh = false): Promise<void> {
     const processes = await outsideProcesses(sessionId, { fresh });
@@ -633,6 +817,16 @@ export class Hub {
   private send(socket: WebSocket, message: ServerMessage): void {
     if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(message));
   }
+}
+
+const COMPACTED = "The conversation was compacted after this message, so it can't go back that far. Files can still go back from the Diff tab.";
+
+/** Claude Code's reasons files can't go back, in the page's words. */
+function filesError(error: string | undefined): string {
+  if (!error) return "Claude Code couldn't put the files back.";
+  if (/no file checkpoint/i.test(error)) return "There's no copy of the files from when this message was sent. Messages sent before Clod switched file restore on, or after a compaction, don't have one.";
+  if (/not enabled/i.test(error)) return "File restore is switched off for this session, so files can't go back.";
+  return error.replace(/^Failed to rewind:\s*/i, "Couldn't put the files back: ");
 }
 
 const REFUSED = () => `Couldn't regenerate: something else went into that turn (a message sent while ${agentName()} worked), and it would be lost too. The conversation is as it was.`;

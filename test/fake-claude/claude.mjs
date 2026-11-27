@@ -15,6 +15,9 @@
 //   "clod-tool <server> <tool> <json>"  calls any of Clod's in-process tools with those arguments
 //   "what were you told?"  replies with what Clod added to the system prompt, or that it added nothing
 //   "how full am i?"       replies with the <clod-context> line that came with the message, or says none came
+//   "write <file> <words>" writes the words to the file with its Write tool (relative to the folder), keeping
+//                          a checkpoint of the file first when file checkpointing is on, as Claude Code does,
+//                          so rewind_files can put it back
 //   anything else          replies "You said: <prompt>"
 // It writes the conversation to a transcript under CLAUDE_CONFIG_DIR, as Claude Code does,
 // keeping a prompt's own uuid when the page gave one, and starting a resumed session at
@@ -114,6 +117,57 @@ function result(text) {
   });
 }
 
+// File checkpoints, as Claude Code keeps them when the SDK turns them on: each of the person's
+// messages is a checkpoint, and a file's first change after one keeps a copy of it as it was.
+// Kept beside the transcript, so a resumed process can rewind too.
+const checkpointing = process.env.CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING === "true";
+const historyFile = file.replace(/\.jsonl$/, ".file-history.json");
+function readHistory() {
+  try {
+    return JSON.parse(fs.readFileSync(historyFile, "utf8"));
+  } catch {
+    return { messages: [], backups: [] };
+  }
+}
+let history = readHistory();
+function checkpoint(uuid) {
+  if (!checkpointing || !uuid) return;
+  history.messages.push(uuid);
+  fs.writeFileSync(historyFile, JSON.stringify(history));
+}
+/** Before a file changes: keep it as it was, once per checkpoint. */
+function keepBefore(target) {
+  if (!checkpointing || !history.messages.length) return;
+  const at = history.messages[history.messages.length - 1];
+  if (history.backups.some((b) => b.at === at && b.path === target)) return;
+  const existed = fs.existsSync(target);
+  history.backups.push({ at, path: target, existed, data: existed ? fs.readFileSync(target, "utf8") : null });
+  fs.writeFileSync(historyFile, JSON.stringify(history));
+}
+/** What rewinding to a checkpoint does: each file goes back to its first copy kept at or after it. */
+function rewindFiles(uuid, dryRun) {
+  if (!checkpointing) return { canRewind: false, error: "File rewinding is not enabled." };
+  const from = history.messages.indexOf(uuid);
+  if (from < 0) return { canRewind: false, error: "No file checkpoint found for this message." };
+  const later = new Set(history.messages.slice(from));
+  const first = new Map();
+  for (const b of history.backups) if (later.has(b.at) && !first.has(b.path)) first.set(b.path, b);
+  const changed = [];
+  let insertions = 0, deletions = 0;
+  for (const b of first.values()) {
+    const now = fs.existsSync(b.path) ? fs.readFileSync(b.path, "utf8") : null;
+    if (now === b.data) continue;
+    changed.push(b.path);
+    insertions += b.data ? b.data.split("\n").length : 0;
+    deletions += now ? now.split("\n").length : 0;
+    if (!dryRun) {
+      if (b.existed) fs.writeFileSync(b.path, b.data);
+      else fs.rmSync(b.path, { force: true });
+    }
+  }
+  return dryRun ? { canRewind: true, filesChanged: changed, insertions, deletions } : { canRewind: true };
+}
+
 let initSent = false;
 function init() {
   if (initSent) return;
@@ -129,7 +183,8 @@ async function turn(text, uuid, content = text, heard = null) {
   init();
   turns++;
   // Saved as sent, files included, the way Claude Code keeps a prompt.
-  record({ type: "user", message: { role: "user", content } }, uuid);
+  const own = record({ type: "user", message: { role: "user", content } }, uuid);
+  checkpoint(own);
   if (/compact/i.test(text)) {
     out({ type: "system", subtype: "status", status: "compacting", session_id: sessionId, uuid: crypto.randomUUID() });
     const boundary = { type: "system", subtype: "compact_boundary", compact_metadata: { trigger: "manual", pre_tokens: 182000, post_tokens: 14000 }, session_id: sessionId };
@@ -225,6 +280,21 @@ async function turn(text, uuid, content = text, heard = null) {
       assistant([{ type: "text", text: why ? `Not running it. You said: ${why[1]}` : "Okay, I didn't run it." }]);
       result("Denied.");
     }
+    return;
+  }
+  const write = /^write (\S+) ([\s\S]+)$/i.exec(text.trim());
+  if (write) {
+    const id = `toolu_${crypto.randomUUID().slice(0, 8)}`;
+    const target = path.resolve(cwd, write[1]);
+    const input = { file_path: target, content: write[2] + "\n" };
+    assistant([{ type: "tool_use", id, name: "Write", input }]);
+    keepBefore(target);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, input.content);
+    toolResult(id, `File written: ${target}`);
+    const said = `Wrote ${write[1]}.`;
+    assistant([{ type: "text", text: said }]);
+    result(said);
     return;
   }
   const any = /^clod-tool (\w+) (\w+) (\{.*\})$/s.exec(text.trim());
@@ -423,6 +493,9 @@ rl.on("line", (line) => {
         });
         return;
       }
+      case "rewind_files":
+        reply(msg.request_id, rewindFiles(r.user_message_id, Boolean(r.dry_run)));
+        return;
       case "set_model":
         model = r.model || "claude-fake-1";
         reply(msg.request_id);

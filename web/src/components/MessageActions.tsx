@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowRight, BookmarkPlus, CircleAlert, CornerUpLeft, Ellipsis, Minimize2, Pin, RefreshCw, Reply, SmilePlus } from "lucide-react";
+import { ArrowRight, BookmarkPlus, CircleAlert, CornerUpLeft, Ellipsis, GitBranch, Minimize2, Pin, RefreshCw, Reply, SmilePlus } from "lucide-react";
 import type { MessageReactions } from "../api";
 import type { CompactItem, ReplyRef } from "../transcript";
 import { ActionSheet, type SheetAction } from "./ui/ActionSheet";
@@ -25,6 +25,10 @@ export interface ChatActions {
   keep: (uuid: string, text: string) => void;
   /** Present when the last reply can be regenerated now. */
   regenerate?: () => void;
+  /** "Edit from here" on one of your messages, when going back is possible now. */
+  editFrom?: (uuid: string, text: string) => void;
+  /** "Fork from here" on a reply: a new session with the conversation up to it. */
+  forkAt?: (uuid: string) => void;
 }
 
 const Ctx = createContext<ChatActions | null>(null);
@@ -220,6 +224,10 @@ export function MoreButton({ uuid, text, role, last, changedFiles }: { uuid?: st
   if (pin) actions.push({ label: pinned ? "Unpin" : "Pin to this conversation", Icon: Pin, run: () => wb!.togglePin(pin) });
   if (role === "assistant") actions.push({ label: "Keep as a document", Icon: BookmarkPlus, run: () => chat.keep(uuid, text) });
   if (role === "assistant" && last && chat.regenerate) actions.push({ label: "Regenerate", Icon: RefreshCw, run: () => setAsking(true) });
+  if (role === "assistant" && chat.forkAt) {
+    const fork = chat.forkAt;
+    actions.push({ label: "Fork from here", Icon: GitBranch, run: () => fork(uuid) });
+  }
   const run = chat.regenerate;
   return (
     <span className="react-wrap touch-only">

@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import type { ElicitationRequest, ElicitationResult, PermissionResult, PermissionUpdate, Query, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { ElicitationRequest, ElicitationResult, PermissionResult, PermissionUpdate, Query, RewindFilesResult, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { QUESTION_TOOL, alwaysOffer, questionsOf, toResult, type AnswerExtras } from "./answers.js";
 import { query } from "./sdk.js";
 import { ARTIFACT_SERVER, artifactServer, type ReactArgs } from "./artifacts.js";
@@ -117,8 +117,11 @@ export interface SendOptions {
 export interface RewindTo {
   /** The last transcript entry to keep. */
   at: string;
-  /** The prompt of the turn that goes. Claude Code refuses if anything else would go too. */
-  drops: string;
+  /**
+   * The prompt of the turn that goes (regenerate): Claude Code refuses if anything else would
+   * go too. Left out when going back several turns ("Edit from here"), where all of it goes.
+   */
+  drops?: string;
 }
 
 export interface RunnerEvents {
@@ -204,7 +207,10 @@ export class Runner {
       options: {
         cwd,
         resume: resumeId ?? undefined,
-        ...(resumeId && rewind ? { resumeSessionAt: rewind.at, resumeDropsTurn: rewind.drops } : {}),
+        ...(resumeId && rewind ? { resumeSessionAt: rewind.at, ...(rewind.drops ? { resumeDropsTurn: rewind.drops } : {}) } : {}),
+        // Claude Code copies each file before its tools change it, so "Edit from here" can put
+        // files back as they were at any of the person's messages (rewindFiles below).
+        enableFileCheckpointing: true,
         includePartialMessages: true,
         // hook_started / hook_response messages, so a hook that fails or pushes back shows up.
         includeHookEvents: true,
@@ -406,6 +412,15 @@ export class Runner {
     pending.resolve(action === "accept" ? { action, content: cleanAnswer(content) } : { action });
     this.emit({ type: "elicitation_resolved", sessionId: this.sessionId!, id });
     return true;
+  }
+
+  /**
+   * Put files Claude changed back as they were just before one of the person's messages.
+   * dryRun: only say which files would change. Only between turns.
+   */
+  async rewindFiles(uuid: string, dryRun: boolean): Promise<RewindFilesResult> {
+    if (this.status !== "idle") throw new Error(`${agentName()} is working. Go back once this turn ends.`);
+    return this.q.rewindFiles(uuid, { dryRun });
   }
 
   get alive(): boolean {

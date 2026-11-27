@@ -16,6 +16,7 @@ import { CompactRow, KeepReplyButton, MoreButton, MsgTime, ReactButton, Reaction
 import { useWorkbench } from "../workbench";
 import { pinKey } from "../workbenchApi";
 import { useAgentName } from "../agent";
+import { EditFromHereButton, ForkHereButton } from "./Rewind";
 
 interface Props {
   items: Item[];
@@ -144,6 +145,7 @@ function BlockView({
           <ReplyButton uuid={block.item.uuid} text={block.item.text} role="assistant" />
           <PinButton uuid={block.item.uuid} text={block.item.text} role="assistant" />
           <KeepReplyButton uuid={block.item.uuid} text={block.item.text} />
+          <ForkHereButton uuid={block.item.uuid} />
           {last && <RegenerateButton changedFiles={block.edits.length > 0} />}
           <MoreButton uuid={block.item.uuid} text={block.item.text} role="assistant" last={last} changedFiles={block.edits.length > 0} />
           <MsgTime at={block.item.at} />
@@ -199,6 +201,7 @@ function BlockView({
             <div className="msg-tools">
               <MsgTime at={item.at} />
               <ReplyButton uuid={item.uuid} text={item.text} role="user" />
+              <EditFromHereButton uuid={item.uuid} text={item.text} />
               <CopyButton text={item.text} />
               <PinButton uuid={item.uuid} text={item.text} role="user" />
             </div>
