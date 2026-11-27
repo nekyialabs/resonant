@@ -941,6 +941,8 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
               transcript={t}
               version={version}
               sessionId={sessionId}
+              machine={socket.machine}
+              machineName={machineName}
               cwd={cwd}
               busy={busy}
               panel={panel}

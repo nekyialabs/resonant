@@ -48,6 +48,7 @@ import { setHomeBackend } from "./home-tools.js";
 import { PlanLimits, registerHome } from "./home-routes.js";
 import { registerPush, sendPush } from "./push.js";
 import { hasPasskeys, registerPasskeys } from "./passkeys.js";
+import { attachTerminalSocket, closeAllTerminals, registerTerminal, terminalSockets } from "./terminal.js";
 import { agentSteps, isSessionId, listAllSessions, sessionHistory, sessionInfo, setArchived, setTitle } from "./sessions.js";
 import { agentFacts } from "./agent-facts.js";
 
@@ -265,6 +266,7 @@ registerChat(app, hub);
 registerPreview(app);
 registerFolders(app);
 registerFolderTrust(app);
+registerTerminal(app);
 registerExtensions(app, { runners: () => hub.registry.all() });
 registerPush(app, {
   resolvePermission: (sessionId, requestId, allow) => hub.registry.get(sessionId)?.resolvePermission(requestId, allow) ?? false,
@@ -317,11 +319,15 @@ const peerSockets = new WeakSet<import("ws").WebSocket>();
 // and only the device that changed it still has a cookie that works).
 onSignOutEverywhere(() => {
   for (const ws of wss.clients) if (!peerSockets.has(ws)) ws.close(4401, "Signed out");
+  // Shells too: whoever had the old password could have been typing in one.
+  closeAllTerminals();
+  for (const ws of terminalSockets()) ws.close(4401, "Signed out");
 });
 
 server.on("upgrade", (req, socket, head) => {
   const url = new URL(req.url ?? "/", "http://localhost");
-  if (url.pathname !== "/ws" || !config.password || !isAuthenticated(req) || !sameOrigin(req)) {
+  const terminal = url.pathname === "/ws/terminal";
+  if ((url.pathname !== "/ws" && !terminal) || !config.password || !isAuthenticated(req) || !sameOrigin(req)) {
     socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
     socket.destroy();
     return;
@@ -335,7 +341,12 @@ server.on("upgrade", (req, socket, head) => {
       socket.destroy();
       return;
     }
-    bridgeSocket(wss, req, socket, head, machine);
+    const id = url.searchParams.get("id") ?? "";
+    bridgeSocket(wss, req, socket, head, machine, terminal ? `/ws/terminal?id=${encodeURIComponent(id)}` : "/ws");
+    return;
+  }
+  if (terminal) {
+    attachTerminalSocket(req, socket, head);
     return;
   }
   const byPeer = Boolean(peerOf(req));
@@ -360,6 +371,7 @@ function shutdown(signal: string) {
   console.log(`${signal}: closing sessions`);
   orchestrator.stop();
   hub.shutdown();
+  closeAllTerminals();
   void previewServer.then((p) => p?.close());
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 3000).unref();

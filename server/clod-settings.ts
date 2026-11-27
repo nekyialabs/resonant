@@ -29,6 +29,12 @@ type Stored = {
   /** true: sessions get Claude Code's own Artifact tool, for pages on claude.ai (claude-artifacts.ts). Off unless turned on. */
   claudeArtifacts?: boolean;
   noResume?: string[];
+  /** false: no terminal on this machine. On unless switched off. */
+  terminal?: boolean;
+  /** true: paired machines may open shells here too. Off unless switched on here. */
+  terminalPeers?: boolean;
+  /** A shell id from terminal.ts shellChoices(); the machine's usual shell when unset. */
+  terminalShell?: string;
   /** "full": voice messages are listened to in full. Just the words unless turned on. */
   voiceListening?: VoiceListening;
 };
@@ -166,6 +172,25 @@ export function currentSettings(): ClodSettings {
     noResume: noResume(),
     voiceListening: voiceListening(),
   };
+}
+
+/** The side panel's terminal on this machine (terminal.ts). */
+export const terminalSettings = () => ({ enabled: stored.terminal !== false, peers: stored.terminalPeers === true, shell: stored.terminalShell ?? null });
+
+/**
+ * Change the terminal settings. Not part of PATCH /api/settings: terminal.ts's own route checks
+ * who's asking, because only someone signed in here may switch shells on.
+ */
+export function setTerminalSettings(t: { enabled?: boolean; peers?: boolean; shell?: string | null }): void {
+  const next: Stored = { ...stored };
+  if (t.enabled === true) delete next.terminal;
+  else if (t.enabled === false) next.terminal = false;
+  if (t.peers === true) next.terminalPeers = true;
+  else if (t.peers === false) delete next.terminalPeers;
+  if (t.shell === null) delete next.terminalShell;
+  else if (t.shell !== undefined) next.terminalShell = t.shell;
+  stored = next;
+  fs.writeFileSync(file(), JSON.stringify(stored, null, 2));
 }
 
 export function updateSettings(body: Record<string, unknown>): ClodSettings {

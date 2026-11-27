@@ -16,7 +16,7 @@ export interface Combo {
   code: string;
 }
 
-export type ShortcutId = "palette" | "newSession" | "toggleSidebar" | "togglePanel" | "back" | "forward" | "cycleTheme" | "help" | "nextRegion" | "prevRegion" | "settings" | "rename";
+export type ShortcutId = "palette" | "newSession" | "toggleSidebar" | "togglePanel" | "back" | "forward" | "cycleTheme" | "help" | "nextRegion" | "prevRegion" | "settings" | "rename" | "terminal";
 
 export const SHORTCUTS: Record<ShortcutId, { combo: Combo; label: string }> = {
   palette: { combo: { mod: true, code: "KeyK" }, label: "Command palette" },
@@ -31,7 +31,12 @@ export const SHORTCUTS: Record<ShortcutId, { combo: Combo; label: string }> = {
   prevRegion: { combo: { shift: true, code: "F6" }, label: "The same, the other way" },
   settings: { combo: { mod: true, code: "Comma" }, label: "Settings" },
   rename: { combo: { code: "F2" }, label: "Rename this session" },
+  // As in VS Code. T3 Code uses Ctrl+J, which is a newline in a shell.
+  terminal: { combo: { mod: true, code: "Backquote" }, label: "Show or hide the terminal" },
 };
+
+/** Keys a shell needs (Ctrl+B, Ctrl+K, F2…) reach it while it has focus; only these leave it. */
+const FROM_TERMINAL = new Set<ShortcutId>(["terminal", "nextRegion", "prevRegion"]);
 
 /** Other keys worth knowing, shown in the shortcuts list but handled where they live. */
 export const OTHER_KEYS: { keys: string[]; label: string }[] = [
@@ -41,7 +46,7 @@ export const OTHER_KEYS: { keys: string[]; label: string }[] = [
   { keys: ["Esc"], label: "Close a menu or dialog" },
 ];
 
-const CODE_LABEL: Record<string, string> = { BracketLeft: "[", BracketRight: "]", Slash: "/", Comma: ",", F6: "F6", F2: "F2" };
+const CODE_LABEL: Record<string, string> = { Backquote: "`", BracketLeft: "[", BracketRight: "]", Slash: "/", Comma: ",", F6: "F6", F2: "F2" };
 
 /** The keys of a combo as they're printed on the keyboard: ["Ctrl", "Shift", "O"] or ["⌘", "⇧", "O"]. */
 export function comboKeys(c: Combo): string[] {
@@ -72,7 +77,9 @@ export function useShortcuts(handlers: Partial<Record<ShortcutId, () => void>>, 
     if (!enabled) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing || e.repeat) return;
+      const inTerminal = e.target instanceof Element && Boolean(e.target.closest(".xterm"));
       for (const id of Object.keys(SHORTCUTS) as ShortcutId[]) {
+        if (inTerminal && !FROM_TERMINAL.has(id)) continue;
         const fn = ref.current[id];
         if (fn && matches(e, SHORTCUTS[id].combo)) {
           e.preventDefault();

@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { shortPath, type Transcript } from "../transcript";
-import { AppWindow, FileDiff as DiffIcon, File, FolderTree, Layers, Library, Pin, Terminal, X, type LucideProps } from "lucide-react";
+import { AppWindow, FileDiff as DiffIcon, File, FolderTree, Layers, Library, Pin, ScrollText, SquareTerminal, X, type LucideProps } from "lucide-react";
 import { ARTIFACT_TAB, FILE_TAB, useWorkbench } from "../workbench";
 import { ArtifactPanel } from "./Artifacts";
 import { ChangesPanel } from "./ChangesPanel";
@@ -11,15 +11,27 @@ import { attachThumb } from "./ui/thumb";
 import "../workbench.css";
 import { Empty } from "./ui/Empty";
 import { useAgentName } from "../agent";
+import { LOCAL } from "../api";
+
+// xterm.js downloads only when the Terminal tab first opens.
+const TerminalPanel = lazy(() => import("./TerminalPanel"));
+
+// Ctrl+` and the palette open the Terminal tab and ask for a shell, maybe before the panel is there.
+let shellWanted = false;
+export function pickShell(): void {
+  shellWanted = true;
+  window.dispatchEvent(new Event("clod:pick-shell"));
+}
 
 // The side panel (mockup C, the Workbench): small tabs like a browser's for the
-// session's changes, commands, files, preview and the artifact library, then what's
+// session's changes, a real terminal, the commands Claude ran, files, preview and the artifact library, then what's
 // pinned (in every session), then one tab per open kept artifact, then any tabs mods add.
 // Its left edge drags to resize.
 
 export const PANELS = [
   { id: "diff", label: "Diff", icon: DiffIcon },
-  { id: "terminal", label: "Terminal", icon: Terminal },
+  { id: "shell", label: "Terminal", icon: SquareTerminal },
+  { id: "commands", label: "Commands", icon: ScrollText },
   { id: "files", label: "Files", icon: FolderTree },
   { id: "preview", label: "Preview", icon: AppWindow },
   { id: "library", label: "Library", icon: Library },
@@ -42,6 +54,9 @@ interface Props {
   /** Bumped whenever the transcript changes, so the lists recompute. */
   version: number;
   sessionId: string;
+  /** The machine the session runs on, where its shells open. */
+  machine?: string;
+  machineName?: string;
   cwd: string | null;
   busy: boolean;
   panel: string;
@@ -51,8 +66,18 @@ interface Props {
   onNotice: (text: string) => void;
 }
 
-export function SidePanel({ transcript, version, sessionId, cwd, busy, panel, onPanel, extraTabs = [], onNotice }: Props) {
+export function SidePanel({ transcript, version, sessionId, machine = LOCAL, machineName, cwd, busy, panel, onPanel, extraTabs = [], onNotice }: Props) {
   const agent = useAgentName();
+  // Picking the Terminal tab opens a shell; arriving on it from another session doesn't.
+  const [picked, setPicked] = useState<string | null>(() => (shellWanted ? ((shellWanted = false), sessionId) : null));
+  useEffect(() => {
+    const on = () => {
+      shellWanted = false;
+      setPicked(sessionId);
+    };
+    window.addEventListener("clod:pick-shell", on);
+    return () => window.removeEventListener("clod:pick-shell", on);
+  }, [sessionId]);
   const wb = useWorkbench();
   const edits = useMemo(() => transcript.edits(), [transcript, version]);
   const commands = useMemo(() => collectCommands(transcript), [transcript, version]);
@@ -113,11 +138,19 @@ export function SidePanel({ transcript, version, sessionId, cwd, busy, panel, on
       <div className="rp-tabs" role="toolbar" aria-label="Side panel tabs">
         <div className="rp-scroll" ref={stripRef}>
           {PANELS.map((p) => (
-            <button key={p.id} className="rp-tab" aria-pressed={active === p.id} onClick={() => onPanel(p.id)}>
+            <button
+              key={p.id}
+              className="rp-tab"
+              aria-pressed={active === p.id}
+              onClick={() => {
+                if (p.id === "shell") setPicked(sessionId);
+                onPanel(p.id);
+              }}
+            >
               <p.icon size={12} strokeWidth={1.75} aria-hidden="true" />
               {p.label}
               {p.id === "diff" && fileCount > 0 && <span className="count">{fileCount}</span>}
-              {p.id === "terminal" && commands.length > 0 && <span className="count">{commands.length}</span>}
+              {p.id === "commands" && commands.length > 0 && <span className="count">{commands.length}</span>}
             </button>
           ))}
           {pinnedTabs.length > 0 && <span className="rp-sep" aria-hidden="true" />}
@@ -181,7 +214,19 @@ export function SidePanel({ transcript, version, sessionId, cwd, busy, panel, on
       </div>
       <div className="panel-body">
         {active === "diff" && <ChangesPanel sessionId={sessionId} cwd={cwd} edits={edits} refreshKey={refreshKey} onNotice={onNotice} />}
-        {active === "terminal" &&
+        {active === "shell" && (
+          <Suspense fallback={null}>
+            <TerminalPanel
+              key={`${machine}/${sessionId}`}
+              sessionId={sessionId}
+              machine={machine}
+              machineName={machineName || "this machine"}
+              cwd={cwd}
+              startNow={picked === sessionId}
+            />
+          </Suspense>
+        )}
+        {active === "commands" &&
           (commands.length ? (
             commands.map((c) => (
               <div className="term-entry" key={c.id}>
@@ -190,7 +235,7 @@ export function SidePanel({ transcript, version, sessionId, cwd, busy, panel, on
               </div>
             ))
           ) : (
-            <Empty compact Icon={Terminal} title="No commands yet">
+            <Empty compact Icon={ScrollText} title="No commands yet">
               Commands {agent} runs in this session show up here, with their output.
             </Empty>
           ))}
@@ -214,7 +259,7 @@ export function SidePanel({ transcript, version, sessionId, cwd, busy, panel, on
  */
 export function PanelRail({ transcript, version, onPanel }: { transcript: Transcript; version: number; onPanel: (p: string) => void }) {
   const marks = useMemo(
-    () => ({ diff: transcript.edits().length > 0, terminal: false, files: false, preview: localUrls(transcript.items).length > 0, library: false }) as Record<string, boolean>,
+    () => ({ diff: transcript.edits().length > 0, shell: false, commands: false, files: false, preview: localUrls(transcript.items).length > 0, library: false }) as Record<string, boolean>,
     [transcript, version],
   );
   return (

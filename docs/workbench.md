@@ -7,12 +7,28 @@ Its tabs, left to right:
 | Tab | What it shows |
 | --- | --- |
 | **Diff** | Every file the session changed, from before the session to the file on disk now. A file tree on top, then one diff per file with real line numbers. |
-| **Terminal** | The commands Claude ran in this session, with their output. |
+| **Terminal** | A real shell in the session's folder, on the machine the session runs on. |
+| **Commands** | The commands Claude ran in this session, with their output. |
 | **Files** | The session's folder. Files the session changed have a dot. |
 | **Preview** | A small browser for the session's dev server, or for an HTML page in its folder. |
 | **Library** | Every kept artifact on this computer, searchable, pinned ones first. |
 
 After those come pinned artifacts and files (they show in every session), then one tab per open kept artifact, then tabs that mods add (see the Mods section in the README).
+
+## Terminal
+
+A real shell (xterm.js on the page, node-pty on the machine; ConPTY on Windows). Picking the tab, ``Ctrl+` ``, or "Show Terminal" in the palette opens one in the session's folder if the session has none; **+** opens another, and each chip's × closes it. The shells live in that machine's Clod, not in the page: a reload, another device, or a phone waking up gets the same shell back with its last 1 MB of output. A shell nobody has looked at for 12 hours closes, and so does every shell when Clod stops or the password changes. At most 12 run at once per machine.
+
+While a shell has focus, keys go to it (Ctrl+B, Ctrl+K, F2 and the rest), except ``Ctrl+` `` and F6. On a phone a row of keys sits under it: Esc, Tab, a Ctrl that applies to the next key, arrows, `| ~ / -` and Paste.
+
+Settings › Terminal, per machine:
+
+- **Terminal on this machine** (on unless switched off). Anyone signed in can open shells, which run as the account Clod runs as. Switching it off closes the open ones.
+- **Open from other machines** (off unless switched on). Whether the Clods paired with this machine can open shells on it for whoever is signed in to them. Only someone signed in to this machine's own Clod can switch it on; through a paired machine it can only be switched off. Switching it off closes their open screens.
+- **Shell**: one of the shells found on the machine (PowerShell 7, Windows PowerShell, Command Prompt, Git Bash, WSL; or the login shell, bash, zsh, fish, sh). Not a path, so a request can't name another program.
+- **Open now**: every shell on the machine, with Close.
+
+The shell gets Clod's environment without `APP_PASSWORD`, plus `TERM=xterm-256color`. node-pty ships ready-built for Windows and Linux (x64 and arm64), so `npm install` needs no compiler. If it didn't install, the tab says so and the rest of Clod works as before.
 
 ## Diff
 

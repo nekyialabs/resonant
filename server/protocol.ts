@@ -871,3 +871,36 @@ export interface ElicitationAsk {
   /** JSON Schema of the answer (form mode): a flat object of strings, numbers, booleans and enums. */
   schema?: Record<string, unknown>;
 }
+
+// ---- The side panel's terminal (terminal.ts) ----
+
+export interface TerminalInfo {
+  id: string;
+  sessionId: string;
+  cwd: string;
+  /** The shell's id in TerminalState.shells. */
+  shell: string;
+  /** "pwsh 1", "bash 2": numbered within the session. */
+  title: string;
+  createdAt: number;
+  /** null while it runs. */
+  exitCode: number | null;
+}
+
+/** GET /api/terminals: whether shells can open here, for whom, and the ones open. */
+export interface TerminalState {
+  /** node-pty loaded. */
+  available: boolean;
+  unavailable?: string;
+  /** This caller may open shells: on, and for another machine also on for other machines. */
+  allowed: boolean;
+  refused?: string;
+  /** The caller is another machine (the page reached this one through a paired machine). */
+  viaPeer: boolean;
+  enabled: boolean;
+  peers: boolean;
+  shell: string | null;
+  shells: { id: string; label: string }[];
+  platform: string;
+  terminals: TerminalInfo[];
+}

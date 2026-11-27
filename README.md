@@ -42,7 +42,8 @@ Claude can send you a real file from the computer with its `send_file` tool (`mc
 The panel beside the conversation (toggle it from the session header, or, on a wide screen, from the slim column of icons at the conversation's edge while it's closed) has tabs:
 
 - **Diff**: every file the session changed, as a file tree and diffs. Comment on lines and send the comments to Claude as one message, **Revert** a file, or **Open in editor** (VS Code, or `CLOD_EDITOR`). Big sessions stay quick: long diffs start folded.
-- **Terminal**: the commands Claude ran and what they printed.
+- **Terminal**: a real shell in the session's folder (``Ctrl+` ``), kept running on the machine so a reload or a sleeping phone comes back to it. Off for paired machines until switched on in that machine's own Settings › Terminal. See [docs/workbench.md](docs/workbench.md#terminal).
+- **Commands**: the commands Claude ran and what they printed.
 - **Files**: browse and read the session's folder.
 - **Preview**: the session's dev server, or an HTML page in its folder, beside the chat. It goes through Clod's own preview port, so it works over Tailscale https and on a phone, shows the page's errors, and has a phone-width view.
 - **Library**: artifacts and pinned messages from every session on this machine.
@@ -82,7 +83,7 @@ Install Clod on another machine, run `npm run pair` there, and paste the link in
 The gear at the bottom of the sidebar (`Ctrl ,`) opens Settings. On a phone it's a list you tap into.
 
 - **This device**: Appearance (light, dark or system theme) and Notifications and app (turn on notifications, pick which events, quiet hours, install the app).
-- **Each machine** (with a machine picker when there are several): MCP servers (every server Claude Code would load, with its status and tools; add, remove, turn on or off per folder, reconnect), Skills (each skill and command On, Name only, Only when typed or Off, as Claude Code's own `skillOverrides`), Plugins and mods (install, update, marketplaces, the mod panes switch), Defaults (model, effort and permission mode for new sessions and routines), Routines and wakes (each one at a glance, with its on/off switch), Usage, and General (when idle sessions close, how long a session counts as maybe open in a terminal, the time zone, the password and passkeys).
+- **Each machine** (with a machine picker when there are several): MCP servers (every server Claude Code would load, with its status and tools; add, remove, turn on or off per folder, reconnect), Skills (each skill and command On, Name only, Only when typed or Off, as Claude Code's own `skillOverrides`), Plugins and mods (install, update, marketplaces, the mod panes switch), Defaults (model, effort and permission mode for new sessions and routines), Routines and wakes (each one at a glance, with its on/off switch), Terminal (on or off, open from other machines, which shell, the shells open now), Usage, and General (when idle sessions close, how long a session counts as maybe open in a terminal, the time zone, the password and passkeys).
 - **All machines**: Machines (pair, rename, forget, and which machines can reach this one) and Claude Code (each machine's versions and Update buttons; see below).
 
 Each machine keeps its own settings in `data/settings.json`. A change to servers, skills or plugins reloads every open session (after the current turn), so no restart is needed; a session's details card also has reconnect buttons for its servers, "Reload plugins, skills and servers" and "Restart Claude Code". When an MCP server asks a question (a sign-in link or a short form), it shows as a card in the conversation.

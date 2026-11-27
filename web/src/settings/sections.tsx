@@ -1,5 +1,5 @@
 import { createContext, useContext, type ComponentType } from "react";
-import { Bell, Bot, CalendarClock, ChartColumn, Palette, Plug, Puzzle, Server, SlidersHorizontal, Sparkles, WandSparkles, type LucideIcon } from "lucide-react";
+import { Bell, Bot, CalendarClock, ChartColumn, Palette, Plug, Puzzle, Server, SlidersHorizontal, Sparkles, SquareTerminal, WandSparkles, type LucideIcon } from "lucide-react";
 import type { MachineInfo } from "../api";
 import { AppearanceSection } from "./Appearance";
 import { DeviceSection } from "./Device";
@@ -12,6 +12,7 @@ import { PluginsSection } from "./PluginsSection";
 import { SkillsSection } from "./SkillsSection";
 import { RoutinesSection } from "./RoutinesSection";
 import { UsageSection } from "./UsageSection";
+import { TerminalSection } from "./TerminalSection";
 import { mismatched } from "./versions";
 
 // The sections of Settings, in the order the menu shows them.
@@ -40,6 +41,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
   { id: "mcp", label: "MCP servers", Icon: Plug, group: "machine", Component: McpSection },
   { id: "skills", label: "Skills", Icon: WandSparkles, group: "machine", Component: SkillsSection },
   { id: "mods", label: "Plugins and mods", Icon: Puzzle, group: "machine", Component: PluginsSection },
+  { id: "terminal", label: "Terminal", Icon: SquareTerminal, group: "machine", Component: TerminalSection },
   { id: "usage", label: "Usage", Icon: ChartColumn, group: "machine", Component: UsageSection },
   { id: "general", label: "General", Icon: SlidersHorizontal, group: "machine", Component: GeneralSection },
   { id: "machines", label: "Machines", Icon: Server, group: "clod", Component: MachinesSection, attention: (c) => mismatched(c.machines).length > 0 },

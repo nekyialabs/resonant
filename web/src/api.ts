@@ -11,8 +11,11 @@ import type {
   SessionSummary,
   SkillState,
   SlashCommandInfo,
+  TerminalInfo,
+  TerminalState,
   VersionInfo,
 } from "../../server/protocol";
+export type { TerminalInfo, TerminalState } from "../../server/protocol";
 export type { AvailablePlugin, ElicitationAsk, ExtensionsInfo, McpServerInfo, PluginInfo, SkillInfo, SkillState } from "../../server/protocol";
 export type { AgentFacts, AgentTask, AgentTypeInfo } from "../../server/protocol";
 export type { Attachment, ContextInfo, MessageReactions, PermissionMode, PermissionRequest, QueuedMessage, ReplyTo } from "../../server/protocol";
@@ -114,6 +117,14 @@ export function apiFor(machine: string) {
       fetch(`${base}/sessions/${encodeURIComponent(id)}/reactions`, post({ uuid, emoji, on, text })).then((r) => json<{ reactions: MessageReactions }>(r)),
     /** How full the context window was after the session's last turn. */
     context: (id: string) => fetch(`${base}/sessions/${encodeURIComponent(id)}/context`).then((r) => json<{ context: ContextInfo | null }>(r)),
+    /** Shells on that machine: whether they can open, and the session's open ones (or all). */
+    terminals: (sessionId?: string) =>
+      fetch(`${base}/terminals${sessionId ? `?session=${encodeURIComponent(sessionId)}` : ""}`).then((r) => json<TerminalState>(r)),
+    openTerminal: (sessionId: string, size: { cols: number; rows: number }, cwd?: string | null) =>
+      fetch(`${base}/terminals`, post({ sessionId, cwd, ...size })).then((r) => json<{ terminal: TerminalInfo }>(r)),
+    closeTerminal: (id: string) => fetch(`${base}/terminals/${encodeURIComponent(id)}`, { method: "DELETE" }).then((r) => json<{ ok: boolean }>(r)),
+    terminalSettings: (body: { enabled?: boolean; peers?: boolean; shell?: string | null }) =>
+      fetch(`${base}/terminals/settings`, { ...post(body), method: "PATCH" }).then((r) => json<{ enabled: boolean; peers: boolean; shell: string | null }>(r)),
     /** The last 300 messages, or with `all` every one (for an export). */
     history: (id: string, all = false) =>
       fetch(`${base}/sessions/${encodeURIComponent(id)}/messages${all ? "?all=1" : ""}`).then((r) =>
@@ -255,6 +266,13 @@ export class Socket {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   }
+}
+
+/** A terminal's screen: /ws/terminal on this machine, or piped through to a paired one. */
+export function terminalSocketUrl(machine: string, id: string): string {
+  const q = new URLSearchParams({ id });
+  if (machine !== LOCAL) q.set("machine", machine);
+  return `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/terminal?${q}`;
 }
 
 /** A random UUID, also where crypto.randomUUID is missing (a page served over plain http). */

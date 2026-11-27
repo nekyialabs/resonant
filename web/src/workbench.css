@@ -369,6 +369,36 @@ button.d-row:disabled { opacity: 0.55; }
   .tools-chip span { display: none; }
 }
 
+/* ---- Terminal tab: real shells (TerminalPanel.tsx) ---- */
+.panel-body:has(> .term-panel) { overflow: hidden; display: flex; flex-direction: column; }
+.term-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.term-bar { display: flex; align-items: center; gap: 2px; padding: 6px 8px 6px 10px; border-bottom: 1px solid var(--line); min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.term-chip { display: inline-flex; align-items: center; border-radius: var(--r-sm); color: var(--text-3); flex: none; transition: background 150ms, color 150ms; }
+.term-chip:hover { background: var(--hover); color: var(--text); }
+.term-chip.on { background: var(--active); color: var(--text); }
+.term-chip-main { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 2px 0 8px; border: 0; background: none; color: inherit; font: 12px var(--mono); }
+.term-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--st-done); }
+.term-chip.ended .term-dot { background: var(--text-3); }
+.term-chip.ended .term-chip-main { text-decoration: line-through; text-decoration-color: var(--text-3); }
+.term-chip-x { display: grid; place-items: center; width: 18px; height: 18px; margin-right: 3px; border: 0; border-radius: var(--r-xs); background: none; color: inherit; opacity: 0; transition: opacity 150ms; }
+.term-chip:hover .term-chip-x, .term-chip.on .term-chip-x, .term-chip-x:focus-visible { opacity: 0.6; }
+.term-chip-x:hover { opacity: 1 !important; background: var(--hover); }
+.term-where { margin-left: auto; padding-left: 10px; font-size: 11px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.term-screen { flex: 1; min-height: 0; padding: 8px 4px 4px 12px; background: var(--bg-2); }
+.term-screen .xterm { height: 100%; }
+/* xterm paints its viewport black; the panel shows through instead. */
+.term-screen .xterm-viewport { background-color: transparent !important; }
+.term-screen .xterm-viewport { scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
+.term-status { margin: 0; padding: 6px 12px; font-size: 12px; color: var(--st-working); border-top: 1px solid var(--line); }
+.term-ended { display: flex; align-items: center; gap: 10px; justify-content: space-between; padding: 8px 12px; border-top: 1px solid var(--line); font-size: 12px; color: var(--text-2); }
+.term-error { margin: 0; padding: 8px 12px; font-size: 12px; color: var(--st-failed); border-top: 1px solid var(--line); }
+.term-why { display: block; margin-top: 8px; font: 11px var(--mono); color: var(--text-3); word-break: break-word; }
+/* Phones: keys a phone keyboard doesn't have, one row that scrolls sideways. */
+.term-keys { display: flex; gap: 6px; padding: 6px 8px; border-top: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; background: var(--bg-3); flex: none; }
+.term-keys button { flex: none; min-width: 40px; height: 36px; padding: 0 10px; border-radius: var(--r-control); border: 1px solid var(--line-2); background: var(--soft-fill); color: var(--text); font: 500 13px var(--mono); }
+.term-keys button:active { background: var(--active); }
+.term-keys button[aria-pressed="true"] { background: var(--amber-wash); border-color: var(--amber-line); color: var(--amber-text); }
+@media (pointer: coarse) { .term-chip-x { opacity: 0.6; width: 32px; height: 32px; } .term-chip-main { min-height: 36px; } }
 /* A page on claude.ai (Claude Code's Artifact tool): opens Clod's copy beside the chat, links to the live page. */
 .cl-card { padding: 0 8px 0 0; gap: 4px; }
 .cl-card .cl-open { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; padding: 10px 4px 10px 10px; border: 0; background: none; color: inherit; font: inherit; text-align: left; border-radius: inherit; }

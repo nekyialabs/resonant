@@ -341,9 +341,10 @@ function rawBody(req: Request, limit: number): Promise<Buffer> {
 
 /**
  * Pipe a page's WebSocket to the same /ws on another machine. The page's messages
- * don't change: each machine's Clod still speaks for its own sessions.
+ * don't change: each machine's Clod still speaks for its own sessions. A terminal's
+ * socket goes to that machine's /ws/terminal (remotePath).
  */
-export function bridgeSocket(wss: WebSocketServer, req: IncomingMessage, socket: Duplex, head: Buffer, id: string): void {
+export function bridgeSocket(wss: WebSocketServer, req: IncomingMessage, socket: Duplex, head: Buffer, id: string, remotePath = "/ws"): void {
   const machine = findMachine(id);
   if (!machine) {
     socket.write("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n");
@@ -351,7 +352,7 @@ export function bridgeSocket(wss: WebSocketServer, req: IncomingMessage, socket:
     return;
   }
   wss.handleUpgrade(req, socket, head, (page) => {
-    const target = machine.url.replace(/^http/, "ws") + "/ws";
+    const target = machine.url.replace(/^http/, "ws") + remotePath;
     const remote = new WebSocket(target, { headers: { authorization: `Bearer ${machine.key}` }, handshakeTimeout: 8000, maxPayload: 32 * 1024 * 1024 });
     const pending: string[] = [];
     page.on("message", (data) => {

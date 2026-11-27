@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, apiFor, LOCAL, Socket, type ClientMessage, type MachineInfo, type SearchResult, type SessionSummary } from "./api";
+import { api, apiFor, LOCAL, Socket, type ClientMessage, type SearchResult, type SessionSummary } from "./api";
 import {
   Archive,
   ArchiveRestore,
@@ -51,7 +51,7 @@ import { readTheme, setTheme, type ThemePref } from "./theme";
 import { ago } from "./time";
 import { addPasskey, cancelled, passkeyAutofill, passkeysPossible, signInWithPasskey, stopPasskeyAutofill } from "./passkeys";
 import { SessionView, folderName } from "./SessionView";
-import { PANELS } from "./components/SidePanel";
+import { PANELS, pickShell } from "./components/SidePanel";
 import { sessionActions } from "./sessionActions";
 import { MenuButton } from "./components/MenuButton";
 import { TooltipLayer } from "./components/ui/Tooltip";
@@ -77,11 +77,12 @@ import { disablePush, enablePush, onOpenSession, promptInstall, setBadge, testPu
 import { Offline } from "./components/Offline";
 import { AgentNameContext, agentNameOf } from "./agent";
 import { ActionSheet } from "./components/ui/ActionSheet";
-import { isTouch, useDrawerSwipe, useInertBehind, useLongPress, watchKeyboard } from "./mobile";
+import { useDrawerSwipe, useInertBehind, useLongPress, watchKeyboard } from "./mobile";
 
 /** Extra words the palette matches for each side panel tab. */
 const PANEL_WORDS: Record<string, string> = {
-  terminal: "side panel shell console command",
+  shell: "side panel terminal shell console prompt bash powershell",
+  commands: "side panel commands claude ran bash output log",
   files: "side panel tree browse explorer",
   preview: "side panel browser localhost dev server",
   library: "side panel artifacts pins kept",
@@ -748,6 +749,12 @@ function Shell({ onLogout }: { onLogout: () => void }) {
     },
     toggleSidebar,
     togglePanel: () => inSession && choosePanel(panel ? null : "diff"),
+    terminal: () => {
+      if (!inSession) return;
+      if (panel === "shell") return choosePanel(null);
+      pickShell();
+      choosePanel("shell");
+    },
     back: () => step("back"),
     forward: () => step("forward"),
     cycleTheme,
@@ -778,7 +785,10 @@ function Shell({ onLogout }: { onLogout: () => void }) {
             label: `Show ${p.label}`,
             keywords: PANEL_WORDS[p.id] ?? "side panel",
             Icon: p.icon as LucideIcon,
-            run: () => choosePanel(p.id),
+            run: () => {
+              if (p.id === "shell") pickShell();
+              choosePanel(p.id);
+            },
           })),
           ...sessionActions(),
         ]
