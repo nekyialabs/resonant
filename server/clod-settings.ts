@@ -9,14 +9,31 @@ import type { ClodSettings, SessionSettings } from "./protocol.js";
 // Settings this machine's Clod keeps for itself, changed from Settings on the page.
 //
 //   GET   /api/settings           what's set now
-//   PATCH /api/settings           { defaults?, idleCloseMinutes?, liveWindowMinutes?, modPanes?, agentName? }
+//   PATCH /api/settings           { defaults?, idleCloseMinutes?, liveWindowMinutes?, modPanes?, agentName?, noResume? }
 //   POST  /api/settings/password  { current, next }  (signed-in owner only, never a peer key)
 //
 // They live in data/settings.json and win over the matching lines in .env. Defaults are
 // Clod's own: a session Clod opens uses them when the page doesn't pick, ahead of the
 // model and effort in Claude Code's settings.json, which the terminal keeps using.
 
-type Stored = { defaults?: SessionSettings; idleCloseMinutes?: number; liveWindowMinutes?: number; modPanes?: boolean; agentName?: string };
+type Stored = {
+  defaults?: SessionSettings;
+  idleCloseMinutes?: number;
+  liveWindowMinutes?: number;
+  modPanes?: boolean;
+  agentName?: string;
+  noResume?: string[];
+};
+
+/**
+ * Home sessions: sessions an agent lives in, run by another app (the Desktop app, a terminal).
+ * Clod lists them and shows them, but never starts Claude Code on them: no sending, no
+ * regenerating, no forking. Until the list is first changed in Settings, it holds Wren's
+ * home session on Robin's PC, which Clod once resumed while the Desktop app was running it.
+ */
+export const SEEDED_NO_RESUME = ["5d1c0e7a-2b4f-4c6e-9a8d-1f3e5b7c9d20"];
+const MAX_NO_RESUME = 200;
+const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** What the page calls the agent on a machine until it's given a name of its own. */
 export const DEFAULT_AGENT_NAME = "Claude";
@@ -74,6 +91,22 @@ export function adoptAgentName(name: string): void {
   if (clean) updateSettings({ agentName: clean });
 }
 
+/** Sessions Clod shows but never opens (home sessions run by another app). */
+export const noResume = (): string[] => stored.noResume ?? SEEDED_NO_RESUME;
+export const isNoResume = (sessionId: string): boolean => noResume().some((id) => id.toLowerCase() === sessionId.toLowerCase());
+
+/** What Clod says when asked to open a home session. */
+export const NO_RESUME_MESSAGE = "This is a home session that runs in another app. Clod shows it but won't open it.";
+
+function cleanNoResume(v: unknown): string[] {
+  if (!Array.isArray(v)) throw new Error("noResume must be a list of session ids.");
+  const ids = [...new Set(v.map((x) => (typeof x === "string" ? x.trim().toLowerCase() : "")))];
+  const bad = ids.find((id) => !SESSION_ID.test(id));
+  if (bad !== undefined) throw new Error(`Not a session id: ${bad || "(empty)"}`);
+  if (ids.length > MAX_NO_RESUME) throw new Error(`Keep the list to ${MAX_NO_RESUME} sessions.`);
+  return ids;
+}
+
 /** Clod's own defaults for sessions it opens. */
 export const clodDefaults = (): SessionSettings => stored.defaults ?? {};
 
@@ -98,6 +131,7 @@ export function currentSettings(): ClodSettings {
     timeZone: process.env.CLOD_TIMEZONE || Intl.DateTimeFormat().resolvedOptions().timeZone,
     pluginDirs: config.pluginDirs,
     agentName: agentName(),
+    noResume: noResume(),
   };
 }
 
@@ -122,6 +156,8 @@ export function updateSettings(body: Record<string, unknown>): ClodSettings {
     if (name) next.agentName = name;
     else delete next.agentName;
   }
+  // Kept even when empty: an empty list means none, where a missing one means the seeded one.
+  if ("noResume" in body) next.noResume = cleanNoResume(body.noResume);
   stored = next;
   fs.writeFileSync(file(), JSON.stringify(stored, null, 2));
   apply();

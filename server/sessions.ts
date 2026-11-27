@@ -13,6 +13,7 @@ import fs from "node:fs";
 import { config } from "./config.js";
 import { listTranscripts } from "./transcripts.js";
 import { pins } from "./pins.js";
+import { isNoResume } from "./clod-settings.js";
 import type { RunnerRegistry } from "./runner.js";
 import type { SessionSummary } from "./protocol.js";
 
@@ -41,6 +42,7 @@ export async function listAllSessions(registry: RunnerRegistry): Promise<Session
         status: runner?.status ?? null,
         maybeOpenElsewhere: !runner && info.lastModified > liveCutoff && info.lastModified > closedHere + 5_000,
         archived: Boolean(info.archived),
+        ...(isNoResume(info.sessionId) ? { home: true } : {}),
         pinnedAt: pinned[info.sessionId] ?? null,
       };
     })

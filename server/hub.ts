@@ -10,10 +10,11 @@ import { commandsForFolder } from "./mods.js";
 import { readAct, readAddress, readClientEvent } from "./surface.js";
 import { RunnerRegistry, sessionEnv, type Runner } from "./runner.js";
 import { isSessionId, sessionInfo, setArchived } from "./sessions.js";
-import { agentName, clodDefaults } from "./clod-settings.js";
+import { agentName, clodDefaults, isNoResume, NO_RESUME_MESSAGE } from "./clod-settings.js";
+import { ChangedError, outsideProcesses, takeOver } from "./live-processes.js";
 import { observeForPush } from "./push.js";
 import { hearAttachments, type Hearing } from "./hearing.js";
-import type { Attachment, ClientMessage, ModNode, PermissionMode, ServerMessage } from "./protocol.js";
+import type { Attachment, ClientMessage, ModNode, OutsideProcess, PermissionMode, ServerMessage } from "./protocol.js";
 
 /** Routes WebSocket traffic between pages and the sessions loaded in this server. */
 export class Hub {
@@ -180,6 +181,8 @@ export class Hub {
    */
   async sendFromServer(sessionId: string, text: string, mode?: PermissionMode): Promise<{ wait: string } | null> {
     const busy = { wait: `${agentName()} is busy in that session.` };
+    // A routine never opens a home session, and never takes one over.
+    if (isNoResume(sessionId)) return { wait: NO_RESUME_MESSAGE };
     let runner = this.registry.get(sessionId);
     if (runner && runner.status !== "idle") return busy;
     // The mode to go back to after this run: the session's own, or Ask for one not open here.
@@ -194,6 +197,9 @@ export class Hub {
     if (!runner) {
       const info = await sessionInfo(sessionId);
       if (!info) throw new Error("That session no longer exists.");
+      // Running in another app now: two of it would split the conversation.
+      const outside = await outsideProcesses(sessionId);
+      if (outside.length) return { wait: openElsewhere(outside) };
       const closedHere = this.registry.closedAt.get(sessionId) ?? 0;
       const recent = Date.now() - config.liveWindowMinutes * 60_000;
       // Written to lately by something else: maybe open in a terminal, and two writers would clash.
@@ -235,7 +241,51 @@ export class Hub {
             elicitations: runner.openElicitations,
             context: runner.context,
           });
+        } else if (!isNoResume(msg.sessionId)) {
+          // Not open here: say whether another app has it, before anyone types.
+          void this.checkElsewhere(socket, msg.sessionId);
         }
+        return;
+      }
+      case "check_elsewhere": {
+        if (!isSessionId(msg.sessionId)) throw new Error("Unknown session");
+        if (this.registry.get(msg.sessionId) || isNoResume(msg.sessionId)) {
+          return this.send(socket, { type: "elsewhere", sessionId: msg.sessionId, processes: [] });
+        }
+        await this.checkElsewhere(socket, msg.sessionId, true);
+        return;
+      }
+      case "take_over": {
+        if (!isSessionId(msg.sessionId)) throw new Error("Unknown session");
+        // Home sessions stay with their app: there's no taking them over from here.
+        if (isNoResume(msg.sessionId)) throw new Error(NO_RESUME_MESSAGE);
+        const pids = Array.isArray(msg.pids) ? msg.pids.filter((p): p is number => Number.isInteger(p) && p > 0) : [];
+        if (!pids.length) throw new Error("Nothing to take over from.");
+        if (this.registry.get(msg.sessionId)) throw new Error("This session is already open here.");
+        const info = await sessionInfo(msg.sessionId);
+        if (!info) throw new Error("Session not found");
+        const cwd = checkDir(info.cwd);
+        let closed: OutsideProcess[];
+        try {
+          closed = await takeOver(msg.sessionId, pids);
+        } catch (err) {
+          if (err instanceof ChangedError) {
+            this.send(socket, { type: "elsewhere", sessionId: msg.sessionId, processes: err.processes, error: err.message });
+            return;
+          }
+          throw err;
+        }
+        const { model, effort } = clodDefaults();
+        this.registry.create(cwd, msg.sessionId, { model, effort, ...cleanSettings(msg.settings) });
+        this.publish(msg.sessionId, { type: "elsewhere", sessionId: msg.sessionId, processes: [] });
+        this.broadcast({ type: "sessions_changed" });
+        const what = closed.map((p) => `${p.name || "the process"} (PID ${p.pid})`).join(", ");
+        this.send(socket, {
+          type: "tools_note",
+          sessionId: msg.sessionId,
+          text: closed.length ? `Closed ${what} in the other app. The session is open here now.` : "Nothing else had it open. The session is open here now.",
+          ok: true,
+        });
         return;
       }
       case "unsubscribe":
@@ -243,6 +293,7 @@ export class Hub {
         return;
       case "send": {
         if (!isSessionId(msg.sessionId)) throw new Error("Unknown session");
+        if (isNoResume(msg.sessionId)) throw new Error(NO_RESUME_MESSAGE);
         const attachments = await this.listen(cleanAttachments(msg.attachments));
         const text = cleanText(msg.text, attachments.length > 0);
         // Model and effort the page leaves out mean Clod's defaults (Settings › Defaults).
@@ -260,6 +311,14 @@ export class Hub {
           const info = await sessionInfo(msg.sessionId);
           if (!info) throw new Error("Session not found");
           const cwd = checkDir(info.cwd);
+          // Another app runs it now: resuming would make two of it. A fork is a copy, so it's fine.
+          if (!msg.fork) {
+            const outside = await outsideProcesses(msg.sessionId);
+            if (outside.length) {
+              this.send(socket, { type: "elsewhere", sessionId: msg.sessionId, processes: outside, text });
+              return;
+            }
+          }
           if (msg.fork) {
             const forked = await forkSession(msg.sessionId, { dir: cwd });
             runner = this.registry.create(cwd, forked.sessionId, settings);
@@ -275,12 +334,19 @@ export class Hub {
       }
       case "regenerate": {
         if (!isSessionId(msg.sessionId)) throw new Error("Unknown session");
+        if (isNoResume(msg.sessionId)) throw new Error(NO_RESUME_MESSAGE);
         const old = this.registry.get(msg.sessionId);
         if (old && old.status !== "idle") throw new Error(`${agentName()} is working. Regenerate once this turn ends.`);
         const info = await sessionInfo(msg.sessionId);
         if (!info) throw new Error("Session not found");
         const cwd = checkDir(info.cwd);
         if (!old) {
+          // The process check first: an app can hold a session for hours without writing to it.
+          const outside = await outsideProcesses(msg.sessionId);
+          if (outside.length) {
+            this.send(socket, { type: "elsewhere", sessionId: msg.sessionId, processes: outside });
+            return;
+          }
           const closedHere = this.registry.closedAt.get(msg.sessionId) ?? 0;
           const recent = Date.now() - config.liveWindowMinutes * 60_000;
           if (info.lastModified > recent && info.lastModified > closedHere + 5_000) {
@@ -490,6 +556,7 @@ export class Hub {
         return;
       }
       case "restart": {
+        if (isNoResume(msg.sessionId)) throw new Error(NO_RESUME_MESSAGE);
         await this.registry.restart(msg.sessionId);
         this.broadcast({ type: "sessions_changed" });
         this.send(socket, { type: "tools_note", sessionId: msg.sessionId, text: "Claude Code restarted. The conversation carries on.", ok: true });
@@ -505,6 +572,14 @@ export class Hub {
       default:
         throw new Error("Unknown message type");
     }
+  }
+
+  /** Tell a page which other apps run a session now. */
+  private async checkElsewhere(socket: WebSocket, sessionId: string, fresh = false): Promise<void> {
+    const processes = await outsideProcesses(sessionId, { fresh });
+    // Opened here meanwhile (a message sent while the lookup ran): it's ours now.
+    if (this.registry.get(sessionId)) return;
+    this.send(socket, { type: "elsewhere", sessionId, processes });
   }
 
   private subscribe(socket: WebSocket, sessionId: string): void {
@@ -528,6 +603,12 @@ export class Hub {
 }
 
 const REFUSED = () => `Couldn't regenerate: something else went into that turn (a message sent while ${agentName()} worked), and it would be lost too. The conversation is as it was.`;
+
+/** What a routine hears when another app runs the session. */
+function openElsewhere(processes: OutsideProcess[]): string {
+  const p = processes[0];
+  return `The session is open in another app (${p.name || "Claude Code"}, PID ${p.pid}), so Clod won't open it too.`;
+}
 
 function cleanText(text: unknown, hasFiles = false): string {
   if (typeof text !== "string") throw new Error("Write a message first.");

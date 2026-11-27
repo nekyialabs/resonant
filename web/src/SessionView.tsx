@@ -4,7 +4,8 @@ import { useSessionActions } from "./sessionActions";
 import { MODES } from "./components/ModePicker";
 import { SessionTitle } from "./components/SessionTitle";
 import { apiFor, newId, noteSessionMachine, type ContextInfo, type MessageReactions, type ServerMessage, type SessionSummary, type SessionUsage, Socket } from "./api";
-import type { ModStatus, PermissionMode, PermissionRequest, QueuedMessage, SessionStatus, SlashCommandInfo } from "../../server/protocol";
+import type { ModStatus, OutsideProcess, PermissionMode, PermissionRequest, QueuedMessage, SessionStatus, SlashCommandInfo } from "../../server/protocol";
+import { ELSEWHERE_BLOCKED, ElsewhereBanner, HOME_BLOCKED, HomeSessionBanner } from "./components/Elsewhere";
 import { Transcript, formatDuration, toolSummary, type ReplyRef } from "./transcript";
 import { ChatActionsProvider, type ChatActions } from "./components/MessageActions";
 import { ContextChip } from "./components/ContextGauge";
@@ -73,6 +74,9 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
   const [liveMode, setLiveMode] = useState<PermissionMode | null>(null);
   const [restore, setRestore] = useState<{ text: string; at: number } | null>(null);
   const [fork, setFork] = useState(false);
+  // Other apps running this session now, as the server last found them.
+  const [elsewhere, setElsewhere] = useState<OutsideProcess[]>([]);
+  const home = Boolean(summary?.home);
   const [settings, setSettings] = useSessionSettings(sessionId);
   // Reactions on this session's messages, by uuid; the message the next send replies to.
   const [reactions, setReactions] = useState<Record<string, MessageReactions>>({});
@@ -168,6 +172,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
   useEffect(() => {
     setReplyTo(null);
     setContext(null);
+    setElsewhere([]);
   }, [sessionId]);
 
   // The server forgets subscriptions when the socket drops, so ask again after reconnecting.
@@ -251,6 +256,13 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
             setLiveMode(msg.mode);
             // Remember it, so the session resumes in the same mode later.
             setSettingsRef.current(msg.mode);
+            break;
+          case "elsewhere":
+            setElsewhere(msg.processes);
+            // The message that wasn't sent goes back in the box.
+            if (msg.text) setRestore({ text: msg.text, at: Date.now() });
+            if (msg.error) setError(msg.error);
+            else if (msg.processes.length) setError("");
             break;
           case "error":
             setError(msg.message);
@@ -413,7 +425,12 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
     stick.current = true;
     socket.send({ type: "regenerate", sessionId, settings });
   };
-  const canRegenerate = connected && !busy && !(summary?.maybeOpenElsewhere && !summary.live);
+  const openElsewhere = elsewhere.length > 0 && !summary?.live && !home;
+  const canRegenerate = connected && !busy && !home && !openElsewhere && !(summary?.maybeOpenElsewhere && !summary.live);
+  const takeOver = (pids: number[]) => {
+    setError("");
+    socket.send({ type: "take_over", sessionId, pids, settings });
+  };
   const chat: ChatActions = {
     reactions,
     react: (uuid, emoji, on, text) => {
@@ -681,7 +698,18 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
           {summary?.live && <ModWidgets layout={mods} />}
           {error && <p className="banner error">{error}</p>}
 
-          {summary?.maybeOpenElsewhere && !summary.live && (
+          {home && <HomeSessionBanner agent={agent} />}
+          {openElsewhere && (
+            <ElsewhereBanner
+              processes={elsewhere}
+              fork={fork}
+              onFork={setFork}
+              onCheck={() => socket.send({ type: "check_elsewhere", sessionId })}
+              onTakeOver={takeOver}
+              connected={connected}
+            />
+          )}
+          {summary?.maybeOpenElsewhere && !summary.live && !home && !openElsewhere && (
             <label className="banner warn">
               <input type="checkbox" checked={fork} onChange={(e) => setFork(e.target.checked)} />
               <span>
@@ -746,7 +774,8 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
             machine={socket.machine}
             cwd={cwd}
             label="Message"
-            placeholder={summary?.live ? `Reply to ${agent}` : `Message ${agent} to pick this session up here`}
+            placeholder={home ? "A home session: read only here" : summary?.live ? `Reply to ${agent}` : `Message ${agent} to pick this session up here`}
+            blocked={home ? HOME_BLOCKED : openElsewhere && !fork ? ELSEWHERE_BLOCKED : null}
             connected={connected}
             working={busy}
             attached={Boolean(pending || asks[0])}

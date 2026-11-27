@@ -214,3 +214,7 @@
   .ext-bar .btn { flex: 1; }
   .ext-add-url { grid-template-columns: 1fr; }
 }
+
+/* Home sessions (Settings › General) */
+.st-home-row .st-row-hint code { font: 11px var(--mono); color: var(--text-3); overflow-wrap: anywhere; }
+.st-row .field.st-home-add { flex: 1; min-width: 0; height: 32px; font: 12px var(--mono); }

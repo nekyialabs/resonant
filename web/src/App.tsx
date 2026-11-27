@@ -1219,6 +1219,12 @@ function SessionRow({
                 {branch}
               </span>
             )}
+            {s.home && (
+              <span className="home-tag" title="Runs in another app. Clod shows it but won't open it.">
+                <House size={11} strokeWidth={1.75} aria-hidden="true" />
+                home session
+              </span>
+            )}
           </span>
         </button>
         <span className="row-acts">
@@ -1246,7 +1252,7 @@ function SessionRow({
           <span className="right">{when}</span>
         </span>
         <span className="title">{s.title}</span>
-        {(branch || s.maybeOpenElsewhere) && (
+        {(branch || s.maybeOpenElsewhere || s.home) && (
           <span className="l3">
             {branch && (
               <span className="branch">
@@ -1254,7 +1260,14 @@ function SessionRow({
                 {branch}
               </span>
             )}
-            {s.maybeOpenElsewhere && !s.live && <span className="elsewhere">maybe open in a terminal</span>}
+            {s.home ? (
+              <span className="elsewhere home-tag" title="Runs in another app. Clod shows it but won't open it.">
+                <House size={11} strokeWidth={1.75} aria-hidden="true" />
+                home session
+              </span>
+            ) : (
+              s.maybeOpenElsewhere && !s.live && <span className="elsewhere">maybe open in a terminal</span>
+            )}
           </span>
         )}
       </button>

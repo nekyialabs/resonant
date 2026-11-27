@@ -14,6 +14,8 @@ export interface SessionSummary {
   status: SessionStatus | null;
   /** Written to recently by something else, so it may still be open in a terminal. */
   maybeOpenElsewhere: boolean;
+  /** A home session (Settings' noResume list): Clod shows it but never opens it. */
+  home?: boolean;
   /** "Settled": archived in Claude Code's own session list. */
   archived: boolean;
   /** When it was pinned to the top of the sidebar, or null. */
@@ -264,6 +266,15 @@ export interface ReplyTo {
   text: string;
 }
 
+/** A process outside Clod running a session (the Desktop app's Claude Code, a terminal's). */
+export interface OutsideProcess {
+  pid: number;
+  /** The program's name, such as claude.exe. */
+  name: string;
+  /** When it started (ms), if the system says. */
+  since: number | null;
+}
+
 export type ClientMessage =
   | { type: "subscribe"; sessionId: string }
   | { type: "unsubscribe"; sessionId: string }
@@ -329,6 +340,13 @@ export type ClientMessage =
   | { type: "reload_tools"; sessionId: string }
   /** Close Claude Code and start it again on the same conversation, so it reads everything afresh. */
   | { type: "restart"; sessionId: string }
+  /** Look again for another app running this session (answered with "elsewhere"). */
+  | { type: "check_elsewhere"; sessionId: string }
+  /**
+   * The person confirmed Take over: close these processes (as the page showed them) in the
+   * other app, then open the session here. Never sent without the person's yes.
+   */
+  | { type: "take_over"; sessionId: string; pids: number[]; settings?: SessionSettings }
   /** Answer an MCP server's question (elicitation). action "accept" sends content. */
   | { type: "elicitation"; sessionId: string; id: string; action: "accept" | "decline" | "cancel"; content?: Record<string, unknown> }
   /** A Client widget's code: answered with client_module. */
@@ -408,6 +426,12 @@ export type ServerMessage =
   /** Messages sent while Claude works that it hasn't taken in yet. */
   | { type: "queue"; sessionId: string; items: QueuedMessage[] }
   | { type: "sessions_changed" }
+  /**
+   * Other apps running this session right now (empty: none). Sent when a page opens a session
+   * that isn't open here, and instead of resuming when one is found. text: the message that
+   * wasn't sent, for the page to put back in the box.
+   */
+  | { type: "elsewhere"; sessionId: string; processes: OutsideProcess[]; text?: string; error?: string }
   /** A routine, timer or watcher changed, or one ran. */
   | { type: "routines_changed" }
   /** Something on Home or Command changed (Claude used a home tool, or another page did). */
@@ -523,6 +547,8 @@ export interface ClodSettings {
   pluginDirs: string[];
   /** What the agent on this machine is called on the page and in notifications. */
   agentName: string;
+  /** Home sessions: run by another app, so Clod shows them but never opens them. */
+  noResume: string[];
 }
 
 // ---- Skills, MCP servers and plugins (Settings and the session's tools) ----

@@ -463,6 +463,22 @@ img.folder-fav { border-radius: var(--r-xs); object-fit: contain; transition: fi
 .banner.error { background: var(--st-failed-wash); color: var(--st-failed); }
 .banner.warn { display: flex; gap: 10px; align-items: flex-start; background: var(--amber-wash); color: var(--text-2); border: 1px solid var(--amber-line); }
 .banner.warn input { margin-top: 3px; accent-color: var(--amber); }
+/* Open in another app (Take over), and home sessions Clod shows but never opens */
+.elsewhere-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; background: var(--amber-wash); color: var(--text-2); border: 1px solid var(--amber-line); }
+.elsewhere-banner .what { display: flex; gap: 10px; align-items: flex-start; flex: 1 1 100%; line-height: 1.45; }
+.elsewhere-banner .what svg.lucide { flex: none; margin-top: 2px; color: var(--amber); }
+.elsewhere-banner strong, .home-session-banner strong { color: var(--text); font-weight: 600; }
+.elsewhere-list { margin: 4px 0; padding-left: 18px; font-variant-numeric: tabular-nums; }
+.elsewhere-acts { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; flex: 1 1 100%; padding-left: 26px; }
+.elsewhere-fork { display: inline-flex; gap: 8px; align-items: center; cursor: pointer; }
+.elsewhere-fork input { margin: 0; accent-color: var(--amber); }
+.elsewhere-banner .acts { display: flex; gap: 6px; }
+.elsewhere-confirm { flex: 1 1 100%; margin-left: 26px; padding: 10px; border: 1px solid var(--st-failed); border-radius: var(--r-control); background: var(--st-failed-wash); color: var(--text); font-size: 12px; }
+.elsewhere-confirm p { margin: 0 0 8px; line-height: 1.45; }
+.elsewhere-confirm .acts { justify-content: flex-end; }
+.home-session-banner { display: flex; gap: 10px; align-items: flex-start; line-height: 1.45; background: var(--bg-2); color: var(--text-2); border: 1px solid var(--line-2); }
+.home-session-banner svg.lucide { flex: none; margin-top: 2px; color: var(--amber); }
+.row .home-tag { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; color: var(--amber); }
 .approval-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: -1px; border: 1px solid var(--st-approval-line); border-bottom: 0; border-radius: var(--r-card) var(--r-card) 0 0; background: var(--st-approval-wash); padding: 10px 12px 12px 14px; }
 .approval-banner .what { display: inline-flex; gap: 8px; align-items: center; min-width: 0; flex: 1 1 16rem; }
 .approval-banner .what svg.lucide { color: var(--st-approval); }

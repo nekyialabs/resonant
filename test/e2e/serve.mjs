@@ -48,6 +48,45 @@ const file = path.join(dir, `${SESSION}.jsonl`);
 fs.writeFileSync(file, lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
 fs.utimesSync(file, at, at);
 fs.writeFileSync(path.join(tmp, "work-folder.txt"), work);
+
+// Never fork a live session (elsewhere.spec.ts): a home session Clod shows but won't open, in
+// its own folder, and a session the Desktop app runs right now, found in a made-up process
+// list (Clod reads it instead of the real one, and "closing" a process drops its row).
+export const HOME_SESSION = "55555555-5555-4555-8555-555555555555";
+export const DESKTOP_SESSION = "66666666-6666-4666-8666-666666666666";
+// Older than the tomato beds, so garden-app stays the latest folder and New session starts there.
+const older = new Date(Date.now() - 2 * 60 * 60_000);
+const homeWork = path.join(tmp, "wren-home");
+const greenhouse = path.join(tmp, "greenhouse");
+for (const d of [homeWork, greenhouse]) fs.mkdirSync(d, { recursive: true });
+for (const [id, folder, said, reply] of [
+  [HOME_SESSION, homeWork, "Good morning, Wren", "Morning. The door is open and the clock is set for two."],
+  [DESKTOP_SESSION, greenhouse, "Sketch the greenhouse layout", "Two rows of benches, the door at the south end."],
+]) {
+  const d = path.join(process.env.CLAUDE_CONFIG_DIR, "projects", folder.replace(/[^a-zA-Z0-9]/g, "-"));
+  fs.mkdirSync(d, { recursive: true });
+  const b = { cwd: folder, sessionId: id, version: "2.1.0", isSidechain: false, timestamp: older.toISOString() };
+  const f = path.join(d, `${id}.jsonl`);
+  fs.writeFileSync(
+    f,
+    [
+      { ...b, type: "user", uuid: `${id}-u1`, parentUuid: null, message: { role: "user", content: said } },
+      { ...b, type: "assistant", uuid: `${id}-a1`, parentUuid: `${id}-u1`, message: { id: `msg_${id.slice(0, 4)}`, type: "message", role: "assistant", model: "claude-fake-1", content: [{ type: "text", text: reply }], usage: { input_tokens: 10, output_tokens: 5 } } },
+    ]
+      .map((l) => JSON.stringify(l))
+      .join("\n") + "\n",
+  );
+  fs.utimesSync(f, older, older);
+}
+fs.mkdirSync(process.env.DATA_DIR, { recursive: true });
+fs.writeFileSync(path.join(process.env.DATA_DIR, "settings.json"), JSON.stringify({ noResume: [HOME_SESSION] }));
+process.env.CLOD_FAKE_PROCESSES = path.join(tmp, "processes.json");
+fs.writeFileSync(
+  process.env.CLOD_FAKE_PROCESSES,
+  JSON.stringify([
+    { pid: 26656, ppid: 9000, name: "claude.exe", commandLine: `"C:\\Program Files\\Claude\\claude.exe" --output-format stream-json --resume ${DESKTOP_SESSION}`, since: Date.now() - 5 * 24 * 60 * 60_000 },
+  ]),
+);
 // Files Claude can send in the tests (files.spec.ts): a picture, a song, a PDF.
 for (const name of fs.readdirSync(path.join(here, "fixtures"))) fs.copyFileSync(path.join(here, "fixtures", name), path.join(work, name));
 console.log(`[e2e] world in ${tmp}, folder ${work}`);

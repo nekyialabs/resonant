@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { api, LOCAL } from "../api";
+import { House, X } from "lucide-react";
+import { api, apiFor, LOCAL } from "../api";
 import { useSettings } from "./sections";
 import { MinutesField, SavedNote, SettingsGroup, SettingsRow } from "./ui";
 import { agentRenamed, DEFAULT_AGENT } from "../agent";
@@ -50,6 +51,7 @@ export function GeneralSection() {
           <span className="st-value">{settings?.timeZone ?? "…"}</span>
         </SettingsRow>
       </SettingsGroup>
+      <HomeSessionsGroup machine={machine} ids={settings?.noResume} onSave={(ids) => save({ noResume: ids })} />
       <SavedNote saved={saved} error={error} />
       {machine === LOCAL ? (
         <>
@@ -142,5 +144,87 @@ function PasswordForm() {
         </div>
       </div>
     </form>
+  );
+}
+
+const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Home sessions: sessions an agent lives in, run by another app. Clod lists them and shows
+ * them, but never sends to them, regenerates or forks them, or takes them over.
+ */
+function HomeSessionsGroup({ machine, ids, onSave }: { machine: string; ids: string[] | undefined; onSave: (ids: string[]) => Promise<void> }) {
+  const [titles, setTitles] = useState<Record<string, string>>({});
+  const [adding, setAdding] = useState("");
+  useEffect(() => {
+    let cancelled = false;
+    apiFor(machine)
+      .sessions()
+      .then((r) => !cancelled && setTitles(Object.fromEntries(r.sessions.map((s) => [s.sessionId.toLowerCase(), s.title]))))
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [machine]);
+  const list = ids ?? [];
+  const next = adding.trim().toLowerCase();
+  const valid = SESSION_ID.test(next) && !list.includes(next);
+  const add = () => {
+    if (!valid) return;
+    void onSave([...list, next]).then(() => setAdding(""));
+  };
+
+  return (
+    <section className="st-group">
+      <h3 className="st-group-h">Home sessions</h3>
+      <p className="st-note">
+        Sessions an agent lives in, run by another app such as Claude Desktop. Clod shows them and you can read them here, but it never opens them: no
+        sending, regenerating, forking or taking over, so there's never a second one writing to the same conversation.
+      </p>
+      <div className="st-card">
+        {list.length === 0 && <div className="st-row st-note">None. Every session can be opened here.</div>}
+        {list.map((id) => (
+          <div className="st-row st-home-row" key={id}>
+            <House className="st-row-ic" size={15} strokeWidth={1.75} aria-hidden="true" />
+            <div className="st-row-text">
+              <div className="st-row-title">{titles[id] ?? "Not on this machine's list"}</div>
+              <div className="st-row-hint">
+                <code>{id}</code>
+              </div>
+            </div>
+            <button
+              type="button"
+              className="btn icon xs muted"
+              aria-label={`Let Clod open ${titles[id] ?? id}`}
+              title="Take off the list: Clod may open it again"
+              onClick={() => void onSave(list.filter((x) => x !== id))}
+            >
+              <X size={14} strokeWidth={1.9} aria-hidden="true" />
+            </button>
+          </div>
+        ))}
+        <form
+          className="st-row"
+          onSubmit={(e) => {
+            e.preventDefault();
+            add();
+          }}
+        >
+          <input
+            className="field st-home-add"
+            aria-label="Session id to add"
+            placeholder="Session id, like 5d1c0e7a-…"
+            autoComplete="off"
+            spellCheck={false}
+            value={adding}
+            disabled={ids === undefined}
+            onChange={(e) => setAdding(e.target.value)}
+          />
+          <button className="btn sm" disabled={!valid}>
+            Add
+          </button>
+        </form>
+      </div>
+    </section>
   );
 }
