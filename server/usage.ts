@@ -109,7 +109,7 @@ export function tokensFromUsage(usage: any): TokenCounts {
   const cacheWriteTotal = n(usage?.cache_creation_input_tokens);
   const split = usage?.cache_creation;
   let cacheWrite5m = n(split?.ephemeral_5m_input_tokens);
-  let cacheWrite1h = n(split?.ephemeral_1h_input_tokens);
+  const cacheWrite1h = n(split?.ephemeral_1h_input_tokens);
   // Older transcripts have only the total, which was always the 5-minute cache.
   if (cacheWrite5m + cacheWrite1h === 0) cacheWrite5m = cacheWriteTotal;
   return {

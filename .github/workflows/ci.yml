@@ -1,6 +1,7 @@
-# Every pull request and every push to main: type check, server tests, build, then the page
-# tests in a real browser. The page tests use a stand-in Claude Code (test/fake-claude), so
-# no sign-in or API key is needed here.
+# Every pull request and every push to main: lint the changed files, then type check, server
+# tests, build, and the page tests in a real browser (including the accessibility scan and the
+# streaming speed budget). The page tests use a stand-in Claude Code (test/fake-claude), so no
+# sign-in or API key is needed here.
 #
 # The same steps run on Linux and on Windows: Clod runs on Windows PCs and Linux servers,
 # and Windows-only slips (backslash paths, line endings, how programs start) only show there.
@@ -20,6 +21,27 @@ permissions:
   contents: read
 
 jobs:
+  lint:
+    name: lint (changed files)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The whole history, so the script can find where the branch left main.
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      # ESLint and Prettier are plain JavaScript: no install scripts or optional native parts needed.
+      - run: npm ci --no-audit --no-fund --omit=optional --ignore-scripts
+      # ESLint errors fail; warnings and Prettier differences show as notes on the pull request.
+      - name: ESLint and Prettier on the changed files
+        run: npm run lint:changed
+        env:
+          LINT_BASE: ${{ github.event_name == 'push' && github.event.before || '' }}
+
   check:
     name: check (${{ matrix.os == 'windows-latest' && 'Windows' || 'Linux' }})
     strategy:

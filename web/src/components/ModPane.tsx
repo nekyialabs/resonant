@@ -101,8 +101,6 @@ export function ModPaneView({
   );
 }
 
-const NO_PROPS: Record<string, unknown> = {};
-
 export function isEngineNode(node: ModNode | null): boolean {
   return Boolean(node && typeof node === "object" && node.type === "engine");
 }

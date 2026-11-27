@@ -26,7 +26,7 @@ export function cleanSettings(raw: unknown): SessionSettings {
   if (!raw || typeof raw !== "object") return {};
   const { model, effort, mode } = raw as { model?: unknown; effort?: unknown; mode?: unknown };
   const out: SessionSettings = {};
-  if (typeof model === "string" && /^[\w.:\-\[\]]{1,80}$/.test(model)) out.model = model;
+  if (typeof model === "string" && /^[\w.:[\]-]{1,80}$/.test(model)) out.model = model;
   if (isEffort(effort)) out.effort = effort;
   if (isMode(mode)) out.mode = mode;
   return out;

@@ -229,7 +229,7 @@ function ThoughtRow({ text }: { text: string }) {
   );
 }
 
-function ToolBody({ tool, cwd }: { tool: ToolItem; cwd: string | null }) {
+function ToolBody({ tool }: { tool: ToolItem; cwd: string | null }) {
   // A refused call never ran: show what it asked to do, and no output (the reason is on the row).
   const r = tool.result?.blocked ? null : tool.result;
   if (tool.result?.blocked && !EDIT_TOOLS.has(tool.name)) {

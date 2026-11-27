@@ -193,7 +193,7 @@ async function answer(fn: () => string) {
 }
 
 /** Turn the tool's flat fields into the orchestrator's schedule, keeping what isn't given. */
-export function buildSchedule(args: ScheduleArgs, existing: Routine | null, o: Pick<Orchestrator, "timeZone">): Schedule {
+export function buildSchedule(args: ScheduleArgs, existing: Routine | null, _o: Pick<Orchestrator, "timeZone">): Schedule {
   const kind = args.kind ? KIND_TO_SCHEDULE[args.kind] : existing?.schedule.kind;
   if (!kind) throw new Invalid("Say which kind: routine, timer or watcher.");
   const old = existing?.schedule.kind === kind ? existing.schedule : null;

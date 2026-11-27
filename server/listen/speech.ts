@@ -318,6 +318,6 @@ export function findWhisper(folder: string): Omit<ModelFiles, "vad"> {
   if (!encoder || !decoder || !tokens) {
     throw new Error(`CLOD_SPEECH_MODEL points at ${folder}, which needs a Whisper encoder, decoder and tokens file (from sherpa-onnx), or set it to tiny, base or small.`);
   }
-  const size = encoder.match(/^([a-z0-9.\-]+?)-encoder/i)?.[1];
+  const size = encoder.match(/^([a-z0-9.-]+?)-encoder/i)?.[1];
   return { name: `Whisper ${size ?? path.basename(folder)}`, encoder: path.join(folder, encoder), decoder: path.join(folder, decoder), tokens: path.join(folder, tokens) };
 }

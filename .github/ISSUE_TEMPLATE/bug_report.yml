@@ -1,0 +1,44 @@
+name: Something's wrong
+description: Clod did something it shouldn't, or didn't do something it should.
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to make it happen again
+      placeholder: |
+        1. Open a session
+        2. ...
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where you saw it
+      multiple: true
+      options:
+        - Desktop browser
+        - Phone browser
+        - Installed app (desktop)
+        - Installed app (phone)
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Clod's commit and the Claude Code version, both shown in Settings › Claude Code.
+  - type: input
+    id: system
+    attributes:
+      label: System
+      description: The computer Clod runs on and how it runs (PM2, npm start, the installer).
+      placeholder: Windows 11, PM2
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: Settings › Diagnostics, `pm2 logs clod`, or a screenshot. Take out anything private first.
