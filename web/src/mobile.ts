@@ -16,9 +16,11 @@ export const isTouch = () => window.matchMedia("(pointer: coarse)").matches;
  *   the keyboard is up, the app is sized to the part of the screen you can still see and the
  *   page is pinned back to the top, so the composer sits right on the keyboard.
  * - The installed app on an iPhone. After the keyboard has been up once (signing in is
- *   enough), iOS keeps reporting the screen as a status bar's height shorter than it is,
- *   so the composer floated well above the bottom with an empty band under it. Clod
- *   remembers the tallest the screen has been and holds the app to that.
+ *   enough), iOS can keep reporting the screen as a status bar's height shorter than it is,
+ *   leaving an empty band under the composer. When the keyboard goes, Clod makes iOS lay the
+ *   page out again (hide and show it in one frame), which brings the full height back.
+ *   It never sizes the page taller than iOS says it is: that made iOS and Clod take turns
+ *   resizing it, and the page jittered up and down.
  *
  * Android Chrome already resizes (index.html asks it to), so this stays out of the way there.
  */
@@ -32,48 +34,63 @@ export function watchKeyboard(): () => void {
     (/iP(hone|od|ad)/.test(nav.userAgent) || (nav.platform === "MacIntel" && nav.maxTouchPoints > 1));
   // The tallest the window has been at each width (a width per orientation).
   const tallest = new Map<number, number>();
-  let frame = 0;
-  const fullHeight = () => {
-    // Anywhere but the installed iPhone app, the window's own height is right.
-    if (!iosApp) return window.innerHeight;
+  const seen = () => {
     const w = window.innerWidth;
-    const seen = Math.max(tallest.get(w) ?? 0, window.innerHeight);
-    tallest.set(w, seen);
-    // An installed iPhone app fills the screen. iOS's screen size doesn't turn with the
-    // phone, so pick the side that matches. Ignore it when it's far off (an iPad window).
-    const s =
-      w < window.innerHeight || w <= Math.min(screen.width, screen.height) ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
-    return s > seen && s - seen < 140 ? s : seen;
+    const h = Math.max(tallest.get(w) ?? 0, window.innerHeight);
+    tallest.set(w, h);
+    return h;
   };
+  let frame = 0;
+  let shown: string | null = null;
   const apply = () => {
     frame = 0;
-    const full = fullHeight();
-    const keyboard = full - vv.height > 120;
-    const short = !keyboard && full - window.innerHeight > 2;
-    root.classList.toggle("kb-open", keyboard);
-    root.classList.toggle("app-h", keyboard || short);
-    if (keyboard) root.style.setProperty("--app-h", `${Math.round(vv.height)}px`);
-    else if (short) root.style.setProperty("--app-h", `${full}px`);
-    else root.style.removeProperty("--app-h");
+    const keyboard = seen() - vv.height > 120;
+    const want = keyboard ? `${Math.round(vv.height)}px` : null;
+    // Only write when something changed, so a resize this causes can't start a loop.
+    if (want !== shown) {
+      shown = want;
+      root.classList.toggle("kb-open", keyboard);
+      root.classList.toggle("app-h", keyboard);
+      if (want) root.style.setProperty("--app-h", want);
+      else root.style.removeProperty("--app-h");
+    }
     if (window.scrollY || document.documentElement.scrollTop) window.scrollTo(0, 0);
   };
   const schedule = () => {
     if (!frame) frame = requestAnimationFrame(apply);
   };
+  // After the keyboard goes: if iOS still says the screen is shorter than it was, have it
+  // lay the page out again.
+  let healTimer = 0;
+  const heal = () => {
+    window.clearTimeout(healTimer);
+    healTimer = window.setTimeout(() => {
+      schedule();
+      const el = document.activeElement as HTMLElement | null;
+      if (!iosApp || (el && el.matches("input, textarea, select, [contenteditable]"))) return;
+      const before = tallest.get(window.innerWidth) ?? 0;
+      if (!before || before - window.innerHeight < 20 || before - window.innerHeight > 120) return;
+      const app = document.getElementById("root");
+      if (!app) return;
+      app.style.display = "none";
+      void app.offsetHeight;
+      app.style.display = "";
+      schedule();
+    }, 160);
+  };
   vv.addEventListener("resize", schedule);
   vv.addEventListener("scroll", schedule);
   window.addEventListener("scroll", schedule, { passive: true });
   window.addEventListener("resize", schedule);
-  // iOS settles the size a moment after the keyboard goes; look again then.
-  const late = () => window.setTimeout(schedule, 350);
-  document.addEventListener("focusout", late);
+  document.addEventListener("focusout", heal);
   apply();
   return () => {
     vv.removeEventListener("resize", schedule);
     vv.removeEventListener("scroll", schedule);
     window.removeEventListener("scroll", schedule);
     window.removeEventListener("resize", schedule);
-    document.removeEventListener("focusout", late);
+    document.removeEventListener("focusout", heal);
+    window.clearTimeout(healTimer);
     if (frame) cancelAnimationFrame(frame);
   };
 }
