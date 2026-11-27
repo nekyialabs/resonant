@@ -135,12 +135,11 @@
   font-size: 0.85em;
 }
 
-/* The Files tab, opened at a line from a reply. */
+/* The Files tab, opened at a line from a reply: a warm tint across the line, no side bar. */
 .viewer-code .code-line.hit {
   display: inline-block;
   min-width: 100%;
-  background: var(--amber-wash);
-  box-shadow: inset 2px 0 0 var(--amber);
+  background: color-mix(in srgb, var(--amber) 14%, transparent);
 }
 .viewer-code .code-line.hit .code-no {
   color: var(--amber-bright);

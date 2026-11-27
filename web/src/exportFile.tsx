@@ -156,7 +156,7 @@ section{margin:0 0 22px}
 .reply .md{font:15.5px/1.7 var(--serif);word-break:break-word}
 .steps{margin:0 0 18px;color:var(--text-3);font-size:13px}
 .steps summary{cursor:pointer;width:max-content}
-.steps ul{list-style:none;margin:6px 0 0;padding:0 0 0 12px;border-left:1px solid var(--line-2)}
+.steps ul{list-style:none;margin:6px 0 0;padding:0 0 0 12px}
 .steps li{margin:2px 0}
 .steps b{font-weight:500;color:var(--text-2)}
 .steps code{font:12px var(--mono)}
@@ -174,7 +174,7 @@ section{margin:0 0 22px}
 .md .code-block pre{margin:0;border:0;border-radius:0;background:none}
 .md .code-head{display:flex;align-items:center;height:28px;padding:0 12px;border-bottom:1px solid var(--line);font:11px var(--mono);color:var(--text-3)}
 .md .code-copy{display:none}
-.md blockquote{border-left:2px solid var(--lavender-line);padding-left:12px;color:var(--text-2)}
+.md blockquote{padding:8px 14px;border-radius:8px;background:var(--bg-2);color:var(--text-2)}
 .md table{border-collapse:collapse;font:13px/1.5 var(--sans);display:block;max-width:100%;overflow-x:auto}
 .md th,.md td{padding:6px 12px;border:1px solid var(--line);text-align:left}
 .md th{background:var(--bg-2);font-weight:500;color:var(--text-3)}

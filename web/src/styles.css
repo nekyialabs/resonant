@@ -408,7 +408,8 @@ img.folder-fav { border-radius: var(--r-xs); object-fit: contain; transition: fi
 .md code { font-size: 0.8em; background: var(--bg-3); color: var(--amber-bright); padding: 1px 5px; border-radius: var(--r-xs); }
 .md pre { background: var(--bg-2); border: 1px solid var(--line); border-radius: var(--r-control); padding: 12px 14px; overflow-x: auto; }
 .md pre code { background: none; padding: 0; color: var(--text); font-size: 12px; line-height: 1.6; }
-.md blockquote { border-left: 2px solid var(--lavender-line); padding-left: 12px; color: var(--text-2); }
+/* A quote sits on a soft paper tint (no side line: Robin's rule, no accent lines down the left of anything). */
+.md blockquote { padding: 8px 14px; border-radius: var(--r-control); background: var(--soft-fill); color: var(--text-2); }
 .md table { border-collapse: separate; border-spacing: 0; font: 13px/1.5 var(--sans); display: block; width: max-content; max-width: 100%; overflow-x: auto; border: 1px solid var(--line); border-radius: var(--r-card); }
 .md th, .md td { padding: 7px 14px; text-align: left; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
 .md th { background: var(--bg-2); font-size: 12px; font-weight: 500; color: var(--text-3); }
@@ -457,9 +458,9 @@ img.folder-fav { border-radius: var(--r-xs); object-fit: contain; transition: fi
 .w-blocked > span { min-width: 0; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .w-blocked b { font-weight: 500; color: var(--st-failed); }
 .w-blocked .sep { margin: 0 6px; color: var(--text-3); }
-.w-body.agent { border-left: 1px solid var(--line-2); padding-left: 12px; margin-left: 11px; }
+.w-body.agent { padding-left: 12px; margin-left: 11px; }
 .agent-brief { margin: 0; color: var(--text-2); font-size: 13px; white-space: pre-wrap; max-height: 9rem; overflow: auto; }
-.w-thought { margin: 2px 0 8px 30px; padding-left: 12px; border-left: 1px solid var(--line-2); color: var(--text-2); font: italic 14px/1.65 var(--serif); white-space: pre-wrap; }
+.w-thought { margin: 2px 0 8px 30px; padding-left: 0; color: var(--text-2); font: italic 14px/1.65 var(--serif); white-space: pre-wrap; }
 .w-prose { padding: 4px 4px 4px 30px; font: 14px/1.65 var(--serif); color: var(--text-2); }
 .work > .a-prose { padding: 6px 0; }
 
@@ -877,7 +878,7 @@ pre, code, .diff, .heading-path, .file-head, .term-cmd, .add-n, .del-n, .row .br
 .mv-add .field.mono { font: 13px var(--mono); }
 .mv-add .actions { display: flex; gap: 8px; }
 .mv-note { margin: 0; color: var(--text-2); }
-.mv-warn { margin: 0; padding: 8px 12px; border-left: 2px solid var(--amber-line); color: var(--text-2); line-height: 1.55; }
+.mv-warn { margin: 0; padding: 8px 12px; border-radius: var(--r-control); background: var(--amber-wash); color: var(--text-2); line-height: 1.55; }
 .mv-peers { display: grid; gap: 12px; }
 .mv-peers .uv-h { margin: 4px 0 0; }
 @media (max-width: 760px) {
