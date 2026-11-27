@@ -6,7 +6,7 @@ import { thumbRef } from "./ui/thumb";
 import { ListSkeleton } from "./ui/Skeleton";
 import { Empty } from "./ui/Empty";
 
-// Token use and what it would cost on the API. Robin is on a subscription, so the dollar
+// Token use and what it would cost on the API. Most people are on a subscription, so the dollar
 // figure is a yardstick ("API-equivalent estimate"), never a bill.
 
 export function tokens(n: number) {

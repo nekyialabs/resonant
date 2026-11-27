@@ -30,10 +30,9 @@ type Stored = {
 /**
  * Home sessions: sessions an agent lives in, run by another app (the Desktop app, a terminal).
  * Clod lists them and shows them, but never starts Claude Code on them: no sending, no
- * regenerating, no forking. Until the list is first changed in Settings, it holds Wren's
- * home session on Robin's PC, which Clod once resumed while the Desktop app was running it.
+ * regenerating, no forking. Each machine keeps its own list in data/settings.json (Settings ›
+ * General); there are none until one is added.
  */
-export const SEEDED_NO_RESUME = ["5d1c0e7a-2b4f-4c6e-9a8d-1f3e5b7c9d20"];
 const MAX_NO_RESUME = 200;
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -97,7 +96,7 @@ export function adoptAgentName(name: string): void {
 }
 
 /** Sessions Clod shows but never opens (home sessions run by another app). */
-export const noResume = (): string[] => stored.noResume ?? SEEDED_NO_RESUME;
+export const noResume = (): string[] => stored.noResume ?? [];
 export const isNoResume = (sessionId: string): boolean => noResume().some((id) => id.toLowerCase() === sessionId.toLowerCase());
 
 /** What Clod says when asked to open a home session. */
@@ -166,7 +165,6 @@ export function updateSettings(body: Record<string, unknown>): ClodSettings {
     if (name) next.agentName = name;
     else delete next.agentName;
   }
-  // Kept even when empty: an empty list means none, where a missing one means the seeded one.
   if ("noResume" in body) next.noResume = cleanNoResume(body.noResume);
   stored = next;
   fs.writeFileSync(file(), JSON.stringify(stored, null, 2));

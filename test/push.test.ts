@@ -253,11 +253,11 @@ test("Settings lists every device, marks this one, and can rename, test or remov
   assert.ok(!JSON.stringify(devices).includes("push.example"));
   const phone = devices.find((d: { browser: string }) => d.browser === "Safari");
 
-  const renamed = await (await call(`/api/push/devices/${phone.id}`, { name: "  Robin's   iPhone " })).json();
-  assert.ok(renamed.devices.some((d: { name: string }) => d.name === "Robin's iPhone"));
+  const renamed = await (await call(`/api/push/devices/${phone.id}`, { name: "  Sam's   iPhone " })).json();
+  assert.ok(renamed.devices.some((d: { name: string }) => d.name === "Sam's iPhone"));
   // Turning notifications on again keeps the name.
   await call("/api/push/subscribe", { subscription: sub("https://push.example/phone") }, true, iphone);
-  assert.ok((await (await get()).json()).devices.some((d: { name: string }) => d.name === "Robin's iPhone"));
+  assert.ok((await (await get()).json()).devices.some((d: { name: string }) => d.name === "Sam's iPhone"));
 
   assert.equal((await call(`/api/push/devices/${phone.id}/test`, {})).status, 200);
   assert.equal(sent.at(-1)!.endpoint, "https://push.example/phone");

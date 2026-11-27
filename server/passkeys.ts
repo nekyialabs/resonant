@@ -14,7 +14,7 @@ import { config } from "./config.js";
 import { clearFailures, loginAllowed, recordFailure, requireOwner, setSessionCookie } from "./auth.js";
 
 // Passkeys: sign in with Face ID, Touch ID, Windows Hello or a password manager, as well as
-// with the password (which keeps working on its own: Robin's choice, 2026-11-26).
+// with the password (which keeps working on its own).
 //
 // A passkey belongs to the address it was made on (its "relying party", the host name), so
 // one made at the Tailscale address won't offer itself at a LAN address. They're

@@ -109,7 +109,7 @@ input[type="checkbox"]:not(.rt-switch input, .rt-days input, .switch input, [rol
 [data-thumb] :is([aria-checked="true"], [aria-pressed="true"], [aria-selected="true"], .on) { background: transparent !important; box-shadow: none !important; }
 .seg[data-thumb]::before, .theme-switch[data-thumb]::before { background: var(--surface); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25), inset 0 0 0 1px var(--line-2); }
 :root[data-theme="light"] .seg[data-thumb]::before, :root[data-theme="light"] .theme-switch[data-thumb]::before { box-shadow: var(--shadow-sm), inset 0 0 0 1px var(--line-2); }
-/* Tabs: a little more room around each label (Robin's note on "Diff"). */
+/* Tabs: a little more room around each label (so "Diff" doesn't feel cramped). */
 .rp-tabs .rp-tab { gap: 6px; padding: 0 10px 0 8px; }
 .rp-tabs .rp-tab.closable { padding: 0; gap: 0; }
 .rp-tabs .rp-tab-main { gap: 6px; padding: 0 4px 0 8px; }

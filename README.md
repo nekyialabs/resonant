@@ -132,7 +132,7 @@ A session Clod starts gets a short guide to Clod at the end of Claude Code's sys
 ## Set up
 
 ```powershell
-cd C:\AI\rose-notes
+cd C:\clod
 npm install
 copy .env.example .env     # then open .env and set APP_PASSWORD
 npm run build

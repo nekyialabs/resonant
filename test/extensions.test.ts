@@ -116,5 +116,5 @@ test("the add-server form reads commands, pairs and pasted JSON", () => {
   assert.throws(() => parseMcpJson('{"a":1}', ""), /No server/);
 
   assert.equal(folderLabel("/home/m", "/home/m"), "Home");
-  assert.equal(folderLabel("C:\\AI\\rose-notes", "C:\\Users\\m"), "rose-notes");
+  assert.equal(folderLabel("C:\\AI\\clod", "C:\\Users\\m"), "clod");
 });

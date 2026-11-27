@@ -153,8 +153,8 @@ test("a replayed, forged or wrong-site sign-in is refused", async () => {
 test("a passkey can be renamed and removed", async () => {
   const list = (await (await fetch(`${base}/api/passkeys`, { headers: { cookie } })).json()).passkeys;
   const id = list[0].id;
-  const renamed = await (await post(`/api/passkeys/${id}`, { name: "Robin's PC" }, { cookie })).json();
-  assert.equal(renamed.passkeys[0].name, "Robin's PC");
+  const renamed = await (await post(`/api/passkeys/${id}`, { name: "Sam's PC" }, { cookie })).json();
+  assert.equal(renamed.passkeys[0].name, "Sam's PC");
   assert.ok(renamed.passkeys[0].lastUsedAt > 0);
   const gone = await (await fetch(`${base}/api/passkeys/${id}`, { method: "DELETE", headers: { cookie } })).json();
   assert.deepEqual(gone.passkeys, []);

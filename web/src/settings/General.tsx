@@ -307,7 +307,7 @@ function HomeSessionsGroup({ machine, ids, onSave }: { machine: string; ids: str
           <input
             className="field st-home-add"
             aria-label="Session id to add"
-            placeholder="Session id, like 5d1c0e7a-…"
+            placeholder="Session id, like 1b2c3d4e-…"
             autoComplete="off"
             spellCheck={false}
             value={adding}

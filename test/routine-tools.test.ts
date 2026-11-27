@@ -94,11 +94,11 @@ test("Claude changes times, prompt, target and pauses, keeping what it didn't me
 });
 
 test("Claude can change and delete routines the person made", async () => {
-  const mine = orch.create({ name: "Robin's", prompt: "Morning", target: { kind: "new", cwd: folder }, schedule: { kind: "cron", cron: "0 9 * * *" } });
+  const mine = orch.create({ name: "Sam's", prompt: "Morning", target: { kind: "new", cwd: folder }, schedule: { kind: "cron", cron: "0 9 * * *" } });
   const list = await call("list");
   assert.match(list.text, /Europe\/London/);
   assert.match(list.text, new RegExp(`This session: ${THIS}`));
-  assert.match(list.text, /"Robin's".*made by the person/);
+  assert.match(list.text, /"Sam's".*made by the person/);
   assert.match(list.text, /made by you in this session/);
   assert.equal((await call("change", { id: mine.id, cron: "0 10 * * *" })).isError, false);
   assert.equal(orch.get(mine.id)!.schedule.kind === "cron" && (orch.get(mine.id)!.schedule as { cron: string }).cron, "0 10 * * *");

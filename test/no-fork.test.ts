@@ -42,7 +42,7 @@ saved(THIRD, "a third session");
 type Row = { pid: number; ppid: number; name: string; commandLine: string; since: number | null };
 let running: Row[] = [];
 const ended: number[] = [];
-const DESKTOP = { pid: 26656, ppid: 9000, name: "claude.exe", commandLine: `"C:\\Users\\robin\\claude.exe" --output-format stream-json --resume ${OTHER}`, since: Date.UTC(2026, 10, 22, 9, 14) };
+const DESKTOP = { pid: 26656, ppid: 9000, name: "claude.exe", commandLine: `"C:\\Users\\me\\claude.exe" --output-format stream-json --resume ${OTHER}`, since: Date.UTC(2026, 10, 22, 9, 14) };
 lp.setProcessLister(async (id) => ({
   hits: running.filter((r) => r.commandLine.includes(id)),
   parents: new Map(running.map((r) => [r.pid, r.ppid])),
@@ -94,20 +94,18 @@ const quiet = () => new Promise((r) => setTimeout(r, 300));
 
 // ---- the home list ----
 
-test("Wren's home session is on the list until the list is changed", () => {
-  assert.deepEqual(settings.SEEDED_NO_RESUME, ["5d1c0e7a-2b4f-4c6e-9a8d-1f3e5b7c9d20"]);
-  assert.ok(settings.isNoResume("5d1c0e7a-2b4f-4c6e-9a8d-1f3e5b7c9d20"));
-  assert.ok(settings.isNoResume("5D1C0E7A-2B4F-4C6E-9A8D-1F3E5B7C9D20"), "case doesn't matter");
-  assert.deepEqual(settings.currentSettings().noResume, settings.SEEDED_NO_RESUME);
+test("there are no home sessions until one is added: none is built in", () => {
+  assert.deepEqual(settings.noResume(), []);
+  assert.ok(!settings.isNoResume(HOME));
+  assert.deepEqual(settings.currentSettings().noResume, []);
 });
 
 test("the list takes session ids only, and an empty list stays empty", () => {
-  assert.throws(() => settings.updateSettings({ noResume: "5d1c0e7a" }), /list of session ids/);
+  assert.throws(() => settings.updateSettings({ noResume: "1b2c3d4e" }), /list of session ids/);
   assert.throws(() => settings.updateSettings({ noResume: ["not an id"] }), /Not a session id/);
-  settings.updateSettings({ noResume: [] });
-  assert.deepEqual(settings.noResume(), [], "emptied on purpose: the seeded id doesn't come back");
   settings.updateSettings({ noResume: [HOME.toUpperCase(), HOME] });
   assert.deepEqual(settings.noResume(), [HOME], "kept once, in lower case");
+  assert.ok(settings.isNoResume(HOME.toUpperCase()), "case doesn't matter");
   const file = JSON.parse(fs.readFileSync(path.join(tmp, "data", "settings.json"), "utf8")) as { noResume: string[] };
   assert.deepEqual(file.noResume, [HOME]);
 });
@@ -207,7 +205,7 @@ test("Clod's own runner never counts as outside", async () => {
 
 test("only a Claude Code started on the session counts, not any mention of its id", async () => {
   running = [
-    { pid: 700, ppid: 1, name: "Code.exe", commandLine: `Code.exe C:\\Users\\robin\\.claude\\projects\\x\\${OTHER}.jsonl`, since: null },
+    { pid: 700, ppid: 1, name: "Code.exe", commandLine: `Code.exe C:\\Users\\me\\.claude\\projects\\x\\${OTHER}.jsonl`, since: null },
     { pid: 701, ppid: 1, name: "claude.exe", commandLine: `claude.exe --resume ${OTHER}0`, since: null },
   ];
   assert.deepEqual(await lp.outsideProcesses(OTHER, { fresh: true }), []);

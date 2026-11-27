@@ -45,7 +45,7 @@ interface StoredSub extends PushSubscription {
   device: string;
   /** "Safari", "Chrome", "Edge"…: with `device`, a label that tells two phones apart. */
   browser?: string;
-  /** A name given in Settings › Notifications, such as "Robin's iPhone". */
+  /** A name given in Settings › Notifications, such as "Sam's iPhone". */
   name?: string;
   /** The last notification the push service took for this device. */
   lastSentAt?: number;
