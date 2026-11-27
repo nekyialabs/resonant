@@ -11,6 +11,7 @@ import { attachThumb } from "./ui/thumb";
 import "../workbench.css";
 import { Empty } from "./ui/Empty";
 import { useAgentName } from "../agent";
+import { Boundary } from "./ui/Boundary";
 import { LOCAL } from "../api";
 
 // xterm.js downloads only when the Terminal tab first opens.
@@ -36,6 +37,15 @@ export const PANELS = [
   { id: "preview", label: "Preview", icon: AppWindow },
   { id: "library", label: "Library", icon: Library },
 ] as const;
+
+/** A tab's name for its crash guard: "Files", "an artifact", "a file". */
+function tabName(id: string): string {
+  const fixed = PANELS.find((p) => p.id === id);
+  if (fixed) return fixed.label;
+  if (id.startsWith(ARTIFACT_TAB)) return "artifact";
+  if (id.startsWith(FILE_TAB)) return "file";
+  return "mod";
+}
 
 /** A tab someone else adds (mod panes). Ids should carry a prefix, like "mod:". */
 export interface PanelTab {
@@ -213,6 +223,7 @@ export function SidePanel({ transcript, version, sessionId, machine = LOCAL, mac
         </button>
       </div>
       <div className="panel-body">
+        <Boundary where={`the ${tabName(active)} tab`} resetKey={active}>
         {active === "diff" && <ChangesPanel sessionId={sessionId} cwd={cwd} edits={edits} refreshKey={refreshKey} onNotice={onNotice} />}
         {active === "shell" && (
           <Suspense fallback={null}>
@@ -247,6 +258,7 @@ export function SidePanel({ transcript, version, sessionId, machine = LOCAL, mac
         {active.startsWith(ARTIFACT_TAB) && <ArtifactPanel key={active} refId={active.slice(ARTIFACT_TAB.length)} />}
         {active.startsWith(FILE_TAB) && <FileViewer key={active} sessionId={sessionId} path={active.slice(FILE_TAB.length)} pinned />}
         {extra?.render()}
+        </Boundary>
       </div>
     </aside>
   );

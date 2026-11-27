@@ -1,3 +1,5 @@
+// First, so the log in Settings › Diagnostics keeps everything from the start.
+import "./start-log.js";
 import fs from "node:fs";
 import os from "node:os";
 import http from "node:http";
@@ -28,7 +30,9 @@ import { CardSync } from "./card-sync.js";
 import { clodCommit, registerVersions } from "./versions.js";
 import { confirmSdkStart } from "./sdk.js";
 import { registerAgentSpace } from "./agent-space.js";
-import { adoptAgentName, agentName, onSettingsChange, registerSettings, sessionDefaults, updateSettings } from "./clod-settings.js";
+import { installCrashHandlers, noteCleanStop, startedAt } from "./diagnostics.js";
+import { registerDiagnostics } from "./diagnostics-routes.js";
+import { adoptAgentName, agentName, carryOnAfterRestart, onSettingsChange, registerSettings, sessionDefaults, updateSettings } from "./clod-settings.js";
 import { peerOf } from "./peers.js";
 import { registerWorkbench } from "./workbench.js";
 import { registerGit } from "./git-routes.js";
@@ -54,6 +58,10 @@ import { agentSteps, isSessionId, listAllSessions, sessionHistory, sessionInfo, 
 import { agentFacts } from "./agent-facts.js";
 
 const hub = new Hub();
+// Turns the last Clod was running when it stopped: picked up once this one is listening.
+const cutOff = hub.turns.take();
+// An exception nothing caught: write down what was running (so the next start picks it up), then exit for PM2.
+installCrashHandlers(() => hub.turns.freeze());
 const orchestrator = new Orchestrator({
   startNew: (cwd, text, mode, limits) => hub.startFromServer(cwd, text, mode, limits),
   sendTo: (sessionId, text, mode, limits) => hub.sendFromServer(sessionId, text, mode, limits),
@@ -270,6 +278,7 @@ registerFolders(app);
 registerFolderTrust(app);
 registerTerminal(app);
 registerExtensions(app, { runners: () => hub.registry.all() });
+registerDiagnostics(app, { runners: () => hub.registry.all(), running: () => hub.turns.running, carried: () => hub.carried, name: localName });
 registerPush(app, {
   resolvePermission: (sessionId, requestId, allow) => hub.registry.get(sessionId)?.resolvePermission(requestId, allow) ?? false,
   needsYou: () => hub.registry.all().filter((r) => r.permissions.size > 0).length,
@@ -366,11 +375,34 @@ server.listen(config.port, config.host, () => {
   listModels(sessionEnv()).catch(() => {});
   if (!config.password) console.warn("APP_PASSWORD is not set, so every request will be refused. Add it to .env.");
   orchestrator.start();
+  // A few seconds in, once the machine has settled. The page tests set 0, so it's done before
+  // any test writes to the session it picks up.
+  const carryOnDelay = Number(process.env.CLOD_CARRY_ON_DELAY_MS ?? 5000);
+  if (cutOff) setTimeout(() => void carryOnCutOff(cutOff), carryOnDelay).unref();
 });
+
+/**
+ * Pick up the turns the last Clod was running. A few seconds in, so a Claude Code the last
+ * Clod left behind has gone (or shows up as another app holding the session, which then stays
+ * stopped rather than run twice). Turns that stay stopped tell your devices.
+ */
+async function carryOnCutOff(saved: NonNullable<typeof cutOff>): Promise<void> {
+  try {
+    const results = await hub.carryOn(saved, { enabled: carryOnAfterRestart(), startedAt });
+    for (const r of results.filter((x) => !x.carried)) {
+      const info = await sessionInfo(r.sessionId).catch(() => null);
+      const title = info ? info.customTitle || info.summary || info.firstPrompt || "A session" : "A session";
+      void sendPush({ kind: "failed", title: `${agentName()} stopped: Clod restarted`, body: `${title.slice(0, 80)}. ${r.reason ?? ""}`.trim(), sessionId: r.sessionId });
+    }
+  } catch (err) {
+    console.error("Couldn't pick up the turns from before the restart:", err);
+  }
+}
 const previewServer = startPreviewServer();
 
 function shutdown(signal: string) {
   console.log(`${signal}: closing sessions`);
+  noteCleanStop(signal);
   orchestrator.stop();
   hub.shutdown();
   closeAllTerminals();

@@ -56,6 +56,7 @@ import { sessionActions } from "./sessionActions";
 import { MenuButton } from "./components/MenuButton";
 import { TooltipLayer } from "./components/ui/Tooltip";
 import { Toaster, toast } from "./components/ui/toast";
+import { Boundary } from "./components/ui/Boundary";
 import { Empty } from "./components/ui/Empty";
 import { useFocusTrap } from "./components/ui/focusTrap";
 import { UsageView } from "./components/Usage";
@@ -1081,6 +1082,8 @@ function Shell({ onLogout }: { onLogout: () => void }) {
       </aside>
       <div ref={scrimRef} className={`scrim ${menuOpen ? "on" : ""}`} aria-hidden="true" onClick={() => setMenuOpen(false)} />
 
+      {/* A crash in the main view leaves the sidebar working; another view starts it afresh. */}
+      <Boundary where="this view" resetKey={`${homePage}|${newOpen}|${routinesOpen}|${usageOpen}|${selectedMachine}/${selected}`}>
       {homePage && sockets.get(homeMachine) ? (
         <AgentNameContext.Provider value={agentFor(homeMachine)}>
           <HomeView
@@ -1206,6 +1209,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           </div>
         </section>
       )}
+      </Boundary>
       {paletteOpen && (
         <CommandPalette
           sessions={sessions}

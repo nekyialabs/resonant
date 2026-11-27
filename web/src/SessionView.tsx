@@ -42,6 +42,8 @@ import { toast as appToast } from "./components/ui/toast";
 import type { ElicitationAsk, McpServerInfo } from "./api";
 import { WorkbenchProvider, useWorkbenchState, type ComposerItem } from "./workbench";
 import { HistorySkeleton } from "./components/ui/Skeleton";
+import { Boundary } from "./components/ui/Boundary";
+import { RestartNote, RetryLine } from "./components/RestartNote";
 import { useAgentName } from "./agent";
 import { RewindBand, RewindDialog, useRewind, type Restore } from "./components/Rewind";
 import { AgentsProvider, PANEL_AGENT_EVENT, type AgentsContext } from "./agents";
@@ -794,6 +796,8 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
           }}
         >
           <div className="column">
+            {/* One message that can't be drawn mustn't take the composer with it. */}
+            <Boundary where="the conversation" resetKey={version}>
             {loading && !t.items.length && <HistorySkeleton />}
             {olderCount > 0 && <p className="history-note">{olderCount} earlier messages not shown</p>}
             {jump.missed && <p className="history-note">{jump.missed}</p>}
@@ -819,6 +823,9 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
             />
             <LiveWork live={live} cwd={cwd} hideThinking={hideThinking} quiet={toolCalls === "final"} />
             <StreamingReply draft={draft} busy={busy} waiting={permissions.length > 0} />
+            <RetryLine socket={socket} sessionId={sessionId} />
+            <RestartNote socket={socket} sessionId={sessionId} />
+            </Boundary>
           </div>
         </div>
         </FileLinksProvider>

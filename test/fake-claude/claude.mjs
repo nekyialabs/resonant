@@ -17,6 +17,9 @@
 //                          calls Claude Code's own Artifact tool (claude.ai pages), which only exists when
 //                          CLAUDE_CODE_ARTIFACT=1; a read saves the page under the session's tool-results, as the real one does
 //   "what were you told?"  replies with what Clod added to the system prompt, or that it added nothing
+//   contains "slow"        takes FAKE_SLOW_MS (default 2 s) before it answers, as a long turn does
+//   contains "busy"        hears "overloaded" from the API twice (api_retry), then answers
+//   Clod's restart note    (a turn picked up after a restart) says it carries on
 //   "live work [slow]"     streams a thought, a Write, an Edit and a long Bash (with tool_progress)
 //                          as content-block deltas, the way Claude Code does with partial messages on
 //   "background demo"      starts a dev server and a Monitor in the background, whose output
@@ -231,6 +234,20 @@ async function turn(text, uuid, content = text, heard = null) {
     out({ ...boundary, uuid: record({ type: "system", subtype: "compact_boundary", compactMetadata: { trigger: "manual", preTokens: 182000 } }) });
     record({ type: "user", isCompactSummary: true, isVisibleInTranscriptOnly: true, message: { role: "user", content: "This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.\n\nSummary: the person and Claude planned tomato beds." } });
     out({ type: "system", subtype: "status", status: null, compact_result: "success", session_id: sessionId, uuid: crypto.randomUUID() });
+  }
+  if (/\bbusy\b/i.test(text)) {
+    for (const attempt of [1, 2]) {
+      out({ type: "system", subtype: "api_retry", attempt, max_retries: 10, retry_delay_ms: 1500, error_status: 529, error: "server_error", session_id: sessionId, uuid: crypto.randomUUID() });
+      await new Promise((r) => setTimeout(r, Number(process.env.FAKE_RETRY_MS) || 1500));
+    }
+  }
+  if (/\bslow\b/i.test(text) && !/^\s*live work/i.test(text)) await new Promise((r) => setTimeout(r, Number(process.env.FAKE_SLOW_MS) || 2000));
+  // Clod picked a turn up after a restart (server/turns.ts carryOnNote).
+  if (/^\s*<clod-note say="[^"]*">Clod, the app running this session, restarted while you were working/.test(text)) {
+    const said = "Carrying on: the third bed is dug too.";
+    assistant([{ type: "text", text: said }]);
+    result(said);
+    return;
   }
   if (/^what were you told\?$/i.test(text.trim())) {
     const said = appended ? `Clod told me:\n\n${appended}` : "Clod added nothing to my system prompt.";

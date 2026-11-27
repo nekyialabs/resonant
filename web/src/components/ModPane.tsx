@@ -5,6 +5,7 @@ import { Markdown } from "./Markdown";
 import { ModClient } from "./ModClient";
 import { useCellSize, useModDrawing, type ModSiteRef } from "./modSites";
 import { broughtForward, type PaneShape } from "./modRoster";
+import { Boundary } from "./ui/Boundary";
 
 // Mod panes: a mod opens a pane with $.ui.open and draws it with a ui.render hook. Claude Code
 // sends the drawing as a small tree of Box / Text / Button... elements, which this file draws
@@ -117,7 +118,19 @@ interface DrawCtx {
   slot?: ReactNode;
 }
 
+/**
+ * Draws a mod's tree. A mod that sends something Clod can't draw breaks only its own part
+ * (a pane, a band, a row), behind a crash guard that tries again with its next drawing.
+ */
 export function ModTree({ node, act, site, slot }: { node: ModNode; act: Act; site?: ModSiteRef; slot?: ReactNode }) {
+  return (
+    <Boundary where="this mod's drawing" compact resetKey={node}>
+      <Drawn node={node} act={act} site={site} slot={slot} />
+    </Boundary>
+  );
+}
+
+function Drawn({ node, act, site, slot }: { node: ModNode; act: Act; site?: ModSiteRef; slot?: ReactNode }) {
   return <>{draw(node, { act, site, slot }, "block", "0")}</>;
 }
 

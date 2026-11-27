@@ -84,6 +84,52 @@ for (const [id, folder, said, reply] of [
 }
 fs.mkdirSync(process.env.DATA_DIR, { recursive: true });
 fs.writeFileSync(path.join(process.env.DATA_DIR, "settings.json"), JSON.stringify({ noResume: [HOME_SESSION] }));
+
+// Crash and restart safety (safety.spec.ts): the tomato beds were mid-turn when the last Clod
+// stopped, so this one picks that turn up as it starts (CLOD_CARRY_ON_DELAY_MS=0 below, so it's
+// done before any test writes there; a session written after the start stays stopped). It stays
+// the latest folder's session, as the other tests expect. In a folder of their own: a turn whose
+// folder has gone since (it stays stopped), and a session with a message the page can't draw (a
+// plan step that isn't text).
+export const STOPPED_SESSION = "99999999-9999-4999-8999-999999999999";
+export const BROKEN_SESSION = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const orchard = path.join(tmp, "orchard");
+fs.mkdirSync(orchard, { recursive: true });
+const oldest = new Date(Date.now() - 3 * 60 * 60_000);
+const todo = { id: "toolu_plan1", name: "TodoWrite", input: { todos: [{ content: { step: "Dig the holes" }, status: "pending" }] } };
+for (const [id, folder, entries] of [
+  [STOPPED_SESSION, orchard, [["user", "Label the plum trees"], ["assistant", "Labelling the first row."]]],
+  [BROKEN_SESSION, orchard, [["user", "Make a plan for the orchard"], ["tool", todo], ["result", "toolu_plan1"], ["assistant", "Planned."]]],
+]) {
+  const b = { cwd: folder, sessionId: id, version: "2.1.0", isSidechain: false, timestamp: oldest.toISOString() };
+  let parent = null;
+  const rows = entries.map(([kind, v], i) => {
+    const uuid = `${id.slice(0, 8)}-${i}`;
+    const message =
+      kind === "user" ? { role: "user", content: v }
+      : kind === "result" ? { role: "user", content: [{ type: "tool_result", tool_use_id: v, content: "Todos updated" }] }
+      : { id: `msg_${uuid}`, type: "message", role: "assistant", model: "claude-fake-1", content: kind === "tool" ? [{ type: "tool_use", ...v }] : [{ type: "text", text: v }], usage: { input_tokens: 10, output_tokens: 5 } };
+    const row = { ...b, type: message.role, uuid, parentUuid: parent, message };
+    parent = uuid;
+    return row;
+  });
+  const projectDir = path.join(process.env.CLAUDE_CONFIG_DIR, "projects", folder.replace(/[^a-zA-Z0-9]/g, "-"));
+  fs.mkdirSync(projectDir, { recursive: true });
+  const f = path.join(projectDir, `${id}.jsonl`);
+  fs.writeFileSync(f, rows.map((l) => JSON.stringify(l)).join("\n") + "\n");
+  fs.utimesSync(f, oldest, oldest);
+}
+fs.writeFileSync(
+  path.join(process.env.DATA_DIR, "running-turns.json"),
+  JSON.stringify({
+    aliveAt: Date.now(),
+    turns: [
+      { sessionId: SESSION, cwd: work, settings: {}, modeAfter: null, since: Date.now() - 60_000, queue: [{ text: "Then water them", files: 0 }] },
+      { sessionId: STOPPED_SESSION, cwd: path.join(tmp, "old-orchard"), settings: {}, modeAfter: null, since: Date.now() - 60_000, queue: [] },
+    ],
+  }),
+);
+process.env.CLOD_CARRY_ON_DELAY_MS = "0";
 process.env.CLOD_FAKE_PROCESSES = path.join(tmp, "processes.json");
 fs.writeFileSync(
   process.env.CLOD_FAKE_PROCESSES,

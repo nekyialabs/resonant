@@ -14,17 +14,23 @@ import "./chat-extras.css";
 import "./reading.css";
 import "./live-work.css";
 import "./mobile.css";
+import "./safety.css";
 import "./topbar.css";
 import "./theme";
 import { registerServiceWorker } from "./pwa";
+import { Boundary } from "./components/ui/Boundary";
+import { installErrorReporting } from "./errors";
 import { capturePromptLink } from "./promptLink";
 
+installErrorReporting();
 // A prompt link (/new?prompt=…) is read before anything draws, and the address becomes #new.
 capturePromptLink();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <App />
+    <Boundary where="Clod" page>
+      <App />
+    </Boundary>
   </StrictMode>,
 );
 

@@ -3,6 +3,7 @@ import type {
   ClaudeUpdateJob,
   ClientMessage,
   ClodSettings,
+  DiagnosticsInfo,
   ExtensionsInfo,
   MachineInfo,
   ModelOption,
@@ -16,7 +17,7 @@ import type {
   VersionInfo,
 } from "../../server/protocol";
 export type { TerminalInfo, TerminalState } from "../../server/protocol";
-export type { AvailablePlugin, ElicitationAsk, ExtensionsInfo, McpServerInfo, PluginInfo, SkillInfo, SkillState } from "../../server/protocol";
+export type { AvailablePlugin, DiagnosticsInfo, ElicitationAsk, ExtensionsInfo, McpServerInfo, PluginInfo, SkillInfo, SkillState } from "../../server/protocol";
 export type { AgentFacts, AgentTask, AgentTypeInfo } from "../../server/protocol";
 export type { Attachment, ContextInfo, MessageReactions, PermissionMode, PermissionRequest, QueuedMessage, ReplyTo } from "../../server/protocol";
 import type { AgentFacts, AgentTypeInfo, ContextInfo, MessageReactions } from "../../server/protocol";
@@ -53,6 +54,10 @@ export function apiFor(machine: string) {
   return {
     info: () => fetch(`${base}/info`).then((r) => json<{ hostname: string; platform: string }>(r)),
     versions: () => fetch(`${base}/versions`).then((r) => json<VersionInfo>(r)),
+    /** Settings › Diagnostics: versions, how Clod last stopped, what runs, recent errors, the log. */
+    diagnostics: () => fetch(`${base}/diagnostics`).then((r) => json<DiagnosticsInfo>(r)),
+    /** Close one session's Claude Code from Diagnostics (it ends the turn). */
+    stopSession: (sessionId: string) => fetch(`${base}/diagnostics/stop`, post({ sessionId })).then((r) => json<{ ok: true }>(r)),
     /** That machine's own Clod settings (Settings › Defaults, Mods, General). */
     settings: () => fetch(`${base}/settings`).then((r) => json<ClodSettings>(r)),
     /** What a session on that machine starts with at the end of its system prompt (Settings › General). */

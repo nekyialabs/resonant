@@ -478,6 +478,20 @@ export class Runner {
     this.input.push(prompt.content, { uuid });
   }
 
+  /**
+   * Pick up a turn a restart cut off: a note that says so starts it, and a routine's run goes
+   * back to its session's own mode afterwards, as it would have.
+   */
+  async carryOn(note: string, modeAfter: PermissionMode | null): Promise<void> {
+    this.modeAfterTurn = modeAfter && modeAfter !== this.mode ? modeAfter : null;
+    await this.begin(note);
+  }
+
+  /** The mode a routine's run goes back to when its turn ends, if it ran in one of its own. */
+  get modeAfter(): PermissionMode | null {
+    return this.modeAfterTurn;
+  }
+
   /** Take back a queued message that hasn't gone in yet. */
   unqueue(id: string): boolean {
     const i = this.waiting.findIndex((w) => w.id === id && w.when === "queue");

@@ -15,10 +15,26 @@ import { agentName, clodDefaults, isNoResume, NO_RESUME_MESSAGE, voiceListening 
 import { ChangedError, outsideProcesses, takeOver } from "./live-processes.js";
 import { observeForPush } from "./push.js";
 import { hearAttachments, type Hearing } from "./hearing.js";
+import { queueNote } from "./library.js";
+import { carryOnNote, spell, stoppedNote, TurnStore, type SavedTurns } from "./turns.js";
 import { readExtras } from "./answers.js";
 import { MESSAGE_ID, absolutePaths, backupFiles, clearRewind, pendingRewind, restoreBackup, rewindPoint, saveRewind, shownPath, toState, type StoredRewind } from "./rewind.js";
 import type { Attachment, ClientMessage, ModNode, OutsideProcess, PermissionMode, RewindPreview, ServerMessage, SessionSettings } from "./protocol.js";
 import type { RunLimits } from "./orchestrator.js";
+
+/** What became of one turn a restart cut off. */
+export interface CarriedTurn {
+  sessionId: string;
+  /** Picked up again. Otherwise reason says why not. */
+  carried: boolean;
+  reason?: string;
+  /** Messages that were queued behind it and went back in the queue. */
+  queued: number;
+  at: number;
+}
+
+/** How long Clod may be gone and still pick turns up by itself. */
+const CARRY_ON_WITHIN_MS = 60 * 60_000;
 
 /** Routes WebSocket traffic between pages and the sessions loaded in this server. */
 export class Hub {
@@ -36,9 +52,21 @@ export class Hub {
   private readonly refused = new WeakSet<Runner>();
   /** Called when a page says you're there. */
   onPresence: () => void = () => {};
+  /** Turns running now, kept on disk so a restart can pick them up (turns.ts). */
+  readonly turns: TurnStore;
+  /** Turns the last restart couldn't pick up, until the session runs again: pages that open them say so. */
+  private readonly stopped = new Map<string, { at: number; reason: string }>();
+  /** What happened to the turns the last restart cut off (Settings › Diagnostics). */
+  carried: CarriedTurn[] = [];
+
+  constructor(turns?: TurnStore) {
+    this.turns = turns ?? new TurnStore();
+  }
 
   readonly registry = new RunnerRegistry({
     emit: (sessionId, message) => {
+      if (message.type === "status" || message.type === "queue") this.turns.note(sessionId, this.registry.get(sessionId));
+      if (message.type === "status" && message.status !== "idle") this.stopped.delete(sessionId);
       if (message.type === "sdk") this.onSessionMessage(message.message);
       // What Command shows changed: an approval, a question, or an MCP server's state.
       if (["permission_request", "permission_resolved", "elicitation", "elicitation_resolved", "mcp_status"].includes(message.type)) this.notifyHomeChanged();
@@ -57,6 +85,8 @@ export class Hub {
       );
     },
     onSessionId: (runner, sessionId) => {
+      // A new session's turn started before it had an id to be written down under.
+      this.turns.note(sessionId, runner);
       this.serverStarts.get(runner)?.resolve(sessionId);
       this.serverStarts.delete(runner);
       const starter = this.starters.get(runner);
@@ -67,7 +97,9 @@ export class Hub {
       }
       this.broadcast({ type: "sessions_changed" });
     },
-    onSessionSwitch: (_runner, from, to) => {
+    onSessionSwitch: (runner, from, to) => {
+      this.turns.forget(from);
+      this.turns.note(to, runner);
       // Pages on the old conversation follow it to the new one, as they do after a fork.
       for (const socket of this.subscriptions.get(from) ?? []) {
         this.subscribe(socket, to);
@@ -233,8 +265,67 @@ export class Hub {
     return null;
   }
 
+  /** Clod is stopping: what runs now is written down first, for the next start to pick up. */
   shutdown(): void {
+    this.turns.freeze();
     this.registry.closeAll();
+  }
+
+  /**
+   * Turns a restart cut off: start each one's session again with a note telling Claude to
+   * carry on, and put back what was queued behind it. Where that isn't safe (a home session,
+   * another app has it, the folder's gone, Clod was off too long, or it's switched off), the
+   * turn stays stopped: pages that open the session say so, and Claude hears it with the next
+   * message. Never opens a session that's open here already.
+   */
+  async carryOn(saved: SavedTurns, opts: { enabled: boolean; withinMs?: number; now?: number; startedAt?: number }): Promise<CarriedTurn[]> {
+    const now = opts.now ?? Date.now();
+    const gap = now - saved.aliveAt;
+    const results: CarriedTurn[] = [];
+    for (const turn of saved.turns) {
+      const id = turn.sessionId;
+      if (this.registry.get(id)) continue;
+      const info = await sessionInfo(id).catch(() => null);
+      if (!info) continue;
+      let reason: string | null = null;
+      let queued = 0;
+      if (!opts.enabled) reason = "Picking turns up after a restart is off in Settings › Diagnostics.";
+      else if (gap > (opts.withinMs ?? CARRY_ON_WITHIN_MS)) reason = `Clod was off for ${spell(gap)}, too long to pick it up by itself.`;
+      else if (isNoResume(id)) reason = "It's a home session, which Clod doesn't open.";
+      // Written to since this Clod started: a Claude Code the last one left may still be going.
+      else if (opts.startedAt && info.lastModified > opts.startedAt) reason = "Something else wrote to it after the restart, so it may still be running somewhere.";
+      else {
+        try {
+          const cwd = checkDir(turn.cwd || info.cwd);
+          // Another app has it now (or a Claude Code the last Clod left behind): two would split it.
+          const outside = await outsideProcesses(id, { fresh: true });
+          if (outside.length) throw new Error(openElsewhere(outside));
+          // Opened here meanwhile (a page sent a message): that's the turn now.
+          if (this.registry.get(id)) continue;
+          const runner = this.registry.create(cwd, id, turn.settings);
+          await runner.carryOn(carryOnNote(agentName()), turn.modeAfter);
+          for (const q of turn.queue) {
+            if (!q.text.trim()) continue;
+            await runner.send(q.text, turn.settings, { when: "queue" });
+            queued++;
+          }
+        } catch (err) {
+          reason = err instanceof Error ? err.message : String(err);
+        }
+      }
+      if (reason) {
+        this.stopped.set(id, { at: now, reason });
+        const note = stoppedNote(reason);
+        await queueNote(id, note.say, note.text, "restart").catch(() => {});
+        console.log(`[restart] Turn in ${id} stopped: ${reason}`);
+      } else {
+        console.log(`[restart] Picked up the turn in ${id}${queued ? `, with ${queued} queued` : ""}.`);
+      }
+      results.push({ sessionId: id, carried: !reason, ...(reason ? { reason } : {}), queued, at: now });
+    }
+    this.carried = results;
+    if (results.length) this.broadcast({ type: "sessions_changed" });
+    return results;
   }
 
   private async handle(socket: WebSocket, msg: ClientMessage): Promise<void> {
@@ -266,6 +357,8 @@ export class Hub {
           // Not open here: say whether another app has it, before anyone types.
           void this.checkElsewhere(socket, msg.sessionId);
         }
+        const stopped = !runner && this.stopped.get(msg.sessionId);
+        if (stopped) this.send(socket, { type: "restart_note", sessionId: msg.sessionId, at: stopped.at, reason: stopped.reason });
         const waiting = await pendingRewind(msg.sessionId);
         if (waiting) this.send(socket, { type: "rewind_state", sessionId: msg.sessionId, rewind: toState(waiting) });
         return;

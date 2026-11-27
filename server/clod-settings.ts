@@ -9,7 +9,7 @@ import type { ClodSettings, ContextNoteMode, SessionSettings, VoiceListening } f
 // Settings this machine's Clod keeps for itself, changed from Settings on the page.
 //
 //   GET   /api/settings           what's set now
-//   PATCH /api/settings           { defaults?, idleCloseMinutes?, liveWindowMinutes?, modPanes?, agentName?, tellAgent?, contextNote?, claudeArtifacts?, noResume?, voiceListening? }
+//   PATCH /api/settings           { defaults?, idleCloseMinutes?, liveWindowMinutes?, modPanes?, agentName?, tellAgent?, contextNote?, claudeArtifacts?, noResume?, voiceListening?, carryOn? }
 //   POST  /api/settings/password  { current, next }  (signed-in owner only, never a peer key)
 //
 // They live in data/settings.json and win over the matching lines in .env. Defaults are
@@ -29,6 +29,8 @@ type Stored = {
   /** true: sessions get Claude Code's own Artifact tool, for pages on claude.ai (claude-artifacts.ts). Off unless turned on. */
   claudeArtifacts?: boolean;
   noResume?: string[];
+  /** false: a restart doesn't pick up the turns it cut off (turns.ts). On unless turned off. */
+  carryOn?: boolean;
   /** false: no terminal on this machine. On unless switched off. */
   terminal?: boolean;
   /** true: paired machines may open shells here too. Off unless switched on here. */
@@ -89,6 +91,9 @@ export const voiceListening = (): VoiceListening => (stored.voiceListening === "
 
 /** Whether sessions here start with Clod's orientation at the end of the system prompt. */
 export const tellAgent = (): boolean => stored.tellAgent !== false;
+
+/** Whether a restart picks up the turns it cut off. */
+export const carryOnAfterRestart = (): boolean => stored.carryOn !== false;
 
 /** What a machine does when it hasn't chosen: tell the agent once its window is past half full. */
 export const DEFAULT_CONTEXT_NOTE: ContextNoteMode = "half";
@@ -170,6 +175,7 @@ export function currentSettings(): ClodSettings {
     contextNote: contextNote(),
     claudeArtifacts: claudeArtifacts(),
     noResume: noResume(),
+    carryOn: carryOnAfterRestart(),
     voiceListening: voiceListening(),
   };
 }
@@ -212,6 +218,10 @@ export function updateSettings(body: Record<string, unknown>): ClodSettings {
   if (typeof body.tellAgent === "boolean") {
     if (body.tellAgent) delete next.tellAgent;
     else next.tellAgent = false;
+  }
+  if (typeof body.carryOn === "boolean") {
+    if (body.carryOn) delete next.carryOn;
+    else next.carryOn = false;
   }
   if ("contextNote" in body) {
     const v = body.contextNote;

@@ -1,11 +1,12 @@
 import { createContext, useContext, type ComponentType } from "react";
-import { Bell, Bot, CalendarClock, ChartColumn, Palette, Plug, Puzzle, Server, SlidersHorizontal, Sparkles, SquareTerminal, WandSparkles, type LucideIcon } from "lucide-react";
+import { Bell, Bot, CalendarClock, ChartColumn, Palette, Plug, Puzzle, Server, SlidersHorizontal, Sparkles, SquareTerminal, Stethoscope, WandSparkles, type LucideIcon } from "lucide-react";
 import type { MachineInfo } from "../api";
 import { AppearanceSection } from "./Appearance";
 import { DeviceSection } from "./Device";
 import { MachinesSection } from "./MachinesSection";
 import { ClaudeCodeSection } from "./ClaudeCode";
 import { DefaultsSection } from "./Defaults";
+import { DiagnosticsSection } from "./Diagnostics";
 import { GeneralSection } from "./General";
 import { McpSection } from "./McpSection";
 import { PluginsSection } from "./PluginsSection";
@@ -44,6 +45,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
   { id: "terminal", label: "Terminal", Icon: SquareTerminal, group: "machine", Component: TerminalSection },
   { id: "usage", label: "Usage", Icon: ChartColumn, group: "machine", Component: UsageSection },
   { id: "general", label: "General", Icon: SlidersHorizontal, group: "machine", Component: GeneralSection },
+  { id: "diagnostics", label: "Diagnostics", Icon: Stethoscope, group: "machine", Component: DiagnosticsSection },
   { id: "machines", label: "Machines", Icon: Server, group: "clod", Component: MachinesSection, attention: (c) => mismatched(c.machines).length > 0 },
   { id: "claude", label: "Claude Code", Icon: Bot, group: "clod", Component: ClaudeCodeSection },
 ];

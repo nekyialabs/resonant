@@ -38,7 +38,8 @@ export type Item =
   | ToolItem
   | { kind: "result"; key: string; ok: boolean; text: string; durationMs: number | null }
   /** A dim line: a mod's log line (source = plugin) or a notice from Claude Code itself. */
-  | { kind: "notice"; key: string; text: string; source?: string; warning?: boolean }
+  /** opens: a turn starts here without a prompt (Clod picked a turn up after a restart). */
+  | { kind: "notice"; key: string; text: string; source?: string; warning?: boolean; opens?: boolean }
   /**
    * Claude Code compacted the conversation: a summary took the place of what came before.
    * Token counts come with the live event only; active while it's still compacting.
@@ -505,7 +506,13 @@ export class Transcript {
     // Claude Code stores some internal notes as user messages; hide them.
     const attached = images.length + files.length + heard.length;
     if (!attached && /^<(command-|local-command|system-reminder|bash-|task-notification)/.test(trimmed)) return false;
-    if (!trimmed && !attached) return false;
+    if (!trimmed && !attached) {
+      // A prompt that is only Clod's note (a turn picked up after a restart): its line, no bubble.
+      const said = notes.filter((n) => n.trim());
+      if (!said.length) return false;
+      for (const say of said) target.push({ kind: "notice", key: this.key(), text: say, opens: true });
+      return true;
+    }
     // Opening a session mid-turn: the saved history may already hold this prompt.
     // (A prompt with its own id is matched by id instead, in take().)
     if (!uuid && target.slice(-8).some((i) => i.kind === "user" && i.text === text && i.images.length === images.length)) return false;
@@ -836,17 +843,18 @@ export function toBlocks(items: Item[], busy: boolean, opts: { hideThinking?: bo
   const toolCalls = opts.toolCalls ?? "all";
   const blocks: TimelineBlock[] = [];
   const segments: Item[][] = [[]];
-  const starts = (i: Item | undefined) => i?.kind === "user" || (i?.kind === "agent_back" && i.boundary);
+  const opensTurn = (i: Item | undefined) =>
+    i?.kind === "user" || (i?.kind === "notice" && Boolean(i.opens)) || (i?.kind === "agent_back" && Boolean(i.boundary));
   for (const item of items) {
-    if (starts(item)) {
+    if (opensTurn(item)) {
       segments.push([item]);
     } else segments[segments.length - 1].push(item);
   }
   segments.forEach((segment, index) => {
     const isLast = index === segments.length - 1;
     const live = isLast && busy;
-    const rest = starts(segment[0]) ? segment.slice(1) : segment;
-    if (starts(segment[0])) blocks.push({ kind: "item", item: segment[0] });
+    const rest = opensTurn(segment[0]) ? segment.slice(1) : segment;
+    if (opensTurn(segment[0])) blocks.push({ kind: "item", item: segment[0] });
     const notices = rest.filter((i) => i.kind === "notice" || i.kind === "compact" || i.kind === "agent_back");
     const results = rest.filter((i): i is ResultItem => i.kind === "result");
     const result = results[results.length - 1] ?? null;

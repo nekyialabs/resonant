@@ -284,3 +284,6 @@ export function registerVersions(app: Express, opts: { busy: () => boolean; name
 
 export const clodCommit = () => COMMIT;
 export { config };
+
+/** Clod's own version and commit, and the Agent SDK it runs Claude Code through (Diagnostics). */
+export const runningVersions = () => ({ clod: { version: CLOD_VERSION, commit: COMMIT }, sdk: sdkPackage() });

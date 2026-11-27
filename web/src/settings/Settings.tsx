@@ -5,6 +5,7 @@ import { AgentNameContext, agentNameOf, agentNamesOf } from "../agent";
 import { GROUP_LABEL, SETTINGS_SECTIONS, SettingsContext, type SettingsContextValue } from "./sections";
 import "./settings.css";
 import { Select } from "../components/ui/Select";
+import { Boundary } from "../components/ui/Boundary";
 
 const PHONE = "(max-width: 640px)";
 function usePhone() {
@@ -205,7 +206,9 @@ export function Settings({
               <div className="st-content">
                 <SettingsContext.Provider value={ctx}>
                   <AgentNameContext.Provider value={current.group === "machine" ? agentNameOf(machines, machine) : agentNamesOf(reachable)}>
-                    <Body key={current.group === "machine" ? machine : undefined} />
+                    <Boundary where={`the ${current.label} section`} resetKey={`${current.id}/${machine}`}>
+                      <Body key={current.group === "machine" ? machine : undefined} />
+                    </Boundary>
                   </AgentNameContext.Provider>
                 </SettingsContext.Provider>
               </div>

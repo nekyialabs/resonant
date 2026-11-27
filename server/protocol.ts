@@ -609,6 +609,8 @@ export type ServerMessage =
   | { type: "reactions"; sessionId: string; uuid: string; reactions: MessageReactions }
   /** Regenerate started: pages drop the last turn and show the new one as it comes. */
   | { type: "rewound"; sessionId: string }
+  /** A restart of Clod cut off this session's last turn and Clod couldn't pick it up: why. */
+  | { type: "restart_note"; sessionId: string; at: number; reason: string }
   /** What "Edit from here" on this message would do. */
   | { type: "rewind_preview"; sessionId: string; uuid: string; preview: RewindPreview }
   /**
@@ -768,6 +770,8 @@ export interface ClodSettings {
   claudeArtifacts?: boolean;
   /** Home sessions: run by another app, so Clod shows them but never opens them. */
   noResume: string[];
+  /** After a restart, Clod picks up the turns it cut off. Missing from a Clod older than it. */
+  carryOn?: boolean;
   /**
    * Voice messages recorded in the message box: "words" writes down what was said (Whisper
    * only, faster); "full" listens in full too (sounds, the mix, music pictures). Missing from a
@@ -870,6 +874,41 @@ export interface ElicitationAsk {
   title?: string;
   /** JSON Schema of the answer (form mode): a flat object of strings, numbers, booleans and enums. */
   schema?: Record<string, unknown>;
+}
+
+// ---- Settings › Diagnostics ----
+
+export interface DiagnosticsInfo {
+  machine: string;
+  hostname: string;
+  pid: number;
+  startedAt: number;
+  /** The server's clock when it answered, so the page can show ages without trusting its own. */
+  now: number;
+  node: string;
+  platform: string;
+  arch: string;
+  clod: { version: string; commit: string | null };
+  sdk: { version: string; claudeCodeVersion?: string };
+  /** How the Clod before this one stopped. */
+  lastStop: { at: number | null; how: "clean" | "crash" | "unknown" | "first"; detail?: string };
+  lastCrash: { at: number; message: string; stack?: string } | null;
+  /** Turns the last restart cut off: picked up again, or why not. */
+  carried: { sessionId: string; title: string; carried: boolean; reason?: string; queued: number; at: number }[];
+  /** Sessions with Claude Code running here now. */
+  sessions: {
+    sessionId: string | null;
+    title: string;
+    cwd: string;
+    status: SessionStatus;
+    mode: PermissionMode;
+    model: string | null;
+    lastActivity: number;
+    turnSince: number | null;
+    waiting: number;
+  }[];
+  clientErrors: { at: number; where: string; message: string; stack?: string; url?: string; agent?: string }[];
+  log: { at: number; stream: "out" | "err"; text: string; before?: boolean }[];
 }
 
 // ---- The side panel's terminal (terminal.ts) ----
