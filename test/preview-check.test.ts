@@ -75,6 +75,39 @@ test("a stopped dev server reads as such", { skip }, async () => {
   assert.match(r.text, /Nothing is answering/);
 });
 
+const { previewShot } = await import("../server/preview-check.ts");
+
+/** A JPEG's size in pixels, from its SOF marker. */
+function jpegSize(b64: string): { w: number; h: number } {
+  const b = Buffer.from(b64, "base64");
+  for (let i = 2; i < b.length; ) {
+    const marker = b[i + 1]!;
+    const len = b.readUInt16BE(i + 2);
+    if (marker >= 0xc0 && marker <= 0xc2) return { h: b.readUInt16BE(i + 5), w: b.readUInt16BE(i + 7) };
+    i += 2 + len;
+  }
+  return { w: 0, h: 0 };
+}
+
+test("a picture for Pick element is just the element, padded, at twice the size", { skip }, async () => {
+  const r = await previewShot({ address: `localhost:${devPort}`, width: 600, height: 400, rect: { x: 8, y: 21, w: 200, h: 37 }, selector: "h1" });
+  assert.ok(!("error" in r));
+  const size = jpegSize(r.data);
+  // The h1 as the fresh render lays it out, 8px round it, clipped at the page's edge.
+  assert.ok(r.width > 200 && r.width <= 600 && r.height < 80, `${r.width}×${r.height}`);
+  assert.equal(size.w, r.width * 2);
+  const whole = await previewShot({ address: `localhost:${devPort}`, width: 500, height: 300, dark: false });
+  assert.ok(!("error" in whole));
+  assert.deepEqual(jpegSize(whole.data), { w: 1000, h: 600 });
+});
+
+test("a picture for Preview follows the same rules as Preview", async () => {
+  const far = await previewShot({ address: "example.com:3000" });
+  assert.ok("error" in far && far.status === 400);
+  const none = await previewShot({});
+  assert.ok("error" in none && none.status === 400);
+});
+
 const { isPrivateAddress, mayReach } = await import("../server/preview-check.ts");
 
 test("a checked page can't reach private addresses: the LAN, the tailnet, cloud metadata", async () => {

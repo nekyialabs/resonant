@@ -40,7 +40,7 @@ import { ElicitationCard, ToolsChip, ToolsSection, mcpProblems } from "./compone
 import { ApprovalBanner, QuestionCard, type ApprovalExtras } from "./components/Approval";
 import { toast as appToast } from "./components/ui/toast";
 import type { ElicitationAsk, McpServerInfo } from "./api";
-import { WorkbenchProvider, useWorkbenchState } from "./workbench";
+import { WorkbenchProvider, useWorkbenchState, type ComposerItem } from "./workbench";
 import { HistorySkeleton } from "./components/ui/Skeleton";
 import { useAgentName } from "./agent";
 import { RewindBand, RewindDialog, useRewind, type Restore } from "./components/Rewind";
@@ -407,6 +407,16 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
   const sendFromPanel = useRef<(text: string) => boolean>(() => false);
   const sendPrompt = useCallback((text: string) => sendFromPanel.current(text), []);
   const jumpTo = useCallback((uuid: string) => setPanelFocus({ uuid, at: Date.now() }), []);
+  // What the side panel puts in the message box (Preview's picked element, mark-up, errors).
+  // Where the panel covers the conversation, it closes so the box shows.
+  const [incoming, setIncoming] = useState<{ items: ComposerItem[]; at: number } | null>(null);
+  const attach = useCallback(
+    (items: ComposerItem[]) => {
+      setIncoming({ items, at: Date.now() });
+      if (window.matchMedia("(max-width: 1100px)").matches) onPanel(null);
+    },
+    [onPanel],
+  );
   const notice = useCallback((note: string) => {
     transcript.current.notice(note);
     rerender();
@@ -420,6 +430,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
     panel,
     onPanel,
     sendPrompt,
+    attach,
     jumpTo,
     notice,
   });
@@ -928,6 +939,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
             restore={restore}
             replyTo={replyTo}
             onClearReply={() => setReplyTo(null)}
+            incoming={incoming}
           />
           {summary?.live && <ModStatusStrip items={modStatus} />}
         </div>

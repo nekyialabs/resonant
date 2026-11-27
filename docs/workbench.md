@@ -51,6 +51,16 @@ Preview shows two kinds of page:
 
 The address bar follows the page as you click around in it. A red count appears when the page reports errors (uncaught exceptions, failed promises, `console.error`); click it to read them. The phone button narrows the page to a 390px phone width. The open-in-a-new-tab button opens the same page on its own.
 
+### Pointing at the page
+
+Three ways to show Claude what you mean. Each puts a chip in the message box, so you can add a line and send it with the rest (or take it off again).
+
+- **Pick element** (the pointer button). The page outlines whatever is under the pointer; click (or tap) it. Claude gets its selector, text, HTML, a few styles, the React or Vue component when the page has one, and a picture of just that element. The click doesn't reach the page. Esc or Stop turns it off.
+- **Mark up** (the highlighter). Clod takes a picture of the page, at the frame's size and where it's scrolled, and you draw boxes, arrows or lines on it. Ctrl+Z undoes.
+- **Errors.** When the page reported errors, the list under the red count has **Add to message**.
+
+Pictures come from a fresh load of the page in the same headless browser as Claude's preview check, so something you opened or typed in the page since isn't in them. What Pick element says about the element (selector, text, HTML) comes from the page as you see it. Pointing works for pages shown through the preview port, not for another machine's sessions.
+
 ### How it works: the preview port
 
 Pages load through Clod's **preview port** (`CLOD_PREVIEW_PORT`, 3198 by default), not straight from your browser. That's what makes `localhost` mean the computer Clod runs on, and lets an `http` dev server show inside Clod over `https`, and from a phone.

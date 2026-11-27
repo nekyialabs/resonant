@@ -23,6 +23,10 @@
 //                          get_task_output reads and stop_task ends
 //   "long command"         a Bash command that runs until it ends (30 s) or is moved to the background
 //   "how full am i?"       replies with the <clod-context> line that came with the message, or says none came
+//   "please run the dev server on <port>"  runs a Bash command that prints http://localhost:<port>/, as a dev server does
+//                          (not "start ...": a session named that would match the phone test's Send/Start button)
+//   "what did i attach?"   lists the pictures and documents that came with the message (each document's title and
+//                          its lines that start with "selector:" or "- ")
 //   "Write a git commit message" / "Write a GitHub pull request"
 //                          replies with a made-up commit message or pull request (Clod's Git drafts)
 //   "write <file> <words>" writes the words to the file with its Write tool (relative to the folder), keeping
@@ -381,6 +385,27 @@ async function turn(text, uuid, content = text, heard = null) {
       failed ||= res.isError;
     }
     const said = failed ? "I couldn't send it." : "Sent it.";
+    assistant([{ type: "text", text: said }]);
+    result(said);
+    return;
+  }
+  const dev = /^please run the dev server on (\d+)$/i.exec(text.trim());
+  if (dev) {
+    const id = `toolu_${crypto.randomUUID().slice(0, 8)}`;
+    assistant([{ type: "tool_use", id, name: "Bash", input: { command: "npm run dev", description: "Start the dev server" } }]);
+    toolResult(id, `  VITE v6.0.0  ready in 312 ms\n\n  ➜  Local:   http://localhost:${dev[1]}/\n`);
+    assistant([{ type: "text", text: "It's running." }]);
+    result("It's running.");
+    return;
+  }
+  if (/^what did i attach\?$/i.test(text.trim())) {
+    const blocks = Array.isArray(content) ? content : [];
+    const lines = [`${blocks.filter((b) => b.type === "image").length} pictures.`];
+    for (const b of blocks.filter((b) => b.type === "document")) {
+      lines.push(`Document: ${b.title}`);
+      for (const l of String(b.source?.data ?? "").split("\n")) if (/^(selector:|- )/.test(l)) lines.push(`  ${l}`);
+    }
+    const said = lines.join("\n");
     assistant([{ type: "text", text: said }]);
     result(said);
     return;

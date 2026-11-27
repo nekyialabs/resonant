@@ -247,7 +247,59 @@ export async function folderTarget(sessionId: string): Promise<Extract<PreviewTa
 
 // ---- The preview port ----
 
-/** Reports navigation and errors to Clod's Preview tab. Added to every HTML page served. */
+/**
+ * "Pick element" (part of the bridge below). Clod's Preview tab turns it on with
+ * {clodPreview:1, type:"pick", on:true}; the page then outlines what's under the pointer and
+ * a click (or a tap) sends back what was picked: a selector, its text and HTML, a few styles,
+ * the React or Vue component when the page has one, and where it sits. The page's own
+ * handlers don't see that click. Esc, or the tab, turns it off. {type:"view"} asks where the
+ * page is scrolled, its size and colour scheme, for a screenshot that matches. Only the
+ * frame's parent (Clod's page) is listened to.
+ */
+const PICKER = String.raw`var pk=null;
+var view=function(){return{w:innerWidth,h:innerHeight,sx:scrollX,sy:scrollY,dark:matchMedia("(prefers-color-scheme: dark)").matches}};
+var here=function(){return location.pathname+location.search+location.hash};
+addEventListener("message",function(e){if(e.source!==parent)return;var d=e.data;if(!d||!d.clodPreview)return;
+if(d.type==="view")p({type:"view",id:d.id,view:view(),path:here(),title:document.title});
+else if(d.type==="pick"){if(d.on)start();else stop(false)}});
+var cssEsc=function(s){return window.CSS&&CSS.escape?CSS.escape(s):s};
+var one=function(s){try{return document.querySelectorAll(s).length===1}catch(e){return false}};
+var hashy=function(c){return c.length>32||/\d{4,}|^(css|sc|jsx|emotion|svelte|astro)-|__[a-zA-Z0-9]{5,}$/.test(c)};
+function part(el){var t=el.tagName.toLowerCase(),tid=el.getAttribute("data-testid");
+if(tid)return t+"[data-testid="+JSON.stringify(tid)+"]";
+if(el.id&&!/\d{4,}|^:/.test(el.id))return"#"+cssEsc(el.id);
+var s=t+[].filter.call(el.classList,function(c){return!hashy(c)}).slice(0,2).map(function(c){return"."+cssEsc(c)}).join("");
+var pa=el.parentElement;if(pa){var same=[].filter.call(pa.children,function(x){return x.tagName===el.tagName});if(same.length>1)s+=":nth-of-type("+(same.indexOf(el)+1)+")"}
+return s}
+function sel(el){var parts=[],n=el;while(n&&n.nodeType===1&&n!==document.documentElement&&parts.length<7){parts.unshift(part(n));if(one(parts.join(" > ")))break;n=n.parentElement}return parts.join(" > ")}
+function comp(el){try{for(var n=el;n&&n.nodeType===1;n=n.parentElement){for(var k in n){if(k.indexOf("__reactFiber$")===0){for(var f=n[k];f;f=f.return){var t=f.type;var nm=t&&typeof t!=="string"&&(t.displayName||t.name||(t.render&&(t.render.displayName||t.render.name)));if(nm&&nm.length>2)return nm}return null}}
+var v=n.__vueParentComponent;if(v&&v.type){var vn=v.type.name||v.type.__name;if(vn)return vn}}}catch(e){}return null}
+function info(el){var r=el.getBoundingClientRect(),cs=getComputedStyle(el),html=el.outerHTML;if(html.length>1500)html=html.slice(0,1500)+"\u2026";
+var keys=["display","position","width","height","margin","padding","color","background-color","font-family","font-size","font-weight","line-height","border","border-radius","gap"];
+var st=keys.map(function(k){var v=cs.getPropertyValue(k);return v&&!/^(none|normal|auto|0px|rgba\(0, 0, 0, 0\)|0px none.*|static)$/.test(v)?k+": "+v.slice(0,80):""}).filter(Boolean).join("; ");
+return{type:"picked",selector:sel(el),tag:el.tagName.toLowerCase(),text:(el.innerText||el.textContent||"").replace(/\s+/g," ").trim().slice(0,300),html:html,styles:st,component:comp(el),
+rect:{x:r.left,y:r.top,w:r.width,h:r.height},view:view(),path:here(),title:document.title}}
+function short(el){var s=el.tagName.toLowerCase();if(el.id)return s+"#"+el.id;var c=[].filter.call(el.classList,function(x){return!hashy(x)}).slice(0,2);return c.length?s+"."+c.join("."):s}
+function start(){if(pk)return;var d=document.documentElement,b=document.createElement("div"),l=document.createElement("div"),cur=null;
+b.setAttribute("data-clod-pick","");l.setAttribute("data-clod-pick","");
+b.style.cssText="position:fixed;z-index:2147483646;pointer-events:none;box-sizing:border-box;border:2px solid #e8b04a;background:rgba(232,176,74,.14);border-radius:3px;box-shadow:0 0 0 1px rgba(20,14,4,.45);display:none";
+l.style.cssText="position:fixed;z-index:2147483647;pointer-events:none;font:500 11px/18px ui-monospace,Menlo,Consolas,monospace;color:#1a1408;background:#e8b04a;padding:0 6px;border-radius:4px;white-space:nowrap;max-width:80vw;overflow:hidden;text-overflow:ellipsis;display:none";
+d.appendChild(b);d.appendChild(l);var cursor=d.style.cursor;d.style.cursor="crosshair";
+var at=function(x,y){var el=document.elementFromPoint(x,y);return el&&el.hasAttribute("data-clod-pick")?null:el};
+var show=function(el){cur=el;if(!el){b.style.display=l.style.display="none";return}var r=el.getBoundingClientRect();
+b.style.display=l.style.display="block";b.style.left=r.left+"px";b.style.top=r.top+"px";b.style.width=r.width+"px";b.style.height=r.height+"px";
+l.textContent=short(el)+"  "+Math.round(r.width)+"\u00d7"+Math.round(r.height);l.style.top=(r.top>22?r.top-21:Math.min(r.bottom+3,innerHeight-20))+"px";l.style.left=Math.max(2,Math.min(r.left,innerWidth-l.offsetWidth-2))+"px"};
+var block=function(e){e.preventDefault();e.stopPropagation();e.stopImmediatePropagation()};
+var hush=function(e){e.stopPropagation();e.stopImmediatePropagation()};
+var evs=[["pointermove",function(e){show(at(e.clientX,e.clientY))}],["pointerdown",function(e){block(e);if(e.pointerType!=="mouse")show(at(e.clientX,e.clientY))}],
+["pointerup",block],["mousedown",block],["mouseup",block],["dblclick",block],["contextmenu",block],["touchstart",hush],["touchend",hush],
+["click",function(e){block(e);var el=cur||at(e.clientX,e.clientY);if(el){p(info(el));stop(true)}}],
+["keydown",function(e){if(e.key==="Escape"){block(e);stop(false)}}],["scroll",function(){if(cur)show(cur)}]];
+evs.forEach(function(x){addEventListener(x[0],x[1],true)});pk={b:b,l:l,evs:evs,cursor:cursor}}
+function stop(picked){if(!pk)return;pk.evs.forEach(function(x){removeEventListener(x[0],x[1],true)});pk.b.remove();pk.l.remove();document.documentElement.style.cursor=pk.cursor;pk=null;if(!picked)p({type:"pickoff"})}
+`;
+
+/** Reports navigation and errors to Clod's Preview tab, and picks elements. Added to every HTML page served. */
 const BRIDGE = `<script>(function(){if(window.parent===window)return;var p=function(m){m.clodPreview=1;try{parent.postMessage(m,"*")}catch(e){}};
 var nav=function(){p({type:"nav",path:location.pathname+location.search+location.hash,title:document.title})};
 addEventListener("load",nav);addEventListener("popstate",nav);addEventListener("hashchange",nav);
@@ -255,7 +307,7 @@ addEventListener("load",nav);addEventListener("popstate",nav);addEventListener("
 addEventListener("error",function(e){p({type:"error",message:String(e.message||"Error")+(e.filename?" ("+e.filename.replace(location.origin,"")+":"+e.lineno+")":"")})});
 addEventListener("unhandledrejection",function(e){var r=e.reason;p({type:"error",message:"Unhandled: "+String(r&&r.message||r)})});
 var ce=console.error;console.error=function(){try{p({type:"error",message:[].map.call(arguments,function(a){return a&&a.message||String(a)}).join(" ").slice(0,500)})}catch(e){}return ce.apply(console,arguments)};
-})();</script>`;
+${PICKER}})();</script>`;
 
 export function injectBridge(html: string): string {
   const head = /<head[^>]*>/i.exec(html);

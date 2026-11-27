@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CircleAlert, ExternalLink, FileCode, Globe, RefreshCw, Smartphone } from "lucide-react";
+import { CircleAlert, ExternalLink, FileCode, Globe, Highlighter, LoaderCircle, MessageSquarePlus, RefreshCw, Smartphone, SquareMousePointer, X } from "lucide-react";
 import { LOCAL, apiBase, sessionApiBase } from "../api";
 import type { Item } from "../transcript";
+import { useWorkbench } from "../workbench";
+import { useAgentName } from "../agent";
 import { Empty } from "./ui/Empty";
+import { MarkUp } from "./MarkUp";
+import { elementItem, errorsItem, markupItem, takeShot, type Picked, type PageView } from "./previewPoint";
 
 // The Preview tab: a small browser for the dev server a session started, or for a page
 // Claude wrote in the session's folder. Pages load through Clod's preview port
@@ -142,6 +146,13 @@ export function PreviewPanel({ items, version, sessionId, cwd }: { items: Item[]
   const frame = useRef<HTMLIFrameElement>(null);
   // The path the page is on now, from the page itself, so Reload keeps it.
   const at = useRef<string | null>(null);
+  const wb = useWorkbench();
+  const agent = useAgentName();
+  // Pointing at the page: picking an element, a line about what's happening, and the mark-up.
+  const [picking, setPicking] = useState(false);
+  const [status, setStatus] = useState<{ text: string; busy?: boolean } | null>(null);
+  const [markup, setMarkup] = useState<{ src: string; width: number; height: number; where: string } | null>(null);
+  const views = useRef(new Map<number, (v: PageView | null) => void>());
 
   useEffect(() => {
     let off = false;
@@ -237,11 +248,109 @@ export function PreviewPanel({ items, version, sessionId, cwd }: { items: Item[]
       } else if (d.type === "error" && typeof d.message === "string") {
         const msg = d.message.slice(0, 500);
         setErrors((list) => (list.length >= 50 || list[list.length - 1] === msg ? list : [...list, msg]));
+      } else if (d.type === "pickoff") {
+        setPicking(false);
+      } else if (d.type === "picked") {
+        setPicking(false);
+        void onPicked.current(e.data as Picked);
+      } else if (d.type === "view") {
+        const v = e.data as { id?: number; view?: PageView };
+        views.current.get(Number(v.id))?.(v.view ?? null);
       }
     };
     window.addEventListener("message", on);
     return () => window.removeEventListener("message", on);
   }, [want]);
+
+  // The frame changed: whatever was being picked there is gone.
+  useEffect(() => {
+    setPicking(false);
+    setMarkup(null);
+  }, [shown]);
+
+  // Esc here (outside the page) stops picking too.
+  useEffect(() => {
+    if (!picking) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && togglePick(false);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [picking]);
+
+  const post = (m: Record<string, unknown>) => frame.current?.contentWindow?.postMessage({ clodPreview: 1, ...m }, "*");
+  const togglePick = (on: boolean) => {
+    setPicking(on);
+    setStatus(null);
+    post({ type: "pick", on });
+  };
+
+  /** Where the page is scrolled and how big it is, from the page itself. */
+  const askView = (): Promise<PageView | null> =>
+    new Promise((resolve) => {
+      const id = Math.floor(Math.random() * 1e9);
+      const timer = window.setTimeout(() => done(null), 1500);
+      const done = (v: PageView | null) => {
+        window.clearTimeout(timer);
+        views.current.delete(id);
+        resolve(v);
+      };
+      views.current.set(id, done);
+      post({ type: "view", id });
+    });
+
+  /** The page as an address or a file, for a picture of it, and how to name it. */
+  const page = (path?: string | null) => {
+    const p = path ?? at.current;
+    if (want?.kind === "file") {
+      const file = p ? filePath(p) : want.value;
+      return { body: { sessionId, file }, where: file };
+    }
+    const address = p && want ? joinPath(want.value, p) : (want?.value ?? "");
+    return { body: { address }, where: address.replace(/^https?:\/\//, "") };
+  };
+
+  const flash = (text: string) => {
+    setStatus({ text });
+    window.setTimeout(() => setStatus((s) => (s?.text === text ? null : s)), 3500);
+  };
+
+  const picked = async (p: Picked) => {
+    if (!wb) return;
+    const target = page(p.path);
+    setStatus({ text: "Taking a picture of it…", busy: true });
+    const shot = await takeShot({ ...target.body, ...shotView(p.view), rect: p.rect, selector: p.selector, phone }).catch(() => null);
+    wb.attach([elementItem(p, target.where, shot)]);
+    flash(shot ? "Added to your message." : "Added to your message, without a picture.");
+  };
+
+  const onPicked = useRef(picked);
+  onPicked.current = picked;
+
+  const startMarkup = async () => {
+    if (!wb) return;
+    setStatus({ text: "Taking a picture of the page…", busy: true });
+    const view = await askView();
+    const target = page();
+    try {
+      const shot = await takeShot({ ...target.body, ...shotView(view, frame.current), phone });
+      const src = `data:${shot.mediaType};base64,${shot.data}`;
+      const img = new Image();
+      img.src = src;
+      await img.decode();
+      setStatus(null);
+      setMarkup({ src, width: img.naturalWidth, height: img.naturalHeight, where: target.where });
+    } catch (err) {
+      setStatus({ text: err instanceof Error ? err.message : String(err) });
+    }
+  };
+
+  const sendErrors = () => {
+    if (!wb || !errors.length) return;
+    wb.attach([errorsItem(errors, page().where)]);
+    setShowErrors(false);
+    flash("Errors added to your message.");
+  };
+
+  const pointable = Boolean(wb && shown?.via === "proxy");
 
   const reload = () => {
     if (origin && up === false) void ping(origin, true).then(setUp);
@@ -319,6 +428,30 @@ export function PreviewPanel({ items, version, sessionId, cwd }: { items: Item[]
             <span className="sr-only">{errors.length === 1 ? " error" : " errors"}</span>
           </button>
         )}
+        {pointable && (
+          <>
+            <button
+              type="button"
+              className="btn icon xs muted preview-pick"
+              aria-pressed={picking}
+              aria-label="Pick an element"
+              title={`Pick an element to tell ${agent} about`}
+              onClick={() => togglePick(!picking)}
+            >
+              <SquareMousePointer size={13} strokeWidth={1.75} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="btn icon xs muted"
+              aria-label="Mark up the page"
+              title={`Draw on a picture of the page for ${agent}`}
+              disabled={Boolean(status?.busy) || Boolean(markup)}
+              onClick={() => void startMarkup()}
+            >
+              <Highlighter size={13} strokeWidth={1.75} aria-hidden="true" />
+            </button>
+          </>
+        )}
         <button
           type="button"
           className="btn icon xs muted preview-phone"
@@ -354,14 +487,39 @@ export function PreviewPanel({ items, version, sessionId, cwd }: { items: Item[]
         </div>
       )}
       {note && <p className="wb-note preview-note">{note}</p>}
+      {picking ? (
+        <div className="preview-strip picking" role="status">
+          <SquareMousePointer size={13} strokeWidth={1.75} aria-hidden="true" />
+          <span>Click something on the page to tell {agent} about it.</span>
+          <button type="button" className="btn xs muted" onClick={() => togglePick(false)}>
+            <X size={12} strokeWidth={1.75} aria-hidden="true" />
+            Stop
+          </button>
+        </div>
+      ) : (
+        status && (
+          <div className={`preview-strip ${status.busy ? "busy" : ""}`} role="status">
+            {status.busy && <LoaderCircle className="spin" size={13} strokeWidth={1.75} aria-hidden="true" />}
+            <span>{status.text}</span>
+          </div>
+        )
+      )}
       {showErrors && errors.length > 0 && (
         <div className="preview-errlist" role="log" aria-label="Errors the page reported">
           {errors.map((e, i) => (
             <code key={i}>{e}</code>
           ))}
-          <button className="inline-btn muted" onClick={() => (setErrors([]), setShowErrors(false))}>
-            Clear
-          </button>
+          <div className="preview-err-acts">
+            {wb && (
+              <button type="button" className="btn xs" onClick={sendErrors} title={`Put these errors in your message to ${agent}`}>
+                <MessageSquarePlus size={12} strokeWidth={1.75} aria-hidden="true" />
+                Add to message
+              </button>
+            )}
+            <button className="inline-btn muted" onClick={() => (setErrors([]), setShowErrors(false))}>
+              Clear
+            </button>
+          </div>
         </div>
       )}
       <div className={`preview-body ${phone ? "phone" : ""}`}>
@@ -387,9 +545,31 @@ export function PreviewPanel({ items, version, sessionId, cwd }: { items: Item[]
             allow="clipboard-write"
           />
         )}
+        {markup && (
+          <MarkUp
+            {...markup}
+            onCancel={() => setMarkup(null)}
+            onDone={(jpeg) => {
+              wb?.attach([markupItem(jpeg, markup.where)]);
+              setMarkup(null);
+              flash("Added to your message.");
+            }}
+          />
+        )}
       </div>
     </div>
   );
+}
+
+/** The frame's size and scroll, as the page reported them (or the frame's size when it didn't). */
+function shotView(v: PageView | null, el?: HTMLIFrameElement | null) {
+  return {
+    width: v?.w ?? el?.clientWidth,
+    height: v?.h ?? el?.clientHeight,
+    scrollX: v?.sx ?? 0,
+    scrollY: v?.sy ?? 0,
+    dark: v?.dark,
+  };
 }
 
 /** A path the page reported, as a file in the session's folder. */

@@ -1,6 +1,21 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { ArtifactVersion, Transcript } from "./transcript";
 import { pinKey, workbenchApi, type LibArtifact, type NewPin, type Pin } from "./workbenchApi";
+import type { Attachment } from "../../server/protocol";
+
+/**
+ * Something the side panel puts in the message box. It shows as one chip (`label`, with
+ * `thumb` as its picture) and goes to Claude as `attachment` plus `extra`.
+ */
+export interface ComposerItem {
+  attachment: Attachment;
+  extra?: Attachment[];
+  label?: string;
+  /** A data: URL. */
+  thumb?: string;
+  /** The chip's icon when there's no picture. */
+  icon?: "element" | "error";
+}
 
 // What the conversation needs from the side panel: the session's kept artifacts, the
 // library and pins, and ways to open things as tabs. SessionView provides it; artifact
@@ -50,6 +65,8 @@ export interface Workbench {
   refParts: (ref: string) => { sessionId: string; id: string };
   /** Sends a prompt as the person. False when it can't go now. */
   sendPrompt: (text: string) => boolean;
+  /** Puts things in the message box (a picked element, a marked-up picture, the page's errors), for the person to send. */
+  attach: (items: ComposerItem[]) => void;
   /** Scrolls the conversation to a message. */
   jumpTo: (uuid: string) => void;
   /** A dim line in the conversation. */
@@ -92,11 +109,12 @@ interface Options {
   panel: string | null;
   onPanel: (p: string | null) => void;
   sendPrompt: (text: string) => boolean;
+  attach: (items: ComposerItem[]) => void;
   jumpTo: (uuid: string) => void;
   notice: (text: string) => void;
 }
 
-export function useWorkbenchState({ sessionId, cwd, transcript, version, busy, panel, onPanel, sendPrompt, jumpTo, notice }: Options): Workbench {
+export function useWorkbenchState({ sessionId, cwd, transcript, version, busy, panel, onPanel, sendPrompt, attach, jumpTo, notice }: Options): Workbench {
   const fromTranscript = useMemo(() => transcript.artifacts(), [transcript, version]);
   // How many artifact calls the transcript holds, so the library copy is fetched again when one lands.
   const callCount = useMemo(() => transcript.artifactCalls(), [transcript, version]);
@@ -308,9 +326,10 @@ export function useWorkbenchState({ sessionId, cwd, transcript, version, busy, p
       togglePin,
       refParts,
       sendPrompt,
+      attach,
       jumpTo,
       notice,
     }),
-    [sessionId, cwd, busy, artifacts, versionsOf, openTabs, pinned, openArtifact, closeArtifact, pinVersion, saveVersion, keepShown, keepFile, keepReply, keptFrom, onPanel, openFile, fileTarget, pins, isPinned, togglePin, refParts, sendPrompt, jumpTo, notice],
+    [sessionId, cwd, busy, artifacts, versionsOf, openTabs, pinned, openArtifact, closeArtifact, pinVersion, saveVersion, keepShown, keepFile, keepReply, keptFrom, onPanel, openFile, fileTarget, pins, isPinned, togglePin, refParts, sendPrompt, attach, jumpTo, notice],
   );
 }

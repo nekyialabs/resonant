@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent } from "react";
-import { ArrowUp, AudioLines, Clock3, CornerDownRight, FileText, LoaderCircle, Mic, Paperclip, Pause, Pencil, Play, Reply, Square, X } from "lucide-react";
+import { ArrowUp, AudioLines, CircleAlert, Clock3, CornerDownRight, Crosshair, FileText, LoaderCircle, Mic, Paperclip, Pause, Pencil, Play, Reply, Square, X } from "lucide-react";
 import type { ReplyRef } from "../transcript";
 import type { Attachment, Effort, PermissionMode, QueuedMessage, AgentTypeInfo, SessionSettings, SlashCommandInfo } from "../../../server/protocol";
 import { LOCAL, newId } from "../api";
@@ -10,6 +10,7 @@ import { ModePicker, nextMode } from "./ModePicker";
 import { isPhone, isTouch } from "../mobile";
 import { isMac } from "../shortcuts";
 import { useAgentName } from "../agent";
+import type { ComposerItem } from "../workbench";
 import { isPasteAsText, PASTE_MAX_BYTES, pasteGoesAsFile, pastedName, pasteSize, byteLength } from "../pasteText";
 import { canRecordVoice, clockOf, useVoiceRecorder } from "../voice";
 import { RecordingPill } from "./RecordingPill";
@@ -70,6 +71,8 @@ interface Props {
   /** The message the next send answers (Reply on a message), shown above the box. */
   replyTo?: ReplyRef | null;
   onClearReply?: () => void;
+  /** Things the side panel put in the box (a picked element, a mark-up, errors). A new `at` adds them. */
+  incoming?: { items: ComposerItem[]; at: number } | null;
 }
 
 interface Pending extends Attachment {
@@ -77,6 +80,8 @@ interface Pending extends Attachment {
   size: number;
   /** A preview for images. */
   url?: string;
+  /** From the side panel: one chip with this label, sent along with `extra`. */
+  context?: { label: string; extra: Attachment[]; icon?: "element" | "error" };
   /** Text you pasted, kept as a file because it was big: "1,204 lines · 48 KB". */
   pasted?: string;
   /** A voice message recorded here: its length in seconds, and a link to play it back. */
@@ -257,6 +262,28 @@ export function Composer(props: Props) {
     voice.cancel();
   }, [draftKey]);
 
+  // The side panel's Preview put something here: a picked element, a marked-up picture, errors.
+  useEffect(() => {
+    const items = props.incoming?.items;
+    if (!items?.length) return;
+    setNote("");
+    setFiles((prev) => {
+      const room = MAX_FILES - prev.length;
+      if (room < items.length) setNote(`Attach up to ${MAX_FILES} files at a time.`);
+      const added = items.slice(0, Math.max(0, room)).map(
+        (it): Pending => ({
+          ...it.attachment,
+          id: Math.random().toString(36).slice(2),
+          size: it.attachment.data.length,
+          url: it.thumb,
+          context: it.label ? { label: it.label, extra: it.extra ?? [], icon: it.icon } : undefined,
+        }),
+      );
+      return [...prev, ...added];
+    });
+    textarea.current?.focus();
+  }, [props.incoming?.at]);
+
   useEffect(() => {
     if (!props.restore) return;
     const back = props.restore.text;
@@ -391,7 +418,10 @@ export function Composer(props: Props) {
     const reply = line.trimStart().startsWith("/") ? undefined : (props.replyTo ?? undefined);
     const sent = props.onSend({
       text: line,
-      attachments: files.map(({ kind, name, mediaType, data, recorded }) => ({ kind, name, mediaType, data, ...(recorded ? { voice: true, seconds: recorded.seconds } : {}) })),
+      attachments: files.flatMap(({ kind, name, mediaType, data, recorded, context }) => [
+        { kind, name, mediaType, data, ...(recorded ? { voice: true, seconds: recorded.seconds } : {}) },
+        ...(context?.extra ?? []),
+      ]),
       when: working ? (when ?? "steer") : undefined,
       replyTo: reply,
     });
@@ -555,8 +585,19 @@ export function Composer(props: Props) {
             f.recorded ? (
               <VoiceChip key={f.id} file={f as Pending & { recorded: { seconds: number; url: string } }} onRemove={() => removeFile(f.id)} />
             ) : (
-            <li key={f.id} className={`attachment ${f.kind} ${f.pasted ? "pasted" : ""}`} title={f.name}>
-              {f.pasted ? (
+            <li key={f.id} className={`attachment ${f.context ? `context ${f.context.icon ?? ""}` : `${f.kind} ${f.pasted ? "pasted" : ""}`}`} title={f.context ? f.context.label : f.name}>
+              {f.context ? (
+                <>
+                  {f.url ? (
+                    <img src={f.url} alt="" />
+                  ) : f.context.icon === "error" ? (
+                    <CircleAlert size={16} strokeWidth={1.75} aria-hidden="true" />
+                  ) : (
+                    <Crosshair size={16} strokeWidth={1.75} aria-hidden="true" />
+                  )}
+                  <span className="attachment-name">{f.context.label}</span>
+                </>
+              ) : f.pasted ? (
                 <>
                   <FileText size={16} strokeWidth={1.75} aria-hidden="true" />
                   <span className="attachment-meta">
@@ -574,8 +615,8 @@ export function Composer(props: Props) {
               ) : (
                 <FileText size={16} strokeWidth={1.75} aria-hidden="true" />
               )}
-              {!f.url && !f.pasted && <span className="attachment-name">{f.name}</span>}
-              <button type="button" className="attachment-x" aria-label={`Remove ${f.name}`} onClick={() => removeFile(f.id)}>
+              {!f.url && !f.context && !f.pasted && <span className="attachment-name">{f.name}</span>}
+              <button type="button" className="attachment-x" aria-label={`Remove ${f.context?.label ?? f.name}`} onClick={() => removeFile(f.id)}>
                 <X size={12} strokeWidth={2} aria-hidden="true" />
               </button>
             </li>

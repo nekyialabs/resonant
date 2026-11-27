@@ -335,7 +335,7 @@ button.d-row:hover { background: var(--hover); }
 /* ---- Diff on a big session: files off screen skip layout and paint until scrolled to ---- */
 .changes .cf { content-visibility: auto; contain-intrinsic-size: auto 320px; }
 .w-file-render .wb-note { margin: 0 4px 8px; }
-@media (max-width: 560px) { .preview-phone { display: none; } }
+@media (max-width: 560px) { .preview-bar .preview-phone { display: none; } }
 
 /* The session's MCP servers in the details card (SessionTools.tsx). The card widens a little to fit them. */
 .details:has(.d-mcp) { width: 19.5rem; }
@@ -368,6 +368,35 @@ button.d-row:disabled { opacity: 0.55; }
 @media (max-width: 640px) {
   .tools-chip span { display: none; }
 }
+
+/* ---- Pointing at the page: Pick element, Mark up, errors to the message box ---- */
+.preview-pick[aria-pressed="true"] { color: var(--amber); background: var(--amber-wash); }
+.preview-strip { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 12px; border-bottom: 1px solid var(--line); font-size: 12.5px; color: var(--text-2); }
+.preview-strip > span { flex: 1; min-width: 0; }
+.preview-strip.picking { background: var(--amber-wash); border-bottom-color: var(--amber-line); color: var(--text); }
+.preview-strip.picking > svg.lucide, .preview-strip.busy > svg.lucide { color: var(--amber); flex: none; }
+.preview-err-acts { display: flex; align-items: center; gap: 10px; margin-top: 2px; }
+.preview-err-acts .btn { gap: 5px; }
+.preview-body { position: relative; }
+.markup { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; background: var(--bg-3); }
+.markup-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; padding: 6px 8px; border-bottom: 1px solid var(--line); background: var(--bg-2); }
+.markup-bar .push { margin-left: auto; display: flex; gap: 6px; }
+.markup-tools { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: var(--r-control); }
+.markup-tools .btn { gap: 5px; }
+.markup-tools .btn[aria-checked="true"] { color: var(--text); background: var(--hover); }
+.markup-tools .btn[aria-checked="true"] svg.lucide { color: #f0542d; }
+.markup-hint { margin: 0; padding: 6px 12px; font-size: 12px; color: var(--text-3); border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.markup-hint .mono { font-family: var(--mono); font-size: 11.5px; }
+.markup-stage { flex: 1; min-height: 0; padding: 12px; }
+.markup-pic { position: relative; width: 100%; height: 100%; }
+.markup-pic img { display: block; width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 2px 10px rgba(0, 0, 0, 0.25)); user-select: none; -webkit-user-drag: none; }
+.markup-ink { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
+.attachments .attachment.context { gap: 8px; padding: 0 26px 0 0; overflow: hidden; }
+.attachments .attachment.context img { flex: none; width: 48px; height: 48px; object-fit: cover; object-position: top left; border-right: 1px solid var(--line-2); }
+.attachments .attachment.context > svg.lucide { flex: none; margin-left: 12px; color: var(--amber); }
+.attachments .attachment.context.error > svg.lucide { color: var(--st-failed); }
+.attachments .attachment.context .attachment-name { font-family: var(--mono); font-size: 11.5px; color: var(--text); }
+@media (max-width: 560px) { .markup-tool-label { display: none; } }
 
 /* ---- Terminal tab: real shells (TerminalPanel.tsx) ---- */
 .panel-body:has(> .term-panel) { overflow: hidden; display: flex; flex-direction: column; }

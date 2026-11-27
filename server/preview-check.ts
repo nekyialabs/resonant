@@ -3,11 +3,14 @@ import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import type { Express } from "express";
 import type { BrowserContext, ConsoleMessage, Page, Request, Response, Route } from "playwright-core";
 import { config } from "./config.js";
+import { requireAuth } from "./auth.js";
 import { withBrowser } from "./browser.js";
 import { artifactDocument } from "./artifact-theme.js";
-import { checkAddress, isPreviewListening, mintTicket, narrowRoot } from "./preview.js";
+import { checkAddress, folderTarget, isPreviewListening, mintTicket, narrowRoot } from "./preview.js";
+import { isSessionId } from "./sessions.js";
 
 // Claude's preview check (T3 Code's html_preview, done Clod's way): render a page in a
 // headless browser on this computer and hand back a screenshot plus what went wrong
@@ -284,4 +287,112 @@ function short(u: string): string {
   } catch {
     return u.slice(0, 200);
   }
+}
+
+// ---- A picture of what the Preview tab shows, for "Pick element" and "Mark up" ----
+
+export interface ShotInput {
+  /** The page's address (a dev server here), or */
+  address?: string;
+  /** a file in a session's folder. */
+  sessionId?: string;
+  file?: string;
+  /** The frame's size, where the page was scrolled, and its colour scheme. */
+  width?: number;
+  height?: number;
+  scrollX?: number;
+  scrollY?: number;
+  dark?: boolean;
+  phone?: boolean;
+  /** Just this part of the page (a picked element), in the frame's own coordinates. */
+  rect?: { x: number; y: number; w: number; h: number };
+  /** The picked element's selector: where it is in the fresh render wins over `rect`. */
+  selector?: string;
+}
+
+const PAD = 8;
+
+/**
+ * Renders the page the Preview tab shows in the headless browser, at the frame's size and
+ * scroll, and returns a JPEG of all of it or of one element. A fresh load: what the person
+ * typed or opened in the page since isn't in it, which the page says where it matters.
+ */
+export async function previewShot(input: ShotInput): Promise<{ data: string; mediaType: "image/jpeg"; width: number; height: number } | { error: string; status: number }> {
+  let goto: string;
+  const also: string[] = [];
+  if (typeof input.address === "string" && input.address) {
+    const checked = checkAddress(input.address);
+    if (!checked.ok) return { error: checked.error, status: 400 };
+    goto = checked.url;
+  } else {
+    if (!isSessionId(input.sessionId)) return { error: "Which address or file?", status: 400 };
+    if (!isPreviewListening()) return { error: "Clod's preview port isn't open.", status: 503 };
+    const target = await folderTarget(input.sessionId);
+    if (!target) return { error: "This session has no folder on this computer.", status: 404 };
+    const narrowed = await narrowRoot(target.root, String(input.file ?? ""));
+    if ("error" in narrowed) return { error: narrowed.error, status: 400 };
+    const ticket = mintTicket({ ...target, root: narrowed.root }, "/" + narrowed.rel.split("/").map(encodeURIComponent).join("/"));
+    goto = `http://127.0.0.1:${config.preview.port}/__clod/enter?t=${ticket}`;
+    also.push(`127.0.0.1:${config.preview.port}`);
+  }
+  const phone = Boolean(input.phone);
+  const width = clamp(input.width ?? (phone ? 390 : 1280), 200, 2560);
+  const height = clamp(input.height ?? (phone ? 844 : 800), 200, 4000);
+  return withBrowser(async (browser) => {
+    const context = await browser.newContext({
+      viewport: { width, height },
+      deviceScaleFactor: 2,
+      isMobile: phone,
+      hasTouch: phone,
+      colorScheme: input.dark === false ? "light" : "dark",
+      ignoreHTTPSErrors: true,
+    });
+    await guardNetwork(context, also);
+    try {
+      const page = await context.newPage();
+      try {
+        await page.goto(goto, { waitUntil: "load", timeout: NAV_TIMEOUT });
+      } catch (err) {
+        const msg = String((err as Error).message ?? err).split("\n")[0];
+        if (/ERR_CONNECTION_REFUSED/.test(msg)) return { error: "Nothing is answering at that address. Is the dev server running?", status: 502 };
+        return { error: `The page didn't load: ${msg}`, status: 502 };
+      }
+      await page.waitForLoadState("networkidle", { timeout: 4000 }).catch(() => {});
+      const sx = Number(input.scrollX) || 0;
+      const sy = Number(input.scrollY) || 0;
+      if (sx || sy) {
+        await page.evaluate(([x, y]) => window.scrollTo(x!, y!), [sx, sy]).catch(() => {});
+        await page.waitForTimeout(150);
+      }
+      let clip: { x: number; y: number; width: number; height: number } | undefined;
+      if (input.rect) {
+        let r = { x: Number(input.rect.x) || 0, y: Number(input.rect.y) || 0, w: Number(input.rect.w) || 0, h: Number(input.rect.h) || 0 };
+        if (typeof input.selector === "string" && input.selector) {
+          const box = await page.locator(input.selector).first().boundingBox({ timeout: 1000 }).catch(() => null);
+          if (box && box.width > 0 && box.height > 0) r = { x: box.x, y: box.y, w: box.width, h: box.height };
+        }
+        const x = Math.max(0, r.x - PAD);
+        const y = Math.max(0, r.y - PAD);
+        const w = Math.min(width, r.x + r.w + PAD) - x;
+        const h = Math.min(height, r.y + r.h + PAD) - y;
+        if (w >= 4 && h >= 4) clip = { x, y, width: w, height: h };
+      }
+      const buf = await page.screenshot({ type: "jpeg", quality: 85, clip, timeout: 10_000 });
+      return { data: buf.toString("base64"), mediaType: "image/jpeg" as const, width: Math.round(clip?.width ?? width), height: Math.round(clip?.height ?? height) };
+    } finally {
+      await context.close().catch(() => {});
+    }
+  });
+}
+
+export function registerPreviewShot(app: Express): void {
+  app.post("/api/preview/shot", requireAuth, async (req, res) => {
+    try {
+      const r = await previewShot((req.body ?? {}) as ShotInput);
+      if ("error" in r) res.status(r.status).json({ error: r.error });
+      else res.json(r);
+    } catch (err) {
+      res.status(500).json({ error: String((err as Error).message ?? err).split("\n")[0] });
+    }
+  });
 }

@@ -300,3 +300,15 @@ test("a session in the home folder or a drive's root previews only the page's ow
   assert.ok("error" in (await preview.narrowRoot(root, "")), "not the whole drive");
   assert.ok("error" in (await preview.narrowRoot(root, "top.html")), "not a page at the top of it");
 });
+
+test("every page served gets the element picker, which listens only to its parent", async () => {
+  const { injectBridge } = await import("../server/preview.ts");
+  const out = injectBridge("<html><head><title>x</title></head><body></body></html>");
+  assert.match(out, /type==="pick"/);
+  assert.match(out, /e\.source!==parent/);
+  // Picking blocks the page's own click, and Esc turns it off.
+  assert.match(out, /\["click",function\(e\)\{block\(e\)/);
+  assert.match(out, /e\.key==="Escape"/);
+  // Stays plain ASCII, whatever the page's encoding.
+  assert.ok(/^[\x00-\x7f]*$/.test(out.slice(out.indexOf("<script>"), out.indexOf("</script>"))));
+});
