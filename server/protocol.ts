@@ -83,6 +83,35 @@ export interface PermissionRequest {
   input: Record<string, unknown>;
   title: string | null;
   reason: string | null;
+  /** Claude Code's subtitle, such as "Claude will have read and write access to files in ~/Downloads". */
+  description?: string | null;
+  /** What "Allow always" would let Claude do from now on, when Claude Code offers it. */
+  always?: AlwaysOffer | null;
+  /** A subagent asked, not the main conversation: its kind and the job it was given. */
+  agent?: { type: string | null; description: string | null } | null;
+  /** For AskUserQuestion: Claude's questions, to answer on a card (Allow alone would send no answers). */
+  questions?: UserQuestion[] | null;
+}
+
+/** Where "Allow always" keeps its rule: this session, this project (just for you), or every project. */
+export type AlwaysScope = "session" | "project" | "user";
+
+export interface AlwaysOffer {
+  /** What it covers, in words: "commands starting `npm test`", "file edits, for the rest of this session". */
+  what: string[];
+  /** Where Claude Code suggested keeping it. */
+  scope: AlwaysScope;
+  /** Where it can go: a mode switch lasts the session only. */
+  scopes: AlwaysScope[];
+}
+
+/** One of Claude's multiple-choice questions (the AskUserQuestion tool). "Other" is always allowed. */
+export interface UserQuestion {
+  question: string;
+  /** A short label, such as "Library". */
+  header: string;
+  multiSelect: boolean;
+  options: { label: string; description: string; preview?: string }[];
 }
 
 /** A "/" command the session understands: Claude Code's own, a skill, or one a plugin or mod added. */
@@ -365,7 +394,19 @@ export type ClientMessage =
   | { type: "unqueue"; sessionId: string; id: string }
   | { type: "interrupt"; sessionId: string }
   /** Answer a permission request. mode: also switch to this permission mode (used when approving a plan). */
-  | { type: "permission"; sessionId: string; requestId: string; allow: boolean; mode?: PermissionMode }
+  | {
+      type: "permission";
+      sessionId: string;
+      requestId: string;
+      allow: boolean;
+      mode?: PermissionMode;
+      /** Allow, and keep allowing it here (from the request's `always` offer). */
+      always?: AlwaysScope;
+      /** Deny, and tell Claude why or what to do instead. */
+      message?: string;
+      /** Answers to an AskUserQuestion, by question text; several choices comma-separated. */
+      answers?: Record<string, string>;
+    }
   /** Ask for the session's "/" commands. Answered with a "commands" message. */
   | { type: "commands"; sessionId: string }
   /**
@@ -590,6 +631,7 @@ export interface Notice {
   body: string;
   sessionId: string;
   requestId?: string;
+  question?: boolean;
 }
 
 /** A machine's own Clod settings, from Settings on the page (GET /api/settings). */

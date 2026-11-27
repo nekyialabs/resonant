@@ -29,7 +29,9 @@ import {
   Sparkles,
   Square,
   X,
+  MessageCircleQuestion,
 } from "lucide-react";
+import { subagentLabel } from "./Approval";
 import { apiFor, type MachineInfo, type ServerMessage, type SessionSummary, type Socket, type VersionInfo } from "../api";
 import { daysUntil, homeFor, isHeard, roomLabel, CARD_FIELDS, NOTES_PER_SIDE, type CardField, type CommandView as CommandData, type HomeApi, type HomeState, type Note } from "../home-api";
 import { routinesFor, type Routine } from "../routines-api";
@@ -237,7 +239,7 @@ function HomeBento({ machine, machines, socket, sessions, command, onOpen, onPag
             {c.approvals.slice(0, 2).map((a) => (
               <span key={a.request.requestId}>
                 <ShieldAlert size={13} strokeWidth={1.75} aria-hidden="true" />
-                <span>{a.request.title ? withAgent(a.request.title, name) : a.request.toolName === "Bash" ? "Allow a command" : `Allow ${a.request.toolName}`}</span>
+                <span>{a.request.questions?.length ? `Answer: ${a.request.questions[0].question}` : a.request.title ? withAgent(a.request.title, name) : a.request.toolName === "Bash" ? "Allow a command" : `Allow ${a.request.toolName}`}</span>
               </span>
             ))}
             {c.signIns.slice(0, 1).map((s) => (
@@ -953,12 +955,24 @@ function CommandBento({ machine, socket, sessions, command, onOpen, onSettings }
           <p className="hm-thoughts quiet">Nothing is waiting on you on this machine.</p>
         ) : (
           <div className="nlist">
-            {approvals.map((a) => (
+            {approvals.map((a) =>
+              a.request.questions?.length ? (
+                // Claude's own question: its choices are on the card in the session.
+                <Row
+                  key={a.request.requestId}
+                  icon={<MessageCircleQuestion size={15} strokeWidth={1.75} aria-hidden="true" />}
+                  title={`${agent} asks: ${a.request.questions[0].question}`}
+                  sub={`${a.request.questions[0].options.map((o) => o.label).join(" · ")} · in “${title(a.sessionId)}”`}
+                  action="Answer"
+                  onAction={() => onOpen(a.sessionId)}
+                />
+              ) : (
               <div className="nrow" key={a.request.requestId}>
                 <span className="ico">
                   <ShieldAlert size={15} strokeWidth={1.75} aria-hidden="true" />
                 </span>
                 <span className="t">
+                  {a.request.agent ? `${subagentLabel(a.request.agent)}: ` : ""}
                   {a.request.toolName === "Bash" ? "Run a command" : `Use ${a.request.toolName}`} in “{title(a.sessionId)}”
                 </span>
                 <span className="acts">
@@ -975,7 +989,8 @@ function CommandBento({ machine, socket, sessions, command, onOpen, onSettings }
                   {folder(a.cwd)}
                 </span>
               </div>
-            ))}
+              ),
+            )}
             {c?.asks.map((a) => (
               <Row key={a.ask.id} icon={<Sparkles size={15} strokeWidth={1.75} aria-hidden="true" />} title={a.ask.title ?? `${a.ask.server} is asking something`} sub={`${a.ask.message.slice(0, 140)} · in “${title(a.sessionId)}”`} action="Open session" onAction={() => onOpen(a.sessionId)} />
             ))}

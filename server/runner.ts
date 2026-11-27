@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
-import type { ElicitationRequest, ElicitationResult, PermissionResult, Query, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { ElicitationRequest, ElicitationResult, PermissionResult, PermissionUpdate, Query, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import { QUESTION_TOOL, alwaysOffer, questionsOf, toResult, type AnswerExtras } from "./answers.js";
 import { query } from "./sdk.js";
 import { ARTIFACT_SERVER, artifactServer, type ReactArgs } from "./artifacts.js";
 import { CLOD_TOOLS } from "./clod-tools.js";
@@ -78,6 +79,8 @@ class InputQueue implements AsyncIterable<SDKUserMessage> {
 
 interface PendingPermission {
   request: PermissionRequest;
+  /** Claude Code's suggested rules for "Allow always", kept here: the page only sees them in words. */
+  suggestions?: PermissionUpdate[];
   resolve: (result: PermissionResult) => void;
 }
 
@@ -148,6 +151,8 @@ export class Runner {
   readonly surface: ModSurface;
   /** The session's MCP servers, as Claude Code last reported them. */
   mcp: McpServerInfo[] = [];
+  /** Subagents this process started, by agent id: which kind, and the job, for labelling their approvals. */
+  private readonly subagents = new Map<string, { type: string | null; description: string | null }>();
   /** Questions MCP servers asked that the person hasn't answered. */
   readonly elicitations = new Map<string, PendingElicitation>();
   /** A reload asked for while Claude worked: it runs when the turn ends. */
@@ -591,20 +596,19 @@ export class Runner {
     await this.q.interrupt();
   }
 
-  /** Answer a permission request. mode: switch to it as well (approving a plan into "accept edits"). */
-  resolvePermission(requestId: string, allow: boolean, mode?: PermissionMode): boolean {
+  /**
+   * Answer a permission request. mode: switch to it as well (approving a plan into "accept
+   * edits"). extras: "Allow always", what to tell Claude on a Deny, or answers to its questions.
+   * False when the request isn't waiting, or the answer doesn't fit it (Allow on a question
+   * with nothing chosen).
+   */
+  resolvePermission(requestId: string, allow: boolean, mode?: PermissionMode, extras?: AnswerExtras): boolean {
     const pending = this.permissions.get(requestId);
     if (!pending) return false;
+    const result = toResult(pending.request, pending.request.input, pending.suggestions, allow, mode, extras);
+    if (!result) return false;
     this.permissions.delete(requestId);
-    pending.resolve(
-      allow
-        ? {
-            behavior: "allow",
-            updatedInput: pending.request.input,
-            ...(mode ? { updatedPermissions: [{ type: "setMode", mode, destination: "session" }] } : {}),
-          }
-        : { behavior: "deny", message: "The user declined this action." },
-    );
+    pending.resolve(result);
     this.emit({ type: "permission_resolved", sessionId: this.sessionId!, requestId });
     if (this.permissions.size === 0 && this.status === "waiting") this.setStatus("running");
     return true;
@@ -622,17 +626,30 @@ export class Runner {
   private async askPermission(
     toolName: string,
     input: Record<string, unknown>,
-    opts: { signal: AbortSignal; title?: string; decisionReason?: string },
+    opts: {
+      signal: AbortSignal;
+      title?: string;
+      decisionReason?: string;
+      description?: string;
+      suggestions?: PermissionUpdate[];
+      suppressAlwaysAllowRule?: boolean;
+      agentID?: string;
+    },
   ): Promise<PermissionResult> {
+    const question = toolName === QUESTION_TOOL;
     const request: PermissionRequest = {
       requestId: crypto.randomUUID(),
       toolName,
       input,
-      title: opts.title ?? null,
+      title: question ? null : (opts.title ?? null),
       reason: opts.decisionReason ?? null,
+      description: question ? null : (opts.description ?? null),
+      always: question ? null : alwaysOffer(opts.suggestions, opts.suppressAlwaysAllowRule, this.cwd),
+      agent: opts.agentID ? (this.subagents.get(opts.agentID) ?? { type: null, description: null }) : null,
+      questions: question ? questionsOf(input) : null,
     };
     return new Promise<PermissionResult>((resolve) => {
-      this.permissions.set(request.requestId, { request, resolve });
+      this.permissions.set(request.requestId, { request, suggestions: opts.suggestions, resolve });
       opts.signal.addEventListener("abort", () => {
         if (this.permissions.delete(request.requestId)) {
           resolve({ behavior: "deny", message: "Cancelled" });
@@ -722,6 +739,7 @@ export class Runner {
   private onSystem(message: SDKMessage): void {
     const m = message as { subtype?: string; commands?: unknown; terminal_slash_commands?: unknown; permissionMode?: unknown };
     if ((m.subtype === "init" || m.subtype === "status") && isMode(m.permissionMode)) this.noteMode(m.permissionMode);
+    if (m.subtype === "task_started") this.noteSubagent(message);
     // The window just emptied out: the gauge shouldn't wait for the turn to end.
     if (m.subtype === "compact_boundary") void this.refreshContext();
     if (m.subtype === "init") {
@@ -753,6 +771,17 @@ export class Runner {
       noteTerminalCommands(m.terminal_slash_commands);
       if (this.commands) this.setCommands(this.commands.filter((c) => !(m.terminal_slash_commands as unknown[]).includes(c.name)));
     }
+  }
+
+  /** A subagent's task id is the agent id its permission requests carry. */
+  private noteSubagent(message: SDKMessage): void {
+    const t = message as { task_id?: unknown; subagent_type?: unknown; description?: unknown; task_type?: unknown };
+    if (typeof t.task_id !== "string" || (t.task_type !== undefined && t.task_type !== "local_agent")) return;
+    if (this.subagents.size > 200) this.subagents.delete(this.subagents.keys().next().value!);
+    this.subagents.set(t.task_id, {
+      type: typeof t.subagent_type === "string" && t.subagent_type ? t.subagent_type : null,
+      description: typeof t.description === "string" && t.description ? t.description : null,
+    });
   }
 
   private setCommands(commands: SlashCommandInfo[]): void {

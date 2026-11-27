@@ -111,7 +111,8 @@ self.addEventListener("push", (event) => {
       const looking = Boolean(sessionId) && windows.some((w) => w.visibilityState === "visible" && w.focused && new URL(w.url).hash === hash);
       if (looking && !appleWebKit) return;
       const approval = data.kind === "approval" && Boolean(data.requestId);
-      const canAnswer = approval && !machine && !appleWebKit;
+      // A question from Claude needs its card: tapping opens it, with no Allow or Deny here.
+      const canAnswer = approval && !data.question && !machine && !appleWebKit;
       await self.registration.showNotification(data.title || "Clod", {
         body: data.body || "",
         tag,

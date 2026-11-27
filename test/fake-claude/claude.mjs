@@ -4,7 +4,11 @@
 // test can drive Clod end to end without signing in or spending anything.
 //
 // It answers each prompt from a script, decided by the prompt's words:
-//   contains "permission"  asks to run a Bash command, then says whether it ran
+//   contains "permission"  asks to run a Bash command (offering "Allow always"), then says whether it ran,
+//                          where an always-rule was kept, and what the person said on a Deny;
+//                          "subagent permission" has a subagent ask
+//   contains "question"    asks a multiple-choice question (AskUserQuestion; "two questions" asks two),
+//                          then says what was answered
 //   contains "compact"     says the conversation was compacted, as /compact does
 //   "send file(s) <paths>" calls Clod's send_file tool once per path (through the SDK, as Claude Code calls an
 //                          in-process MCP server), so the page shows the file
@@ -145,20 +149,80 @@ async function turn(text, uuid, content = text, heard = null) {
     result(said);
     return;
   }
+  if (/question/i.test(text)) {
+    // AskUserQuestion, as Claude Code asks it: through can_use_tool, answers back in the input.
+    const id = `toolu_${crypto.randomUUID().slice(0, 8)}`;
+    const input = {
+      questions: [
+        {
+          question: "Which beds should get the tomatoes?",
+          header: "Beds",
+          multiSelect: false,
+          options: [
+            { label: "North bed", description: "More sun in the afternoon" },
+            { label: "Raised bed", description: "Drains faster after rain" },
+          ],
+        },
+        ...(/two questions/i.test(text)
+          ? [{
+              question: "What should go in with them?",
+              header: "Companions",
+              multiSelect: true,
+              options: [
+                { label: "Basil", description: "Keeps pests off" },
+                { label: "Marigolds", description: "Bright, and pests hate them" },
+                { label: "Chives", description: "Small, hardy" },
+              ],
+            }]
+          : []),
+      ],
+    };
+    assistant([{ type: "tool_use", id, name: "AskUserQuestion", input }]);
+    const answer = await ask({ subtype: "can_use_tool", tool_name: "AskUserQuestion", input, tool_use_id: id, permission_suggestions: [] });
+    const answers = answer?.behavior === "allow" ? answer.updatedInput?.answers ?? {} : null;
+    if (answers && Object.keys(answers).length) {
+      const said = Object.entries(answers).map(([q, a]) => `"${q}"="${a}"`).join(", ");
+      toolResult(id, `User has answered your questions: ${said}. You can now continue with the user's answers in mind.`);
+      const reply = `You answered: ${Object.values(answers).join(" / ")}`;
+      assistant([{ type: "text", text: reply }]);
+      result(reply);
+    } else {
+      toolResult(id, answer?.message || "No answer", true);
+      const reply = answer?.behavior === "allow" ? "I got no answers back." : `No answer, so I'll carry on. (${answer?.message || ""})`;
+      assistant([{ type: "text", text: reply }]);
+      result(reply);
+    }
+    return;
+  }
   if (/permission/i.test(text)) {
     const id = `toolu_${crypto.randomUUID().slice(0, 8)}`;
     const input = { command: "echo hello from the fake", description: "Say hello" };
+    // "subagent permission": a subagent asks, as Claude Code reports one (task_started, then agent_id).
+    const agentId = /subagent/i.test(text) ? `a${crypto.randomUUID().slice(0, 15).replace(/-/g, "")}` : undefined;
+    if (agentId) {
+      out({ type: "system", subtype: "task_started", task_id: agentId, task_type: "local_agent", tool_use_id: `toolu_parent`, description: "Check the soil", subagent_type: "Explore", session_id: sessionId, uuid: crypto.randomUUID() });
+    }
     assistant([{ type: "tool_use", id, name: "Bash", input }]);
+    const suggestions = [{ type: "addRules", rules: [{ toolName: "Bash", ruleContent: "echo hello:*" }], behavior: "allow", destination: "localSettings" }];
     const answer = mode === "bypassPermissions" || mode === "acceptEdits"
       ? { behavior: "allow" }
-      : await ask({ subtype: "can_use_tool", tool_name: "Bash", input, tool_use_id: id, permission_suggestions: [] });
+      : await ask({ subtype: "can_use_tool", tool_name: "Bash", input, tool_use_id: id, permission_suggestions: suggestions, ...(agentId ? { agent_id: agentId } : {}) });
     if (answer?.behavior === "allow") {
       toolResult(id, "hello from the fake");
-      assistant([{ type: "text", text: "Ran it: hello from the fake." }]);
+      // Saying where an "Allow always" rule went lets a test see the page asked for it.
+      // Each case says something of its own, so page tests that look for one reply find one.
+      const kept = (answer.updatedPermissions ?? []).filter((u) => u.type === "addRules");
+      const said = kept.length
+        ? `Ran it, and I won't ask again (kept in ${kept.map((u) => u.destination).join(", ")}).`
+        : agentId
+          ? "The Explore subagent ran it."
+          : "Ran it: hello from the fake.";
+      assistant([{ type: "text", text: said }]);
       result("Ran it.");
     } else {
       toolResult(id, answer?.message || "Denied", true);
-      assistant([{ type: "text", text: "Okay, I didn't run it." }]);
+      const why = /said what to do instead: (.*)$/s.exec(answer?.message || "");
+      assistant([{ type: "text", text: why ? `Not running it. You said: ${why[1]}` : "Okay, I didn't run it." }]);
       result("Denied.");
     }
     return;

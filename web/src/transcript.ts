@@ -638,6 +638,8 @@ export function toolSummary(name: string, input: unknown, cwd?: string | null): 
   if (typeof i.command === "string") return clip(i.command.split("\n")[0]);
   if (typeof i.pattern === "string") return clip(`${i.pattern}${typeof i.path === "string" ? ` in ${shortPath(i.path, cwd)}` : ""}`);
   if (typeof i.description === "string") return clip(i.description);
+  // AskUserQuestion: the first question.
+  if (Array.isArray(i.questions) && typeof (i.questions[0] as { question?: unknown } | undefined)?.question === "string") return clip((i.questions[0] as { question: string }).question);
   for (const k of ["url", "query", "prompt", "skill", "subject"]) if (typeof i[k] === "string") return clip(i[k] as string);
   return "";
 }

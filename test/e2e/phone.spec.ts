@@ -59,3 +59,23 @@ test("on a phone, a picture Claude sends opens full screen, and a swipe down clo
   await page.mouse.up();
   await expect(viewer).toHaveCount(0);
 });
+
+test("on a phone, Claude's question card fits the screen and takes a tap", async ({ page }) => {
+  await page.goto("/");
+  await page.getByPlaceholder("Password").fill(PASSWORD);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  const list = page.getByRole("navigation", { name: "Sessions" });
+  await page.getByRole("button", { name: "Sessions" }).first().click();
+  const more = list.getByRole("button", { name: /^Show \d+ more$/ });
+  while (await more.count()) await more.first().click();
+  await list.getByText("Plan the tomato beds").scrollIntoViewIfNeeded();
+  await list.getByText("Plan the tomato beds").click();
+  await composer(page).fill("A question from a phone");
+  await page.getByRole("button", { name: /^send/i }).first().click();
+  const card = page.getByRole("form", { name: "Claude asks" });
+  await card.getByRole("radio", { name: /North bed/ }).tap();
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+  await card.getByRole("button", { name: "Send answer" }).tap();
+  await expect(page.getByText("You answered: North bed", { exact: true })).toBeVisible();
+});

@@ -1,0 +1,60 @@
+/* Answering Claude: the approval banner's extra rows, and the card for Claude's questions. */
+
+/* Approval: subagent, Claude Code's subtitle, "Deny and say why", what "Allow always" covers */
+.subagent-chip { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; min-width: 0; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line-2); background: var(--hover); color: var(--text-2); font-size: 11.5px; line-height: 18px; }
+.subagent-chip span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.subagent-chip svg.lucide { flex: none; color: var(--st-input); }
+.approval-who { flex: 1 1 100%; display: flex; min-width: 0; }
+.approval-desc { flex: 1 1 100%; margin: -2px 0 0 24px; color: var(--text-2); font-size: 12.5px; }
+.approval-banner .acts { flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
+.approval-say { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.approval-say .field { flex: 1 1 16rem; height: 32px; font-size: 13px; }
+.approval-always { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin: 0 0 0 24px; color: var(--text-3); font-size: 12px; }
+.approval-always .lbl { color: var(--text-3); }
+.approval-always .covers { color: var(--text-2); min-width: 0; overflow-wrap: anywhere; }
+.approval-always code { font-size: 11.5px; color: var(--text); }
+.approval-always .scope { color: var(--text-2); }
+.approval-always .select-bare, .approval-always button { font-size: 12px; }
+
+/* The question card */
+.approval-banner.question-banner { display: flex; flex-direction: column; align-items: stretch; gap: 8px; border-color: color-mix(in srgb, var(--st-input) 30%, transparent); background: color-mix(in srgb, var(--st-input) 6%, transparent); }
+.q-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; color: var(--text-2); font-size: 12.5px; }
+.q-head > svg.lucide { color: var(--st-input); }
+.q-chip { padding: 1px 7px; border-radius: var(--r-xs); background: color-mix(in srgb, var(--st-input) 14%, transparent); color: var(--text); font-weight: 500; font-size: 11.5px; }
+.q-count { margin-left: auto; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.q-head .subagent-chip { max-width: 100%; }
+.q-text { margin: 0; color: var(--text); font-size: 14.5px; line-height: 1.45; font-weight: 500; overflow-wrap: anywhere; }
+.q-options { display: flex; flex-direction: column; gap: 2px; margin: 0 -6px; }
+.q-opt { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 7px 6px; border: 0; border-radius: var(--r-control); background: transparent; color: var(--text-2); text-align: left; font: inherit; cursor: pointer; }
+.q-opt:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+.q-opt.on { color: var(--text); background: color-mix(in srgb, var(--st-input) 9%, transparent); }
+.q-opt:focus-visible { outline: 2px solid color-mix(in srgb, var(--st-input) 60%, transparent); outline-offset: -2px; }
+.q-opt:disabled { cursor: default; opacity: 0.6; }
+.q-mark { flex: none; position: relative; width: 16px; height: 16px; margin-top: 1px; border: 1.5px solid var(--text-3); background: var(--bg); }
+.q-mark.dot { border-radius: 50%; }
+.q-mark.box { border-radius: 4px; }
+.q-opt.on .q-mark { border-color: var(--st-input); background: var(--st-input); }
+.q-opt.on .q-mark.dot::after { content: ""; position: absolute; inset: 3.5px; border-radius: 50%; background: var(--bg); }
+.q-opt.on .q-mark.box::after { content: ""; position: absolute; left: 4.5px; top: 1px; width: 4px; height: 8px; border: solid var(--bg); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.q-body { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
+.q-label { font-size: 13.5px; font-weight: 500; overflow-wrap: anywhere; }
+.q-desc { font-size: 12.5px; color: var(--text-3); line-height: 1.4; overflow-wrap: anywhere; }
+.q-opt.on .q-desc { color: var(--text-2); }
+.q-key { flex: none; min-width: 18px; height: 18px; padding: 0 4px; border-radius: var(--r-xs); border: 1px solid var(--line-2); color: var(--text-3); font: 500 10.5px/16px var(--mono); text-align: center; }
+.q-opt.other { align-items: center; cursor: text; }
+.q-other { flex: 1; min-width: 0; height: 30px; padding: 0 8px; border: 1px solid var(--line-2); border-radius: var(--r-sm); background: var(--input, var(--bg)); color: var(--text); font: 13px var(--sans); }
+.q-other:focus { outline: none; border-color: color-mix(in srgb, var(--st-input) 60%, transparent); }
+.q-preview { max-height: 32vh; overflow: auto; padding: 8px 12px; border: 1px solid var(--line-2); border-radius: var(--r-control); background: var(--bg-2); font-size: 13px; }
+.q-preview > :first-child { margin-top: 0; }
+.q-preview > :last-child { margin-bottom: 0; }
+.question-banner .acts { display: flex; align-items: center; gap: 6px; }
+.question-banner .acts .grow { flex: 1; }
+
+@media (max-width: 720px) {
+  .q-key { display: none; }
+  .q-opt { padding: 9px 6px; }
+  .q-other { height: 36px; font-size: 16px; }
+  .approval-say .field { height: 40px; font-size: 16px; }
+  .approval-desc, .approval-always { margin-left: 0; }
+  .question-banner .btn, .approval-say .btn { min-height: 40px; }
+}

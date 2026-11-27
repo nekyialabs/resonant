@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { HeardWords } from "./HeardWords";
 import { AudioLines, Check, ChevronRight, Copy, Ear, FileDiff, FileText, Pin, ShieldAlert, Sparkles } from "lucide-react";
+import { subagentLabel } from "./Approval";
 import type { PermissionRequest } from "../../../server/protocol";
 import { SEND_FILE_TOOL, formatDuration, isArtifact, modelName, toBlocks, toolSummary, type TimelineBlock as Block, type Item, type ToolItem } from "../transcript";
 import { ArtifactBlock } from "./Artifacts";
@@ -57,11 +58,13 @@ export function Timeline({ items, busy, cwd, latestTodoId, permissions, onPermis
           {after.get(i)?.map((p) => <Fragment key={p.key}>{p.node}</Fragment>)}
         </Fragment>
       ))}
-      {permissions.map((p) => (
+      {permissions.map((p) =>
+        // Claude's question: its tool row says "Asking you", and the card above the message box has the choices.
+        p.questions?.length ? null : (
         <div className="approval" key={p.requestId}>
           <span className="wait">
             <ShieldAlert size={14} strokeWidth={1.75} aria-hidden="true" />
-            Waiting for approval
+            {p.agent ? `${subagentLabel(p.agent)} waits for approval` : "Waiting for approval"}
           </span>
           <code className="approval-what">{p.title ?? (toolSummary(p.toolName, p.input, cwd) || p.toolName)}</code>
           <span className="sep" aria-hidden="true">·</span>
@@ -73,7 +76,8 @@ export function Timeline({ items, busy, cwd, latestTodoId, permissions, onPermis
             Deny
           </button>
         </div>
-      ))}
+        ),
+      )}
     </>
   );
 }

@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
-import { ArrowDown, Brain, ClipboardList, Clock, FileDiff, GitBranch, Info, Palette, PanelRight, Puzzle, RefreshCw, Server, ShieldAlert, ShieldCheck, Sparkles } from "lucide-react";
+import { ArrowDown, Brain, ClipboardList, Clock, FileDiff, GitBranch, Info, Palette, PanelRight, Puzzle, RefreshCw, Server, ShieldCheck, Sparkles } from "lucide-react";
 import { useSessionActions } from "./sessionActions";
 import { MODES } from "./components/ModePicker";
 import { SessionTitle } from "./components/SessionTitle";
 import { apiFor, newId, noteSessionMachine, type ContextInfo, type MessageReactions, type ServerMessage, type SessionSummary, type SessionUsage, Socket } from "./api";
 import type { ModStatus, OutsideProcess, PermissionMode, PermissionRequest, QueuedMessage, SessionStatus, SlashCommandInfo } from "../../server/protocol";
 import { ELSEWHERE_BLOCKED, ElsewhereBanner, HOME_BLOCKED, HomeSessionBanner } from "./components/Elsewhere";
-import { Transcript, formatDuration, toolSummary, type ReplyRef } from "./transcript";
+import { Transcript, formatDuration, type ReplyRef } from "./transcript";
 import { ChatActionsProvider, type ChatActions } from "./components/MessageActions";
 import { ContextChip } from "./components/ContextGauge";
 import { JumpToTime } from "./components/JumpToTime";
@@ -28,11 +28,12 @@ import { folderName } from "./folders";
 import { useSessionSettings } from "./components/ModelPicker";
 import { DetailsCard } from "./components/DetailsCard";
 import { ElicitationCard, ToolsChip, ToolsSection } from "./components/SessionTools";
+import { ApprovalBanner, QuestionCard, type ApprovalExtras } from "./components/Approval";
 import { toast as appToast } from "./components/ui/toast";
 import type { ElicitationAsk, McpServerInfo } from "./api";
 import { WorkbenchProvider, useWorkbenchState } from "./workbench";
 import { HistorySkeleton } from "./components/ui/Skeleton";
-import { useAgentName, withAgent } from "./agent";
+import { useAgentName } from "./agent";
 
 interface Props {
   sessionId: string;
@@ -364,8 +365,8 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
   }, [busy, setAnnounce, agent]);
   const firstPermission = permissions[0];
   useEffect(() => {
-    if (firstPermission) setAnnounce(`Needs approval: ${firstPermission.toolName}`);
-  }, [firstPermission, setAnnounce]);
+    if (firstPermission) setAnnounce(firstPermission.questions?.length ? `${agent} asks: ${firstPermission.questions[0].question}` : `Needs approval: ${firstPermission.toolName}`);
+  }, [firstPermission, setAnnounce, agent]);
   const mode: PermissionMode = (summary?.live && liveMode) || settings.mode || "default";
   // The settings as they stand, for the socket handler (which a mode change from Claude Code reaches).
   const setSettingsRef = useRef<(m: PermissionMode) => void>(() => {});
@@ -423,8 +424,8 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
     socket.send({ type: "interrupt", sessionId });
   };
 
-  const answer = (requestId: string, allow: boolean, next?: PermissionMode) =>
-    socket.send({ type: "permission", sessionId, requestId, allow, mode: next });
+  const answer = (requestId: string, allow: boolean, next?: PermissionMode, extras?: ApprovalExtras) =>
+    socket.send({ type: "permission", sessionId, requestId, allow, mode: next, ...extras });
 
   // Reactions, Reply, keeping a reply, Regenerate: what the conversation's messages offer.
   const regenerate = () => {
@@ -761,24 +762,10 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
                 </button>
               </span>
             </div>
+          ) : pending?.questions?.length ? (
+            <QuestionCard key={pending.requestId} request={pending} agent={agent} onAnswer={(allow, extras) => answer(pending.requestId, allow, undefined, extras)} />
           ) : (
-            pending && (
-              <div className="banner approval-banner">
-                <span className="what">
-                  <ShieldAlert size={16} strokeWidth={1.75} aria-hidden="true" />
-                  <span>{pending.title ? withAgent(pending.title, agent) : `${agent} wants to use ${pending.toolName}`}</span>
-                  <code>{toolSummary(pending.toolName, pending.input, cwd)}</code>
-                </span>
-                <span className="acts">
-                  <button className="btn sm danger" onClick={() => answer(pending.requestId, false)}>
-                    Deny
-                  </button>
-                  <button className="btn sm primary" onClick={() => answer(pending.requestId, true)}>
-                    Allow
-                  </button>
-                </span>
-              </div>
-            )
+            pending && <ApprovalBanner key={pending.requestId} request={pending} agent={agent} cwd={cwd} onAnswer={(allow, extras) => answer(pending.requestId, allow, undefined, extras)} />
           )}
 
           <Composer

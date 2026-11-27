@@ -214,6 +214,34 @@ test("notifications use the agent's name from Settings", async () => {
   }
 });
 
+test("Claude's question becomes a notification to open, with no Allow or Deny; a subagent's ask says which", async () => {
+  const q = await push.payloadFor(SESSION_B, {
+    type: "permission_request",
+    sessionId: SESSION_B,
+    request: {
+      requestId: "q-1",
+      toolName: "AskUserQuestion",
+      input: {},
+      title: null,
+      reason: null,
+      questions: [
+        { question: "Which bed?", header: "Bed", multiSelect: false, options: [{ label: "North", description: "" }, { label: "Raised", description: "" }] },
+        { question: "When?", header: "When", multiSelect: false, options: [{ label: "Now", description: "" }, { label: "Later", description: "" }] },
+      ],
+    },
+  });
+  assert.equal(q?.question, true);
+  assert.match(q!.title, /^Claude asks · /);
+  assert.equal(q!.body, "Which bed? (and 1 more)\nNorth · Raised");
+  const sub = await push.payloadFor(SESSION_B, {
+    type: "permission_request",
+    sessionId: SESSION_B,
+    request: { requestId: "s-1", toolName: "Bash", input: { command: "ls" }, title: null, reason: null, agent: { type: "Explore", description: "Find tests" } },
+  });
+  assert.equal(sub?.question, undefined);
+  assert.match(sub!.body, /^Explore \(Find tests\): Claude wants to use Bash/);
+});
+
 test("a device the push service says is gone is dropped", async () => {
   await call("/api/push/subscribe", { subscription: sub("https://push.example/gone") });
   push.observeForPush(SESSION_B, { type: "sdk", sessionId: SESSION_B, message: { type: "result", subtype: "success", result: "ok" } });

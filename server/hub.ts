@@ -15,6 +15,7 @@ import { agentName, clodDefaults, isNoResume, NO_RESUME_MESSAGE } from "./clod-s
 import { ChangedError, outsideProcesses, takeOver } from "./live-processes.js";
 import { observeForPush } from "./push.js";
 import { hearAttachments, type Hearing } from "./hearing.js";
+import { readExtras } from "./answers.js";
 import type { Attachment, ClientMessage, ModNode, OutsideProcess, PermissionMode, ServerMessage } from "./protocol.js";
 import type { RunLimits } from "./orchestrator.js";
 
@@ -442,8 +443,9 @@ export class Hub {
       }
       case "permission": {
         const runner = this.registry.get(msg.sessionId);
-        if (!runner?.resolvePermission(msg.requestId, Boolean(msg.allow), isMode(msg.mode) ? msg.mode : undefined)) {
-          throw new Error("That request is no longer waiting.");
+        if (!runner?.permissions.has(msg.requestId)) throw new Error("That request is no longer waiting.");
+        if (!runner.resolvePermission(msg.requestId, Boolean(msg.allow), isMode(msg.mode) ? msg.mode : undefined, readExtras(msg))) {
+          throw new Error("Pick an answer first.");
         }
         return;
       }

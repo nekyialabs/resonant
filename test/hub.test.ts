@@ -116,6 +116,77 @@ test("Deny tells Claude no", async () => {
   await p.next(isStatus("idle"), "idle");
 });
 
+test("Allow always offers Claude Code's rule in words, and sends it back where the person chose", async () => {
+  const p = await page();
+  p.send({ type: "subscribe", sessionId: started });
+  p.send({ type: "send", sessionId: started, text: "permission, always" });
+  const ask = await p.next((m) => m.type === "permission_request", "permission_request");
+  const request = ask.request as { requestId: string; always: { what: string[]; scope: string; scopes: string[] } | null; agent: unknown };
+  assert.deepEqual(request.always, { what: ["commands starting `echo hello`"], scope: "project", scopes: ["session", "project", "user"] });
+  assert.equal(request.agent, null);
+  p.send({ type: "permission", sessionId: started, requestId: request.requestId, allow: true, always: "session" });
+  await p.next(saysText("Ran it, and I won't ask again (kept in session)"), "the rule kept for this session");
+  await p.next(isStatus("idle"), "idle");
+});
+
+test("Deny and say why passes the person's words to Claude", async () => {
+  const p = await page();
+  p.send({ type: "subscribe", sessionId: started });
+  p.send({ type: "send", sessionId: started, text: "permission, but no" });
+  const ask = await p.next((m) => m.type === "permission_request", "permission_request");
+  p.send({ type: "permission", sessionId: started, requestId: (ask.request as { requestId: string }).requestId, allow: false, message: "Use the test script instead" });
+  await p.next(saysText("You said: Use the test script instead"), "Claude hears why");
+  await p.next(isStatus("idle"), "idle");
+});
+
+test("a subagent's approval says which subagent asked", async () => {
+  const p = await page();
+  p.send({ type: "subscribe", sessionId: started });
+  p.send({ type: "send", sessionId: started, text: "subagent permission" });
+  const ask = await p.next((m) => m.type === "permission_request", "permission_request");
+  const request = ask.request as { requestId: string; agent: unknown };
+  assert.deepEqual(request.agent, { type: "Explore", description: "Check the soil" });
+  p.send({ type: "permission", sessionId: started, requestId: request.requestId, allow: true });
+  await p.next(saysText("The Explore subagent ran it."), "the tool's result");
+  await p.next(isStatus("idle"), "idle");
+});
+
+test("Claude's question comes with its choices, and the answers go back to it", async () => {
+  const p = await page();
+  p.send({ type: "subscribe", sessionId: started });
+  p.send({ type: "send", sessionId: started, text: "two questions for you" });
+  const ask = await p.next((m) => m.type === "permission_request", "permission_request");
+  const request = ask.request as { requestId: string; toolName: string; questions: { question: string; multiSelect: boolean; options: { label: string }[] }[]; always: unknown };
+  assert.equal(request.toolName, "AskUserQuestion");
+  assert.equal(request.questions.length, 2);
+  assert.deepEqual(request.questions[0].options.map((o) => o.label), ["North bed", "Raised bed"]);
+  assert.equal(request.questions[1].multiSelect, true);
+  assert.equal(request.always, null);
+  // Allow with nothing chosen would run the tool with no answers: refused, still waiting.
+  p.mark();
+  p.send({ type: "permission", sessionId: started, requestId: request.requestId, allow: true });
+  await p.next((m) => m.type === "error", "an error for an empty answer");
+  p.send({
+    type: "permission",
+    sessionId: started,
+    requestId: request.requestId,
+    allow: true,
+    answers: { "Which beds should get the tomatoes?": "Raised bed", "What should go in with them?": "Basil, Marigolds" },
+  });
+  await p.next(saysText("You answered: Raised bed / Basil, Marigolds"), "Claude got the answers");
+  await p.next(isStatus("idle"), "idle");
+});
+
+test("skipping Claude's question lets it carry on", async () => {
+  const p = await page();
+  p.send({ type: "subscribe", sessionId: started });
+  p.send({ type: "send", sessionId: started, text: "a question" });
+  const ask = await p.next((m) => m.type === "permission_request", "permission_request");
+  p.send({ type: "permission", sessionId: started, requestId: (ask.request as { requestId: string }).requestId, allow: false });
+  await p.next(saysText("No answer, so I'll carry on"), "Claude carries on");
+  await p.next(isStatus("idle"), "idle");
+});
+
 test("a page that opens mid-turn gets a snapshot with the waiting approval", async () => {
   const p = await page();
   p.send({ type: "subscribe", sessionId: started });

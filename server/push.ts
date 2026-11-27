@@ -159,6 +159,8 @@ export interface PushPayload {
   sessionId: string;
   /** For approvals: lets Allow and Deny on the notification answer it. */
   requestId?: string;
+  /** Claude asked a multiple-choice question: tapping opens it; there are no Allow or Deny buttons. */
+  question?: boolean;
   /** Sessions waiting for approval right now, for the app icon badge. */
   needsYou?: number;
   /** Quiet hours: no sound or vibration. Set per device. */
@@ -256,9 +258,25 @@ export function observeForPush(sessionId: string, message: ServerMessage, forwar
 export async function payloadFor(sessionId: string, message: ServerMessage): Promise<PushPayload | null> {
   if (message.type === "permission_request") {
     const r = message.request;
-    const detail = describeTool(r.toolName, r.input);
-    const headline = r.title ? withAgentName(r.title) : `${agentName()} wants to use ${r.toolName}`;
     remember(pushedApprovals, r.requestId);
+    // Claude's own multiple-choice question: the notification shows it, and tapping opens the
+    // card. No Allow or Deny there, since Allow would answer with nothing chosen.
+    if (r.questions?.length) {
+      const q = r.questions[0];
+      const more = r.questions.length > 1 ? ` (and ${r.questions.length - 1} more)` : "";
+      return {
+        kind: "approval",
+        question: true,
+        sessionId,
+        requestId: r.requestId,
+        needsYou: hooks.needsYou(),
+        title: `${agentName()} asks · ${await titleOf(sessionId)}`,
+        body: `${q.question}${more}\n${q.options.map((o) => o.label).join(" · ")}`,
+      };
+    }
+    const detail = describeTool(r.toolName, r.input);
+    const who = r.agent ? `${r.agent.type ?? "A subagent"}${r.agent.description ? ` (${r.agent.description})` : ""}: ` : "";
+    const headline = who + (r.title ? withAgentName(r.title) : `${agentName()} wants to use ${r.toolName}`);
     return {
       kind: "approval",
       sessionId,

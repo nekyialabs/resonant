@@ -1,26 +1,5 @@
 import { useState, type ComponentType } from "react";
-import {
-  BookOpen,
-  Bot,
-  Brain,
-  ChevronRight,
-  Compass,
-  Eye,
-  FilePlus,
-  FolderSearch,
-  Globe,
-  Hammer,
-  ListTodo,
-  MonitorCheck,
-  Search,
-  Sparkles,
-  ShieldX,
-  SquarePen,
-  Terminal,
-  Wrench,
-  X,
-  type LucideProps,
-} from "lucide-react";
+import { BookOpen, Bot, Brain, ChevronRight, Compass, Eye, FilePlus, FolderSearch, Globe, Hammer, ListTodo, MessageCircleQuestion, MonitorCheck, Search, ShieldX, Sparkles, SquarePen, Terminal, type LucideProps, Wrench, X } from "lucide-react";
 import { ARTIFACT_TOOL, EDIT_TOOLS, PREVIEW_TOOL, SEND_FILE_TOOL, SPACE_TOOL, groupPictures, toolSummary, type Blocked, type Item, type ToolItem } from "../transcript";
 import { ArtifactBlock } from "./Artifacts";
 import { SentFileBlock, SentPictures } from "./SentFile";
@@ -49,6 +28,7 @@ const ICONS: Record<string, Icon> = {
   Agent: Bot,
   Task: Bot,
   Skill: Sparkles,
+  AskUserQuestion: MessageCircleQuestion,
   [PREVIEW_TOOL]: MonitorCheck,
   [SPACE_TOOL]: Compass,
 };
@@ -73,6 +53,7 @@ const VERBS: Record<string, [done: string, running: string]> = {
   Agent: ["Agent", "Agent"],
   Task: ["Agent", "Agent"],
   Skill: ["Used skill", "Using skill"],
+  AskUserQuestion: ["Asked you", "Asking you"],
   [PREVIEW_TOOL]: ["Checked", "Checking"],
   [SPACE_TOOL]: ["Looked around", "Looking around"],
 };
