@@ -63,5 +63,41 @@ test("Settings lists home sessions by name", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Home sessions" })).toBeVisible();
   const settings = page.locator(".st-group", { hasText: "Home sessions" });
   await expect(settings.getByText("Good morning, Wren")).toBeVisible();
-  await expect(settings.getByText("55555555-5555-4555-8555-555555555555")).toBeVisible();
+  // By its title and folder: nobody needs to know a session id.
+  await expect(settings.getByText(/^wren-home · /)).toBeVisible();
+});
+
+test("a session open in another app becomes a home session from its banner, and the palette lets Clod open it again", async ({ page }) => {
+  await signIn(page);
+  await page.getByRole("navigation", { name: "Sessions" }).getByText("Water the seedlings").click();
+  await expect(page.getByText("This session is open in another app")).toBeVisible();
+  await page.getByRole("button", { name: "Make it a home session" }).click();
+  await expect(page.getByText("This is a home session that runs in another app.")).toBeVisible();
+  await expect(page.getByText("This session is open in another app")).toHaveCount(0);
+
+  await page.keyboard.press("Control+k");
+  await page.keyboard.type("home session");
+  await page.getByRole("dialog").getByText("Let Clod open this session").click();
+  await expect(page.getByText("Clod may open it again")).toBeVisible();
+  await expect(page.getByText("This is a home session that runs in another app.")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Check again" })).toBeVisible();
+});
+
+test("Settings picks a home session by its title, and takes it off again", async ({ page }) => {
+  await signIn(page);
+  await page.keyboard.press("Control+,");
+  await page.getByRole("button", { name: "General" }).first().click();
+  const group = page.locator(".st-group", { hasText: "Home sessions" });
+  // Far down the list by now (earlier tests made many sessions): the list scrolls, and stays open.
+  const pick = group.getByRole("button", { name: "Session to make a home session" });
+  // Scrolled to first: a scroll under an open list closes it, as a native one would.
+  await pick.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(100);
+  await pick.click();
+  await page.getByRole("option", { name: /Water the seedlings/ }).click();
+  await expect(pick).toHaveText("Water the seedlings");
+  await group.getByRole("button", { name: "Add" }).click();
+  await expect(group.locator(".st-home-row", { hasText: "Water the seedlings" })).toBeVisible();
+  await group.getByRole("button", { name: "Let Clod open Water the seedlings" }).click();
+  await expect(group.getByText("Water the seedlings")).toHaveCount(0);
 });

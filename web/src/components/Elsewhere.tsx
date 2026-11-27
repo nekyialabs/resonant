@@ -27,6 +27,7 @@ export function ElsewhereBanner({
   onFork,
   onCheck,
   onTakeOver,
+  onMarkHome,
   connected,
 }: {
   processes: OutsideProcess[];
@@ -34,6 +35,8 @@ export function ElsewhereBanner({
   onFork: (on: boolean) => void;
   onCheck: () => void;
   onTakeOver: (pids: number[]) => void;
+  /** Make it a home session: Clod stops offering to open it. */
+  onMarkHome?: () => void;
   connected: boolean;
 }) {
   const [confirm, setConfirm] = useState(false);
@@ -105,6 +108,12 @@ export function ElsewhereBanner({
             >
               {checking ? "Checking…" : "Check again"}
             </button>
+            {onMarkHome && (
+              <button type="button" className="btn sm" disabled={!connected} title="Clod shows it but never opens it, so it stays with the other app" onClick={onMarkHome}>
+                <House size={14} strokeWidth={1.75} aria-hidden="true" />
+                Make it a home session
+              </button>
+            )}
             <button type="button" className="btn sm" disabled={!connected} onClick={() => setConfirm(true)}>
               Take over…
             </button>

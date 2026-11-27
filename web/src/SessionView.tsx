@@ -134,6 +134,13 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
   // Default to forking when the session looks like it's still open in a terminal.
   useEffect(() => setFork(Boolean(summary?.maybeOpenElsewhere)), [summary?.maybeOpenElsewhere]);
 
+  // Taken off the home list while open here: look again for another app holding it.
+  const wasHome = useRef(home);
+  useEffect(() => {
+    if (wasHome.current && !home && connected) socket.send({ type: "check_elsewhere", sessionId });
+    wasHome.current = home;
+  }, [home, connected, socket, sessionId]);
+
   // Saved history first, then live updates.
   useEffect(() => {
     let cancelled = false;
@@ -706,6 +713,11 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
               onFork={setFork}
               onCheck={() => socket.send({ type: "check_elsewhere", sessionId })}
               onTakeOver={takeOver}
+              onMarkHome={() =>
+                void apiFor(socket.machine)
+                  .setHomeSession(sessionId, true)
+                  .catch((err: Error) => setError(err.message))
+              }
               connected={connected}
             />
           )}

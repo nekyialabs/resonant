@@ -73,9 +73,9 @@ export const withAgentName = (text: string): string => (agentName() === DEFAULT_
 /** Whether sessions here start with Clod's orientation at the end of the system prompt. */
 export const tellAgent = (): boolean => stored.tellAgent !== false;
 
-const listeners = new Set<() => void>();
-/** Hear about a change to the settings, such as a new agent name. */
-export function onSettingsChange(fn: () => void): () => void {
+const listeners = new Set<(changed: string[]) => void>();
+/** Hear about a change to the settings, such as a new agent name, with the names of the parts sent. */
+export function onSettingsChange(fn: (changed: string[]) => void): () => void {
   listeners.add(fn);
   return () => listeners.delete(fn);
 }
@@ -98,6 +98,13 @@ export function adoptAgentName(name: string): void {
 /** Sessions Clod shows but never opens (home sessions run by another app). */
 export const noResume = (): string[] => stored.noResume ?? [];
 export const isNoResume = (sessionId: string): boolean => noResume().some((id) => id.toLowerCase() === sessionId.toLowerCase());
+
+/** Make one session a home session, or let Clod open it again. Other ids stay as they are. */
+export function setHomeSession(sessionId: unknown, home: unknown): ClodSettings {
+  const [id] = cleanNoResume([sessionId]);
+  const rest = noResume().filter((x) => x !== id);
+  return updateSettings({ noResume: home === false ? rest : [...rest, id!] });
+}
 
 /** What Clod says when asked to open a home session. */
 export const NO_RESUME_MESSAGE = "This is a home session that runs in another app. Clod shows it but won't open it.";
@@ -169,7 +176,7 @@ export function updateSettings(body: Record<string, unknown>): ClodSettings {
   stored = next;
   fs.writeFileSync(file(), JSON.stringify(stored, null, 2));
   apply();
-  for (const fn of listeners) fn();
+  for (const fn of listeners) fn(Object.keys(body));
   return currentSettings();
 }
 
@@ -190,6 +197,14 @@ export function changePassword(current: unknown, next: unknown): void {
 
 export function registerSettings(app: Express): void {
   app.get("/api/settings", requireAuth, (_req, res) => res.json(currentSettings()));
+  // One session on or off the home list, from its row or the palette: no read-modify-write in the page.
+  app.put("/api/settings/home-sessions/:id", requireAuth, (req, res) => {
+    try {
+      res.json(setHomeSession(String(req.params.id), (req.body as { home?: unknown } | undefined)?.home !== false));
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
   app.patch("/api/settings", requireAuth, (req, res) => {
     try {
       res.json(updateSettings((req.body ?? {}) as Record<string, unknown>));

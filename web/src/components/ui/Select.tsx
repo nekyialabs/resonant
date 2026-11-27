@@ -80,10 +80,17 @@ export function Select({
     l.classList.toggle("up", up);
     const end = wrap.current?.classList.contains("align-end");
     l.style.left = `${Math.min(Math.max(8, end ? b.right - w : b.left), window.innerWidth - w - 8)}px`;
-    l.style.top = `${up ? b.top - h - 6 : b.bottom + 6}px`;
+    // Kept inside the window either way, so nothing has to scroll to show it.
+    l.style.top = `${Math.max(8, Math.min(up ? b.top - h - 6 : b.bottom + 6, window.innerHeight - h - 8))}px`;
   }, [open]);
+  // The highlighted option in view, by scrolling the list alone: scrollIntoView would also scroll
+  // the page under it, and any scroll outside the list closes it.
   useLayoutEffect(() => {
-    if (open) list.current?.querySelector<HTMLElement>(`[data-i="${hi}"]`)?.scrollIntoView({ block: "nearest" });
+    const l = list.current;
+    const o = open ? l?.querySelector<HTMLElement>(`[data-i="${hi}"]`) : null;
+    if (!l || !o) return;
+    if (o.offsetTop < l.scrollTop) l.scrollTop = o.offsetTop - 4;
+    else if (o.offsetTop + o.offsetHeight > l.scrollTop + l.clientHeight) l.scrollTop = o.offsetTop + o.offsetHeight - l.clientHeight + 4;
   }, [open, hi]);
 
   if (coarse) {

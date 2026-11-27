@@ -54,6 +54,8 @@ fs.writeFileSync(path.join(tmp, "work-folder.txt"), work);
 // list (Clod reads it instead of the real one, and "closing" a process drops its row).
 export const HOME_SESSION = "55555555-5555-4555-8555-555555555555";
 export const DESKTOP_SESSION = "66666666-6666-4666-8666-666666666666";
+// Also open in the Desktop app, for making a home session from its banner and the palette.
+export const SEEDLINGS_SESSION = "77777777-7777-4777-8777-777777777777";
 // Older than the tomato beds, so garden-app stays the latest folder and New session starts there.
 const older = new Date(Date.now() - 2 * 60 * 60_000);
 const homeWork = path.join(tmp, "wren-home");
@@ -62,6 +64,7 @@ for (const d of [homeWork, greenhouse]) fs.mkdirSync(d, { recursive: true });
 for (const [id, folder, said, reply] of [
   [HOME_SESSION, homeWork, "Good morning, Wren", "Morning. The door is open and the clock is set for two."],
   [DESKTOP_SESSION, greenhouse, "Sketch the greenhouse layout", "Two rows of benches, the door at the south end."],
+  [SEEDLINGS_SESSION, greenhouse, "Water the seedlings", "A light mist morning and evening."],
 ]) {
   const d = path.join(process.env.CLAUDE_CONFIG_DIR, "projects", folder.replace(/[^a-zA-Z0-9]/g, "-"));
   fs.mkdirSync(d, { recursive: true });
@@ -85,6 +88,7 @@ fs.writeFileSync(
   process.env.CLOD_FAKE_PROCESSES,
   JSON.stringify([
     { pid: 26656, ppid: 9000, name: "claude.exe", commandLine: `"C:\\Program Files\\Claude\\claude.exe" --output-format stream-json --resume ${DESKTOP_SESSION}`, since: Date.now() - 5 * 24 * 60 * 60_000 },
+    { pid: 27001, ppid: 9000, name: "claude.exe", commandLine: `"C:\\Program Files\\Claude\\claude.exe" --resume ${SEEDLINGS_SESSION}`, since: Date.now() - 60 * 60_000 },
   ]),
 );
 // Files Claude can send in the tests (files.spec.ts): a picture, a song, a PDF.

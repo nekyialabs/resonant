@@ -10,6 +10,10 @@ test("on a phone, the drawer opens a session, which sends, and the drawer comes 
   await page.getByRole("button", { name: "Sign in" }).click();
   const list = page.getByRole("navigation", { name: "Sessions" });
   await page.getByRole("button", { name: "Sessions" }).first().click();
+  // Earlier tests (and their retries) add sessions, which can fold this one under "Show more".
+  const more = list.getByRole("button", { name: /^Show \d+ more$/ });
+  while (await more.count()) await more.first().click();
+  await list.getByText("Plan the tomato beds").scrollIntoViewIfNeeded();
   await expect(list.getByText("Plan the tomato beds")).toBeInViewport();
   await list.getByText("Plan the tomato beds").click();
   await expect(page.getByText("Three beds, south facing.")).toBeVisible();
@@ -28,7 +32,8 @@ test("on a phone, a picture Claude sends opens full screen, and a swipe down clo
   await page.getByPlaceholder("Password").fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.getByRole("button", { name: "Sessions" }).first().click();
-  await page.getByRole("button", { name: "New session" }).first().click();
+  // In the folder that has photo.jpg, whichever folder earlier tests left as the latest.
+  await page.getByRole("button", { name: "New session in garden-app" }).click();
   const box = page.getByPlaceholder("Describe what you want Claude to do");
   await box.fill("Please send me the file photo.jpg");
   await page.getByRole("button", { name: /^(send|start)/i }).first().click();

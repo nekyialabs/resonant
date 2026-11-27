@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
 import { House, X } from "lucide-react";
-import { api, apiFor, LOCAL } from "../api";
+import { api, apiFor, LOCAL, type SessionSummary } from "../api";
+import { Select, type SelectOption } from "../components/ui/Select";
+import { folderName } from "../folders";
+import { ago } from "../time";
 import { useSettings } from "./sections";
 import { MinutesField, SavedNote, SettingsGroup, SettingsRow } from "./ui";
 import { agentRenamed, DEFAULT_AGENT } from "../agent";
@@ -241,31 +244,35 @@ function PasswordForm() {
   );
 }
 
-const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 /**
  * Home sessions: sessions an agent lives in, run by another app. Clod lists them and shows
- * them, but never sends to them, regenerates or forks them, or takes them over.
+ * them, but never sends to them, regenerates or forks them, or takes them over. They're picked
+ * by title, here or from a session's row (Make it a home session); nobody needs to know an id.
  */
 function HomeSessionsGroup({ machine, ids, onSave }: { machine: string; ids: string[] | undefined; onSave: (ids: string[]) => Promise<void> }) {
-  const [titles, setTitles] = useState<Record<string, string>>({});
+  const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [adding, setAdding] = useState("");
   useEffect(() => {
     let cancelled = false;
     apiFor(machine)
       .sessions()
-      .then((r) => !cancelled && setTitles(Object.fromEntries(r.sessions.map((s) => [s.sessionId.toLowerCase(), s.title]))))
+      .then((r) => !cancelled && setSessions(r.sessions))
       .catch(() => {});
     return () => {
       cancelled = true;
     };
   }, [machine]);
+  const byId = new Map(sessions.map((s) => [s.sessionId.toLowerCase(), s]));
   const list = ids ?? [];
-  const next = adding.trim().toLowerCase();
-  const valid = SESSION_ID.test(next) && !list.includes(next);
+  // Newest first, so the session the agent is living in now is near the top.
+  const options: SelectOption[] = sessions
+    .filter((s) => !list.includes(s.sessionId.toLowerCase()))
+    .sort((a, b) => b.lastModified - a.lastModified)
+    .slice(0, 60)
+    .map((s) => ({ value: s.sessionId.toLowerCase(), label: s.title, sub: `${folderName(s.cwd)} · ${ago(s.lastModified)}` }));
   const add = () => {
-    if (!valid) return;
-    void onSave([...list, next]).then(() => setAdding(""));
+    if (!adding || list.includes(adding)) return;
+    void onSave([...list, adding]).then(() => setAdding(""));
   };
 
   return (
@@ -273,48 +280,49 @@ function HomeSessionsGroup({ machine, ids, onSave }: { machine: string; ids: str
       <h3 className="st-group-h">Home sessions</h3>
       <p className="st-note">
         Sessions an agent lives in, run by another app such as Claude Desktop. Clod shows them and you can read them here, but it never opens them: no
-        sending, regenerating, forking or taking over, so there's never a second one writing to the same conversation.
+        sending, regenerating, forking or taking over, so there's never a second one writing to the same conversation. You can also mark one from its
+        row in the sidebar.
       </p>
       <div className="st-card">
         {list.length === 0 && <div className="st-row st-note">None. Every session can be opened here.</div>}
-        {list.map((id) => (
-          <div className="st-row st-home-row" key={id}>
-            <House className="st-row-ic" size={15} strokeWidth={1.75} aria-hidden="true" />
-            <div className="st-row-text">
-              <div className="st-row-title">{titles[id] ?? "Not on this machine's list"}</div>
-              <div className="st-row-hint">
-                <code>{id}</code>
+        {list.map((id) => {
+          const s = byId.get(id);
+          return (
+            <div className="st-row st-home-row" key={id}>
+              <House className="st-row-ic" size={15} strokeWidth={1.75} aria-hidden="true" />
+              <div className="st-row-text">
+                <div className="st-row-title">{s?.title ?? "Not on this machine's list"}</div>
+                <div className="st-row-hint">{s ? `${folderName(s.cwd)} · ${ago(s.lastModified)}` : <code>{id}</code>}</div>
               </div>
+              <button
+                type="button"
+                className="btn icon xs muted"
+                aria-label={`Let Clod open ${s?.title ?? id}`}
+                title="Take off the list: Clod may open it again"
+                onClick={() => void onSave(list.filter((x) => x !== id))}
+              >
+                <X size={14} strokeWidth={1.9} aria-hidden="true" />
+              </button>
             </div>
-            <button
-              type="button"
-              className="btn icon xs muted"
-              aria-label={`Let Clod open ${titles[id] ?? id}`}
-              title="Take off the list: Clod may open it again"
-              onClick={() => void onSave(list.filter((x) => x !== id))}
-            >
-              <X size={14} strokeWidth={1.9} aria-hidden="true" />
-            </button>
-          </div>
-        ))}
+          );
+        })}
         <form
-          className="st-row"
+          className="st-row st-home-pick"
           onSubmit={(e) => {
             e.preventDefault();
             add();
           }}
         >
-          <input
-            className="field st-home-add"
-            aria-label="Session id to add"
-            placeholder="Session id, like 1b2c3d4e-…"
-            autoComplete="off"
-            spellCheck={false}
+          <Select
+            label="Session to make a home session"
+            className="st-home-add"
             value={adding}
-            disabled={ids === undefined}
-            onChange={(e) => setAdding(e.target.value)}
+            options={options}
+            onChange={setAdding}
+            placeholder={ids === undefined ? "Loading…" : options.length ? "Pick a session…" : "No other sessions here"}
+            disabled={ids === undefined || !options.length}
           />
-          <button className="btn sm" disabled={!valid}>
+          <button className="btn sm" disabled={!adding}>
             Add
           </button>
         </form>

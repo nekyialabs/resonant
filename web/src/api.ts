@@ -53,6 +53,9 @@ export function apiFor(machine: string) {
     settings: () => fetch(`${base}/settings`).then((r) => json<ClodSettings>(r)),
     /** What a session on that machine starts with at the end of its system prompt (Settings › General). */
     agentOrientation: () => fetch(`${base}/agent-orientation`).then((r) => json<{ on: boolean; text: string }>(r)),
+    /** Make one session a home session (Clod shows it but never opens it), or let Clod open it again. */
+    setHomeSession: (sessionId: string, home: boolean) =>
+      fetch(`${base}/settings/home-sessions/${encodeURIComponent(sessionId)}`, { ...post({ home }), method: "PUT" }).then((r) => json<ClodSettings>(r)),
     updateSettings: (patch: Partial<Omit<ClodSettings, "claudeDefaults" | "timeZone" | "pluginDirs">> | Record<string, unknown>) =>
       fetch(`${base}/settings`, { ...post(patch), method: "PATCH" }).then((r) => json<ClodSettings>(r)),
     /** builtin: a newer SDK installed beside Clod (force: even if mod panes may break). repo: back to the repository's. */

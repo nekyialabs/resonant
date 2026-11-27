@@ -538,6 +538,25 @@ function Shell({ onLogout }: { onLogout: () => void }) {
       .setPinned(s.sessionId, !s.pinnedAt)
       .then(() => refresh(s.machine))
       .catch((err) => setListError(err.message));
+  // A home session runs in another app: Clod shows it but never opens it (Settings › General).
+  const markHome = (s: Row) =>
+    apiFor(s.machine)
+      .setHomeSession(s.sessionId, !s.home)
+      .then(() => {
+        refresh(s.machine);
+        toast({
+          text: s.home ? "Clod may open it again" : "Marked as a home session",
+          action: {
+            label: "Undo",
+            run: () =>
+              void apiFor(s.machine)
+                .setHomeSession(s.sessionId, Boolean(s.home))
+                .then(() => refresh(s.machine))
+                .catch((err) => setListError(err.message)),
+          },
+        });
+      })
+      .catch((err) => setListError(err.message));
 
   const current = byId.get(selected ?? "") ?? null;
   // Each machine runs its own routines, which pick from that machine's sessions and folders.
@@ -651,6 +670,17 @@ function Shell({ onLogout }: { onLogout: () => void }) {
             keywords: "archive",
             Icon: current.archived ? ArchiveRestore : Archive,
             run: () => void settle(current).catch(() => {}),
+          },
+        ]
+      : []),
+    ...(current && !current.offline && (current.home || !current.live)
+      ? [
+          {
+            id: "home-session",
+            label: current.home ? "Let Clod open this session" : "Make this a home session",
+            keywords: "home session desktop another app read only never open",
+            Icon: House,
+            run: () => void markHome(current),
           },
         ]
       : []),
@@ -1115,6 +1145,9 @@ function Shell({ onLogout }: { onLogout: () => void }) {
               ? []
               : [{ label: rowSheet.archived ? "Bring back" : "Settle", Icon: rowSheet.archived ? ArchiveRestore : Archive, run: () => void settle(rowSheet).catch(() => {}) }]),
             ...(rowSheet.cwd ? [{ label: `New session in ${folderName(rowSheet.cwd)}`, Icon: FolderPlus, run: () => startNew(rowSheet.cwd, rowSheet.machine) }] : []),
+            ...(rowSheet.offline || (rowSheet.live && !rowSheet.home)
+              ? []
+              : [{ label: rowSheet.home ? "Let Clod open it" : "Make it a home session", Icon: House, run: () => void markHome(rowSheet) }]),
           ]}
         />
       )}

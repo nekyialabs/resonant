@@ -72,7 +72,11 @@ home.onCardChange = () => {
 onMachineCard((id) => void cardSync.syncWith(id));
 // Home kept its own name for the agent before Settings did; carry it over once.
 if (home.legacyCompanion) adoptAgentName(home.legacyCompanion);
-onSettingsChange(() => hub.notifyHomeChanged());
+onSettingsChange((changed) => {
+  hub.notifyHomeChanged();
+  // The home-session tag on rows comes from Settings too; other settings leave the list alone.
+  if (changed.includes("noResume")) hub.notifySessionsChanged();
+});
 setHomeBackend(home);
 // Claude can't hear audio, so Clod listens: voice notes on Home and audio sent in chat. Sounds
 // are named, and what's said is written down.
