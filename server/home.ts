@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { config } from "./config.js";
 import { isHeard, type HearResult } from "./hearing.js";
@@ -120,11 +121,24 @@ export interface Pin {
   expiresAt: string | null;
 }
 
+/** The parts of your card that change on their own: each field, and the selfie. */
+export type CardPart = CardField | "selfie";
+export const CARD_PARTS: readonly CardPart[] = [...CARD_FIELDS, "selfie"];
+
+/**
+ * Your card, the same on every machine (card-sync.ts). Each part keeps when it last changed,
+ * clearing included, so two machines that changed different parts while apart both keep theirs.
+ */
 export interface Card {
   fields: Partial<Record<CardField, string>>;
   selfie: HomeFile | null;
   by: By | null;
   updatedAt: string | null;
+  /** When each part last changed (set or cleared). Cards from before sharing have none. */
+  stamps?: Partial<Record<CardPart, string>>;
+  /** The machine it was last changed on, and the agent's name there when Claude changed it. */
+  machine?: string | null;
+  agent?: string | null;
 }
 
 export interface HomeState {
@@ -152,7 +166,7 @@ function empty(): HomeState {
   return {
     companion: "Claude",
     mantel: { ...EMPTY_MANTEL },
-    card: { fields: {}, selfie: null, by: null, updatedAt: null },
+    card: { fields: {}, selfie: null, by: null, updatedAt: null, stamps: {} },
     notes: [],
     earlier: [],
     countdowns: [],
@@ -208,6 +222,8 @@ export class HomeStore {
     dir = config.dataDir,
     private readonly changed: () => void = () => {},
     private readonly agent?: AgentNameSource,
+    /** This machine's name in Clod, kept on your card with each change. */
+    private readonly here: () => string = () => os.hostname(),
   ) {
     this.file = path.join(dir, "home.json");
     this.filesDir = path.join(dir, "home-files");
@@ -278,24 +294,69 @@ export class HomeStore {
 
   setCard(fields: Partial<Record<string, string | null>>, by: By): Card {
     const card = this.state.card;
-    for (const [key, value] of Object.entries(fields)) {
+    // Check everything first, so a bad field changes nothing.
+    const changes = Object.entries(fields).map(([key, value]) => {
       const field = oneOf(CARD_FIELDS, key, "A card field");
-      if (value === null || (typeof value === "string" && !value.trim())) delete card.fields[field];
-      else card.fields[field] = text(value, field === "note" ? 400 : 120, `The ${field}`);
+      const v = value === null || (typeof value === "string" && !value.trim()) ? null : text(value, field === "note" ? 400 : 120, `The ${field}`);
+      return [field, v] as const;
+    });
+    const t = this.touchCard(by);
+    for (const [field, v] of changes) {
+      if (v === null) delete card.fields[field];
+      else card.fields[field] = v;
+      card.stamps![field] = t;
     }
-    card.by = by;
-    card.updatedAt = now();
-    this.commit();
+    this.commitCard();
     return structuredClone(card);
   }
 
   setSelfie(file: HomeFile | null, by: By): void {
     const old = this.state.card.selfie;
     this.state.card.selfie = file;
-    this.state.card.by = by;
-    this.state.card.updatedAt = now();
-    this.commit();
+    this.state.card.stamps = { ...this.state.card.stamps, selfie: this.touchCard(by) };
+    this.commitCard();
     if (old && old.id !== file?.id) this.removeFile(old.id);
+  }
+
+  /** Mark the card changed here, now, by whom. Returns the time, for the parts' stamps. */
+  private touchCard(by: By): string {
+    const card = this.state.card;
+    const t = now();
+    card.stamps ??= {};
+    card.by = by;
+    card.updatedAt = t;
+    card.machine = this.here();
+    card.agent = by.kind === "claude" ? (this.agent?.get() ?? this.state.companion) : null;
+    return t;
+  }
+
+  /** Called after your card changes, here or from another machine, to share it. */
+  onCardChange: (() => void) | null = null;
+
+  private commitCard(): void {
+    this.commit();
+    this.onCardChange?.();
+  }
+
+  /** Your card as another machine sent it, merged with this one's. Nothing is saved. */
+  mergedCard(other: Card): Card {
+    return mergeCards(this.state.card, other);
+  }
+
+  /**
+   * Take in your card from another machine: each part keeps whichever change is newer.
+   * Returns whether anything here changed. The selfie's file must already be here
+   * (saveFileAs), or a newer selfie is refused, so the page never shows a broken picture.
+   */
+  adoptCard(other: Card): boolean {
+    const merged = mergeCards(this.state.card, other);
+    if (sameCard(merged, this.state.card)) return false;
+    if (merged.selfie && !this.filePath(merged.selfie.id)) throw new Invalid(`The selfie's file (${merged.selfie.id}) isn't on this machine yet.`);
+    const old = this.state.card.selfie;
+    this.state.card = merged;
+    this.commitCard();
+    if (old && old.id !== merged.selfie?.id) this.removeFile(old.id);
+    return true;
   }
 
   // ── Notes between you ──
@@ -481,6 +542,17 @@ export class HomeStore {
     return f;
   }
 
+  /** Keep a file another machine has under the same id (your selfie, shared). */
+  saveFileAs(file: HomeFile, data: Buffer): void {
+    if (!/^[0-9a-f]{12}$/.test(file.id)) throw new Invalid("That file id isn't one Clod makes.");
+    if (!/^image\/[a-z0-9.+-]+$/i.test(file.mime)) throw new Invalid("Only a picture can be shared this way.");
+    if (!data.length || data.length > MAX_FILE_BYTES) throw new Invalid("The file is empty or bigger than 10 MB.");
+    fs.mkdirSync(this.filesDir, { recursive: true });
+    const p = path.join(this.filesDir, file.id);
+    fs.writeFileSync(`${p}.tmp`, data);
+    fs.renameSync(`${p}.tmp`, p);
+  }
+
   filePath(fid: string): string | null {
     if (!/^[0-9a-f]{12}$/.test(fid)) return null;
     const p = path.join(this.filesDir, fid);
@@ -533,7 +605,7 @@ export class HomeStore {
       return {
         companion: typeof raw.companion === "string" && raw.companion.trim() ? raw.companion : base.companion,
         mantel: { ...base.mantel, ...(raw.mantel ?? {}) },
-        card: { ...base.card, ...(raw.card ?? {}), fields: { ...(raw.card?.fields ?? {}) } },
+        card: { ...base.card, ...(raw.card ?? {}), fields: { ...(raw.card?.fields ?? {}) }, stamps: { ...(raw.card?.stamps ?? {}) } },
         notes: Array.isArray(raw.notes) ? raw.notes : [],
         earlier: Array.isArray(raw.earlier) ? raw.earlier : [],
         countdowns: Array.isArray(raw.countdowns) ? raw.countdowns : [],
@@ -566,4 +638,90 @@ export class HomeStore {
       throw new Error("Couldn't save the home page on this machine.");
     }
   }
+}
+
+// ── Your card on every machine ──
+
+/**
+ * When a part last changed. A card from before sharing only knows when the whole card did,
+ * so what it has counts from then, and what it lacks counts as never set (nothing is lost
+ * the first time two machines' cards meet).
+ */
+function stampOf(card: Card, part: CardPart): string {
+  return card.stamps?.[part] ?? (partOf(card, part) ? (card.updatedAt ?? "") : "");
+}
+
+function partOf(card: Card, part: CardPart): string | HomeFile | null {
+  return part === "selfie" ? card.selfie : (card.fields[part] ?? null);
+}
+
+/**
+ * Two copies of your card made one: for each field and the selfie, the newer change wins,
+ * a clear included. The same two cards give the same result in either order, so machines
+ * that swap cards end up agreeing, however they're paired.
+ */
+export function mergeCards(a: Card, b: Card): Card {
+  const out: Card = { fields: {}, selfie: null, by: null, updatedAt: null, stamps: {}, machine: null, agent: null };
+  for (const part of CARD_PARTS) {
+    const sa = stampOf(a, part);
+    const sb = stampOf(b, part);
+    const va = partOf(a, part);
+    const vb = partOf(b, part);
+    // Same time, different values (rare): pick one the same way on both sides.
+    const useB = sb > sa || (sb === sa && JSON.stringify(vb) > JSON.stringify(va));
+    const [stamp, value] = useB ? [sb, vb] : [sa, va];
+    if (stamp) out.stamps![part] = stamp;
+    if (part === "selfie") out.selfie = value ? structuredClone(value as HomeFile) : null;
+    else if (value) out.fields[part] = value as string;
+  }
+  const ta = a.updatedAt ?? "";
+  const tb = b.updatedAt ?? "";
+  const latest = tb > ta || (tb === ta && JSON.stringify([b.machine, b.by]) > JSON.stringify([a.machine, a.by])) ? b : a;
+  out.by = latest.by ? structuredClone(latest.by) : null;
+  out.updatedAt = latest.updatedAt;
+  out.machine = latest.machine ?? null;
+  out.agent = latest.agent ?? null;
+  return out;
+}
+
+const cardKey = (c: Card) =>
+  JSON.stringify([
+    CARD_PARTS.map((p) => [partOf(c, p), c.stamps?.[p] ?? null]),
+    c.by,
+    c.updatedAt,
+    c.machine ?? null,
+    c.agent ?? null,
+  ]);
+
+/** A card another machine sent, checked part by part. Anything that isn't a card is refused. */
+export function cleanCard(raw: unknown): Card {
+  const c = (raw && typeof raw === "object" ? raw : null) as Record<string, unknown> | null;
+  if (!c) throw new Invalid("Send a card.");
+  const iso = (v: unknown) => (typeof v === "string" && v.length <= 40 && !Number.isNaN(Date.parse(v)) ? v : null);
+  const short = (v: unknown, max: number) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null);
+  const fields: Card["fields"] = {};
+  const rawFields = (c.fields && typeof c.fields === "object" ? c.fields : {}) as Record<string, unknown>;
+  for (const f of CARD_FIELDS) if (rawFields[f] != null) fields[f] = text(rawFields[f], f === "note" ? 400 : 120, `The ${f}`);
+  const stamps: Card["stamps"] = {};
+  const rawStamps = (c.stamps && typeof c.stamps === "object" ? c.stamps : {}) as Record<string, unknown>;
+  for (const p of CARD_PARTS) {
+    const t = iso(rawStamps[p]);
+    if (t) stamps[p] = t;
+  }
+  let selfie: HomeFile | null = null;
+  if (c.selfie) {
+    const f = c.selfie as Record<string, unknown>;
+    if (typeof f.id !== "string" || !/^[0-9a-f]{12}$/.test(f.id) || typeof f.mime !== "string" || !/^image\/[a-z0-9.+-]+$/i.test(f.mime))
+      throw new Invalid("The selfie isn't a picture Clod keeps.");
+    selfie = { id: f.id, name: short(f.name, 120) ?? "selfie", mime: f.mime.toLowerCase(), bytes: typeof f.bytes === "number" && f.bytes >= 0 ? f.bytes : 0 };
+  }
+  const b = c.by as { kind?: unknown; sessionId?: unknown } | null | undefined;
+  const by: By | null =
+    b?.kind === "you" ? { kind: "you" } : b?.kind === "claude" ? { kind: "claude", sessionId: typeof b.sessionId === "string" ? b.sessionId.slice(0, 64) : null } : null;
+  return { fields, selfie, by, updatedAt: iso(c.updatedAt), stamps, machine: short(c.machine, 80), agent: short(c.agent, 40) };
+}
+
+/** Whether two copies of your card say the same thing. */
+export function sameCard(a: Card, b: Card): boolean {
+  return cardKey(a) === cardKey(b);
 }

@@ -1,7 +1,7 @@
 import express, { type Express, type NextFunction, type Request, type Response } from "express";
 import fs from "node:fs";
 import { requireAuth } from "./auth.js";
-import { HomeStore, Invalid, MAX_FILE_BYTES, NotFound, type By } from "./home.js";
+import { HomeStore, Invalid, MAX_FILE_BYTES, NotFound, cleanCard, type By } from "./home.js";
 import type { ElicitationAsk, McpServerInfo, PermissionRequest } from "./protocol.js";
 import type { Runner } from "./runner.js";
 import type { HearingStatus } from "./hearing.js";
@@ -13,6 +13,9 @@ import type { HearingStatus } from "./hearing.js";
 //   PATCH  /api/home/mantel               { orb, face, note, room, mood, thoughts } (you can tidy it too)
 //   PATCH  /api/home/card                 { fields: { outfit: "…", … } }  null or "" clears
 //   PUT    /api/home/card/selfie          raw picture body; DELETE removes it
+//   GET    /api/home/card                 { card } your card, which is the same on every machine
+//   PUT    /api/home/card/shared          { card } another machine's copy, merged in (card-sync.ts)
+//   PUT    /api/home/card/files/:id       raw picture body: a shared selfie, kept under its id
 //   POST   /api/home/notes                { text, audioId?, transcript? }
 //   DELETE /api/home/notes/:id            for good, wall or earlier
 //   POST   /api/home/files                raw audio or picture body (?name=), up to 10 MB → { file }
@@ -73,6 +76,20 @@ export function registerHome(app: Express, store: HomeStore, deps: CommandDeps):
     if (!fields || typeof fields !== "object") throw new Invalid("Send fields.");
     store.setCard(fields as Record<string, string | null>, YOU);
     res.json({ home: store.get() });
+  }));
+
+  // Your card on every machine. A paired machine calls these with its key (card-sync.ts).
+  app.get("/api/home/card", requireAuth, handle((_req, res) => res.json({ card: store.get().card })));
+
+  app.put("/api/home/card/shared", requireAuth, handle((req, res) => {
+    store.adoptCard(cleanCard(body(req).card));
+    res.json({ card: store.get().card });
+  }));
+
+  app.put("/api/home/card/files/:id", requireAuth, raw, handle((req, res) => {
+    const data = req.body as Buffer;
+    store.saveFileAs({ id: String(req.params.id), name: String(req.query.name ?? "selfie"), mime: String(req.headers["content-type"] ?? ""), bytes: data.length }, data);
+    res.status(204).end();
   }));
 
   app.put("/api/home/card/selfie", requireAuth, raw, handle((req, res) => {

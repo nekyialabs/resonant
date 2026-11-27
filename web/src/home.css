@@ -124,6 +124,7 @@ button.tile:hover { border-color: var(--line-2); }
 /* Claude's card and yours. */
 .who-h { display: flex; align-items: center; gap: 8px; font: 600 var(--fs-14)/1 var(--sans); color: var(--text); min-height: 24px; }
 .who-h .ts { margin-left: auto; font: 400 var(--fs-12)/1 var(--sans); color: var(--text-3); display: inline-flex; gap: 8px; align-items: center; }
+.hm-shared { display: inline-flex; align-items: center; gap: 4px; font: 400 var(--fs-11)/1 var(--sans); color: var(--text-3); padding: 3px 7px; border-radius: 999px; background: var(--soft-fill); white-space: nowrap; }
 .who-name { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: text; }
 .who-rename .field { height: 28px; width: 12rem; }
 .tile.him { background: radial-gradient(120% 90% at 0% 0%, var(--amber-wash), transparent 60%), var(--surface); }

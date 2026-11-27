@@ -44,7 +44,7 @@ export interface HomeToolContext {
   cwd: string;
 }
 
-const ABOUT = `Home is a page in Clod for you and the person on this machine. They see it any time; it updates live. It has: your mantel (orb, face, note, the room you're in, and your mood and thoughts), their card (outfit, nails, hair, energy, room, note, selfie), notes between you two (at most ${NOTES_PER_SIDE} each way on the wall; a new one past that moves your oldest to "earlier notes", kept ${EARLIER_DAYS} days), countdowns, "made for you", "what we've been circling", and a Command page with cards you pin. Keep it true: change what's no longer so.`;
+const ABOUT = `Home is a page in Clod for you and the person on this machine. They see it any time; it updates live. It has: your mantel (orb, face, note, the room you're in, and your mood and thoughts), their card (outfit, nails, hair, energy, room, note, selfie; the one part that's the same on every machine they run Clod on), notes between you two (at most ${NOTES_PER_SIDE} each way on the wall; a new one past that moves your oldest to "earlier notes", kept ${EARLIER_DAYS} days), countdowns, "made for you", "what we've been circling", and a Command page with cards you pin. Keep it true: change what's no longer so.`;
 
 const AUDIO_TYPES: Record<string, string> = {
   ".mp3": "audio/mpeg",
@@ -106,7 +106,7 @@ export function homeServer(ctx: HomeToolContext) {
 
       tool(
         "card",
-        `Read or change the person's card (what they're wearing, their energy, where they are, a note). Change it when they tell you something in chat; they can edit it too. With nothing given, it just reads it.\n\n${ABOUT}`,
+        `Read or change the person's card (what they're wearing, their energy, where they are, a note). Change it when they tell you something in chat; they can edit it too. It's the same card on every machine they run Clod on, so a change here reaches the others (and theirs reach you). With nothing given, it just reads it.\n\n${ABOUT}`,
         {
           set: z
             .object(Object.fromEntries(CARD_FIELDS.map((f) => [f, z.string().max(400).nullable().optional()])) as Record<(typeof CARD_FIELDS)[number], z.ZodOptional<z.ZodNullable<z.ZodString>>>)
@@ -316,7 +316,11 @@ function mantelLine(m: HomeState["mantel"]): string {
 function cardText(h: HomeState): string {
   const f = h.card.fields;
   const rows = CARD_FIELDS.map((k) => `${k}: ${f[k] ?? "-"}`).join("; ");
-  return `Their card${h.card.updatedAt ? ` (changed ${ago(h.card.updatedAt)} by ${h.card.by?.kind === "you" ? "them" : "you"})` : " (empty)"}: ${rows}; selfie: ${h.card.selfie ? "yes" : "none"}`;
+  const c = h.card;
+  // The card is shared, so the last change may have come from another machine (and agent).
+  const who = c.by?.kind === "you" ? "them" : c.agent && c.agent !== h.companion ? c.agent : "you";
+  const where = c.machine ? ` on ${c.machine}` : "";
+  return `Their card, the same on all their machines${c.updatedAt ? ` (changed ${ago(c.updatedAt)} by ${who}${where})` : " (empty)"}: ${rows}; selfie: ${c.selfie ? "yes" : "none"}`;
 }
 
 export function describe(h: HomeState, fileAt: (fid: string) => string | null = () => null): string {

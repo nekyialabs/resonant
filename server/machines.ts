@@ -73,6 +73,11 @@ export function findMachine(id: string): Machine | undefined {
   return load().find((m) => m.id === id);
 }
 
+/** The machines this one holds a key to, for things it shares with them (your Home card). */
+export function pairedMachines(): Pick<Machine, "id" | "name" | "url" | "key">[] {
+  return load().map(({ id, name, url, key }) => ({ id, name, url, key }));
+}
+
 /**
  * A pairing link is "<address>#pair=<code>", as npm run pair prints it.
  * An address and code separated by a space work too.
@@ -93,7 +98,7 @@ export function parsePairingLink(link: string): { url: string; code: string } | 
 
 const TIMEOUT_MS = 60_000;
 
-async function call(machine: Pick<Machine, "url" | "key">, pathname: string, init: RequestInit = {}, timeoutMs = TIMEOUT_MS) {
+export async function call(machine: Pick<Machine, "url" | "key">, pathname: string, init: RequestInit = {}, timeoutMs = TIMEOUT_MS) {
   return fetch(machine.url + pathname, {
     ...init,
     headers: { ...(init.headers as Record<string, string>), authorization: `Bearer ${machine.key}` },
@@ -370,6 +375,12 @@ export function bridgeSocket(wss: WebSocketServer, req: IncomingMessage, socket:
 
 type NoticeHandler = (machine: { id: string; name: string }, notice: Notice) => void;
 
+/** Called when a paired machine's copy of your Home card may differ: it changed, or we (re)connected. */
+let onCard: ((machineId: string) => void) | null = null;
+export function onMachineCard(fn: (machineId: string) => void): void {
+  onCard = fn;
+}
+
 const watching = new Map<string, { url: string; key: string; ws: WebSocket | null; retry: number; timer: NodeJS.Timeout | null; stopped: boolean }>();
 let onNotice: NoticeHandler | null = null;
 
@@ -403,6 +414,8 @@ function watch(machine: Machine): void {
     ws.on("open", () => {
       w.retry = 0;
       ws.send(JSON.stringify({ type: "watch" }));
+      // Either side may have changed your card while they couldn't reach each other.
+      onCard?.(machine.id);
     });
     ws.on("message", (data) => {
       let msg: { type?: string; notice?: Parameters<NoticeHandler>[1] };
@@ -411,6 +424,7 @@ function watch(machine: Machine): void {
       } catch {
         return;
       }
+      if (msg.type === "home_card") return onCard?.(machine.id);
       if (msg.type !== "notice" || !msg.notice || typeof msg.notice.sessionId !== "string") return;
       // Names can change; read the current one.
       const name = findMachine(machine.id)?.name ?? machine.name;

@@ -66,7 +66,8 @@ export interface HomeState {
     by: By | null;
     updatedAt: string | null;
   };
-  card: { fields: Partial<Record<CardField, string>>; selfie: HomeFile | null; by: By | null; updatedAt: string | null };
+  /** Your card: the same on every machine. machine is where it was last changed. */
+  card: { fields: Partial<Record<CardField, string>>; selfie: HomeFile | null; by: By | null; updatedAt: string | null; machine?: string | null; agent?: string | null };
   notes: Note[];
   earlier: Note[];
   countdowns: { id: string; label: string; date: string }[];

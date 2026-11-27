@@ -412,6 +412,8 @@ export type ServerMessage =
   | { type: "routines_changed" }
   /** Something on Home or Command changed (Claude used a home tool, or another page did). */
   | { type: "home_changed" }
+  /** To a machine watching this one: your Home card changed here; fetch it. */
+  | { type: "home_card" }
   /**
    * The session's "/" commands. live: read from the running session; otherwise a recent
    * list for the same folder, which may be missing commands added since.

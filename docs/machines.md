@@ -99,5 +99,6 @@ Its sessions stay in the sidebar, dimmed and marked **Offline**, as they were th
 - **Usage** adds up the machines in view.
 - **Routines** belong to the machine they run on. With more than one machine, the Routines view has a machine picker at the top.
 - **Notifications** from a paired machine's sessions reach the devices you turned them on for here, with the machine's name in the title. Tapping one opens the session on that machine. Approvals from a paired machine have no Allow and Deny buttons on the notification; tap it to answer on the page.
+- **Your Home card** is the same on every machine: change it on one and the others follow. The rest of Home stays with each machine. See [home.md](home.md#your-card-on-every-machine).
 - **Rename** any machine, this one included, with the pencil in Settings › Machines. This machine's own name is what machines that pair with it later see.
 - A session's link includes its machine (`#<machine>/<session>`), so a bookmark opens it on the right one.

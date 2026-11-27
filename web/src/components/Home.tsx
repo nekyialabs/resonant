@@ -12,6 +12,7 @@ import {
   Heart,
   House,
   KeyRound,
+  Link2,
   MapPin,
   Mic,
   Paperclip,
@@ -175,7 +176,7 @@ function useHome(machine: string, socket: Socket) {
   return { homeApi, home, error, act };
 }
 
-function HomeBento({ machine, socket, sessions, command, onOpen, onPage }: Props) {
+function HomeBento({ machine, machines, socket, sessions, command, onOpen, onPage }: Props) {
   const { homeApi, home, error, act } = useHome(machine, socket);
   const [, tick] = useState(0);
   useEffect(() => {
@@ -277,7 +278,7 @@ function HomeBento({ machine, socket, sessions, command, onOpen, onPage }: Props
           <p className="hm-thoughts quiet">Nothing written yet. {name} fills this in with the home tool, when there's something to say.</p>
         )}
       </div>
-      <YourCard home={home} homeApi={homeApi} act={act} />
+      <YourCard home={home} homeApi={homeApi} act={act} shared={machines.length > 1} />
 
       <Notes home={home} homeApi={homeApi} act={act} />
       <Made home={home} byId={byId} onOpen={onOpen} homeApi={homeApi} act={act} />
@@ -327,7 +328,8 @@ function CompanionName({ name, onSave }: { name: string; onSave: (name: string) 
 
 type Act = (fn: () => Promise<{ home: HomeState }>) => Promise<void>;
 
-function YourCard({ home, homeApi, act }: { home: HomeState; homeApi: HomeApi; act: Act }) {
+/** Your card: the same on every machine (the server shares it), so it says where it was last set. */
+function YourCard({ home, homeApi, act, shared }: { home: HomeState; homeApi: HomeApi; act: Act; shared: boolean }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<Partial<Record<CardField, string>>>({});
   const f = home.card.fields;
@@ -338,8 +340,18 @@ function YourCard({ home, homeApi, act }: { home: HomeState; homeApi: HomeApi; a
     <div className="tile you c3">
       <div className="who-h">
         You
+        {shared && (
+          <span className="hm-shared" title="Your card is the same on every machine. A change on one shows on all of them.">
+            <Link2 size={12} strokeWidth={1.75} aria-hidden="true" /> every machine
+          </span>
+        )}
         <span className="ts">
-          {home.card.updatedAt && <>set {clock(home.card.updatedAt)}</>}
+          {home.card.updatedAt && (
+            <>
+              set {clock(home.card.updatedAt)}
+              {shared && home.card.machine && <> on {home.card.machine}</>}
+            </>
+          )}
           <button
             className="btn icon xs muted"
             aria-label={editing ? "Save your card" : "Edit your card"}

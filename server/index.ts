@@ -22,7 +22,8 @@ import { Hub } from "./hub.js";
 import { registerExtras } from "./extras.js";
 import { listModels } from "./models.js";
 import { sessionEnv } from "./runner.js";
-import { LOCAL, bridgeSocket, localName, registerMachines, startWatchers } from "./machines.js";
+import { LOCAL, bridgeSocket, localName, onMachineCard, registerMachines, startWatchers } from "./machines.js";
+import { CardSync } from "./card-sync.js";
 import { clodCommit, registerVersions } from "./versions.js";
 import { confirmSdkStart } from "./sdk.js";
 import { adoptAgentName, agentName, onSettingsChange, registerSettings, sessionDefaults, updateSettings } from "./clod-settings.js";
@@ -53,10 +54,19 @@ const orchestrator = new Orchestrator({
 });
 hub.onPresence = () => orchestrator.notePresence();
 setRoutineBackend(orchestrator);
-const home = new HomeStore(undefined, () => hub.notifyHomeChanged(), {
-  get: agentName,
-  set: (name) => void updateSettings({ agentName: name }),
-});
+const home = new HomeStore(
+  undefined,
+  () => hub.notifyHomeChanged(),
+  { get: agentName, set: (name) => void updateSettings({ agentName: name }) },
+  localName,
+);
+// Your card is the same on every machine: share each change, and take in theirs.
+const cardSync = new CardSync(home);
+home.onCardChange = () => {
+  hub.notifyCardChanged();
+  cardSync.changed();
+};
+onMachineCard((id) => void cardSync.syncWith(id));
 // Home kept its own name for the agent before Settings did; carry it over once.
 if (home.legacyCompanion) adoptAgentName(home.legacyCompanion);
 onSettingsChange(() => hub.notifyHomeChanged());

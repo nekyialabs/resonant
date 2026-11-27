@@ -143,6 +143,11 @@ export class Hub {
     this.broadcast({ type: "routines_changed" });
   }
 
+  /** Machines watching this one fetch your Home card again: it changed here. */
+  notifyCardChanged(): void {
+    for (const w of this.watchers) this.send(w, { type: "home_card" });
+  }
+
   notifyHomeChanged(): void {
     this.broadcast({ type: "home_changed" });
   }
