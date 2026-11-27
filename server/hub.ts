@@ -259,6 +259,7 @@ export class Hub {
             mcp: runner.mcp,
             elicitations: runner.openElicitations,
             context: runner.context,
+            background: runner.background.list,
             agents: runner.agents.list(),
           });
         } else if (!isNoResume(msg.sessionId)) {
@@ -501,6 +502,27 @@ export class Hub {
       }
       case "interrupt": {
         await this.registry.get(msg.sessionId)?.interrupt();
+        return;
+      }
+      case "task_output": {
+        const runner = this.registry.get(msg.sessionId);
+        const taskId = String(msg.taskId);
+        const answer = { type: "task_output" as const, sessionId: msg.sessionId, taskId };
+        if (!runner) return this.send(socket, { ...answer, output: "", truncated: false, totalBytes: 0, error: "The session isn't running here any more." });
+        try {
+          this.send(socket, { ...answer, ...(await runner.taskOutput(taskId)) });
+        } catch (err) {
+          this.send(socket, { ...answer, output: "", truncated: false, totalBytes: 0, error: err instanceof Error ? err.message : String(err) });
+        }
+        return;
+      }
+      case "stop_task": {
+        await this.registry.get(msg.sessionId)?.stopTask(String(msg.taskId));
+        return;
+      }
+      case "to_background": {
+        const runner = this.registry.get(msg.sessionId);
+        if (runner && !(await runner.toBackground(String(msg.toolUseId)))) throw new Error("That command has already finished.");
         return;
       }
       case "stop_agent": {

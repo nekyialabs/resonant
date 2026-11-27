@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import type { ElicitationRequest, ElicitationResult, PermissionResult, PermissionUpdate, Query, RewindFilesResult, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { QUESTION_TOOL, alwaysOffer, questionsOf, toResult, type AnswerExtras } from "./answers.js";
 import { query } from "./sdk.js";
+import { BackgroundTasks } from "./background.js";
 import { ARTIFACT_SERVER, artifactServer, type ReactArgs } from "./artifacts.js";
 import { CLOD_TOOLS } from "./clod-tools.js";
 import { orientationNow, spaceReport } from "./agent-space.js";
@@ -175,6 +176,8 @@ export class Runner {
   private readonly prompts: Prompt[] = [];
   /** How full the context window is, after the last turn. */
   context: ContextInfo | null = null;
+  /** Shells and Monitors running in the background (background.ts). */
+  readonly background = new BackgroundTasks();
 
   private readonly input = new InputQueue();
   private markClosed!: () => void;
@@ -215,6 +218,9 @@ export class Runner {
         includePartialMessages: true,
         // hook_started / hook_response messages, so a hook that fails or pushes back shows up.
         includeHookEvents: true,
+        // Clod shows each background task with its own Stop (BackgroundStrip), so Stop on the
+        // turn leaves background shells and agents running, as Esc does in the terminal.
+        perTaskStopAffordance: true,
         // Behave like the Claude Code CLI: its system prompt, settings, and CLAUDE.md files.
         // Plus, unless this machine turned it off, Clod's "your space" orientation at the end
         // (agent-guide.ts): read once when the session starts, never per turn.
@@ -627,6 +633,25 @@ export class Runner {
     await this.q.interrupt();
   }
 
+  /** The end of a background shell's or Monitor's output (Claude Code keeps the last 8 KB). */
+  async taskOutput(taskId: string): Promise<{ output: string; truncated: boolean; totalBytes: number }> {
+    // On the Query object since SDK 0.3, though its type doesn't list it yet.
+    const q = this.q as unknown as { getTaskOutput?: (id: string) => Promise<{ output?: string; truncated?: boolean; total_bytes?: number }> };
+    if (!q.getTaskOutput) throw new Error("This Claude Code can't show a background task's output.");
+    const r = await q.getTaskOutput(taskId);
+    return { output: r?.output ?? "", truncated: Boolean(r?.truncated), totalBytes: r?.total_bytes ?? 0 };
+  }
+
+  /** Stop one background task; the turn and the other tasks carry on. */
+  async stopTask(taskId: string): Promise<void> {
+    await this.q.stopTask(taskId);
+  }
+
+  /** Move a running command or subagent to the background, so Claude can go on. */
+  async toBackground(toolUseId: string): Promise<boolean> {
+    return this.q.backgroundTasks(toolUseId);
+  }
+
   /** Stop one subagent. Claude Code says so with a task_notification ("stopped"). */
   async stopAgent(taskId: string): Promise<void> {
     if (!this.agents.has(taskId)) throw new Error("That agent isn't running here.");
@@ -757,6 +782,8 @@ export class Runner {
       this.emit({ type: "mod_panes", sessionId: this.sessionId!, panes: { panes: [], shownId: null, unavailable: null } });
       if (this.surface.theme) this.emit({ type: "mod_theme", sessionId: this.sessionId!, theme: null });
       if (this.surface.placed.length) this.emit({ type: "mod_placed", sessionId: this.sessionId!, rows: [] });
+      // Background shells end with the process that ran them.
+      if (this.background.clear()) this.emit({ type: "background", sessionId: this.sessionId!, tasks: [] });
       if (this.sessionId) this.setStatus("idle");
       this.events.onExit(this, error);
       this.markClosed();
@@ -804,6 +831,7 @@ export class Runner {
   }
 
   private onSystem(message: SDKMessage): void {
+    if (this.background.note(message)) this.emit({ type: "background", sessionId: this.sessionId!, tasks: this.background.list });
     const m = message as { subtype?: string; commands?: unknown; terminal_slash_commands?: unknown; permissionMode?: unknown };
     if ((m.subtype === "init" || m.subtype === "status") && isMode(m.permissionMode)) this.noteMode(m.permissionMode);
     if (m.subtype === "task_started") this.noteSubagent(message);
@@ -941,8 +969,8 @@ export class RunnerRegistry {
   private closeIdle(): void {
     const cutoff = Date.now() - config.idleCloseMinutes * 60_000;
     for (const runner of this.all()) {
-      // Closing would stop agents still working in the background.
-      if (runner.status === "idle" && runner.lastActivity < cutoff && !runner.agents.running.length) runner.close();
+      // Closing would stop agents, shells and Monitors still working in the background.
+      if (runner.status === "idle" && runner.lastActivity < cutoff && !runner.agents.running.length && !runner.background.list.length) runner.close();
     }
   }
 }

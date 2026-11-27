@@ -17,6 +17,11 @@
 //                          calls Claude Code's own Artifact tool (claude.ai pages), which only exists when
 //                          CLAUDE_CODE_ARTIFACT=1; a read saves the page under the session's tool-results, as the real one does
 //   "what were you told?"  replies with what Clod added to the system prompt, or that it added nothing
+//   "live work [slow]"     streams a thought, a Write, an Edit and a long Bash (with tool_progress)
+//                          as content-block deltas, the way Claude Code does with partial messages on
+//   "background demo"      starts a dev server and a Monitor in the background, whose output
+//                          get_task_output reads and stop_task ends
+//   "long command"         a Bash command that runs until it ends (30 s) or is moved to the background
 //   "how full am i?"       replies with the <clod-context> line that came with the message, or says none came
 //   "Write a git commit message" / "Write a GitHub pull request"
 //                          replies with a made-up commit message or pull request (Clod's Git drafts)
@@ -388,6 +393,19 @@ async function turn(text, uuid, content = text, heard = null) {
     result("Seeded.");
     return;
   }
+  const livework = /^live work( slow)?$/i.exec(text.trim());
+  if (livework) {
+    await liveWork(livework[1] ? 4 : 1);
+    return;
+  }
+  if (/^background demo$/i.test(text.trim())) {
+    backgroundDemo();
+    return;
+  }
+  if (/^long command$/i.test(text.trim())) {
+    await longCommand();
+    return;
+  }
   const stream = /^stream long(?: (\d+) (\d+))?$/i.exec(text.trim());
   if (stream) {
     await streamReply(benchReply(), Number(stream[1] || 1200), Number(stream[2] || 10000));
@@ -442,6 +460,171 @@ async function streamReply(text, chunks, ms) {
   ev({ type: "message_stop" });
   assistant([{ type: "text", text }]);
   result(text);
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const streamEv = (event) => out({ type: "stream_event", event, parent_tool_use_id: null, session_id: sessionId, uuid: crypto.randomUUID() });
+const system = (fields) => out({ type: "system", ...fields, session_id: sessionId, uuid: crypto.randomUUID() });
+
+/** Streams one content block in `pieces` deltas over `ms`, then sends it whole as its own assistant message. */
+async function streamBlock(block, pieces, ms) {
+  const id = `msg_${crypto.randomUUID()}`;
+  streamEv({ type: "message_start", message: { id, type: "message", role: "assistant", model, content: [], stop_reason: null, usage: { input_tokens: 10, output_tokens: 1 } } });
+  if (block.type === "thinking") {
+    streamEv({ type: "content_block_start", index: 0, content_block: { type: "thinking", thinking: "" } });
+    const size = Math.ceil(block.thinking.length / pieces);
+    for (let i = 0; i * size < block.thinking.length; i++) {
+      streamEv({ type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: block.thinking.slice(i * size, (i + 1) * size) } });
+      await sleep(ms / pieces);
+    }
+  } else if (block.type === "tool_use") {
+    streamEv({ type: "content_block_start", index: 0, content_block: { type: "tool_use", id: block.id, name: block.name, input: {} } });
+    const json = JSON.stringify(block.input);
+    const size = Math.ceil(json.length / pieces);
+    for (let i = 0; i * size < json.length; i++) {
+      streamEv({ type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: json.slice(i * size, (i + 1) * size) } });
+      await sleep(ms / pieces);
+    }
+  } else {
+    streamEv({ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } });
+    const size = Math.ceil(block.text.length / pieces);
+    for (let i = 0; i * size < block.text.length; i++) {
+      streamEv({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: block.text.slice(i * size, (i + 1) * size) } });
+      await sleep(ms / pieces);
+    }
+  }
+  streamEv({ type: "content_block_stop", index: 0 });
+  streamEv({ type: "message_stop" });
+  assistant([block]);
+}
+
+const WATER_TS = `import type { Bed, Reading } from "./types";
+
+/** The bed that has gone longest without water, or null when every bed is fine. */
+export function driestBed(beds: Bed[], log: Reading[], now = Date.now()): Bed | null {
+  let worst: Bed | null = null;
+  let longest = 0;
+  for (const bed of beds) {
+    const last = log.filter((r) => r.bed === bed.id && r.watered).at(-1);
+    const since = now - (last?.at ?? 0);
+    if (since > longest && since > bed.thirstAfterMs) {
+      worst = bed;
+      longest = since;
+    }
+  }
+  return worst;
+}
+
+/** Litres for one watering, from the bed's size and today's heat. */
+export function litresFor(bed: Bed, maxTempC: number): number {
+  const base = bed.areaM2 * 4;
+  return Math.round(base * (maxTempC > 25 ? 1.5 : 1) * 10) / 10;
+}
+`;
+
+/** "live work": the steps of a turn arriving piece by piece. `slow` stretches it out (for screenshots). */
+async function liveWork(slow) {
+  const dir = path.join(cwd, "src");
+  fs.mkdirSync(dir, { recursive: true });
+  // A moment before the first block, as the real one takes: the page subscribes to a new session first.
+  await sleep(1200);
+  await streamBlock({ type: "thinking", thinking: "The beds dry out unevenly, so one global timer won't do.\nI need the last watering per bed, then compare against each bed's own threshold.\nThe log is append-only, so the newest reading per bed is the last one that says watered.\nI'll put that in water.ts and keep it pure, so it's easy to test.\nThen wire it into the scheduler and run the tests." }, 40, 2500 * slow);
+  const write = { type: "tool_use", id: `toolu_${crypto.randomUUID().slice(0, 8)}`, name: "Write", input: { file_path: path.join(dir, "water.ts"), content: WATER_TS } };
+  await streamBlock(write, 60, 3000 * slow);
+  fs.writeFileSync(write.input.file_path, WATER_TS);
+  toolResult(write.id, `File created successfully at: ${write.input.file_path}`);
+  const edit = {
+    type: "tool_use",
+    id: `toolu_${crypto.randomUUID().slice(0, 8)}`,
+    name: "Edit",
+    input: { file_path: path.join(dir, "scheduler.ts"), old_string: "  const bed = beds[0];\n  water(bed, 2);", new_string: "  const bed = driestBed(beds, log);\n  if (!bed) return;\n  water(bed, litresFor(bed, forecast.maxTempC));" },
+  };
+  await streamBlock(edit, 30, 2000 * slow);
+  toolResult(edit.id, "The file has been updated.");
+  const bash = { type: "tool_use", id: `toolu_${crypto.randomUUID().slice(0, 8)}`, name: "Bash", input: { command: "npm test -- water", description: "Run the watering tests" } };
+  await streamBlock(bash, 6, 300);
+  const runFor = 3000 * slow;
+  const started = Date.now();
+  while (Date.now() - started < runFor) {
+    await sleep(1000);
+    out({ type: "tool_progress", tool_use_id: bash.id, tool_name: "Bash", parent_tool_use_id: null, elapsed_time_seconds: (Date.now() - started) / 1000, session_id: sessionId, uuid: crypto.randomUUID() });
+  }
+  toolResult(bash.id, "PASS src/water.test.ts\n  driestBed\n    ✓ picks the bed dry the longest (3 ms)\n    ✓ is null when all beds are fine (1 ms)\n\nTests: 2 passed, 2 total");
+  const reply = "Done. `driestBed` in **src/water.ts** picks the bed that has gone longest without water, and the scheduler now waters that one, with more on hot days. Both new tests pass.";
+  await streamBlock({ type: "text", text: reply }, 40, 1500 * slow);
+  result(reply);
+}
+
+/** Background tasks this process runs: id -> { lines, description, type, toolUseId, timer }. */
+const background = new Map();
+function backgroundChanged() {
+  system({ subtype: "background_tasks_changed", tasks: [...background.entries()].map(([task_id, t]) => ({ task_id, task_type: t.type, description: t.description })) });
+}
+function startBackground(type, description, toolUseId, lines) {
+  const id = `b${crypto.randomUUID().slice(0, 6)}`;
+  const task = { type, description, toolUseId, lines: [], timer: null };
+  let i = 0;
+  task.timer = setInterval(() => task.lines.push(lines[i++ % lines.length]), 400);
+  task.lines.push(lines[i++]);
+  background.set(id, task);
+  backgroundChanged();
+  system({ subtype: "task_started", task_id: id, tool_use_id: toolUseId, description, task_type: type, is_backgrounded: true });
+  return id;
+}
+function endBackground(id, status) {
+  const task = background.get(id);
+  if (!task) return;
+  clearInterval(task.timer);
+  background.delete(id);
+  system({ subtype: "task_updated", task_id: id, patch: { status: status === "stopped" ? "killed" : status, end_time: Date.now() } });
+  system({ subtype: "task_notification", task_id: id, tool_use_id: task.toolUseId, status, output_file: "", summary: `${task.description} ${status}` });
+  backgroundChanged();
+}
+
+const DEV_LINES = ["\x1b[32m  VITE v6.2.0\x1b[0m  ready in 412 ms", "  ➜  Local:   http://localhost:5173/", "  ➜  Network: use --host to expose", "12:04:11 [vite] page reload src/water.ts", "12:04:15 [vite] hmr update /src/App.tsx", "12:04:21 [vite] hmr update /src/beds/Bed.tsx"];
+const WATCH_LINES = ["Watching data/sensors.jsonl", "north bed 31% (ok)", "south bed 22% (dry soon)", "east bed 40% (ok)", "south bed 21% (dry soon)"];
+
+/** "background demo": a dev server and a Monitor left running, then a reply. */
+function backgroundDemo() {
+  const server = { type: "tool_use", id: `toolu_${crypto.randomUUID().slice(0, 8)}`, name: "Bash", input: { command: "npm run dev", description: "Start the dev server", run_in_background: true } };
+  assistant([server]);
+  const sid = startBackground("local_bash", "Start the dev server", server.id, DEV_LINES);
+  toolResult(server.id, `Command running in background with ID: ${sid}. Output is being written to: /tmp/tasks/${sid}.output`);
+  const watch = { type: "tool_use", id: `toolu_${crypto.randomUUID().slice(0, 8)}`, name: "Monitor", input: { command: "tail -f data/sensors.jsonl", description: "Watch the soil sensors" } };
+  assistant([watch]);
+  const wid = startBackground("monitor", "Watch the soil sensors", watch.id, WATCH_LINES);
+  toolResult(watch.id, `Monitor started with ID: ${wid}.`);
+  const said = "The dev server is up at http://localhost:5173 and I'm watching the soil sensors. Both keep running in the background.";
+  assistant([{ type: "text", text: said }]);
+  result(said);
+}
+
+/** Foreground commands that could move to the background: tool_use_id -> end it now. */
+const foreground = new Map();
+async function longCommand() {
+  const bash = { type: "tool_use", id: `toolu_${crypto.randomUUID().slice(0, 8)}`, name: "Bash", input: { command: "npm run test:e2e", description: "Run the page tests" } };
+  assistant([bash]);
+  const started = Date.now();
+  const moved = await new Promise((resolve) => {
+    foreground.set(bash.id, () => resolve(true));
+    const tick = setInterval(() => {
+      out({ type: "tool_progress", tool_use_id: bash.id, tool_name: "Bash", parent_tool_use_id: null, elapsed_time_seconds: (Date.now() - started) / 1000, session_id: sessionId, uuid: crypto.randomUUID() });
+      if (Date.now() - started > 30000) (clearInterval(tick), resolve(false));
+    }, 1000);
+    foreground.set(bash.id, () => (clearInterval(tick), resolve(true)));
+  });
+  foreground.delete(bash.id);
+  if (moved) {
+    const id = startBackground("local_bash", "Run the page tests", bash.id, ["Running 42 tests using 4 workers", "  ✓ home page (1.2s)", "  ✓ settings (0.8s)", "  ✓ session view (2.4s)"]);
+    toolResult(bash.id, `Command was manually backgrounded by user with ID: ${id}. Output is being written to: /tmp/tasks/${id}.output`);
+    const said = "The tests carry on in the background; I'll look at them when they finish.";
+    assistant([{ type: "text", text: said }]);
+    result(said);
+  } else {
+    toolResult(bash.id, "42 passed (30.0s)");
+    assistant([{ type: "text", text: "All 42 page tests pass." }]);
+    result("All 42 page tests pass.");
+  }
 }
 
 /** Write `turns` past turns straight to the transcript (six lines each: prompt, reply, a command, an edit, and their results). */
@@ -625,10 +808,23 @@ rl.on("line", (line) => {
         model = r.model || "claude-fake-1";
         reply(msg.request_id);
         return;
+      case "get_task_output": {
+        const task = background.get(r.task_id);
+        const output = task ? task.lines.join("\n") + "\n" : "";
+        reply(msg.request_id, { output, total_bytes: output.length, truncated: false });
+        return;
+      }
       case "stop_task":
         agentsRunning.get(r.task_id)?.();
+        endBackground(r.task_id, "stopped");
         reply(msg.request_id);
         return;
+      case "background_tasks": {
+        const end = foreground.get(r.tool_use_id);
+        end?.();
+        reply(msg.request_id, { backgrounded: Boolean(end) });
+        return;
+      }
       case "interrupt":
         for (const [id, resolve] of pending) {
           pending.delete(id);

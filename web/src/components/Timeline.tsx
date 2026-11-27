@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
 import { HeardWords } from "./HeardWords";
 import { AudioLines, Check, ChevronRight, Copy, Ear, FileDiff, FileText, Mic, Pin, ShieldAlert, Sparkles } from "lucide-react";
 import { subagentLabel } from "./Approval";
@@ -9,7 +9,9 @@ import { AttachedPictures, AudioPlayer, SentFileBlock, SentPictures } from "./Se
 import { sessionApiBase } from "../api";
 import { diffForTool } from "./DiffView";
 import { Markdown } from "./Markdown";
-import { WorkList } from "./ToolRow";
+import { RunningContext, WorkList } from "./ToolRow";
+import type { ToolCalls } from "../transcript";
+import type { BackgroundTask } from "../../../server/protocol";
 import { AgentBackLine } from "./AgentRow";
 import { OPEN_AGENT_EVENT } from "../agents";
 import { CompactRow, KeepReplyButton, MoreButton, MsgTime, ReactButton, ReactionChips, RegenerateButton, ReplyButton, ReplyQuote } from "./MessageActions";
@@ -34,12 +36,19 @@ interface Props {
   currentModel?: string | null;
   /** This session hides Claude's thinking (the eye in the header). */
   hideThinking?: boolean;
+  /** How much of Claude's work shows, on this device (Settings › Appearance). */
+  toolCalls?: ToolCalls;
+  /** What runs in the background now, so a row that started one can say so. */
+  background?: BackgroundTask[];
+  /** Move a running command to the background. */
+  onToBackground?: (toolUseId: string) => void;
 }
 
 /** The conversation: prompts, Claude's replies, and each turn's work folded into one line. */
 // Not memoised: the transcript updates items in place, so every render must look again.
-export function Timeline({ items, busy, cwd, latestTodoId, permissions, onPermission, onOpenDiff, focusUuid, placed = [], currentModel, hideThinking }: Props) {
-  const blocks = toBlocks(items, busy, { hideThinking });
+export function Timeline({ items, busy, cwd, latestTodoId, permissions, onPermission, onOpenDiff, focusUuid, placed = [], currentModel, hideThinking, toolCalls, background, onToBackground }: Props) {
+  const blocks = toBlocks(items, busy, { hideThinking, toolCalls });
+  const running = useMemo(() => ({ background: background ?? [], onToBackground }), [background, onToBackground]);
   const after = placedAfter(blocks, placed);
   // Regenerate is offered on the newest reply only, once its turn is over.
   let lastAnswer = -1;
@@ -52,7 +61,7 @@ export function Timeline({ items, busy, cwd, latestTodoId, permissions, onPermis
     if (b.kind === "item" && b.item.kind === "user") break;
   }
   return (
-    <>
+    <RunningContext.Provider value={running}>
       {placed.filter((p) => p.anchor === null).map((p) => (
         <Fragment key={p.key}>{p.node}</Fragment>
       ))}
@@ -82,7 +91,7 @@ export function Timeline({ items, busy, cwd, latestTodoId, permissions, onPermis
         </div>
         ),
       )}
-    </>
+    </RunningContext.Provider>
   );
 }
 
@@ -275,6 +284,11 @@ function WorkGroup({
         {label}
       </button>
       {open && <WorkList items={block.items} cwd={cwd} latestTodoId={latestTodoId} />}
+      {open && block.hidden ? (
+        <p className="w-hidden">
+          {block.hidden} successful {block.hidden === 1 ? "step" : "steps"} hidden. Settings › Appearance › Tool calls in chat shows them.
+        </p>
+      ) : null}
     </div>
   );
 }

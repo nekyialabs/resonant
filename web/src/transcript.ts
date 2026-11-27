@@ -15,6 +15,9 @@ export interface ToolItem {
   result: ToolResult | null;
   /** Subagent messages, for Agent/Task calls. */
   children: Item[];
+  /** When Claude asked for it and when its result came, ms since 1970, when known. */
+  startedAt?: number;
+  endedAt?: number;
   /** For Agent/Task calls: what Claude Code saved about the agent (type, model, report, cost). */
   facts?: AgentFacts;
 }
@@ -122,6 +125,11 @@ export class Transcript {
   private n = 0;
   /** Each main-thread message's last item: where a row a mod placed after that message goes. */
   readonly anchors = new Map<string, string>();
+
+  /** A tool call by its id, wherever it is (main thread or a subagent). */
+  tool(id: string): ToolItem | undefined {
+    return this.tools.get(id);
+  }
 
   /** Agents that reported back, waiting for their place in saved history (by time). */
   private backs: { toolId: string; at: number; status: "completed" | "failed" | "stopped" }[] = [];
@@ -295,6 +303,19 @@ export class Transcript {
   }
 
   /**
+   * Claude Code's tool_progress: how long a tool has been running. Corrects the row's start
+   * (a page that opened mid-command saw the call late). Nothing visible changes at once: the
+   * running row's own clock picks it up on its next tick.
+   */
+  progress(raw: unknown): void {
+    const m = raw as { tool_use_id?: unknown; elapsed_time_seconds?: unknown };
+    const tool = typeof m?.tool_use_id === "string" ? this.tools.get(m.tool_use_id) : undefined;
+    if (!tool || tool.result || typeof m.elapsed_time_seconds !== "number") return;
+    const start = Date.now() - m.elapsed_time_seconds * 1000;
+    if (!tool.startedAt || Math.abs(tool.startedAt - start) > 1500) tool.startedAt = start;
+  }
+
+  /**
    * "Edit from here": the person's message with this id and everything after it leave the
    * conversation, with the notes shown just before it. False when it isn't here.
    */
@@ -412,6 +433,7 @@ export class Transcript {
           const text = flatten(block.content);
           const isError = Boolean(block.is_error);
           tool.result = { text, isError };
+          tool.endedAt = stamp(msg, live);
           if (AGENT_TOOLS.has(tool.name)) {
             const facts = factsFromToolResult(tool.id, msg.tool_use_result);
             if (facts || isLaunchNote(text)) tool.facts = { ...tool.facts, toolUseId: tool.id, ...(facts ?? { background: true }) };
@@ -461,6 +483,7 @@ export class Transcript {
           input: (block.input ?? {}) as Record<string, unknown>,
           result: null,
           children: [],
+          startedAt: stamp(msg, live),
         };
         const facts = this.pendingFacts.get(block.id);
         if (facts) (tool.facts = facts), this.pendingFacts.delete(block.id);
@@ -781,11 +804,27 @@ export function toolSummary(name: string, input: unknown, cwd?: string | null): 
 
 export type ResultItem = Extract<Item, { kind: "result" }>;
 
+/**
+ * How much of Claude's work the conversation shows, chosen per device (toolCalls.ts):
+ * every step, only the steps still running or that failed, or only Claude's replies.
+ * Approvals, questions, artifacts, sent files and failed turns always show.
+ */
+export type ToolCalls = "all" | "failed" | "final";
+
+/** A step "Hide successful" leaves out: a tool call that finished without trouble. */
+function quietStep(item: Item): boolean {
+  if (item.kind !== "tool" || !item.result || item.result.isError || item.result.blocked) return false;
+  // Subagents, Claude's plan and what it shows or sends the person are more than a step.
+  if (item.name === "Agent" || item.name === "Task" || item.name === "TodoWrite" || isShown(item)) return false;
+  return true;
+}
+
 /** What the timeline draws: single items, and each turn's work folded into one group. */
 export type TimelineBlock =
   /** `pictures`: two or more pictures Claude sent one after another, drawn as one grid (item is the first). */
   | { kind: "item"; item: Item; pictures?: ToolItem[] }
-  | { kind: "work"; key: string; items: Item[]; result: ResultItem | null; live: boolean }
+  /** `hidden`: steps left out by the "Tool calls in chat" setting. */
+  | { kind: "work"; key: string; items: Item[]; result: ResultItem | null; live: boolean; hidden?: number }
   | { kind: "answer"; item: Extract<Item, { kind: "assistant" }>; edits: ToolItem[]; result: ResultItem | null };
 
 /**
@@ -793,7 +832,8 @@ export type TimelineBlock =
  * the tools, thinking and in-between text before Claude's last reply fold into one "work"
  * group; the last reply stays on show. The turn still running stays open, in order.
  */
-export function toBlocks(items: Item[], busy: boolean, opts: { hideThinking?: boolean } = {}): TimelineBlock[] {
+export function toBlocks(items: Item[], busy: boolean, opts: { hideThinking?: boolean; toolCalls?: ToolCalls } = {}): TimelineBlock[] {
+  const toolCalls = opts.toolCalls ?? "all";
   const blocks: TimelineBlock[] = [];
   const segments: Item[][] = [[]];
   const starts = (i: Item | undefined) => i?.kind === "user" || (i?.kind === "agent_back" && i.boundary);
@@ -825,7 +865,18 @@ export function toBlocks(items: Item[], busy: boolean, opts: { hideThinking?: bo
     // A finished turn's artifacts and sent files stay on show above the reply, not folded into the work.
     const shown = live ? [] : work.filter(isShown);
     if (shown.length) work = work.filter((i) => !isShown(i));
-    if (work.length) blocks.push({ kind: "work", key: `w-${work[0].key}`, items: work, result, live });
+    const key = work.length ? `w-${work[0].key}` : "";
+    let hidden = 0;
+    if (toolCalls === "failed") {
+      const kept = work.filter((i) => !quietStep(i));
+      hidden = work.filter((i) => i.kind === "tool").length - kept.filter((i) => i.kind === "tool").length;
+      work = kept;
+    } else if (toolCalls === "final") {
+      // Only what Claude is doing right now, while it works; nothing once it has answered.
+      const now = live ? [...work].reverse().find((i) => i.kind === "tool") : undefined;
+      work = now ? [now] : [];
+    }
+    if (work.length || (hidden && !live)) blocks.push({ kind: "work", key: key || `w-${segment[0]?.key ?? index}`, items: work, result, live, hidden: hidden || undefined });
     for (const run of groupPictures(shown)) blocks.push(Array.isArray(run) ? { kind: "item", item: run[0], pictures: run } : { kind: "item", item: run });
     if (answer) {
       const edits: ToolItem[] = [];

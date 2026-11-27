@@ -1,6 +1,9 @@
-import { useState, type ComponentType } from "react";
+import { createContext, useContext, useEffect, useReducer, useState, type ComponentType } from "react";
 import { BookOpen, Bot, Brain, ChevronRight, Compass, Eye, FilePlus, FolderSearch, Globe, Hammer, ListTodo, MessageCircleQuestion, MonitorCheck, Search, ShieldX, Sparkles, SquarePen, Terminal, type LucideProps, Wrench, X } from "lucide-react";
-import { ARTIFACT_TOOL, EDIT_TOOLS, PREVIEW_TOOL, SEND_FILE_TOOL, SPACE_TOOL, groupPictures, isClaudePage, toolSummary, type Blocked, type Item, type ToolItem } from "../transcript";
+import type { BackgroundTask } from "../../../server/protocol";
+import { BackgroundOutput } from "./BackgroundStrip";
+import { clock } from "../agents";
+import { ARTIFACT_TOOL, EDIT_TOOLS, formatDuration, PREVIEW_TOOL, SEND_FILE_TOOL, SPACE_TOOL, groupPictures, isClaudePage, toolSummary, type Blocked, type Item, type ToolItem } from "../transcript";
 import { ArtifactBlock, ClaudePageBlock } from "./Artifacts";
 import { SentFileBlock, SentPictures } from "./SentFile";
 import { DiffView, diffForTool } from "./DiffView";
@@ -12,6 +15,26 @@ import { AGENT_TOOLS } from "../agents";
 import { AgentRow } from "./AgentRow";
 
 type Icon = ComponentType<LucideProps>;
+
+/** What runs in the background now, and moving a running command there (from SessionView). */
+export const RunningContext = createContext<{ background: BackgroundTask[]; onToBackground?: (toolUseId: string) => void }>({ background: [] });
+
+/** Shell tools whose command can move to the background while it runs. */
+const SHELLS = new Set(["Bash", "PowerShell"]);
+/** A command running this long gets "Run in background". */
+const OFFER_BACKGROUND_MS = 5000;
+/** A finished step that took this long says how long. */
+const SHOW_DURATION_MS = 5000;
+
+/** Redraws once a second while `on`. */
+function useTick(on: boolean) {
+  const [, tick] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => {
+    if (!on) return;
+    const id = setInterval(tick, 1000);
+    return () => clearInterval(id);
+  }, [on]);
+}
 
 const ICONS: Record<string, Icon> = {
   Bash: Terminal,
@@ -60,7 +83,7 @@ const VERBS: Record<string, [done: string, running: string]> = {
   [SPACE_TOOL]: ["Looked around", "Looking around"],
 };
 
-function verbFor(name: string, running: boolean) {
+export function verbFor(name: string, running: boolean) {
   const v = VERBS[name];
   if (v) return running ? v[1] : v[0];
   return name.replace(/^mcp__([^_]+(?:_[^_]+)*)__/, "$1 · ");
@@ -133,6 +156,14 @@ function ToolRow({ tool, cwd }: { tool: ToolItem; cwd: string | null }) {
   const [open, setOpen] = useState(false);
   const running = !tool.result;
   const failed = Boolean(tool.result?.isError);
+  const { background, onToBackground } = useContext(RunningContext);
+  const agent = useAgentName();
+  // A command that went on in the background: its result came at once, but it still runs.
+  const bg = SHELLS.has(tool.name) || tool.name === "Monitor" ? background.find((b) => b.toolUseId === tool.id) : undefined;
+  const wasBackground = !bg && (tool.input.run_in_background === true || /^Command running in background/i.test(tool.result?.text ?? ""));
+  useTick(running && Boolean(tool.startedAt));
+  const elapsed = running && tool.startedAt ? Date.now() - tool.startedAt : 0;
+  const took = !running && tool.startedAt && tool.endedAt && !bg && !wasBackground ? tool.endedAt - tool.startedAt : 0;
   const Icon = toolIcon(tool.name);
   const summary = tool.name === PREVIEW_TOOL ? previewSummary(tool.input) : toolSummary(tool.name, tool.input, cwd);
   const out = outcome(tool);
@@ -148,17 +179,44 @@ function ToolRow({ tool, cwd }: { tool: ToolItem; cwd: string | null }) {
             {/* Tools whose verb reads the same either way (Agent, MCP) still say they're running. */}
             {running && verbFor(tool.name, true) === verbFor(tool.name, false) && <span className="sr-only">, running</span>}
           </span>
-          {out && (
-            <span className={`w-out ${out.tone ?? ""}`}>
-              {out.tone === "fail" && <X size={12} strokeWidth={2} aria-hidden="true" />}
-              {out.tone === "add" ? <DiffStat text={out.text} /> : out.text}
+          {took >= SHOW_DURATION_MS && tool.name !== "Agent" && tool.name !== "Task" && <span className="w-time">{formatDuration(took)}</span>}
+          {bg ? (
+            <span className="w-out bg">
+              <span className="bg-dot" aria-hidden="true" />
+              in the background
+            </span>
+          ) : wasBackground ? (
+            <span className="w-out">ran in the background</span>
+          ) : (
+            out && (
+              <span className={`w-out ${out.tone ?? ""}`}>
+                {out.tone === "fail" && <X size={12} strokeWidth={2} aria-hidden="true" />}
+                {out.tone === "add" ? <DiffStat text={out.text} /> : out.text}
+              </span>
+            )
+          )}
+          {running && elapsed >= 1000 && (
+            <span className="w-time live" aria-label={`running for ${formatDuration(elapsed)}`}>
+              {clock(elapsed)}
             </span>
           )}
           <ChevronRight className="chev" size={14} strokeWidth={1.75} aria-hidden="true" />
         </button>
+        {running && SHELLS.has(tool.name) && onToBackground && elapsed >= OFFER_BACKGROUND_MS && (
+          <p className="w-actions">
+            <button type="button" className="inline-btn" onClick={() => onToBackground(tool.id)} title={`Let this command go on by itself, so ${agent} can carry on. It shows above the message box.`}>
+              Run in background
+            </button>
+          </p>
+        )}
         {blocked && <BlockedLine blocked={blocked} />}
         {tool.name === PREVIEW_TOOL && tool.result?.images?.[0] && <PreviewShot src={tool.result.images[0]} label={summary} />}
         {open && <ToolBody tool={tool} cwd={cwd} />}
+        {open && bg && (
+          <div className="w-body">
+            <BackgroundOutput task={bg} />
+          </div>
+        )}
       </div>
     </ModToolSite>
   );

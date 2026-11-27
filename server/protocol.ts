@@ -313,6 +313,30 @@ export interface QueuedMessage {
   files: number;
 }
 
+/**
+ * Something Claude Code runs in the background for a session: a shell started with
+ * run_in_background or moved there (type "local_bash"), a Monitor ("monitor"), a background
+ * subagent ("local_agent"), or another kind it adds later.
+ */
+export interface BackgroundTask {
+  taskId: string;
+  type: string;
+  /** Claude's one-line description, or the command. */
+  description: string;
+  /** For a subagent: its agent type ("Explore"). */
+  subagentType?: string;
+  /** The tool call that started it, when known. */
+  toolUseId?: string;
+  /** What it was asked, for a subagent. */
+  prompt?: string;
+  /** The subagent that started it, if one did. */
+  parentTaskId?: string;
+  /** Housekeeping, not activity: left out of "running" counts. */
+  ambient?: boolean;
+  /** When Clod first saw it, ms since 1970. */
+  startedAt: number;
+}
+
 /** How full a session's context window is: tokens in use against the window Claude Code compacts at. */
 export interface ContextInfo {
   used: number;
@@ -451,6 +475,12 @@ export type ClientMessage =
   /** Take back a message still waiting for the turn to end. */
   | { type: "unqueue"; sessionId: string; id: string }
   | { type: "interrupt"; sessionId: string }
+  /** The end of a background shell's or Monitor's output. Answered with "task_output". */
+  | { type: "task_output"; sessionId: string; taskId: string }
+  /** Stop one background task (the rest of the turn carries on). */
+  | { type: "stop_task"; sessionId: string; taskId: string }
+  /** Move a running command (or subagent) to the background, so the turn can go on. */
+  | { type: "to_background"; sessionId: string; toolUseId: string }
   /** Stop one subagent (its task id); the rest of the session carries on. */
   | { type: "stop_agent"; sessionId: string; taskId: string }
   /** Answer a permission request. mode: also switch to this permission mode (used when approving a plan). */
@@ -562,9 +592,15 @@ export type ServerMessage =
       mcp?: McpServerInfo[];
       elicitations?: ElicitationAsk[];
       context?: ContextInfo | null;
+      /** Shells and Monitors running in the background now (agents are in `agents`). */
+      background?: BackgroundTask[];
       /** Subagents started in this process: running ones, and ones that ended a moment ago. */
       agents?: AgentTask[];
     }
+  /** What runs in the background changed. */
+  | { type: "background"; sessionId: string; tasks: BackgroundTask[] }
+  /** The end of a background task's output (at most the last 8 KB), or why it couldn't be read. */
+  | { type: "task_output"; sessionId: string; taskId: string; output: string; truncated: boolean; totalBytes: number; error?: string }
   /** The session's subagents changed: one started, made progress, or ended. */
   | { type: "agents"; sessionId: string; agents: AgentTask[] }
   /** The context window after a turn. */

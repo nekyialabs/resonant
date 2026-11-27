@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { composer, signIn } from "./helpers";
+import { composer, savedSession, signIn } from "./helpers";
 
 // "Edit from here": go back to before one of your messages, with the files or without,
 // Undo, send the changed message, and "Fork from here" on a reply. The stand-in Claude Code
@@ -9,7 +9,8 @@ test.describe.configure({ mode: "serial" });
 
 async function open(page: Page) {
   await signIn(page);
-  await page.getByRole("navigation", { name: "Sessions" }).getByText("Plan the tomato beds", { exact: true }).click();
+  // Sessions other tests start can fold this one under "Show N more".
+  await (await savedSession(page, "Plan the tomato beds")).click();
   await expect(page.getByText("Three beds, south facing.")).toBeVisible();
 }
 

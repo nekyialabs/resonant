@@ -5,6 +5,7 @@ import { SHORTCUTS, comboKeys } from "../shortcuts";
 import { SettingsGroup, SettingsRow } from "./ui";
 import { thumbRef } from "../components/ui/thumb";
 import { isTouch } from "../mobile";
+import { TOOL_CALLS, useToolCalls } from "../toolCalls";
 
 const THEMES: { id: ThemePref; label: string; Icon: typeof Sun }[] = [
   { id: "system", label: "System", Icon: Monitor },
@@ -14,6 +15,7 @@ const THEMES: { id: ThemePref; label: string; Icon: typeof Sun }[] = [
 
 export function AppearanceSection() {
   const [pref, setPref] = useState<ThemePref>(readTheme);
+  const [toolCalls, setToolCalls] = useToolCalls();
   useEffect(() => onThemeChange(setPref), []);
   return (
     <SettingsGroup>
@@ -39,6 +41,19 @@ export function AppearanceSection() {
                 <Icon size={14} strokeWidth={1.75} aria-hidden="true" />
                 {label}
               </span>
+            </label>
+          ))}
+        </div>
+      </SettingsRow>
+      <SettingsRow
+        title="Tool calls in chat"
+        hint={`${TOOL_CALLS.find((t) => t.id === toolCalls)?.hint ?? ""} Approvals, questions, artifacts and errors always show. On this device only.`}
+      >
+        <div className="seg seg-wrap" role="radiogroup" aria-label="Tool calls in chat" ref={thumbRef}>
+          {TOOL_CALLS.map(({ id, label }) => (
+            <label key={id} className={toolCalls === id ? "on" : ""}>
+              <input type="radio" name="clod-tool-calls" value={id} checked={toolCalls === id} onChange={() => setToolCalls(id)} />
+              <span>{label}</span>
             </label>
           ))}
         </div>

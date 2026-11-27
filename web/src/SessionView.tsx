@@ -4,7 +4,7 @@ import { useSessionActions } from "./sessionActions";
 import { MODES } from "./components/ModePicker";
 import { SessionTitle } from "./components/SessionTitle";
 import { apiFor, newId, noteSessionMachine, type ContextInfo, type MessageReactions, type ServerMessage, type SessionSummary, type SessionUsage, Socket } from "./api";
-import type { ModStatus, OutsideProcess, PermissionMode, PermissionRequest, QueuedMessage, SessionStatus, SlashCommandInfo, AgentTypeInfo } from "../../server/protocol";
+import type { BackgroundTask, ModStatus, OutsideProcess, PermissionMode, PermissionRequest, QueuedMessage, SessionStatus, SlashCommandInfo, AgentTypeInfo } from "../../server/protocol";
 import { ELSEWHERE_BLOCKED, ElsewhereBanner, HOME_BLOCKED, HomeSessionBanner } from "./components/Elsewhere";
 import { Transcript, type ReplyRef } from "./transcript";
 import { ChatActionsProvider, type ChatActions } from "./components/MessageActions";
@@ -13,6 +13,10 @@ import { JumpToTime } from "./components/JumpToTime";
 import { Timeline } from "./components/Timeline";
 import { Markdown } from "./components/Markdown";
 import { DraftStore, StreamingReply } from "./components/StreamingReply";
+import { LiveStore } from "./live";
+import { LiveWork } from "./components/LiveWork";
+import { BackgroundContext, BackgroundStrip } from "./components/BackgroundStrip";
+import { useToolCalls } from "./toolCalls";
 import { PanelRail, SidePanel, type PanelTab } from "./components/SidePanel";
 import { AgentsPanel } from "./components/AgentsPanel";
 import { MenuButton } from "./components/MenuButton";
@@ -40,7 +44,6 @@ import { useAgentName } from "./agent";
 import { RewindBand, RewindDialog, useRewind, type Restore } from "./components/Rewind";
 import { AgentsProvider, PANEL_AGENT_EVENT, type AgentsContext } from "./agents";
 import { useAgentTasks } from "./useAgentTasks";
-import { AgentStrip } from "./components/AgentRow";
 
 interface Props {
   sessionId: string;
@@ -76,6 +79,13 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
   const [status, setStatus] = useState<SessionStatus>(summary?.status ?? "idle");
   // The reply being written: its own small view draws it, so the conversation doesn't redraw per chunk.
   const draft = useRef(new DraftStore()).current;
+  // The thought or tool call being written, growing live (LiveWork).
+  const live = useRef(new LiveStore()).current;
+  // Shells, Monitors and agents running in the background.
+  const [background, setBackground] = useState<BackgroundTask[]>([]);
+  // How much of Claude's work shows in the conversation, on this device.
+  const [toolCalls] = useToolCalls();
+  const backgroundApi = useMemo(() => ({ socket, sessionId }), [socket, sessionId]);
   const [permissions, setPermissions] = useState<PermissionRequest[]>([]);
   const [error, setError] = useState("");
   const [queue, setQueue] = useState<QueuedMessage[]>([]);
@@ -207,6 +217,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
     setReplyTo(null);
     setContext(null);
     setElsewhere([]);
+    setBackground([]);
   }, [sessionId]);
 
   // The server forgets subscriptions when the socket drops, so ask again after reconnecting.
@@ -232,21 +243,32 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
             setAsks(msg.elicitations ?? []);
             if (msg.mode) setLiveMode(msg.mode);
             if (msg.context) setContext(msg.context);
-            for (const m of msg.messages) t.add(m, true);
+            setBackground(msg.background ?? []);
+            for (const m of msg.messages) {
+              if ((m as { type?: string })?.type === "tool_progress") t.progress(m);
+              else t.add(m, true);
+            }
             rerender();
             break;
           case "sdk": {
             // Before the saved history is in, a live message would land above the prompt it
             // answers; the snapshot that follows subscribing brings this turn's messages again.
             if (!historyIn.current) return;
-            const m = msg.message as { type?: string; event?: { type?: string; delta?: { type?: string; text?: string } } };
+            const m = msg.message as { type?: string; subtype?: string; parent_tool_use_id?: string | null; estimated_tokens?: number; event?: { type?: string; delta?: { type?: string; text?: string } } };
             if (m.type === "stream_event") {
               const ev = m.event;
               if (ev?.type === "content_block_delta" && ev.delta?.type === "text_delta") draft.append(ev.delta.text ?? "");
               else if (ev?.type === "message_start") draft.reset();
+              // A subagent's own blocks show under its row, once they're whole.
+              if (!m.parent_tool_use_id) live.event(ev);
               return;
             }
+            if (m.type === "system" && m.subtype === "thinking_tokens") return live.thinkingTokens(m.estimated_tokens ?? 0);
+            // How long a tool has run: its row keeps its own clock, so nothing redraws here.
+            if (m.type === "tool_progress") return void t.progress(m);
             if (m.type === "assistant" || m.type === "result") draft.reset();
+            if (m.type === "assistant" && !m.parent_tool_use_id) live.finished(msg.message as { message?: { content?: unknown } });
+            if (m.type === "result") live.reset();
             const toast = toastFrom(msg.message);
             if (toast) toasts.push(toast);
             if (t.add(msg.message, true)) rerender();
@@ -254,7 +276,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
           }
           case "status":
             setStatus(msg.status);
-            if (msg.status === "idle") draft.reset();
+            if (msg.status === "idle") (draft.reset(), live.reset());
             if (msg.status === "idle" && regenerating.current) {
               regenerating.current = false;
               reload();
@@ -262,6 +284,9 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
             break;
           case "context":
             setContext(msg.context);
+            break;
+          case "background":
+            setBackground(msg.tasks);
             break;
           case "reactions":
             setReactions((r) => ({ ...r, [msg.uuid]: msg.reactions }));
@@ -320,7 +345,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
             break;
         }
       }),
-    [socket, sessionId, onForked, toasts.push, draft],
+    [socket, sessionId, onForked, toasts.push, draft, live],
   );
 
   // Keep the view pinned to the bottom unless the reader scrolled up.
@@ -603,7 +628,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
   const attention = headerAttention(mcp);
 
   return (
-    <Providers workbench={workbench} mods={modSites} chat={chat} agents={agentTasks.ctx}>
+    <Providers workbench={workbench} mods={modSites} chat={chat} agents={agentTasks.ctx} background={backgroundApi}>
       <section className="convo">
         <header className="topbar">
           <MenuButton onClick={onMenu} />
@@ -744,6 +769,9 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
             {jump.missed && <p className="history-note">{jump.missed}</p>}
             <Timeline
               hideThinking={hideThinking}
+              toolCalls={toolCalls}
+              background={background}
+              onToBackground={(toolUseId) => socket.send({ type: "to_background", sessionId, toolUseId })}
               items={t.items}
               busy={busy}
               cwd={cwd}
@@ -759,6 +787,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
                 node: <ModPlacedRow row={row} />,
               }))}
             />
+            <LiveWork live={live} cwd={cwd} hideThinking={hideThinking} quiet={toolCalls === "final"} />
             <StreamingReply draft={draft} busy={busy} waiting={permissions.length > 0} />
           </div>
         </div>
@@ -853,7 +882,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
             pending && <ApprovalBanner key={pending.requestId} request={pending} agent={agent} cwd={cwd} onAnswer={(allow, extras) => answer(pending.requestId, allow, undefined, extras)} />
           )}
 
-          <AgentStrip tasks={agentTasks.tasks} onStop={agentTasks.ctx.stop} />
+          <BackgroundStrip tasks={background} agents={agentTasks.tasks} onStopAgent={agentTasks.ctx.stop} transcript={t} cwd={cwd} />
           <Composer
             draftKey={sessionId}
             machine={socket.machine}
@@ -914,19 +943,23 @@ function Providers({
   mods,
   chat,
   agents,
+  background,
   children,
 }: {
   workbench: Parameters<typeof WorkbenchProvider>[0]["value"];
   mods: ReturnType<typeof useModSiteState>;
   chat: ChatActions;
   agents: AgentsContext;
+  background: { socket: Socket; sessionId: string };
   children: ReactNode;
 }) {
   return (
     <ModSites value={mods}>
       <WorkbenchProvider value={workbench}>
         <ChatActionsProvider value={chat}>
-          <AgentsProvider value={agents}>{children}</AgentsProvider>
+          <AgentsProvider value={agents}>
+            <BackgroundContext.Provider value={background}>{children}</BackgroundContext.Provider>
+          </AgentsProvider>
         </ChatActionsProvider>
       </WorkbenchProvider>
     </ModSites>
