@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { ChevronLeft, CornerDownLeft, Folder, FolderOpen, FolderPlus, GitBranch, LoaderCircle, Monitor, ShieldAlert } from "lucide-react";
 import { LOCAL, apiFor, type FolderListing, type MachineInfo, type Socket } from "../api";
-import type { SlashCommandInfo } from "../../../server/protocol";
+import type { AgentTypeInfo, SlashCommandInfo } from "../../../server/protocol";
 import type { Row } from "../machines";
 import { folderName } from "../folders";
 import { MenuButton } from "./MenuButton";
@@ -110,9 +110,11 @@ export function NewSession({ machines, sessions, initialMachine, initialFolder, 
 
   // "/" commands for the chosen folder, fetched when the menu first opens.
   const [commands, setCommands] = useState<SlashCommandInfo[] | null>(null);
+  const [agents, setAgents] = useState<AgentTypeInfo[]>([]);
   const commandsFor = useRef<string | null>(null);
   useEffect(() => {
     setCommands(null);
+    setAgents([]);
     commandsFor.current = null;
   }, [cwd, machine]);
   const wantCommands = () => {
@@ -121,7 +123,11 @@ export function NewSession({ machines, sessions, initialMachine, initialFolder, 
     commandsFor.current = folder;
     apiFor(machine)
       .folderCommands(folder)
-      .then((r) => commandsFor.current === folder && setCommands(r.commands))
+      .then((r) => {
+        if (commandsFor.current !== folder) return;
+        setCommands(r.commands);
+        setAgents(r.agents ?? []);
+      })
       .catch(() => commandsFor.current === folder && setCommands([]));
   };
 
@@ -170,6 +176,7 @@ export function NewSession({ machines, sessions, initialMachine, initialFolder, 
               blocked={!cwd.trim() ? "Pick a folder first" : untrusted ? "Trust this folder first" : null}
               starting={busy}
               commands={commands}
+              agents={agents}
               onWantCommands={wantCommands}
               settings={settings}
               onSettings={setSettings}

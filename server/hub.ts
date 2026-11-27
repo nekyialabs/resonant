@@ -6,7 +6,7 @@ import { cleanSettings, isMode } from "./models.js";
 import { cleanAttachments, cleanReplyTo } from "./prompt.js";
 import { REWIND_REFUSED, lastTurn } from "./regenerate.js";
 import { config } from "./config.js";
-import { commandsForFolder } from "./mods.js";
+import { agentsForFolder, commandsForFolder } from "./mods.js";
 import { needsTrust, untrustedMessage } from "./folder-trust.js";
 import { readAct, readAddress, readClientEvent } from "./surface.js";
 import { RunnerRegistry, sessionEnv, type Runner } from "./runner.js";
@@ -466,18 +466,19 @@ export class Hub {
         if (!isSessionId(msg.sessionId)) throw new Error("Unknown session");
         const runner = this.registry.get(msg.sessionId);
         if (runner?.commands) {
-          return this.send(socket, { type: "commands", sessionId: msg.sessionId, commands: runner.commands, live: true });
+          return this.send(socket, { type: "commands", sessionId: msg.sessionId, commands: runner.commands, live: true, ...(runner.agentTypes ? { agents: runner.agentTypes } : {}) });
         }
         // A running session answers by itself once Claude Code has listed its commands.
         if (runner) return;
         const info = await sessionInfo(msg.sessionId);
         if (!info) throw new Error("Session not found");
         // A failed listing leaves the menu empty rather than showing an error banner.
-        const commands = await commandsForFolder(checkDir(info.cwd), sessionEnv()).catch((err) => {
+        const dir = checkDir(info.cwd);
+        const commands = await commandsForFolder(dir, sessionEnv()).catch((err) => {
           console.error(`[commands ${msg.sessionId}]`, err);
           return [];
         });
-        this.send(socket, { type: "commands", sessionId: msg.sessionId, commands, live: false });
+        this.send(socket, { type: "commands", sessionId: msg.sessionId, commands, live: false, agents: agentsForFolder(dir) });
         return;
       }
       case "mod_render": {

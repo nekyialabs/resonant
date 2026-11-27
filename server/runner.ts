@@ -13,12 +13,13 @@ import { config } from "./config.js";
 import { syncSession, takeNotes } from "./library.js";
 import { isMode, rememberModels, toModelOptions } from "./models.js";
 import { toContent, withNotes, withReply, type ContentBlock, type ReplyTo } from "./prompt.js";
-import { extraPlugins, noteTerminalCommands, readModStatus, rememberCommands, statusList, toCommandInfo } from "./mods.js";
+import { extraPlugins, noteTerminalCommands, readModStatus, rememberAgents, rememberCommands, statusList, toAgentTypes, toCommandInfo } from "./mods.js";
 import { ModSurface } from "./surface.js";
 import { sameMcp, toMcpInfo } from "./mcp-info.js";
 import { agentName, contextNote } from "./clod-settings.js";
 import { AgentTasks } from "./agent-tasks.js";
 import type {
+  AgentTypeInfo,
   Attachment,
   ContextInfo,
   ElicitationAsk,
@@ -148,6 +149,8 @@ export class Runner {
   readonly modStatus = new Map<string, string>();
   /** The session's "/" commands, once Claude Code has listed them. */
   commands: SlashCommandInfo[] | null = null;
+  /** The agents Claude can be asked to use, for the "@" menu, once Claude Code has listed them. */
+  agentTypes: AgentTypeInfo[] | null = null;
   /** Mod panes: Clod drawing as one of Claude Code's display surfaces. */
   readonly surface: ModSurface;
   /** The session's MCP servers, as Claude Code last reported them. */
@@ -247,6 +250,14 @@ export class Runner {
     this.q
       .supportedCommands()
       .then((list) => this.setCommands(toCommandInfo(list)))
+      .catch(() => {});
+    this.q
+      .supportedAgents()
+      .then((list) => {
+        this.agentTypes = toAgentTypes(list);
+        if (this.cwd) rememberAgents(this.cwd, this.agentTypes);
+        if (this.commands) this.setCommands(this.commands);
+      })
       .catch(() => {});
     this.q
       .supportedModels()
@@ -803,7 +814,7 @@ export class Runner {
   private setCommands(commands: SlashCommandInfo[]): void {
     this.commands = commands;
     rememberCommands(this.cwd, commands);
-    this.emit({ type: "commands", sessionId: this.sessionId!, commands, live: true });
+    this.emit({ type: "commands", sessionId: this.sessionId!, commands, live: true, ...(this.agentTypes ? { agents: this.agentTypes } : {}) });
   }
 
   private setStatus(status: SessionStatus): void {

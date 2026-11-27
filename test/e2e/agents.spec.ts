@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { signIn } from "./helpers";
+import { composer, signIn } from "./helpers";
 
 // A background subagent, as Claude Code 2.1.332 runs them by default: its row says which agent
 // it is and keeps working after Claude's turn ends, the strip above the composer says so, View
@@ -45,4 +45,31 @@ test("Stop on the strip stops the agent and Claude carries on", async ({ page })
   await expect(strip).toHaveCount(0);
   await expect(page.locator(".ag-back")).toContainText(/Water the beds\s*was stopped/);
   await expect(page.getByText("The agent was stopped before it finished.")).toBeVisible();
+});
+
+test("Open in panel shows the agent in full, and @ offers agents by name", async ({ page }) => {
+  await signIn(page);
+  await page.getByRole("button", { name: "New session" }).first().click();
+  const box = page.getByPlaceholder("Describe what you want Claude to do");
+  await box.fill("background agent for 2 seconds to check the soil");
+  await box.press("Enter");
+  await expect(page.locator(".ag-back")).toContainText(/Check the soil\s*reported back/, { timeout: 15_000 });
+
+  // The row's "Open in panel" opens the Agents tab on that agent; "All agents" lists them.
+  await page.locator(".ag-back").getByRole("button", { name: "Check the soil" }).click();
+  await page.getByRole("button", { name: "Open in panel" }).click();
+  const panel = page.getByRole("complementary", { name: "Side panel" });
+  await expect(panel.getByRole("button", { name: "Agents", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(panel.getByRole("heading", { name: "Check the soil" })).toBeVisible();
+  await expect(panel.locator(".ag-report")).toContainText("The soil is fine.");
+  await panel.getByRole("button", { name: "All agents" }).click();
+  await expect(panel.locator(".agp-item")).toHaveCount(1);
+  await expect(panel.locator(".agp-item")).toContainText("Check the soil");
+
+  // "@" lists the agents Claude Code knows; picking one writes @agent-<name>.
+  await composer(page).fill("@secur");
+  const option = page.getByRole("option", { name: /security-reviewer/ });
+  await expect(option).toBeVisible();
+  await option.click();
+  await expect(composer(page)).toHaveValue("@agent-security-reviewer ");
 });

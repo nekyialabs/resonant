@@ -1,6 +1,13 @@
 // The messages that travel over the WebSocket between the web page and the server.
 
 import type { AgentTask } from "./agent-tasks.js";
+
+/** An agent Claude Code knows: built in, the person's own, the folder's, or a plugin's. */
+export interface AgentTypeInfo {
+  name: string;
+  description: string;
+}
+
 export type { AgentTask } from "./agent-tasks.js";
 export type { AgentFacts } from "./agent-facts.js";
 
@@ -560,6 +567,8 @@ export type ServerMessage =
       sessionId: string;
       commands: SlashCommandInfo[];
       live: boolean;
+      /** The agents Claude can be asked to use, for the "@" menu (writes @agent-<name>). */
+      agents?: AgentTypeInfo[];
     }
   /** The session's MCP servers now. */
   | { type: "mcp_status"; sessionId: string; servers: McpServerInfo[] }

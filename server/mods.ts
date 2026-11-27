@@ -13,7 +13,7 @@ import type { SDKUserMessage, SlashCommand } from "@anthropic-ai/claude-agent-sd
 import { query } from "./sdk.js";
 import { config } from "./config.js";
 import { onTrustChange, settingSourcesFor } from "./folder-trust.js";
-import type { ModStatus, SlashCommandInfo } from "./protocol.js";
+import type { AgentTypeInfo, ModStatus, SlashCommandInfo } from "./protocol.js";
 
 /** The SDK's plugins option for CLOD_PLUGIN_DIRS. */
 export function extraPlugins(): { type: "local"; path: string }[] {
@@ -66,6 +66,22 @@ export function rememberCommands(cwd: string, commands: SlashCommandInfo[]): voi
   cache.set(cwd, { commands, at: Date.now() });
 }
 
+/** The agents Claude Code listed for each folder, read alongside its commands. */
+const agentLists = new Map<string, AgentTypeInfo[]>();
+
+export function toAgentTypes(list: { name: string; description?: string }[]): AgentTypeInfo[] {
+  return list.map((a) => ({ name: a.name, description: (a.description ?? "").replace(/\s+/g, " ").trim().slice(0, 300) }));
+}
+
+export function rememberAgents(cwd: string, agents: AgentTypeInfo[]): void {
+  agentLists.set(cwd, agents);
+}
+
+/** The agents last listed for a folder (by its session, or by commandsForFolder), or none yet. */
+export function agentsForFolder(cwd: string): AgentTypeInfo[] {
+  return agentLists.get(cwd) ?? [];
+}
+
 /**
  * The "/" commands for a folder whose session isn't running here. Uses a recent list when
  * there is one; otherwise starts Claude Code briefly in that folder (no prompt, nothing
@@ -116,8 +132,9 @@ async function listCommands(cwd: string, env: Record<string, string | undefined>
   });
   let timer: NodeJS.Timeout | undefined;
   try {
-    const list = await Promise.race([
-      q.supportedCommands(),
+    const [list] = await Promise.race([
+      // The agents come from the same start, for the "@" menu.
+      Promise.all([q.supportedCommands(), q.supportedAgents().then((a) => rememberAgents(cwd, toAgentTypes(a)), () => {})]),
       new Promise<never>((_, reject) => {
         timer = setTimeout(() => reject(new Error("Claude Code took too long to list its commands")), 30_000);
       }),

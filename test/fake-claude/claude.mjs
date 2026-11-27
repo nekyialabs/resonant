@@ -371,7 +371,12 @@ rl.on("line", (line) => {
         appended = typeof r.appendSystemPrompt === "string" ? r.appendSystemPrompt : null;
         reply(msg.request_id, {
           commands: [{ name: "compact", description: "Compact the conversation", argumentHint: "" }],
-          agents: [], output_style: "default", available_output_styles: ["default"],
+          agents: [
+            { name: "general-purpose", description: "General-purpose agent for multi-step tasks." },
+            { name: "Explore", description: "Read-only search agent for finding code." },
+            { name: "security-reviewer", description: "Reviews sign-in, secrets and anything that touches the network." },
+          ],
+          output_style: "default", available_output_styles: ["default"],
           models: [{ value: "default", displayName: "Default", description: "The fake model" }],
           account: {}, pid: process.pid,
         });

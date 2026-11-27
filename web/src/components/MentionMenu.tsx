@@ -1,15 +1,31 @@
-import { useEffect, useId, useState, type KeyboardEvent } from "react";
-import { FileText, Folder } from "lucide-react";
-import { LOCAL, apiFor } from "../api";
+import { useEffect, useId, useMemo, useState, type KeyboardEvent } from "react";
+import { Bot, FileText, Folder } from "lucide-react";
+import { LOCAL, apiFor, type AgentTypeInfo } from "../api";
 import { ListSkeleton } from "./ui/Skeleton";
 
 // The "@" menu: typing @ in the message lists files and folders in the session's folder.
 // Picking one writes @path, which Claude Code reads in for Claude (as in the terminal).
 // A folder writes "@folder/" and keeps the menu open, to go on into it.
+// Agents come first when the name fits: picking one writes "@agent-<name>", which Claude Code
+// turns into a note asking Claude to use that agent (as in the terminal).
 
 export interface FileMatch {
   path: string;
   dir: boolean;
+  /** An agent rather than a file: path is its name. */
+  agent?: true;
+  description?: string;
+}
+
+/** The agents whose name fits what's typed after "@" ("sec", "agent-sec"), best first, at most five. */
+export function agentMatches(agents: AgentTypeInfo[], query: string): FileMatch[] {
+  const q = query.toLowerCase().replace(/^agent-?/, "");
+  if (q.includes("/") || q.includes(".")) return [];
+  const scored = agents
+    .map((a) => ({ a, at: a.name.toLowerCase().indexOf(q) }))
+    .filter((x) => x.at >= 0)
+    .sort((x, y) => (x.at === 0 ? 0 : 1) - (y.at === 0 ? 0 : 1) || x.a.name.localeCompare(y.a.name));
+  return scored.slice(0, 5).map(({ a }) => ({ path: a.name, dir: false, agent: true, description: a.description }));
 }
 
 /** The "@query" the caret is in, and where it starts. */
@@ -19,18 +35,19 @@ export function mentionAt(text: string, caret: number): { start: number; query: 
 }
 
 /** What to write for a picked file: quoted when the path has spaces. */
-export function mentionText(path: string, dir: boolean): string {
+export function mentionText(path: string, dir: boolean, agent = false): string {
+  if (agent) return `@agent-${path} `;
   const p = dir ? `${path}/` : path;
   return /\s/.test(p) ? `@"${p}"${dir ? "" : " "}` : `@${p}${dir ? "" : " "}`;
 }
 
 export type MentionPick = (match: FileMatch) => void;
 
-export function useMentionMenu(text: string, caret: number, cwd: string | null, machine: string = LOCAL) {
+export function useMentionMenu(text: string, caret: number, cwd: string | null, machine: string = LOCAL, agents: AgentTypeInfo[] = []) {
   const listId = useId();
   const token = cwd ? mentionAt(text, caret) : null;
   const query = token?.query ?? null;
-  const [items, setItems] = useState<FileMatch[]>([]);
+  const [files, setItems] = useState<FileMatch[]>([]);
   const [loading, setLoading] = useState(false);
   const [active, setActive] = useState(0);
   const [dismissed, setDismissed] = useState<number | null>(null);
@@ -60,6 +77,7 @@ export function useMentionMenu(text: string, caret: number, cwd: string | null, 
     if (query === null) setDismissed(null);
   }, [query]);
 
+  const items = useMemo(() => (query === null ? files : [...agentMatches(agents, query), ...files]), [agents, query, files]);
   const open = token !== null && dismissed !== token.start;
   const current = open && items.length ? Math.min(active, items.length - 1) : -1;
   const optionId = (i: number) => `${listId}-opt-${i}`;
@@ -126,11 +144,32 @@ export function MentionMenu({ menu, onPick }: { menu: MentionMenuState; onPick: 
         menu.loading ? (
           <ListSkeleton label="Looking for files" rows={3} />
         ) : (
-          <p className="slash-empty">No matching files</p>
+          <p className="slash-empty">No matching files or agents</p>
         )
       ) : (
-        <div id={menu.listId} role="listbox" aria-label="Files" className="slash-list">
+        <div id={menu.listId} role="listbox" aria-label="Files and agents" className="slash-list">
           {menu.items.map((f, i) => {
+            if (f.agent) {
+              return (
+                <div
+                  key={`agent:${f.path}`}
+                  id={menu.optionId(i)}
+                  role="option"
+                  aria-selected={i === menu.active}
+                  className="slash-row mention-row mention-agent"
+                  onMouseEnter={() => menu.setActive(i)}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => onPick(f)}
+                >
+                  <Bot size={16} strokeWidth={1.75} aria-hidden="true" className="slash-ic" />
+                  <span className="slash-name">{f.path}</span>
+                  <span className="slash-desc">
+                    <span className="mention-tag">agent</span>
+                    {f.description}
+                  </span>
+                </div>
+              );
+            }
             const slash = f.path.lastIndexOf("/");
             const name = f.path.slice(slash + 1);
             const dir = slash > 0 ? f.path.slice(0, slash) : "";

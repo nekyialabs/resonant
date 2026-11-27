@@ -4,7 +4,7 @@ import path from "node:path";
 import { execFile } from "node:child_process";
 import type { Express, Request, Response } from "express";
 import { requireAuth } from "./auth.js";
-import { commandsForFolder } from "./mods.js";
+import { agentsForFolder, commandsForFolder } from "./mods.js";
 import { sessionEnv } from "./runner.js";
 
 // Folders on this machine, for the composer and the New session page. index.ts calls registerFolders(app).
@@ -106,7 +106,7 @@ export function registerFolders(app: Express): void {
     try {
       const root = folderParam(req, res);
       if (!root) return;
-      res.json({ commands: await commandsForFolder(root, sessionEnv()) });
+      res.json({ commands: await commandsForFolder(root, sessionEnv()), agents: agentsForFolder(root) });
     } catch (err) {
       next(err);
     }

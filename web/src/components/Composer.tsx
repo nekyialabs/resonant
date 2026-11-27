@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent } from "react";
 import { ArrowUp, AudioLines, Clock3, CornerDownRight, FileText, LoaderCircle, Mic, Paperclip, Pause, Pencil, Play, Reply, Square, X } from "lucide-react";
 import type { ReplyRef } from "../transcript";
-import type { Attachment, Effort, PermissionMode, QueuedMessage, SessionSettings, SlashCommandInfo } from "../../../server/protocol";
+import type { Attachment, Effort, PermissionMode, QueuedMessage, AgentTypeInfo, SessionSettings, SlashCommandInfo } from "../../../server/protocol";
 import { LOCAL } from "../api";
 import { SlashMenu, useSlashMenu, type PickHandler } from "./SlashMenu";
 import { MentionMenu, mentionText, useMentionMenu, type MentionPick } from "./MentionMenu";
@@ -46,7 +46,9 @@ interface Props {
   /** An approval banner sits on top. */
   attached?: boolean;
   commands: SlashCommandInfo[] | null;
-  /** The "/" menu opened: time to fetch the command list. */
+  /** Agents the "@" menu offers (writes @agent-<name>). */
+  agents?: AgentTypeInfo[];
+  /** The "/" or "@" menu opened: time to fetch the command and agent lists. */
   onWantCommands?: () => void;
   settings: SessionSettings;
   onSettings: (s: SessionSettings) => void;
@@ -259,10 +261,10 @@ export function Composer(props: Props) {
   }, [props.restore?.at]);
 
   const slash = useSlashMenu(text, commands);
-  const mention = useMentionMenu(text, caret, cwd, machine);
+  const mention = useMentionMenu(text, caret, cwd, machine, props.agents);
   useEffect(() => {
-    if (slash.open) props.onWantCommands?.();
-  }, [slash.open]);
+    if (slash.open || mention.open) props.onWantCommands?.();
+  }, [slash.open, mention.open]);
 
   const addFiles = async (list: File[]) => {
     if (!list.length) return;
@@ -392,7 +394,7 @@ export function Composer(props: Props) {
   const pickFile: MentionPick = (f) => {
     const token = mention.token;
     if (!token) return;
-    const insert = mentionText(f.path, f.dir);
+    const insert = mentionText(f.path, f.dir, f.agent);
     const next = text.slice(0, token.start) + insert + text.slice(caret);
     const at = token.start + insert.length;
     setText(next);

@@ -165,3 +165,9 @@ export const OPEN_AGENT_EVENT = "clod:open-agent";
 export function openAgent(toolUseId: string): void {
   window.dispatchEvent(new CustomEvent(OPEN_AGENT_EVENT, { detail: toolUseId }));
 }
+
+/** Show an agent in the side panel's Agents tab. */
+export const PANEL_AGENT_EVENT = "clod:panel-agent";
+export function openAgentInPanel(toolUseId: string): void {
+  window.dispatchEvent(new CustomEvent(PANEL_AGENT_EVENT, { detail: toolUseId }));
+}

@@ -14,9 +14,9 @@ import type {
   VersionInfo,
 } from "../../server/protocol";
 export type { AvailablePlugin, ElicitationAsk, ExtensionsInfo, McpServerInfo, PluginInfo, SkillInfo, SkillState } from "../../server/protocol";
-export type { AgentFacts, AgentTask } from "../../server/protocol";
+export type { AgentFacts, AgentTask, AgentTypeInfo } from "../../server/protocol";
 export type { Attachment, ContextInfo, MessageReactions, PermissionMode, PermissionRequest, QueuedMessage, ReplyTo } from "../../server/protocol";
-import type { AgentFacts, ContextInfo, MessageReactions } from "../../server/protocol";
+import type { AgentFacts, AgentTypeInfo, ContextInfo, MessageReactions } from "../../server/protocol";
 
 export type { ClodSettings, ClaudeUpdateJob, ClientMessage, MachineInfo, ServerMessage, SessionSummary, VersionInfo };
 
@@ -81,7 +81,7 @@ export function apiFor(machine: string) {
       fetch(`${base}/folder/files?${new URLSearchParams({ cwd, q })}`, { signal }).then((r) => json<{ files: { path: string; dir: boolean }[] }>(r)),
     /** The "/" commands a new session in that folder would have. */
     folderCommands: (cwd: string) =>
-      fetch(`${base}/folder/commands?${new URLSearchParams({ cwd })}`).then((r) => json<{ commands: SlashCommandInfo[] }>(r)),
+      fetch(`${base}/folder/commands?${new URLSearchParams({ cwd })}`).then((r) => json<{ commands: SlashCommandInfo[]; agents?: AgentTypeInfo[] }>(r)),
     /** Whether a new session there needs a yes first: the folder's own hooks or MCP servers, if nobody trusted it yet. */
     folderTrust: (cwd: string) =>
       fetch(`${base}/folder/trust?${new URLSearchParams({ cwd })}`).then((r) => json<{ trusted: boolean; found: string[] }>(r)),

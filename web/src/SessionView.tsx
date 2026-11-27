@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
-import { ArrowDown, Brain, ClipboardList, Clock, FileDiff, GitBranch, Info, Palette, PanelRight, Puzzle, RefreshCw, Server, ShieldCheck, Sparkles } from "lucide-react";
+import { ArrowDown, Bot, Brain, ClipboardList, Clock, FileDiff, GitBranch, Info, Palette, PanelRight, Puzzle, RefreshCw, Server, ShieldCheck, Sparkles } from "lucide-react";
 import { useSessionActions } from "./sessionActions";
 import { MODES } from "./components/ModePicker";
 import { SessionTitle } from "./components/SessionTitle";
 import { apiFor, newId, noteSessionMachine, type ContextInfo, type MessageReactions, type ServerMessage, type SessionSummary, type SessionUsage, Socket } from "./api";
-import type { ModStatus, OutsideProcess, PermissionMode, PermissionRequest, QueuedMessage, SessionStatus, SlashCommandInfo } from "../../server/protocol";
+import type { ModStatus, OutsideProcess, PermissionMode, PermissionRequest, QueuedMessage, SessionStatus, SlashCommandInfo, AgentTypeInfo } from "../../server/protocol";
 import { ELSEWHERE_BLOCKED, ElsewhereBanner, HOME_BLOCKED, HomeSessionBanner } from "./components/Elsewhere";
 import { Transcript, formatDuration, type ReplyRef } from "./transcript";
 import { ChatActionsProvider, type ChatActions } from "./components/MessageActions";
@@ -12,7 +12,8 @@ import { ContextChip } from "./components/ContextGauge";
 import { JumpToTime } from "./components/JumpToTime";
 import { Timeline } from "./components/Timeline";
 import { Markdown } from "./components/Markdown";
-import { PanelRail, SidePanel } from "./components/SidePanel";
+import { PanelRail, SidePanel, type PanelTab } from "./components/SidePanel";
+import { AgentsPanel } from "./components/AgentsPanel";
 import { MenuButton } from "./components/MenuButton";
 import { StatusLabel, stateOf } from "./components/Status";
 import { diffForTool } from "./components/DiffView";
@@ -34,7 +35,7 @@ import type { ElicitationAsk, McpServerInfo } from "./api";
 import { WorkbenchProvider, useWorkbenchState } from "./workbench";
 import { HistorySkeleton } from "./components/ui/Skeleton";
 import { useAgentName } from "./agent";
-import { AgentsProvider, type AgentsContext } from "./agents";
+import { AgentsProvider, PANEL_AGENT_EVENT, type AgentsContext } from "./agents";
 import { useAgentTasks } from "./useAgentTasks";
 import { AgentStrip } from "./components/AgentRow";
 
@@ -100,6 +101,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
   // Mods: status lines, toasts, and the "/" command list (null until it arrives).
   const [modStatus, setModStatus] = useState<ModStatus[]>([]);
   const [commands, setCommands] = useState<SlashCommandInfo[] | null>(null);
+  const [agentTypes, setAgentTypes] = useState<AgentTypeInfo[]>([]);
   // The running session's MCP servers, and questions they asked (elicitations).
   const [mcp, setMcp] = useState<McpServerInfo[]>([]);
   const [asks, setAsks] = useState<ElicitationAsk[]>([]);
@@ -153,6 +155,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
     setLoading(true);
     setModStatus([]);
     setCommands(null);
+    setAgentTypes([]);
     setQueue([]);
     setLiveMode(null);
     commandsAsked.current = false;
@@ -262,6 +265,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
             break;
           case "commands":
             setCommands(msg.commands);
+            if (msg.agents) setAgentTypes(msg.agents);
             break;
           case "queue":
             setQueue(msg.items);
@@ -310,6 +314,35 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
 
   const busy = status !== "idle";
   const agentTasks = useAgentTasks({ sessionId, socket, api, transcript, rerender, busy });
+  // The side panel's Agents tab, once the session has an agent; "Open in panel" picks one there.
+  const [panelAgent, setPanelAgent] = useState<string | null>(null);
+  useEffect(() => setPanelAgent(null), [sessionId]);
+  useEffect(() => {
+    const show = (e: Event) => {
+      setPanelAgent((e as CustomEvent<string>).detail);
+      onPanel("agents");
+    };
+    window.addEventListener(PANEL_AGENT_EVENT, show);
+    return () => window.removeEventListener(PANEL_AGENT_EVENT, show);
+  }, [onPanel]);
+  const hasAgents = useMemo(() => transcript.current.agents().length > 0, [version, sessionId]);
+  const agentWorking = agentTasks.tasks.filter((x) => x.status === "running").length;
+  const panelTabs = useMemo<PanelTab[]>(
+    () =>
+      hasAgents
+        ? [
+            {
+              id: "agents",
+              label: "Agents",
+              title: "Agents in this session",
+              icon: Bot,
+              count: agentWorking,
+              render: () => <AgentsPanel transcript={transcript.current} version={version} cwd={cwd} picked={panelAgent} onPick={setPanelAgent} />,
+            },
+          ]
+        : [],
+    [hasAgents, agentWorking, version, summary?.cwd, panelAgent],
+  );
   const elapsed = useElapsed(busy);
   // The side panel sends prompts too (comments on a diff); `send` is defined further down.
   const sendFromPanel = useRef<(text: string) => boolean>(() => false);
@@ -798,6 +831,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
             attached={Boolean(pending || asks[0])}
             commands={commands}
             onWantCommands={wantCommands}
+            agents={agentTypes}
             settings={settings}
             onSettings={setSettings}
             mode={mode}
@@ -829,6 +863,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
               // Closing the Workbench leaves the Mods section showing on its own.
               onPanel={(p) => onPanel(p === null && modsShown ? "mods" : p)}
               onNotice={notice}
+              extraTabs={panelTabs}
             />
           )}
           {modsShown && <ModDock layout={mods} underWorkbench={panel !== "mods"} onHide={hideMods} />}

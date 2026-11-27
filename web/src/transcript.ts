@@ -344,6 +344,20 @@ export class Transcript {
     return n;
   }
 
+  /** Every agent Claude (or one of its agents) started, oldest first. */
+  agents(): ToolItem[] {
+    const out: ToolItem[] = [];
+    const walk = (items: Item[]) => {
+      for (const item of items) {
+        if (item.kind !== "tool") continue;
+        if (AGENT_TOOLS.has(item.name)) out.push(item);
+        walk(item.children);
+      }
+    };
+    walk(this.items);
+    return out;
+  }
+
   /** Every file edit in the main thread and its subagents, oldest first. */
   edits(): ToolItem[] {
     const out: ToolItem[] = [];

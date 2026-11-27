@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Bot, Check, ChevronRight, CornerDownRight, Square, X } from "lucide-react";
-import { OPEN_AGENT_EVENT, agentView, clock, openAgent, tokens, useAgents, type AgentTask, type AgentView } from "../agents";
+import { Bot, Check, ChevronRight, CornerDownRight, PanelRight, Square, X } from "lucide-react";
+import { OPEN_AGENT_EVENT, agentView, clock, openAgent, openAgentInPanel, tokens, useAgents, type AgentTask, type AgentView } from "../agents";
 import { modelName, type ToolItem } from "../transcript";
 import { Markdown } from "./Markdown";
 import { WorkList } from "./ToolRow";
@@ -11,7 +11,7 @@ let openOnMount: string | null = null;
 if (typeof window !== "undefined") window.addEventListener(OPEN_AGENT_EVENT, (e) => (openOnMount = (e as CustomEvent<string>).detail));
 
 /** Re-render every second while `on`, for clocks. */
-function useTick(on: boolean): number {
+export function useTick(on: boolean): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!on) return;
@@ -19,6 +19,38 @@ function useTick(on: boolean): number {
     return () => clearInterval(t);
   }, [on]);
   return now;
+}
+
+/**
+ * A background agent's steps don't stream to the page: read them from its file while it's
+ * shown, and again every few seconds while it works.
+ */
+export function useAgentSteps(tool: ToolItem, v: AgentView, shown: boolean): void {
+  const load = useAgents()?.loadSteps;
+  const running = v.state === "running";
+  const needSteps = shown && load && v.background && (running || tool.children.length === 0);
+  useEffect(() => {
+    if (!needSteps) return;
+    let stop = false;
+    const go = () => void load(tool.id).finally(() => !stop && running && (timer = setTimeout(go, 4000)));
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    go();
+    return () => {
+      stop = true;
+      clearTimeout(timer);
+    };
+  }, [needSteps, running, load, tool.id]);
+}
+
+/** "0:12" while it works, how long it took once done. */
+export function agentTime(v: AgentView, now: number): string | null {
+  return v.state === "running" && v.startedAt !== null ? clock(now - v.startedAt) : v.durationMs ? clock(v.durationMs) : null;
+}
+
+/** "4 tools · 38 s", or "failed" / "stopped". */
+export function agentOutcome(v: AgentView, time: string | null): string {
+  const toolsText = v.tools ? `${v.tools} ${v.tools === 1 ? "tool" : "tools"}` : null;
+  return v.state === "failed" ? "failed" : v.state === "stopped" ? "stopped" : [toolsText, time].filter(Boolean).join(" · ");
 }
 
 /**
@@ -47,25 +79,9 @@ export function AgentRow({ tool, cwd }: { tool: ToolItem; cwd: string | null }) 
     return () => window.removeEventListener(OPEN_AGENT_EVENT, on);
   }, [tool.id]);
 
-  // A background agent's steps don't stream to the page: read them from its file when opened,
-  // and again every few seconds while it works.
-  const load = ctx?.loadSteps;
-  const needSteps = open && load && v.background && (running || tool.children.length === 0);
-  useEffect(() => {
-    if (!needSteps) return;
-    let stop = false;
-    const go = () => void load(tool.id).finally(() => !stop && running && (timer = setTimeout(go, 4000)));
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    go();
-    return () => {
-      stop = true;
-      clearTimeout(timer);
-    };
-  }, [needSteps, running, load, tool.id]);
-
-  const time = running && v.startedAt !== null ? clock(now - v.startedAt) : v.durationMs ? clock(v.durationMs) : null;
-  const toolsText = v.tools ? `${v.tools} ${v.tools === 1 ? "tool" : "tools"}` : null;
-  const out = v.state === "failed" ? "failed" : v.state === "stopped" ? "stopped" : [toolsText, time].filter(Boolean).join(" · ");
+  useAgentSteps(tool, v, open);
+  const time = agentTime(v, now);
+  const out = agentOutcome(v, time);
 
   return (
     <div ref={box} className={`w-item ag ${running ? "running" : ""} ${v.state === "failed" ? "fail" : ""}`} data-agent={tool.id}>
@@ -97,9 +113,9 @@ export function AgentRow({ tool, cwd }: { tool: ToolItem; cwd: string | null }) 
   );
 }
 
-function AgentBody({ tool, v, cwd, time }: { tool: ToolItem; v: AgentView; cwd: string | null; time: string | null }) {
+export function AgentBody({ tool, v, cwd, time, inPanel = false }: { tool: ToolItem; v: AgentView; cwd: string | null; time: string | null; inPanel?: boolean }) {
   const ctx = useAgents();
-  const [more, setMore] = useState(false);
+  const [more, setMore] = useState(inPanel);
   const prompt = typeof tool.input.prompt === "string" ? tool.input.prompt.trim() : "";
   // The report has its own card: leave its last message out of the steps.
   let steps = tool.children;
@@ -113,7 +129,7 @@ function AgentBody({ tool, v, cwd, time }: { tool: ToolItem; v: AgentView; cwd: 
         <div className="ag-brief">
           <span className="ag-cap">Asked</span>
           <p className={more ? "all" : undefined}>{prompt}</p>
-          {prompt.length > 180 && (
+          {prompt.length > 180 && !inPanel && (
             <button className="inline-btn muted ag-more" onClick={() => setMore(!more)}>
               {more ? "Less" : "More"}
             </button>
@@ -137,6 +153,12 @@ function AgentBody({ tool, v, cwd, time }: { tool: ToolItem; v: AgentView; cwd: 
         {time && <span>{time}</span>}
         {v.tokens ? <span>{tokens(v.tokens)}{v.state === "running" ? " so far" : ""}</span> : null}
         <span className="grow" />
+        {!inPanel && (
+          <button className="inline-btn muted ag-stop" onClick={() => openAgentInPanel(tool.id)} title="Show this agent in the side panel">
+            <PanelRight size={12} strokeWidth={1.75} aria-hidden="true" />
+            Open in panel
+          </button>
+        )}
         {v.state === "running" && v.task && ctx && <StopButton task={v.task} onStop={ctx.stop} />}
       </div>
     </div>
