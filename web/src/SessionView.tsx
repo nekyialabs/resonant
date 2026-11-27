@@ -27,7 +27,7 @@ import { useJumpTo } from "./jump";
 import { folderName } from "./folders";
 import { useSessionSettings } from "./components/ModelPicker";
 import { DetailsCard } from "./components/DetailsCard";
-import { ElicitationCard, ToolsChip, ToolsSection } from "./components/SessionTools";
+import { ElicitationCard, ToolsChip, ToolsSection, mcpProblems } from "./components/SessionTools";
 import { ApprovalBanner, QuestionCard, type ApprovalExtras } from "./components/Approval";
 import { toast as appToast } from "./components/ui/toast";
 import type { ElicitationAsk, McpServerInfo } from "./api";
@@ -527,6 +527,8 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
   const fileCount = new Set(edits.map((e) => String(e.input.file_path ?? e.input.notebook_path ?? ""))).size;
   const branch = summary?.gitBranch && summary.gitBranch !== "HEAD" ? summary.gitBranch : null;
   const pending = permissions[0];
+  // What the phone header's details button flags with a dot, since the chip saying it is hidden there.
+  const attention = headerAttention(mcp);
 
   return (
     <Providers workbench={workbench} mods={modSites} chat={chat} agents={agentTasks.ctx}>
@@ -536,6 +538,8 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
           <div className="heading">
             <SessionTitle title={renamed ?? summary?.title ?? "Session"} onRename={summary ? rename : undefined} editRequest={renameRequest} />
             <div className="heading-path" title={cwd ?? undefined}>
+              {/* On a phone whose move it is sits here, under the title, so the title keeps the room. */}
+              {state && <StatusLabel state={state} className="heading-status" />}
               {machineName && (
                 <span className="heading-machine" title={`Runs on ${machineName}`}>
                   <Server size={11} strokeWidth={1.75} aria-hidden="true" />
@@ -552,7 +556,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
               )}
             </div>
           </div>
-          {state && <StatusLabel state={state} />}
+          {state && <StatusLabel state={state} className="top-status" />}
           {context && <ContextChip context={context} onCompact={summary?.live && !busy && connected ? () => send({ text: "/compact", attachments: [] }) : undefined} />}
           {usage && usage.messages > 0 && <UsageChip usage={usage} onOpenTotals={onOpenUsage} />}
           {summary?.live && <ToolsChip servers={mcp} onOpen={() => setDetails(!details)} />}
@@ -569,7 +573,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
             </button>
             {modTheme.theme && (
               <button
-                className="btn icon sm muted"
+                className="btn icon sm muted theme-btn"
                 aria-pressed={modTheme.on}
                 aria-label={`${modTheme.theme.label} theme from ${modTheme.theme.plugin || "a mod"}`}
                 title={
@@ -583,23 +587,25 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
               </button>
             )}
             <button
-              className="btn icon sm muted"
+              className="btn icon sm muted details-btn"
               data-details-toggle
               aria-pressed={details}
-              aria-label="Session details"
+              aria-label={attention ? `Session details: ${attention.why}` : "Session details"}
               title="Session details"
               onClick={() => setDetails(!details)}
             >
               <Info size={16} strokeWidth={1.75} aria-hidden="true" />
+              {/* Phones only: the chips that would say this are tucked into the details sheet. */}
+              {attention && <span className={`attn-dot ${attention.tone}`} aria-hidden="true" />}
             </button>
             {mods.docked.length > 0 && (
-              <button className="btn xs muted" aria-pressed={modsShown} title={modsShown ? "Hide the Mods section" : "Show the Mods section"} onClick={toggleMods}>
+              <button className="btn xs muted mods-btn" aria-pressed={modsShown} title={modsShown ? "Hide the Mods section" : "Show the Mods section"} onClick={toggleMods}>
                 <Puzzle size={14} strokeWidth={1.75} aria-hidden="true" />
                 Mods · {mods.docked.length}
               </button>
             )}
             {edits.length > 0 && (
-              <button className="btn xs muted" aria-pressed={panel === "diff"} title="Changes in this session" onClick={() => onPanel(panel === "diff" ? null : "diff")}>
+              <button className="btn xs muted diff-btn" aria-pressed={panel === "diff"} title="Changes in this session" onClick={() => onPanel(panel === "diff" ? null : "diff")}>
                 <FileDiff size={14} strokeWidth={1.75} aria-hidden="true" />
                 <span className="add-n">+{added}</span>
                 <span className="del-n">−{removed}</span>
@@ -629,6 +635,10 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
             onJumpTime={() => setJumpRequest(Date.now())}
             thinkingHidden={hideThinking}
             onToggleThinking={() => setHideThinking(!hideThinking)}
+            usage={usage}
+            onOpenUsage={onOpenUsage}
+            mods={mods.docked.length > 0 ? { count: mods.docked.length, shown: modsShown, onToggle: toggleMods } : null}
+            theme={modTheme.theme ? { label: modTheme.theme.label, on: modTheme.on, onToggle: () => modTheme.setOn(!modTheme.on) } : null}
             onClose={closeDetails}
             tools={
               <ToolsSection
@@ -897,4 +907,14 @@ function useElapsed(on: boolean) {
     return () => clearInterval(id);
   }, [on]);
   return start ? Date.now() - start : 0;
+}
+
+/** An MCP server down or waiting for a sign-in: the header's tools chip says so on a wide screen.
+ *  A phone hides that chip, so the details button carries a dot instead. Red beats amber. */
+function headerAttention(servers: McpServerInfo[]): { tone: "bad" | "warn"; why: string } | null {
+  const bad = mcpProblems(servers);
+  if (!bad.length) return null;
+  const auth = bad.every((s) => s.status === "needs-auth");
+  const n = bad.length;
+  return { tone: auth ? "warn" : "bad", why: `${n === 1 ? "an MCP server" : `${n} MCP servers`} ${auth ? (n === 1 ? "needs" : "need") + " a sign-in" : (n === 1 ? "needs" : "need") + " a look"}` };
 }

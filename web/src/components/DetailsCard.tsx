@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Bot, Brain, Clock, ExternalLink, FileDiff, FolderTree, GitBranch, Layers, Server } from "lucide-react";
-import { api, type ContextInfo } from "../api";
+import { Bot, Brain, ChevronDown, Clock, Coins, ExternalLink, FileDiff, FolderTree, GitBranch, Layers, Palette, Puzzle, Server } from "lucide-react";
+import { api, type ContextInfo, type SessionUsage } from "../api";
+import { UsageBreakdown, dollars } from "./Usage";
 import { ContextBreakdown, ContextRow } from "./ContextGauge";
 import type { Item, ToolItem } from "../transcript";
 import { useWorkbench } from "../workbench";
@@ -31,14 +32,22 @@ interface Props {
   /** Thinking is hidden in this session (the header's switch, here too for phones). */
   thinkingHidden?: boolean;
   onToggleThinking?: () => void;
+  /** Phone only (the header has chips for these on a wider screen): the cost so far, ... */
+  usage?: SessionUsage | null;
+  onOpenUsage?: () => void;
+  /** ... the Mods section's switch, ... */
+  mods?: { count: number; shown: boolean; onToggle: () => void } | null;
+  /** ... and a mod's theme switch. */
+  theme?: { label: string; on: boolean; onToggle: () => void } | null;
 }
 
-export function DetailsCard({ sessionId, cwd, branch, added, removed, files, items, onClose, tools, context, onJumpTime, thinkingHidden, onToggleThinking }: Props) {
+export function DetailsCard({ sessionId, cwd, branch, added, removed, files, items, onClose, tools, context, onJumpTime, thinkingHidden, onToggleThinking, usage, onOpenUsage, mods, theme }: Props) {
   const agent = useAgentName();
   const wb = useWorkbench();
   const [host, setHost] = useState("");
   const [error, setError] = useState("");
   const [ctxOpen, setCtxOpen] = useState(false);
+  const [costOpen, setCostOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     hostname ??= api.info().then((r) => r.hostname);
@@ -127,6 +136,23 @@ export function DetailsCard({ sessionId, cwd, branch, added, removed, files, ite
           )}
         </div>
       )}
+      {usage && usage.messages > 0 && (
+        <>
+          <button type="button" className="d-row d-phone" aria-expanded={costOpen} onClick={() => setCostOpen(!costOpen)}>
+            <Coins size={16} strokeWidth={1.75} aria-hidden="true" />
+            <span className="d-main">Cost so far</span>
+            <span className="end">
+              ~{dollars(usage.costUsd)}
+              <ChevronDown size={14} strokeWidth={1.75} aria-hidden="true" className={costOpen ? "d-flip" : undefined} />
+            </span>
+          </button>
+          {costOpen && (
+            <div className="d-usage d-phone">
+              <UsageBreakdown usage={usage} onOpenTotals={() => (onClose(), onOpenUsage?.())} />
+            </div>
+          )}
+        </>
+      )}
       {(onJumpTime || onToggleThinking) && <hr />}
       {onJumpTime && (
         <button className="d-row" onClick={() => (onClose(), onJumpTime())}>
@@ -139,6 +165,20 @@ export function DetailsCard({ sessionId, cwd, branch, added, removed, files, ite
           <Brain size={16} strokeWidth={1.75} aria-hidden="true" />
           <span className="d-main">{agent}'s thinking</span>
           <span className="end">{thinkingHidden ? "hidden" : "shown"}</span>
+        </button>
+      )}
+      {mods && mods.count > 0 && (
+        <button className="d-row d-phone" role="switch" aria-checked={mods.shown} onClick={mods.onToggle}>
+          <Puzzle size={16} strokeWidth={1.75} aria-hidden="true" />
+          <span className="d-main">Mods section · {mods.count}</span>
+          <span className="end">{mods.shown ? "shown" : "hidden"}</span>
+        </button>
+      )}
+      {theme && (
+        <button className="d-row d-phone" role="switch" aria-checked={theme.on} onClick={theme.onToggle}>
+          <Palette size={16} strokeWidth={1.75} aria-hidden="true" />
+          <span className="d-main">{theme.label} theme</span>
+          <span className="end">{theme.on ? "on" : "off"}</span>
         </button>
       )}
       {artifacts.length > 0 && (

@@ -12,6 +12,7 @@ import "./ui.css";
 import "./everyday.css";
 import "./chat-extras.css";
 import "./mobile.css";
+import "./topbar.css";
 import "./theme";
 import { registerServiceWorker } from "./pwa";
 

@@ -23,6 +23,57 @@ export function dollars(usd: number) {
 
 const tokensIn = (u: UsageTotals) => u.input + u.cacheRead + u.cacheWrite5m + u.cacheWrite1h;
 
+/** What the session's tokens would cost on the API, by kind and by model. The header chip's card,
+ *  and on a phone a row in the session details sheet. */
+export function UsageBreakdown({ usage, onOpenTotals }: { usage: SessionUsage; onOpenTotals: () => void }) {
+  const cost = dollars(usage.costUsd);
+  const models = Object.entries(usage.byModel).sort((a, b) => b[1].costUsd - a[1].costUsd);
+  return (
+    <>
+      <div className="uc-head">
+        <span className="uc-cost">{cost}</span>
+        <span className="uc-note">API-equivalent estimate</span>
+      </div>
+      <dl className="uc-grid">
+        <dt>Tokens in</dt>
+        <dd>{tokens(tokensIn(usage))}</dd>
+        <dt>From cache</dt>
+        <dd>{tokens(usage.cacheRead)}</dd>
+        <dt>Written to cache</dt>
+        <dd>{tokens(usage.cacheWrite5m + usage.cacheWrite1h)}</dd>
+        <dt>Tokens out</dt>
+        <dd>{tokens(usage.output)}</dd>
+        <dt>Replies</dt>
+        <dd>{usage.messages}</dd>
+        {usage.subagents && usage.subagents.messages > 0 && (
+          <>
+            <dt>Subagents</dt>
+            <dd>{dollars(usage.subagents.costUsd)}</dd>
+          </>
+        )}
+      </dl>
+      {models.length > 1 && (
+        <ul className="uc-models">
+          {models.map(([model, t]) => (
+            <li key={model}>
+              <span>{model}</span>
+              <span>{dollars(t.costUsd)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {models.length === 1 && <p className="uc-small">{models[0][0]}</p>}
+      {usage.unpricedModels.length > 0 && <p className="uc-small">No price known for {usage.unpricedModels.join(", ")}, so it isn't counted.</p>}
+      <p className="uc-small">What the same use would cost on the API. A subscription is billed differently.</p>
+      <button className="inline-btn uc-more" onClick={onOpenTotals}>
+        <ChartColumn size={14} strokeWidth={1.75} aria-hidden="true" />
+        All sessions
+        <ChevronRight size={14} strokeWidth={1.75} aria-hidden="true" />
+      </button>
+    </>
+  );
+}
+
 /** The session header chip. Opens a small card with the breakdown (a tooltip can't be read on a phone). */
 export function UsageChip({ usage, onOpenTotals }: { usage: SessionUsage; onOpenTotals: () => void }) {
   const [open, setOpen] = useState(false);
@@ -46,7 +97,6 @@ export function UsageChip({ usage, onOpenTotals }: { usage: SessionUsage; onOpen
   }, [open]);
 
   const cost = dollars(usage.costUsd);
-  const models = Object.entries(usage.byModel).sort((a, b) => b[1].costUsd - a[1].costUsd);
   return (
     <span className="usage-wrap" ref={wrap}>
       <button
@@ -61,52 +111,7 @@ export function UsageChip({ usage, onOpenTotals }: { usage: SessionUsage; onOpen
       </button>
       {open && (
         <div className="usage-card" id={cardId} role="dialog" aria-label="Session usage">
-          <div className="uc-head">
-            <span className="uc-cost">{cost}</span>
-            <span className="uc-note">API-equivalent estimate</span>
-          </div>
-          <dl className="uc-grid">
-            <dt>Tokens in</dt>
-            <dd>{tokens(tokensIn(usage))}</dd>
-            <dt>From cache</dt>
-            <dd>{tokens(usage.cacheRead)}</dd>
-            <dt>Written to cache</dt>
-            <dd>{tokens(usage.cacheWrite5m + usage.cacheWrite1h)}</dd>
-            <dt>Tokens out</dt>
-            <dd>{tokens(usage.output)}</dd>
-            <dt>Replies</dt>
-            <dd>{usage.messages}</dd>
-            {usage.subagents && usage.subagents.messages > 0 && (
-              <>
-                <dt>Subagents</dt>
-                <dd>{dollars(usage.subagents.costUsd)}</dd>
-              </>
-            )}
-          </dl>
-          {models.length > 1 && (
-            <ul className="uc-models">
-              {models.map(([model, t]) => (
-                <li key={model}>
-                  <span>{model}</span>
-                  <span>{dollars(t.costUsd)}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-          {models.length === 1 && <p className="uc-small">{models[0][0]}</p>}
-          {usage.unpricedModels.length > 0 && <p className="uc-small">No price known for {usage.unpricedModels.join(", ")}, so it isn't counted.</p>}
-          <p className="uc-small">What the same use would cost on the API. A subscription is billed differently.</p>
-          <button
-            className="inline-btn uc-more"
-            onClick={() => {
-              setOpen(false);
-              onOpenTotals();
-            }}
-          >
-            <ChartColumn size={14} strokeWidth={1.75} aria-hidden="true" />
-            All sessions
-            <ChevronRight size={14} strokeWidth={1.75} aria-hidden="true" />
-          </button>
+          <UsageBreakdown usage={usage} onOpenTotals={() => (setOpen(false), onOpenTotals())} />
         </div>
       )}
     </span>

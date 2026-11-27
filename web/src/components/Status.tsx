@@ -16,9 +16,9 @@ export function stateOf(status: SessionStatus | null | undefined, live: boolean)
   return null;
 }
 
-export function StatusLabel({ state }: { state: State }) {
+export function StatusLabel({ state, className }: { state: State; className?: string }) {
   return (
-    <span className={`status s-${state} ${state === "input" ? "" : "pulse"}`}>
+    <span className={`status s-${state} ${state === "input" ? "" : "pulse"}${className ? ` ${className}` : ""}`}>
       <span className="dot" aria-hidden="true" />
       {STATE_LABEL[state]}
     </span>

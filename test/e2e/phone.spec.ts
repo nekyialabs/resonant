@@ -79,3 +79,30 @@ test("on a phone, Claude's question card fits the screen and takes a tap", async
   await card.getByRole("button", { name: "Send answer" }).tap();
   await expect(page.getByText("You answered: North bed", { exact: true })).toBeVisible();
 });
+
+test("on a phone, the session header keeps room for the title and the chips live in the details sheet", async ({ page }) => {
+  await page.goto("/");
+  await page.getByPlaceholder("Password").fill(PASSWORD);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  const list = page.getByRole("navigation", { name: "Sessions" });
+  await page.getByRole("button", { name: "Sessions" }).first().click();
+  const more = list.getByRole("button", { name: /^Show \d+ more$/ });
+  while (await more.count()) await more.first().click();
+  await list.getByText("Plan the tomato beds").scrollIntoViewIfNeeded();
+  await list.getByText("Plan the tomato beds").click();
+  await composer(page).fill("Header check");
+  await page.getByRole("button", { name: /^send/i }).first().click();
+  await expect(page.getByText("You said: Header check")).toBeVisible();
+  const bar = page.locator(".topbar");
+  // Whose move it is sits under the title, and the cost chip stays out of the bar.
+  await expect(bar.locator(".heading-path .heading-status")).toBeVisible();
+  await expect(bar.locator(".top-status")).toBeHidden();
+  await expect(bar.locator(".usage-chip:not(.ctx-chip)")).toBeHidden();
+  const title = await bar.locator(".heading").boundingBox();
+  expect(title!.width).toBeGreaterThan(180);
+  // The cost is a row in the details sheet instead.
+  await page.getByRole("button", { name: /^Session details/ }).click();
+  const sheet = page.getByRole("dialog", { name: "Session details" });
+  await sheet.getByRole("button", { name: /Cost so far/ }).click();
+  await expect(sheet.getByText("API-equivalent estimate")).toBeVisible();
+});
