@@ -48,7 +48,30 @@ const call = (route: string, body: unknown, signedIn = true, ua?: string) =>
     body: JSON.stringify(body),
   });
 const sub = (endpoint: string) => ({ endpoint, keys: { p256dh: "BPk", auth: "au" } });
-const flush = () => new Promise((r) => setTimeout(r, 50));
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+// Pushes go out in the background (the session's title is read from disk first), which can
+// take longer than a fixed pause on a slow CI machine. Wait until `n` have gone, then a
+// little longer, so an extra one that shouldn't be there still shows up.
+async function settle(n = 0) {
+  for (let i = 0; i < 150 && sent.length < n; i++) await sleep(20);
+  await sleep(60);
+}
+/** Waits until `check` passes (for things written in the background), or gives up after 3s. */
+async function eventually(check: () => void) {
+  for (let i = 0; ; i++) {
+    try {
+      return check();
+    } catch (err) {
+      if (i >= 150) throw err;
+      await sleep(20);
+    }
+  }
+}
+/** Quiet hours from an hour ago to an hour from now in UTC: always on, whatever the time. */
+function quietAroundNow() {
+  const hhmm = (d: Date) => d.toISOString().slice(11, 16);
+  return { on: true, from: hhmm(new Date(Date.now() - 3600e3)), to: hhmm(new Date(Date.now() + 3600e3)) };
+}
 
 beforeEach(() => {
   sent.length = 0;
@@ -70,7 +93,7 @@ test("an approval request is pushed as urgent, with the session's title", async 
     sessionId: SESSION_B,
     request: { requestId: "r1", toolName: "Bash", input: {}, title: null, reason: null },
   });
-  await flush();
+  await settle(1);
   assert.equal(sent.length, 1);
   assert.equal(sent[0].urgency, "high");
   assert.equal(sent[0].payload.kind, "approval");
@@ -92,10 +115,10 @@ test("an approval shows the command, file or address it is about", () => {
 test("an approval answered elsewhere is taken down, but not on Apple devices or after answering from it", async () => {
   await call("/api/push/subscribe", { subscription: sub("https://push.example/iphone") }, true, "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)");
   push.observeForPush(SESSION_B, { type: "permission_request", sessionId: SESSION_B, request: { requestId: "r2", toolName: "Bash", input: {}, title: null, reason: null } });
-  await flush();
+  await settle(2);
   sent.length = 0;
   push.observeForPush(SESSION_B, { type: "permission_resolved", sessionId: SESSION_B, requestId: "r2" });
-  await flush();
+  await settle(1);
   assert.deepEqual(
     sent.map((s) => [s.endpoint, s.payload.kind]),
     [["https://push.example/a", "resolved"]],
@@ -103,38 +126,40 @@ test("an approval answered elsewhere is taken down, but not on Apple devices or 
   // Never pushed: nothing to take down.
   sent.length = 0;
   push.observeForPush(SESSION_B, { type: "permission_resolved", sessionId: SESSION_B, requestId: "never-pushed" });
-  await flush();
+  await settle(0);
   assert.equal(sent.length, 0);
   await call("/api/push/unsubscribe", { endpoint: "https://push.example/iphone" });
 });
 
 test("Allow on a notification answers the request; a stale one says so", async () => {
   push.observeForPush(SESSION_B, { type: "permission_request", sessionId: SESSION_B, request: { requestId: "r3", toolName: "Bash", input: {}, title: null, reason: null } });
-  await flush();
+  await settle(1);
   const ok = await call("/api/push/answer", { sessionId: SESSION_B, requestId: "r3", allow: true });
   assert.equal(ok.status, 200);
   assert.deepEqual(answered.at(-1), { sessionId: SESSION_B, requestId: "r3", allow: true });
   // Answered from the notification: no take-down push afterwards.
   sent.length = 0;
   push.observeForPush(SESSION_B, { type: "permission_resolved", sessionId: SESSION_B, requestId: "r3" });
-  await flush();
+  await settle(0);
   assert.equal(sent.length, 0);
   assert.equal((await call("/api/push/answer", { sessionId: SESSION_B, requestId: "stale", allow: false })).status, 409);
   assert.equal((await call("/api/push/answer", { sessionId: SESSION_B, requestId: "r3", allow: "yes" })).status, 400);
   assert.equal((await call("/api/push/answer", { sessionId: SESSION_B, requestId: "r3", allow: true }, false)).status, 401);
 });
 
-test("a device can turn events off and set quiet hours", async () => {
+test("a device can turn events off and set quiet hours", async (t) => {
+  // Put the device back as it was even if a check below fails, so later tests aren't affected.
+  t.after(() => call("/api/push/prefs", { endpoint: "https://push.example/a", prefs: {} }));
   const res = await call("/api/push/prefs", {
     endpoint: "https://push.example/a",
-    prefs: { approval: true, done: false, failed: true, quiet: { on: true, from: "00:00", to: "23:59" }, timeZone: "Not/AZone" },
+    prefs: { approval: true, done: false, failed: true, quiet: quietAroundNow(), timeZone: "Not/AZone" },
   });
   assert.equal(res.status, 200);
   const { prefs } = await res.json();
   assert.equal(prefs.timeZone, "UTC");
   push.observeForPush(SESSION_B, { type: "sdk", sessionId: SESSION_B, message: { type: "result", subtype: "success", result: "ok" } });
   push.observeForPush(SESSION_B, { type: "sdk", sessionId: SESSION_B, message: { type: "result", subtype: "error_during_execution", is_error: true } });
-  await flush();
+  await settle(1);
   assert.deepEqual(
     sent.map((s) => s.payload.kind),
     ["failed"],
@@ -146,7 +171,6 @@ test("a device can turn events off and set quiet hours", async () => {
   await call("/api/push/subscribe", { subscription: sub("https://push.example/a") });
   const kept = await fetch(`${base}/api/push/prefs?endpoint=${encodeURIComponent("https://push.example/a")}`, { headers: { cookie } }).then((r) => r.json());
   assert.equal(kept.prefs.done, false);
-  await call("/api/push/prefs", { endpoint: "https://push.example/a", prefs: {} });
 });
 
 test("quiet hours can run past midnight, in the device's time zone", () => {
@@ -162,7 +186,7 @@ test("a finished turn sends the first line of the reply; a failed one says so", 
   push.observeForPush(SESSION_B, { type: "sdk", sessionId: SESSION_B, message: { type: "result", subtype: "success", result: "## Done\n\nMore detail" } });
   push.observeForPush(SESSION_B, { type: "sdk", sessionId: SESSION_B, message: { type: "result", subtype: "error_max_turns", is_error: true } });
   push.observeForPush(SESSION_B, { type: "sdk", sessionId: SESSION_B, message: { type: "assistant" } });
-  await flush();
+  await settle(2);
   assert.equal(sent.length, 2);
   const done = sent.find((s) => s.payload.kind === "done")!;
   assert.equal(done.payload.body, "Done");
@@ -174,18 +198,20 @@ test("a finished turn sends the first line of the reply; a failed one says so", 
 test("a device the push service says is gone is dropped", async () => {
   await call("/api/push/subscribe", { subscription: sub("https://push.example/gone") });
   push.observeForPush(SESSION_B, { type: "sdk", sessionId: SESSION_B, message: { type: "result", subtype: "success", result: "ok" } });
-  await flush();
-  const saved = JSON.parse(fs.readFileSync(path.join(process.env.DATA_DIR!, "push-subscriptions.json"), "utf8"));
-  assert.deepEqual(
-    saved.map((s: { endpoint: string }) => s.endpoint),
-    ["https://push.example/a"],
-  );
+  // The push service's "gone" answer is handled in the background, then saved.
+  await eventually(() => {
+    const saved = JSON.parse(fs.readFileSync(path.join(process.env.DATA_DIR!, "push-subscriptions.json"), "utf8"));
+    assert.deepEqual(
+      saved.map((s: { endpoint: string }) => s.endpoint),
+      ["https://push.example/a"],
+    );
+  });
 });
 
 test("turning notifications off removes the device", async () => {
   await call("/api/push/unsubscribe", { endpoint: "https://push.example/a" });
   push.observeForPush(SESSION_B, { type: "sdk", sessionId: SESSION_B, message: { type: "result", subtype: "success", result: "ok" } });
-  await flush();
+  await settle(0);
   assert.equal(sent.length, 0);
 });
 
