@@ -48,7 +48,7 @@ import {
 } from "lucide-react";
 import { readTheme, setTheme, type ThemePref } from "./theme";
 import { ago } from "./time";
-import { cancelled, passkeyAutofill, passkeysPossible, signInWithPasskey, stopPasskeyAutofill } from "./passkeys";
+import { addPasskey, cancelled, passkeyAutofill, passkeysPossible, signInWithPasskey, stopPasskeyAutofill } from "./passkeys";
 import { SessionView, folderName } from "./SessionView";
 import { PANELS } from "./components/SidePanel";
 import { sessionActions } from "./sessionActions";
@@ -118,6 +118,7 @@ function Login({ onDone, passkey }: { onDone: () => void; passkey: boolean }) {
   // A passkey made at this address: a button, and the passkey offered in the field's suggestions.
   const offerPasskey = passkey && passkeysPossible();
   const [keyBusy, setKeyBusy] = useState(false);
+  const [offer, setOffer] = useState(false);
   useEffect(() => {
     if (!offerPasskey) return;
     // The quiet kind: if the browser can't do it, the button still works, so say nothing.
@@ -139,6 +140,7 @@ function Login({ onDone, passkey }: { onDone: () => void; passkey: boolean }) {
       setKeyBusy(false);
     }
   };
+  if (offer) return <PasskeyOffer onDone={onDone} />;
   // A prettier front door (polish, phase 3): a card on a warm glow, the orb, and a
   // password field you can reveal.
   return (
@@ -151,7 +153,9 @@ function Login({ onDone, passkey }: { onDone: () => void; passkey: boolean }) {
           setError("");
           try {
             await api.login(password);
-            onDone();
+            // No passkey at this address yet: offer one before going in (once per sign-in).
+            if (!passkey && passkeysPossible() && readPref(NO_PASSKEY_OFFER, "") !== "1") setOffer(true);
+            else onDone();
           } catch (err) {
             setError((err as Error).message);
           } finally {
@@ -195,6 +199,63 @@ function Login({ onDone, passkey }: { onDone: () => void; passkey: boolean }) {
           </p>
         )}
       </form>
+    </main>
+  );
+}
+
+/** Set on this device when the person says not to offer a passkey after the password again. */
+const NO_PASSKEY_OFFER = "clod.passkeyOffer.off";
+
+/** After a password sign-in at an address with no passkey yet: offer to make one, so next time is one tap. */
+function PasskeyOffer({ onDone }: { onDone: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const make = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      await addPasskey();
+      onDone();
+    } catch (err) {
+      if (!cancelled(err)) setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <main className="login-page">
+      <section className="login passkey-offer" aria-labelledby="passkey-offer-title">
+        <span className="passkey-offer-icon" aria-hidden="true">
+          <KeyRound size={22} strokeWidth={1.75} />
+        </span>
+        <h1 id="passkey-offer-title">Skip the password next time?</h1>
+        <p className="login-sub">
+          Make a passkey and sign in here with Face ID, Windows Hello or your phone. Your password keeps working too.
+        </p>
+        <button type="button" className="btn primary" autoFocus onClick={() => void make()} data-busy={busy || undefined}>
+          <KeyRound size={16} strokeWidth={1.75} aria-hidden="true" />
+          Make a passkey
+        </button>
+        <button type="button" className="btn muted" onClick={onDone} disabled={busy}>
+          Not now
+        </button>
+        {error && (
+          <p className="login-error" role="alert">
+            {error}
+          </p>
+        )}
+        <button
+          type="button"
+          className="passkey-offer-never"
+          disabled={busy}
+          onClick={() => {
+            writePref(NO_PASSKEY_OFFER, "1");
+            onDone();
+          }}
+        >
+          Don't ask again on this device
+        </button>
+      </section>
     </main>
   );
 }

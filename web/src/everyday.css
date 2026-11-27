@@ -46,6 +46,13 @@
 .login-or { display: flex; align-items: center; gap: 10px; font-size: var(--fs-12); color: var(--text-3); }
 .login-or::before, .login-or::after { content: ""; flex: 1; height: 1px; background: var(--line-2); }
 .login .btn.passkey { justify-content: center; }
+/* After a password sign-in with no passkey here yet: the offer to make one. */
+.passkey-offer h1 { text-align: center; text-wrap: balance; font-size: 24px !important; }
+.passkey-offer .login-sub { max-width: 30ch; line-height: 1.5; }
+.passkey-offer-icon { display: grid; place-items: center; width: 48px; height: 48px; margin-bottom: 4px; border-radius: 50%; color: var(--amber-bright); background: var(--amber-wash); border: 1px solid color-mix(in srgb, var(--amber) 35%, transparent); }
+.passkey-offer .btn.primary { justify-content: center; }
+.passkey-offer-never { margin-top: 2px; padding: 4px 6px; border: 0; border-radius: var(--r-sm); background: none; font-size: var(--fs-12); color: var(--text-3); cursor: pointer; }
+.passkey-offer-never:hover:not(:disabled) { color: var(--text-2); text-decoration: underline; }
 .st-acts { display: flex; flex-wrap: wrap; gap: 8px; }
 .dev-name .machine-tag { display: inline-flex; align-items: center; gap: 3px; }
 /* Phones: the header is tight, so the pencil goes; tapping the title still renames. */
