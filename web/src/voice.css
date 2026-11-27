@@ -38,3 +38,8 @@
 .sent-audio.mine .play { background: var(--lavender); color: var(--bg); }
 .sent-audio.mine .play:focus-visible, .sent-audio.mine .wave:focus-visible { outline-color: var(--lavender); }
 .sent-audio.mine .wave i.p { background: var(--lavender); }
+
+/* On Home's note box, which is a single 40px line. */
+.hm-compose.recording { padding-left: 3px; }
+.hm-compose .rec-pill { height: 32px; background: none; box-shadow: none; }
+.hm-compose .rec-pill .btn.icon { width: 28px; height: 28px; min-width: 28px; min-height: 28px; }

@@ -179,3 +179,11 @@ test("the routes need a login, take uploads, and Command lists what waits", asyn
   assert.equal(cmd.limits[0].utilization, 0.42);
   assert.deepEqual(command(s, { runners: () => [], limits: () => [] }).approvals, []);
 });
+
+test("a recording's own type, with its codecs, goes on the wall (Chrome and Safari recorders say \"audio/webm;codecs=opus\")", () => {
+  const s = new HomeStore(fs.mkdtempSync(path.join(tmp, "home-codecs-")));
+  assert.equal(s.saveFile("voice-note.webm", "audio/webm;codecs=opus", Buffer.from("webm")).mime, "audio/webm");
+  assert.equal(s.saveFile("voice-note.m4a", "audio/mp4; codecs=mp4a.40.2", Buffer.from("mp4")).mime, "audio/mp4");
+  assert.throws(() => s.saveFile("x", "text/html;charset=utf-8", Buffer.from("<p>")), /Only audio and pictures/);
+  assert.throws(() => s.saveFile("voice-note.m4a", "audio/mp4", Buffer.alloc(0)), /empty/);
+});

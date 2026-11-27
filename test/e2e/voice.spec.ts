@@ -82,3 +82,46 @@ test("Settings › General chooses how voice messages are heard on a machine", a
   await page.getByRole("option", { name: "Just the words" }).click();
   await expect.poll(async () => (await (await page.request.get("/api/settings")).json()).voiceListening).toBe("words");
 });
+
+test("a voice note recorded on Home is left and heard (the recorder's own type, with ;codecs, used to be refused)", async ({ page }) => {
+  await signIn(page);
+  await page.locator(".home-nav", { hasText: "Home" }).click();
+  await page.getByRole("button", { name: "Record a voice note" }).click();
+  const pill = page.getByRole("group", { name: "Recording a voice message" });
+  await expect(pill.getByRole("timer")).toHaveText("0:01", { timeout: 5_000 });
+  await pill.getByRole("button", { name: "Done: keep the recording" }).click();
+  await expect(page.locator(".hm-pending")).toContainText("Voice note · 0:01");
+  await page.getByLabel("Note for Claude").fill("Recorded on Home");
+  await page.getByRole("button", { name: "Leave the note", exact: true }).click();
+  const note = page.locator(".hm-nt", { hasText: "Recorded on Home" });
+  await expect(note.locator(".hm-heard")).toContainText("dog (bark)");
+  await note.getByRole("button", { name: "Remove this note for good" }).click();
+
+  // Leave it straight from recording.
+  await page.getByRole("button", { name: "Record a voice note" }).click();
+  await expect(pill.getByRole("timer")).toHaveText("0:01", { timeout: 5_000 });
+  await page.getByRole("button", { name: "Leave the note now" }).click();
+  await expect(page.locator(".hm-nt.you .hm-heard").first()).toContainText("dog (bark)");
+});
+
+test("a recording that comes out empty says so instead of sending nothing", async ({ page, context }) => {
+  // What an iPhone did when something else held the microphone: a recorder that gives no data.
+  await context.addInitScript(() => {
+    const Real = window.MediaRecorder;
+    window.MediaRecorder = class extends Real {
+      constructor(s: MediaStream, o?: MediaRecorderOptions) {
+        super(s, o);
+        this.addEventListener("dataavailable", (e) => e.stopImmediatePropagation(), { capture: true });
+      }
+      set ondataavailable(_fn: ((e: BlobEvent) => void) | null) {}
+    } as typeof MediaRecorder;
+  });
+  await signIn(page);
+  await page.locator(".home-nav", { hasText: "Home" }).click();
+  await page.getByRole("button", { name: "Record a voice note" }).click();
+  const pill = page.getByRole("group", { name: "Recording a voice message" });
+  await expect(pill.getByRole("timer")).toHaveText("0:01", { timeout: 5_000 });
+  await pill.getByRole("button", { name: "Done: keep the recording" }).click();
+  await expect(page.getByText("Nothing was recorded")).toBeVisible();
+  await expect(page.locator(".hm-pending")).toHaveCount(0);
+});

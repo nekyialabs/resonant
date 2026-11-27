@@ -128,7 +128,13 @@ export function useVoiceRecorder(opts: { onDone: (file: File, seconds: number) =
       setPhase("idle");
       setLevel(0);
       const seconds = (Date.now() - l.startedAt) / 1000;
-      if (!l.keep || !l.chunks.length) return;
+      if (!l.keep) return;
+      // The microphone gave nothing: on an iPhone that happens when something else holds the
+      // microphone (a call, another app, the browser's own dictation).
+      if (!l.chunks.reduce((n, c) => n + c.size, 0)) {
+        cbs.current.onError("Nothing was recorded: the microphone sent no sound. Close anything else using it, then try again.");
+        return;
+      }
       if (seconds < 0.5) {
         cbs.current.onError("That was too short to keep. Hold on a moment longer after you start talking.");
         return;
@@ -149,6 +155,8 @@ export function useVoiceRecorder(opts: { onDone: (file: File, seconds: number) =
       const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
       if (Ctx) {
         const ctx = new Ctx();
+        // Safari starts an AudioContext paused when it isn't made straight from a tap.
+        void ctx.resume().catch(() => {});
         const analyser = ctx.createAnalyser();
         analyser.fftSize = 512;
         ctx.createMediaStreamSource(stream).connect(analyser);
@@ -171,7 +179,8 @@ export function useVoiceRecorder(opts: { onDone: (file: File, seconds: number) =
     } catch {
       // no meter
     }
-    media.start(1000);
+    // One piece at the end, no timeslice: Safari's MP4 pieces don't always join into one file.
+    media.start();
     l.startedAt = Date.now();
     setPhase("recording");
   };

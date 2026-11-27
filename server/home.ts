@@ -532,7 +532,9 @@ export class HomeStore {
 
   // ── Files (audio, selfie) ──
 
-  saveFile(name: string, mime: string, data: Buffer): HomeFile {
+  saveFile(name: string, rawMime: string, data: Buffer): HomeFile {
+    // "audio/webm;codecs=opus" (what a browser's recorder says) is kept as "audio/webm".
+    const mime = rawMime.split(";")[0]!.trim();
     if (!/^(audio|image)\/[a-z0-9.+-]+$/i.test(mime)) throw new Invalid("Only audio and pictures can go on the wall.");
     if (!data.length) throw new Invalid("The file is empty.");
     if (data.length > MAX_FILE_BYTES) throw new Invalid("The file is bigger than 10 MB.");

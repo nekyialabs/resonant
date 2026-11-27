@@ -41,6 +41,8 @@ import { MenuButton } from "./MenuButton";
 import { FileIcon, FileViewer } from "./SentFile";
 import { kindOf, sentUrl, type SentRef } from "../sentFiles";
 import { toast } from "./ui/toast";
+import { RecordingPill } from "./RecordingPill";
+import { canRecordVoice, clockOf, useVoiceRecorder } from "../voice";
 import "../home.css";
 import { agentRenamed, useAgentName, withAgent } from "../agent";
 
@@ -658,83 +660,59 @@ function AudioChip({ url, seed }: { url: string; seed: string }) {
   );
 }
 
-type SpeechRec = { continuous: boolean; interimResults: boolean; lang: string; start(): void; stop(): void; onresult: ((e: { resultIndex: number; results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }> }) => void) | null; onerror: (() => void) | null };
-
 function Compose({ name, homeApi, act, full }: { name: string; homeApi: HomeApi; act: Act; full: boolean }) {
   const [text, setText] = useState("");
-  const [audio, setAudio] = useState<{ blob: Blob; name: string; transcript: string } | null>(null);
-  const [recording, setRecording] = useState<{ started: number } | null>(null);
+  const [audio, setAudio] = useState<{ blob: Blob; name: string; seconds: number | null } | null>(null);
   const [busy, setBusy] = useState(false);
-  const [, tick] = useState(0);
-  const rec = useRef<{ media: MediaRecorder; speech: SpeechRec | null; chunks: Blob[]; heard: string } | null>(null);
   const pick = useRef<HTMLInputElement>(null);
+  // Send while recording: finish the recording, then leave the note with it.
+  const sendWhenRecorded = useRef(false);
+  const [sendNow, setSendNow] = useState(0);
+  // The same recorder as the message box (voice.ts). The browser's own dictation is gone:
+  // on an iPhone it took the microphone away from the recording, which then came out empty.
+  // Clod writes down the words itself when it hears the note.
+  const voice = useVoiceRecorder({
+    onDone: (file, seconds) => {
+      const ext = file.type.includes("mp4") ? "m4a" : file.type.includes("ogg") ? "ogg" : "webm";
+      setAudio({ blob: file, name: `voice-note.${ext}`, seconds });
+      if (sendWhenRecorded.current) setSendNow((n) => n + 1);
+      sendWhenRecorded.current = false;
+    },
+    onError: (message) => {
+      sendWhenRecorded.current = false;
+      toast({ text: message, kind: "error" });
+    },
+  });
+  const recording = voice.phase !== "idle";
   useEffect(() => {
     if (!recording) return;
-    const t = window.setInterval(() => tick((n) => n + 1), 500);
-    return () => window.clearInterval(t);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      voice.cancel();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
   }, [recording]);
-
-  const start = async () => {
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const media = new MediaRecorder(stream);
-      const state = { media, speech: null as SpeechRec | null, chunks: [] as Blob[], heard: "" };
-      media.ondataavailable = (e) => e.data.size && state.chunks.push(e.data);
-      media.onstop = () => {
-        stream.getTracks().forEach((t) => t.stop());
-        const type = media.mimeType || "audio/webm";
-        const ext = type.includes("mp4") ? "m4a" : type.includes("ogg") ? "ogg" : "webm";
-        setAudio({ blob: new Blob(state.chunks, { type }), name: `voice-note.${ext}`, transcript: state.heard.trim() });
-      };
-      // The browser writes down what you say as you say it, so Claude can read the note.
-      const Speech = (window as unknown as { SpeechRecognition?: new () => SpeechRec; webkitSpeechRecognition?: new () => SpeechRec }).SpeechRecognition ??
-        (window as unknown as { webkitSpeechRecognition?: new () => SpeechRec }).webkitSpeechRecognition;
-      if (Speech) {
-        const s = new Speech();
-        s.continuous = true;
-        s.interimResults = false;
-        s.lang = navigator.language || "en-GB";
-        s.onresult = (e) => {
-          for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i]!.isFinal) state.heard += `${e.results[i]![0]!.transcript} `;
-        };
-        s.onerror = () => {};
-        try {
-          s.start();
-          state.speech = s;
-        } catch {
-          // No transcript, still a recording.
-        }
-      }
-      media.start();
-      rec.current = state;
-      setRecording({ started: Date.now() });
-    } catch {
-      toast({ text: "Couldn't use the microphone. Check the browser's permission for this page.", kind: "error" });
-    }
-  };
-  const stop = () => {
-    rec.current?.speech?.stop();
-    rec.current?.media.stop();
-    rec.current = null;
-    setRecording(null);
-  };
 
   const send = async () => {
     if (busy || (!text.trim() && !audio)) return;
     setBusy(true);
     try {
       const up = audio ? await homeApi.upload(audio.blob, audio.name) : null;
-      await act(() => homeApi.addNote({ text: text.trim() || undefined, audioId: up?.file.id, transcript: audio?.transcript || undefined }));
+      await act(() => homeApi.addNote({ text: text.trim() || undefined, audioId: up?.file.id }));
       setText("");
       setAudio(null);
     } catch (err) {
-      if (!(err instanceof Error && err.message)) toast({ text: "Couldn't leave the note.", kind: "error" });
+      toast({ text: err instanceof Error && err.message ? err.message : "Couldn't leave the note.", kind: "error" });
     } finally {
       setBusy(false);
     }
   };
+  useEffect(() => {
+    if (sendNow) void send();
+  }, [sendNow]);
 
-  const secs = recording ? Math.floor((Date.now() - recording.started) / 1000) : 0;
   return (
     <div className="hm-compose-wrap">
       {full && <p className="hm-full">Your wall is full: a new note moves your oldest to earlier notes.</p>}
@@ -742,8 +720,8 @@ function Compose({ name, homeApi, act, full }: { name: string; homeApi: HomeApi;
         <div className="hm-pending">
           <Mic size={13} strokeWidth={1.75} aria-hidden="true" />
           <span>
-            {audio.name}
-            {audio.transcript ? ` · “${audio.transcript.slice(0, 80)}${audio.transcript.length > 80 ? "…" : ""}”` : " · no transcript, add a few words so " + name + " knows what it's about"}
+            {audio.seconds !== null ? `Voice note · ${clockOf(audio.seconds)}` : audio.name}
+            {` · Clod writes down the words for ${name}`}
           </span>
           <button className="btn icon xs muted" aria-label="Drop the recording" onClick={() => setAudio(null)}>
             <X size={12} strokeWidth={1.75} aria-hidden="true" />
@@ -751,16 +729,14 @@ function Compose({ name, homeApi, act, full }: { name: string; homeApi: HomeApi;
         </div>
       )}
       <form
-        className="hm-compose"
+        className={`hm-compose ${recording ? "recording" : ""}`}
         onSubmit={(e) => {
           e.preventDefault();
           void send();
         }}
       >
         {recording ? (
-          <span className="rec">
-            <span className="rec-dot" /> Recording {Math.floor(secs / 60)}:{String(secs % 60).padStart(2, "0")}
-          </span>
+          <RecordingPill voice={voice} agent={name} />
         ) : (
           <input value={text} onChange={(e) => setText(e.target.value)} placeholder={`Leave ${name} a note…`} maxLength={2000} aria-label={`Note for ${name}`} />
         )}
@@ -772,7 +748,7 @@ function Compose({ name, homeApi, act, full }: { name: string; homeApi: HomeApi;
           onChange={(e) => {
             const file = e.target.files?.[0];
             e.target.value = "";
-            if (file) setAudio({ blob: file, name: file.name, transcript: "" });
+            if (file) setAudio({ blob: file, name: file.name, seconds: null });
           }}
         />
         {!recording && (
@@ -780,18 +756,30 @@ function Compose({ name, homeApi, act, full }: { name: string; homeApi: HomeApi;
             <Paperclip {...I} />
           </button>
         )}
-        <button
-          type="button"
-          className={`btn icon sm ${recording ? "danger" : "muted"}`}
-          aria-label={recording ? "Stop recording" : "Record a voice note"}
-          title={recording ? "Stop" : "Record a voice note"}
-          onClick={() => (recording ? stop() : void start())}
-        >
-          {recording ? <Square size={12} strokeWidth={2} aria-hidden="true" /> : <Mic {...I} />}
-        </button>
-        <button className="btn icon sm muted" aria-label="Leave the note" title="Leave the note" disabled={busy || !!recording || (!text.trim() && !audio)}>
-          <SendHorizontal {...I} />
-        </button>
+        {!recording && canRecordVoice() && (
+          <button type="button" className="btn icon sm muted" aria-label="Record a voice note" title="Record a voice note" onClick={voice.start}>
+            <Mic {...I} />
+          </button>
+        )}
+        {recording ? (
+          <button
+            type="button"
+            className="btn icon sm muted"
+            aria-label="Leave the note now"
+            title="Leave the note now"
+            disabled={busy || voice.phase !== "recording"}
+            onClick={() => {
+              sendWhenRecorded.current = true;
+              voice.finish();
+            }}
+          >
+            <SendHorizontal {...I} />
+          </button>
+        ) : (
+          <button className="btn icon sm muted" aria-label="Leave the note" title="Leave the note" disabled={busy || (!text.trim() && !audio)}>
+            <SendHorizontal {...I} />
+          </button>
+        )}
       </form>
     </div>
   );
