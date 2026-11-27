@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
-import { ArrowDown, Bot, Brain, ClipboardList, Clock, FileDiff, GitBranch, Info, Palette, PanelRight, Puzzle, RefreshCw, Server, ShieldCheck, Sparkles } from "lucide-react";
+import { ArrowDown, Bot, Brain, ClipboardList, Clock, FileDiff, Info, Palette, PanelRight, Puzzle, RefreshCw, Server, ShieldCheck, Sparkles } from "lucide-react";
 import { useSessionActions } from "./sessionActions";
 import { MODES } from "./components/ModePicker";
 import { SessionTitle } from "./components/SessionTitle";
@@ -29,6 +29,7 @@ import { useJumpTo } from "./jump";
 import { folderName } from "./folders";
 import { useSessionSettings } from "./components/ModelPicker";
 import { DetailsCard } from "./components/DetailsCard";
+import { useGitControls } from "./components/GitControls";
 import { ElicitationCard, ToolsChip, ToolsSection, mcpProblems } from "./components/SessionTools";
 import { ApprovalBanner, QuestionCard, type ApprovalExtras } from "./components/Approval";
 import { toast as appToast } from "./components/ui/toast";
@@ -596,6 +597,8 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
   const fileCount = new Set(edits.map((e) => String(e.input.file_path ?? e.input.notebook_path ?? ""))).size;
   const branch = summary?.gitBranch && summary.gitBranch !== "HEAD" ? summary.gitBranch : null;
   const pending = permissions[0];
+  // Git from the page: the branch chip (wide screens) and the Git card, commit and PR dialogs.
+  const git = useGitControls({ sessionId, refreshKey: `${edits.length}:${busy}`, branch, machineName, onPanel });
   // What the phone header's details button flags with a dot, since the chip saying it is hidden there.
   const attention = headerAttention(mcp);
 
@@ -617,12 +620,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
               )}
               {/* Long paths keep their end visible: the folder name matters more than the root. */}
               {cwd && <span className="heading-dir">{`\u200e${cwd}\u200e`}</span>}
-              {branch && (
-                <span className="heading-branch">
-                  <GitBranch size={11} strokeWidth={1.75} aria-hidden="true" />
-                  {branch}
-                </span>
-              )}
+              {git.chip && <span className="heading-branch">{git.chip}</span>}
             </div>
           </div>
           {state && <StatusLabel state={state} className="top-status" />}
@@ -691,11 +689,14 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
             </button>
           </div>
         </header>
+        {git.host}
         {details && (
           <DetailsCard
             sessionId={sessionId}
             cwd={cwd}
-            branch={branch}
+            branch={git.status?.branch ?? branch}
+            onGit={git.status ? () => (closeDetails(), git.openCard()) : undefined}
+            gitNote={git.status ? gitNote(git.status) : undefined}
             added={added}
             removed={removed}
             files={fileCount}
@@ -965,6 +966,16 @@ function useThinkingHidden(sessionId: string): [boolean, (hide: boolean) => void
   return [hidden, set];
 }
 
+
+/** The details card's branch row: what waits, such as "2 to push · 3 not committed". */
+function gitNote(st: { ahead: number; behind: number; files: unknown[]; pr: { number: number } | null }): string {
+  const bits: string[] = [];
+  if (st.files.length) bits.push(`${st.files.length} not committed`);
+  if (st.ahead) bits.push(`${st.ahead} to push`);
+  if (st.behind) bits.push(`${st.behind} to pull`);
+  if (st.pr) bits.push(`#${st.pr.number}`);
+  return bits.join(" · ");
+}
 
 /** An MCP server down or waiting for a sign-in: the header's tools chip says so on a wide screen.
  *  A phone hides that chip, so the details button carries a dot instead. Red beats amber. */

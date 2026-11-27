@@ -11,7 +11,7 @@ import { agentName } from "./clod-settings.js";
 
 // Routes behind the side panel (the Workbench). index.ts calls registerWorkbench(app).
 //
-//   GET  /api/sessions/:id/changes          each file the session changed: before and now
+//   GET  /api/sessions/:id/changes          each file the session changed: before and now (?turn=last: since your last message)
 //   POST /api/sessions/:id/revert {path}     put one file back as it was before the session
 //   GET  /api/sessions/:id/files?path=dir    list a folder inside the session's folder
 //   GET  /api/sessions/:id/file?path=file    read a text file inside the session's folder
@@ -41,7 +41,7 @@ export function registerWorkbench(app: Express): void {
     try {
       const id = sessionParam(req, res);
       if (!id) return;
-      res.json({ files: await sessionChanges(id) });
+      res.json({ files: await sessionChanges(id, { lastTurn: req.query.turn === "last" }) });
     } catch (err) {
       next(err);
     }

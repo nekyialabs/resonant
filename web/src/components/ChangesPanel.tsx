@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ChevronRight, ExternalLink, Folder, ListTree, MessageSquare, RotateCcw, Send, Trash2, TriangleAlert, FileDiff } from "lucide-react";
+import { ChevronRight, ExternalLink, Folder, GitCommitHorizontal, ListTree, MessageSquare, RotateCcw, Send, Trash2, TriangleAlert, FileDiff } from "lucide-react";
 import { shortPath, type ToolItem } from "../transcript";
 import { workbenchApi, type FileChange } from "../workbenchApi";
 import { useWorkbench } from "../workbench";
 import { DiffView } from "./DiffView";
-import { PatchRows, firstChangedLine, patchRows, type Row } from "./PatchView";
+import { PatchRows, firstChangedLine, patchRows, revertHunk, type Row } from "./PatchView";
+import { gitApi } from "../gitApi";
+import { openGit, refreshGit, useGitStatus } from "../gitStore";
+import { useThumb } from "./ui/thumb";
+import { toast } from "./ui/toast";
 import { ListSkeleton } from "./ui/Skeleton";
 import { Empty } from "./ui/Empty";
 import { useAgentName } from "../agent";
@@ -14,6 +18,19 @@ import { useAgentName } from "../agent";
 // back (and Claude is told with the next message); Open in editor opens it on this
 // computer at the first change. Comments on lines collect at the bottom and go to Claude
 // together as one message.
+//
+// What it compares (git from the page): what Claude changed this session (the default) or since
+// your last message, or, in a git repository, everything not committed yet or the whole branch
+// against the branch it started from. Each part (hunk) of a diff can be reverted on its own.
+
+export type DiffSource = "session" | "turn" | "uncommitted" | "branch";
+const chosenSource = new Map<string, DiffSource>();
+
+/** Show this source next time the Diff tab shows this session (the Git card's Review). */
+export function setDiffSource(sessionId: string, source: DiffSource) {
+  chosenSource.set(sessionId, source);
+  window.dispatchEvent(new CustomEvent("clod:diff-source", { detail: { sessionId, source } }));
+}
 
 interface Props {
   sessionId: string;
@@ -45,6 +62,28 @@ const at = (c: { side: "new" | "old"; line: number }, r: Row) => (c.side === "ne
 export function ChangesPanel({ sessionId, cwd, edits, refreshKey, onNotice }: Props) {
   const agent = useAgentName();
   const wb = useWorkbench();
+  const [source, setSourceState] = useState<DiffSource>(() => chosenSource.get(sessionId) ?? "session");
+  const setSource = useCallback(
+    (next: DiffSource) => {
+      chosenSource.set(sessionId, next);
+      setSourceState(next);
+      setFiles(null);
+    },
+    [sessionId],
+  );
+  useEffect(() => {
+    setSourceState(chosenSource.get(sessionId) ?? "session");
+    const on = (e: Event) => {
+      const d = (e as CustomEvent<{ sessionId: string; source: DiffSource }>).detail;
+      if (d?.sessionId === sessionId) (setSourceState(d.source), setFiles(null));
+    };
+    window.addEventListener("clod:diff-source", on);
+    return () => window.removeEventListener("clod:diff-source", on);
+  }, [sessionId]);
+  const git = useGitStatus(sessionId, refreshKey).status;
+  const repo = Boolean(git?.repo);
+  const thumb = useThumb<HTMLDivElement>();
+  const [base, setBase] = useState<string | null>(null);
   const [files, setFiles] = useState<FileChange[] | null>(null);
   const [error, setError] = useState("");
   const [tick, setTick] = useState(0);
@@ -73,16 +112,21 @@ export function ChangesPanel({ sessionId, cwd, edits, refreshKey, onNotice }: Pr
     let cancelled = false;
     // A beat after an edit lands, so the file on disk has caught up.
     const timer = setTimeout(() => {
-      workbenchApi
-        .changes(sessionId)
-        .then((r) => !cancelled && (setFiles(r.files), setError("")))
-        .catch((err) => !cancelled && setError(err.message));
+      const ask: Promise<{ files: FileChange[]; base?: string | null }> =
+        source === "turn" ? gitApi.turnChanges(sessionId) : source === "uncommitted" || source === "branch" ? gitApi.changes(sessionId, source) : workbenchApi.changes(sessionId);
+      ask
+        .then((r) => !cancelled && (setFiles(r.files), setBase(r.base ?? null), setError("")))
+        .catch((err) => !cancelled && (setError(err.message), setFiles([])));
     }, 250);
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [sessionId, refreshKey, tick]);
+  }, [sessionId, refreshKey, tick, source]);
+  // A git source on a folder that isn't a repository falls back to the session's changes.
+  useEffect(() => {
+    if (git && !git.repo && (source === "uncommitted" || source === "branch")) setSource("session");
+  }, [git, source, setSource]);
 
   const toolsById = useMemo(() => new Map(edits.map((e) => [e.id, e])), [edits]);
   // Diffs are worked out once per version of a file, not on every render (typing a comment
@@ -105,13 +149,58 @@ export function ChangesPanel({ sessionId, cwd, edits, refreshKey, onNotice }: Pr
     [diffs, cwd],
   );
 
-  if (error && !files) return <p className="panel-empty">Couldn't read the changes: {error}</p>;
-  const none = (
-    <Empty compact Icon={FileDiff} title="No changes yet">
-      Files {agent} edits in this session show up here, ready to review.
-    </Empty>
+  const sources = (
+    <div className="changes-src">
+      <div className="seg" role="radiogroup" aria-label="Compare" ref={thumb}>
+        {(
+          [
+            ["turn", "Last turn", `What ${agent} changed since your last message`],
+            ["session", "Session", `Everything ${agent} changed in this session`],
+            ...(repo
+              ? [
+                  ["uncommitted", "Uncommitted", "Every change in the folder since the last commit, by anyone"],
+                  ["branch", "Branch", git?.defaultBranch ? `Everything this branch changes against ${git.defaultBranch}, committed or not` : "Everything this branch changes"],
+                ]
+              : []),
+          ] as [DiffSource, string, string][]
+        ).map(([key, label, tip]) => (
+          <button key={key} role="radio" aria-checked={source === key} onClick={() => source !== key && setSource(key)} data-tip={tip}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {repo && git!.files.length > 0 && (
+        <button className="btn xs changes-commit" onClick={() => openGit(sessionId, "commit")} data-tip={`Commit the ${git!.files.length} uncommitted ${git!.files.length === 1 ? "file" : "files"}`}>
+          <GitCommitHorizontal size={13} strokeWidth={1.75} aria-hidden="true" />
+          Commit…
+        </button>
+      )}
+    </div>
   );
-  if (!files) return edits.length ? <ListSkeleton label="Reading the changes" rows={4} /> : none;
+  const emptyText: Record<DiffSource, [string, string]> = {
+    session: ["No changes yet", `Files ${agent} edits in this session show up here, ready to review.`],
+    turn: ["Nothing changed this turn", `${agent} hasn't edited any files since your last message.`],
+    uncommitted: ["Nothing uncommitted", "The folder matches the last commit."],
+    branch: ["No changes on this branch", git?.defaultBranch ? `This branch matches ${git.defaultBranch}.` : "This branch matches the one it started from."],
+  };
+  // Every state keeps the same outer element, so the source switch stays the same element too.
+  const none = (
+    <div className="changes">
+      {sources}
+      <Empty compact Icon={FileDiff} title={emptyText[source][0]}>
+        {error ? `Couldn't read the changes: ${error}` : emptyText[source][1]}
+      </Empty>
+    </div>
+  );
+  if (!files)
+    return source !== "session" || edits.length ? (
+      <div className="changes">
+        {sources}
+        <ListSkeleton label="Reading the changes" rows={4} />
+      </div>
+    ) : (
+      none
+    );
   if (!files.length) return none;
 
   const { shown, added, removed } = diffs;
@@ -140,6 +229,7 @@ export function ChangesPanel({ sessionId, cwd, edits, refreshKey, onNotice }: Pr
 
   return (
     <div className={`changes ${comments.length ? "with-comments" : ""}`}>
+      {sources}
       <div className="changes-sum">
         <button className="changes-tree-toggle" aria-expanded={tree} onClick={toggleTree} title={tree ? "Hide the file tree" : "Show the file tree"}>
           <ListTree size={13} strokeWidth={1.75} aria-hidden="true" />
@@ -148,6 +238,8 @@ export function ChangesPanel({ sessionId, cwd, edits, refreshKey, onNotice }: Pr
         <span>
           · <span className="add-n">+{added}</span> <span className="del-n">−{removed}</span>
         </span>
+        {source === "branch" && base && <span className="changes-base">against {base}</span>}
+        {source === "uncommitted" && <span className="changes-base">since the last commit</span>}
       </div>
       {tree && (
         <FileTree
@@ -161,8 +253,10 @@ export function ChangesPanel({ sessionId, cwd, edits, refreshKey, onNotice }: Pr
         const mine = comments.filter((c) => c.path === f.path);
         return (
           <FileBlock
-            key={f.path}
+            key={`${source}:${f.path}`}
             sessionId={sessionId}
+            source={source}
+            base={base}
             file={f}
             name={name}
             diff={d}
@@ -371,6 +465,8 @@ function FileTree({ files, comments, onPick }: { files: TreeFile[]; comments: Li
 
 function FileBlock({
   sessionId,
+  source,
+  base,
   file,
   name,
   diff,
@@ -382,6 +478,9 @@ function FileBlock({
   after,
 }: {
   sessionId: string;
+  source: DiffSource;
+  /** What a git source compares against, such as main. */
+  base: string | null;
   file: FileChange;
   name: string;
   diff: ReturnType<typeof patchRows> | null;
@@ -409,18 +508,57 @@ function FileBlock({
   const created = file.known && file.original === null;
   const noChange = diff !== null && diff.rows.length === 0;
 
+  // One part put back as it was; Undo writes the file as it was a moment ago.
+  const revertPart = async (hunk: number) => {
+    if (file.original === null || file.current === null) return;
+    const r = revertHunk(file.original, file.current, hunk);
+    if (!r) {
+      setError("That part no longer matches the file. Look again.");
+      onChanged();
+      return;
+    }
+    setError("");
+    try {
+      const done = await gitApi.revertPart(sessionId, file.path, file.stamp, r.text, r.lines);
+      const was = file.current;
+      onChanged();
+      void refreshGit(sessionId);
+      toast({
+        text: `Reverted ${r.lines} of ${name}. ${agent} gets told with your next message.`,
+        action: {
+          label: "Undo",
+          run: () =>
+            void gitApi
+              .revertPart(sessionId, file.path, done.stamp, was, r.lines, true)
+              .then(() => (onChanged(), void refreshGit(sessionId)))
+              .catch((err) => toast({ kind: "error", text: (err as Error).message })),
+        },
+      });
+    } catch (err) {
+      setError((err as Error).message);
+      onChanged();
+    }
+  };
   const openAt = (line?: number) => {
     setError("");
     workbenchApi.open(sessionId, file.path, line).catch((err) => setError(err.message));
   };
+  // The session's own Revert puts a file back as it was before the session; the other sources
+  // write back their own "before" (as at your last message, the last commit, or the base).
+  const ownRevert = source === "session" || (source === "turn" && created);
+  const canRevert = file.known && !noChange && (ownRevert || file.original !== null);
+  const before =
+    source === "session" ? "before this session" : source === "turn" ? "before your last message" : source === "uncommitted" ? "as at the last commit" : `as it is on ${base ?? "the base branch"}`;
   const revert = async (force: boolean) => {
     setBusy(true);
     setError("");
     try {
-      await workbenchApi.revert(sessionId, file.path, force);
+      if (ownRevert) await workbenchApi.revert(sessionId, file.path, force);
+      else await gitApi.revertPart(sessionId, file.path, file.stamp, file.original ?? "", "the whole file");
       setConfirm(null);
       onNotice(`Reverted ${name}. ${agent} gets told with your next message.`);
       onChanged();
+      if (source !== "session") void refreshGit(sessionId);
     } catch (err) {
       const body = (err as { body?: { drifted?: boolean } }).body;
       if (body?.drifted) setConfirm("drifted");
@@ -448,7 +586,7 @@ function FileBlock({
       </div>
       {open && (
         <>
-          {file.drifted && (
+          {file.drifted && source === "session" && (
             <p className="wb-note warn">
               <TriangleAlert size={13} strokeWidth={1.75} aria-hidden="true" />
               Changed since {agent}'s last edit, so this diff includes those changes too.
@@ -462,6 +600,7 @@ function FileBlock({
                 rows={diff.rows}
                 onLine={deleted ? undefined : openAt}
                 label={`Changes to ${name}`}
+                onRevertHunk={file.known && file.original !== null && file.current !== null ? (h) => void revertPart(h) : undefined}
                 onComment={onComment ? (r) => onComment(r) : undefined}
                 after={(i) => after(diff.rows[i])}
               />
@@ -479,16 +618,16 @@ function FileBlock({
               <span>
                 {confirm === "drifted"
                   ? `${name} changed after ${agent}'s last edit. Reverting puts it back as it was before the session and drops those changes too.`
-                  : created
-                    ? `Delete ${name}? The session created it.`
-                    : `Put ${name} back as it was before this session?`}
+                  : created && ownRevert
+                    ? `Delete ${name}? ${source === "turn" ? "It was made after your last message." : "The session created it."}`
+                    : `Put ${name} back ${before}?`}
               </span>
               <span className="acts">
                 <button className="btn xs" onClick={() => setConfirm(null)} disabled={busy}>
                   Cancel
                 </button>
                 <button className="btn xs danger" onClick={() => revert(confirm === "drifted")} disabled={busy} data-busy={busy || undefined}>
-                  {created ? "Delete file" : "Revert file"}
+                  {created && ownRevert ? "Delete file" : "Revert file"}
                 </button>
               </span>
             </div>
@@ -497,8 +636,8 @@ function FileBlock({
               <button
                 className="btn xs"
                 onClick={() => setConfirm("ask")}
-                disabled={!file.known || noChange}
-                title={!file.known ? file.reason : noChange ? "Nothing to revert" : undefined}
+                disabled={!canRevert}
+                title={!file.known ? file.reason : noChange ? "Nothing to revert" : !canRevert ? "New since then: delete it yourself if you don't want it" : undefined}
               >
                 <RotateCcw size={13} strokeWidth={1.75} aria-hidden="true" />
                 Revert file

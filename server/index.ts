@@ -31,6 +31,7 @@ import { registerAgentSpace } from "./agent-space.js";
 import { adoptAgentName, agentName, onSettingsChange, registerSettings, sessionDefaults, updateSettings } from "./clod-settings.js";
 import { peerOf } from "./peers.js";
 import { registerWorkbench } from "./workbench.js";
+import { registerGit } from "./git-routes.js";
 import { registerChatAudio, registerSentFiles } from "./sent-files.js";
 import { registerChat } from "./chat-routes.js";
 import { registerPreview, startPreviewServer } from "./preview.js";
@@ -256,6 +257,7 @@ startWatchers((machine, notice) => void sendPush({ ...notice, machine: machine.i
 registerRoutines(app, orchestrator);
 registerHome(app, home, { runners: () => hub.registry.all(), limits: () => planLimits.list(), hearing: () => hearing.known });
 registerWorkbench(app);
+registerGit(app);
 registerSentFiles(app);
 registerChatAudio(app);
 registerChat(app, hub);

@@ -5,6 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { execFileSync } from "node:child_process";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..", "..");
@@ -98,6 +99,69 @@ const strange = path.join(tmp, "strange-repo");
 fs.mkdirSync(path.join(strange, ".claude"), { recursive: true });
 fs.writeFileSync(path.join(strange, ".mcp.json"), JSON.stringify({ mcpServers: {} }));
 fs.writeFileSync(path.join(strange, ".claude", "settings.json"), JSON.stringify({ hooks: {} }));
+// Git from the page (git.spec.ts): a seed shop repository on a feature branch, pushed to a bare
+// "origin" that looks like GitHub, with work not committed yet, a session that made it, and a
+// stand-in gh that opens pull requests (test/fake-gh.mjs).
+export const SHOP_SESSION = "88888888-8888-4888-8888-888888888888";
+const shop = path.join(tmp, "seed-shop");
+const shopOrigin = path.join(tmp, "seed-shop-origin.git");
+const githubUrl = "https://github.com/seed-gardener/seed-shop.git";
+const git = (cwd, ...args) => execFileSync("git", args, { cwd, stdio: "pipe", env: { ...process.env, GIT_AUTHOR_DATE: "2026-11-27T09:00:00Z", GIT_COMMITTER_DATE: "2026-11-27T09:00:00Z" } });
+const put = (rel, text) => {
+  fs.mkdirSync(path.dirname(path.join(shop, rel)), { recursive: true });
+  fs.writeFileSync(path.join(shop, rel), text);
+};
+git(tmp, "init", "--quiet", "--bare", "--initial-branch=main", shopOrigin);
+git(tmp, "init", "--quiet", "--initial-branch=main", shop);
+for (const [k, v] of [["user.name", "Seed Gardener"], ["user.email", "seeds@example.com"], ["commit.gpgsign", "false"], [`url.${shopOrigin}.insteadOf`, githubUrl]]) git(shop, "config", k, v);
+git(shop, "remote", "add", "origin", githubUrl);
+const basketBefore = "export const basket = [];\n";
+const checkoutBefore = 'export function checkout() {\n  return "Pay";\n}\n';
+put("README.md", "# Seed shop\n\nHeirloom seeds, sold by the packet.\n");
+put("src/basket.ts", basketBefore);
+git(shop, "add", "-A");
+git(shop, "commit", "--quiet", "-m", "Start the seed shop");
+git(shop, "push", "--quiet", "-u", "origin", "main");
+git(shop, "remote", "set-head", "origin", "main");
+git(shop, "switch", "--quiet", "-c", "checkout-page");
+put("src/checkout.ts", checkoutBefore);
+git(shop, "add", "-A");
+git(shop, "commit", "--quiet", "-m", "Start the checkout page");
+git(shop, "push", "--quiet", "-u", "origin", "checkout-page");
+// What the session changed since, not committed yet.
+const basketNow = "export const basket: string[] = [];\n\nexport function total(prices: number[]) {\n  return prices.reduce((a, b) => a + b, 0);\n}\n";
+const checkoutNow = 'import { basket } from "./basket";\n\nexport function checkout() {\n  if (!basket.length) return "Your basket is empty";\n  return "Pay";\n}\n';
+put("src/basket.ts", basketNow);
+put("src/checkout.ts", checkoutNow);
+put("notes/stock.md", "# Stock next\n\n- Tomato 'Gardener's Delight'\n- Sweet pea mix\n");
+{
+  const d = path.join(process.env.CLAUDE_CONFIG_DIR, "projects", shop.replace(/[^a-zA-Z0-9]/g, "-"));
+  fs.mkdirSync(d, { recursive: true });
+  const when = new Date(Date.now() - 3 * 60 * 60_000);
+  let n = 0;
+  const t = () => new Date(when.getTime() + ++n * 1000).toISOString();
+  const b = { cwd: shop, sessionId: SHOP_SESSION, version: "2.1.0", gitBranch: "checkout-page", isSidechain: false };
+  const said = (uuid, text) => ({ ...b, type: "user", uuid, timestamp: t(), message: { role: "user", content: text } });
+  const reply = (uuid, content) => ({ ...b, type: "assistant", uuid, timestamp: t(), message: { id: `msg_${uuid}`, type: "message", role: "assistant", model: "claude-fake-1", content, usage: { input_tokens: 10, output_tokens: 5 } } });
+  const done = (uuid, id, original) => ({ ...b, type: "user", uuid, timestamp: t(), message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: "The file has been updated." }] }, toolUseResult: { originalFile: original } });
+  const lines = [
+    said("shop-u1", "Make the basket typed and add a total"),
+    reply("shop-a1", [{ type: "tool_use", id: "toolu_shop1", name: "Write", input: { file_path: path.join(shop, "src", "basket.ts"), content: basketNow } }]),
+    done("shop-r1", "toolu_shop1", basketBefore),
+    reply("shop-a2", [{ type: "text", text: "The basket holds seed names now, and total() adds up the prices." }]),
+    said("shop-u2", "Checkout should say when the basket is empty"),
+    reply("shop-a3", [{ type: "tool_use", id: "toolu_shop2", name: "Write", input: { file_path: path.join(shop, "src", "checkout.ts"), content: checkoutNow } }]),
+    done("shop-r2", "toolu_shop2", checkoutBefore),
+    reply("shop-a4", [{ type: "text", text: "Checkout now says \"Your basket is empty\" before asking to pay." }]),
+  ];
+  lines.forEach((l, i) => (l.parentUuid = i ? lines[i - 1].uuid : null));
+  const f = path.join(d, `${SHOP_SESSION}.jsonl`);
+  fs.writeFileSync(f, lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+  fs.utimesSync(f, when, when);
+}
+process.env.CLOD_GH_PATH = path.join(root, "test", "fake-gh.mjs");
+process.env.FAKE_GH_STATE = path.join(tmp, "gh-state.json");
+fs.writeFileSync(path.join(tmp, "shop-folder.txt"), shop);
 console.log(`[e2e] world in ${tmp}, folder ${work}`);
 
 await import(pathToFileURL(path.join(root, "dist", "server", "index.js")).href);

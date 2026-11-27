@@ -43,10 +43,17 @@ export interface FileChange {
   reason?: string;
   /** Someone (or something) changed the file after Claude's last change to it. */
   drifted: boolean;
+  /** The file on disk now, as size and time, so a part revert can check nothing moved since. */
+  stamp: string | null;
 }
 
-export async function sessionChanges(sessionId: string): Promise<FileChange[]> {
-  const calls = await editCalls(sessionId);
+/** Each file the session changed; with `lastTurn`, only what it changed since the person's last message. */
+export async function sessionChanges(sessionId: string, opts: { lastTurn?: boolean } = {}): Promise<FileChange[]> {
+  let calls = await editCalls(sessionId);
+  if (opts.lastTurn) {
+    const since = await lastPromptAt(sessionId);
+    calls = calls.filter((c) => c.at >= since);
+  }
   const byFile = new Map<string, EditCall[]>();
   for (const call of calls) {
     const file = String(call.input.file_path ?? "");
@@ -97,6 +104,7 @@ async function editCalls(sessionId: string): Promise<EditCall[]> {
   let order = 0;
   for (const file of files) {
     for (const ev of await editEvents(file)) {
+      if (ev.kind === "prompt") continue;
       if (ev.kind === "use") {
         if (!calls.has(ev.id)) calls.set(ev.id, { id: ev.id, name: ev.name, input: ev.input, at: ev.at, order: order++ });
         continue;
@@ -120,6 +128,7 @@ async function editCalls(sessionId: string): Promise<EditCall[]> {
 // with how far it has been read, and the next ask reads only what was added.
 
 type EditEvent =
+  | { kind: "prompt"; at: number }
   | { kind: "use"; id: string; name: string; input: Record<string, any>; at: number }
   | { kind: "result"; toolUseId: string; isError: boolean; created: boolean; hasOriginal: boolean; original?: string };
 
@@ -180,9 +189,18 @@ async function editEvents(file: string): Promise<EditEvent[]> {
   }
 }
 
+/** When the person last wrote to the session (its main transcript), so "this turn" starts there. */
+async function lastPromptAt(sessionId: string): Promise<number> {
+  const transcript = await findTranscript(sessionId);
+  if (!transcript) return 0;
+  let at = 0;
+  for (const ev of await editEvents(transcript.file)) if (ev.kind === "prompt" && ev.at > at) at = ev.at;
+  return at;
+}
+
 function parseLine(line: string, out: EditEvent[]) {
-  // Most lines have nothing to do with edits; skip them before parsing.
-  if (!line || (!line.includes('"tool_use"') && !line.includes('"tool_result"'))) return;
+  // Most lines have nothing to do with edits or prompts; skip them before parsing.
+  if (!line || (!line.includes('"tool_use"') && !line.includes('"tool_result"') && !line.includes('"type":"user"'))) return;
   let entry: any;
   try {
     entry = JSON.parse(line);
@@ -190,8 +208,13 @@ function parseLine(line: string, out: EditEvent[]) {
     return;
   }
   const content = entry?.message?.content;
+  const at = Date.parse(entry?.timestamp ?? "") || 0;
+  // Something the person wrote (not a tool's answer, not a subagent's brief).
+  if (entry?.type === "user" && !entry.isMeta && !entry.isSidechain && !entry.toolUseResult) {
+    const typed = typeof content === "string" || (Array.isArray(content) && content.some((b: any) => b?.type === "text") && !content.some((b: any) => b?.type === "tool_result"));
+    if (typed) out.push({ kind: "prompt", at });
+  }
   if (!Array.isArray(content)) return;
-  const at = Date.parse(entry.timestamp ?? "") || 0;
   if (entry.type === "assistant") {
     for (const block of content) {
       if (block?.type === "tool_use" && EDIT_TOOLS.has(block.name) && block.id) out.push({ kind: "use", id: block.id, name: block.name, input: block.input ?? {}, at });
@@ -216,10 +239,11 @@ function parseLine(line: string, out: EditEvent[]) {
 
 async function describe(list: EditCall[]): Promise<FileChange> {
   const file = String(list[list.length - 1].input.file_path);
-  const base: FileChange = { path: file, edits: list.length, toolIds: list.map((c) => c.id), original: null, current: null, known: false, drifted: false };
+  const base: FileChange = { path: file, edits: list.length, toolIds: list.map((c) => c.id), original: null, current: null, known: false, drifted: false, stamp: null };
 
   try {
     const stat = await fs.promises.stat(file);
+    base.stamp = `${stat.size}:${Math.round(stat.mtimeMs)}`;
     if (stat.size > MAX_FILE_BYTES) return { ...base, reason: "This file is too big to show here." };
     base.current = await fs.promises.readFile(file, "utf8");
     if (base.current.includes("\u0000")) return { ...base, current: null, reason: "This looks like a binary file." };

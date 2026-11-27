@@ -93,3 +93,22 @@ test("a growing transcript is read from where it left off, and a rewritten one f
   setup();
   assert.equal((await sessionChanges(SESSION)).length, 3);
 });
+
+test("last turn: only what changed since the person's last message, from where it stood then", async () => {
+  setup();
+  const file = path.join(process.env.CLAUDE_CONFIG_DIR!, "projects", "C--work-changes", `${SESSION}.jsonl`);
+  const later = "one\r\nTHREE\r\n";
+  fs.writeFileSync(f("older.txt"), later);
+  const lines = [
+    { type: "user", uuid: "p2", timestamp: "2026-11-26T10:05:00Z", message: { role: "user", content: "Now make it three" } },
+    { type: "assistant", uuid: "a9", timestamp: "2026-11-26T10:05:01Z", message: { role: "assistant", content: [{ type: "tool_use", id: "e9", name: "Edit", input: { file_path: f("older.txt"), old_string: "TWO", new_string: "THREE" } }] } },
+    { type: "user", uuid: "r9", timestamp: "2026-11-26T10:05:02Z", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "e9", content: "updated" }] }, toolUseResult: { originalFile: olderNow } },
+  ];
+  fs.appendFileSync(file, lines.map((l) => JSON.stringify(l) + "\n").join(""));
+  const turn = await sessionChanges(SESSION, { lastTurn: true });
+  assert.deepEqual(turn.map((x) => path.basename(x.path)), ["older.txt"]);
+  assert.equal(turn[0].original, olderNow);
+  assert.equal(turn[0].current, later);
+  assert.ok(turn[0].stamp);
+  assert.equal((await sessionChanges(SESSION)).length, 3, "the whole session still has all three");
+});

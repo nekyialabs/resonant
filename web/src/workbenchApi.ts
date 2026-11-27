@@ -11,6 +11,8 @@ export interface FileChange {
   known: boolean;
   reason?: string;
   drifted: boolean;
+  /** The file on disk now, as size and time, for a part revert to check against. */
+  stamp: string | null;
 }
 
 export interface DirListing {

@@ -18,6 +18,8 @@
 //                          CLAUDE_CODE_ARTIFACT=1; a read saves the page under the session's tool-results, as the real one does
 //   "what were you told?"  replies with what Clod added to the system prompt, or that it added nothing
 //   "how full am i?"       replies with the <clod-context> line that came with the message, or says none came
+//   "Write a git commit message" / "Write a GitHub pull request"
+//                          replies with a made-up commit message or pull request (Clod's Git drafts)
 //   "write <file> <words>" writes the words to the file with its Write tool (relative to the folder), keeping
 //                          a checkpoint of the file first when file checkpointing is on, as Claude Code does,
 //                          so rewind_files can put it back
@@ -85,11 +87,13 @@ if (resumeAt) lastUuid = resumeAt;
 let turns = 0;
 /** What the SDK asked to add to the end of the system prompt, from initialize. */
 let appended = null;
+// Clod's one-off asks (Git drafts) keep no transcript, as with Claude Code's --no-session-persistence.
+const persist = !args.includes("--no-session-persistence");
 function record(entry, own) {
   const uuid = own || crypto.randomUUID();
   const line = { parentUuid: lastUuid, isSidechain: false, cwd, sessionId, version: "2.1.0", timestamp: new Date().toISOString(), uuid, ...entry };
   lastUuid = uuid;
-  fs.appendFileSync(file, JSON.stringify(line) + "\n");
+  if (persist) fs.appendFileSync(file, JSON.stringify(line) + "\n");
   return uuid;
 }
 
@@ -323,7 +327,8 @@ async function turn(text, uuid, content = text, heard = null) {
     result(said);
     return;
   }
-  const write = /^write (\S+) ([\s\S]+)$/i.exec(text.trim());
+  // Not Clod's Git drafts ("Write a git commit message", "Write a GitHub pull request"), answered below.
+  const write = /^Write a (git commit message|GitHub pull request)/.test(text) ? null : /^write (\S+) ([\s\S]+)$/i.exec(text.trim());
   if (write) {
     const id = `toolu_${crypto.randomUUID().slice(0, 8)}`;
     const target = path.resolve(cwd, write[1]);
@@ -362,6 +367,15 @@ async function turn(text, uuid, content = text, heard = null) {
       failed ||= res.isError;
     }
     const said = failed ? "I couldn't send it." : "Sent it.";
+    assistant([{ type: "text", text: said }]);
+    result(said);
+    return;
+  }
+  if (/^Write a git commit message/.test(text) || /^Write a GitHub pull request/.test(text)) {
+    const pr = /^Write a GitHub pull request/.test(text);
+    const said = pr
+      ? "Add the seed shop checkout page\n\nAdds a checkout page to the seed shop, with a typed basket and a running total.\n\n- Checkout page with a Pay button\n- Basket items are typed, with a running total\n- Notes on what to stock next"
+      : "Type the basket and add a running total\n\nThe basket now holds seed names, and the total updates as items go in.";
     assistant([{ type: "text", text: said }]);
     result(said);
     return;

@@ -32,6 +32,10 @@ interface Props {
   /** Thinking is hidden in this session (the header's switch, here too for phones). */
   thinkingHidden?: boolean;
   onToggleThinking?: () => void;
+  /** Opens the Git card (commit, push, pull request): the branch row becomes a button. */
+  onGit?: () => void;
+  /** What waits in git, shown at the end of the branch row. */
+  gitNote?: string;
   /** Phone only (the header has chips for these on a wider screen): the cost so far, ... */
   usage?: SessionUsage | null;
   onOpenUsage?: () => void;
@@ -41,7 +45,7 @@ interface Props {
   theme?: { label: string; on: boolean; onToggle: () => void } | null;
 }
 
-export function DetailsCard({ sessionId, cwd, branch, added, removed, files, items, onClose, tools, context, onJumpTime, thinkingHidden, onToggleThinking, usage, onOpenUsage, mods, theme }: Props) {
+export function DetailsCard({ sessionId, cwd, branch, added, removed, files, items, onClose, tools, context, onJumpTime, thinkingHidden, onToggleThinking, onGit, gitNote, usage, onOpenUsage, mods, theme }: Props) {
   const agent = useAgentName();
   const wb = useWorkbench();
   const [host, setHost] = useState("");
@@ -103,12 +107,19 @@ export function DetailsCard({ sessionId, cwd, branch, added, removed, files, ite
       )}
       {error && <p className="d-error">{error}</p>}
       <hr />
-      {branch && (
-        <div className="d-row static">
-          <GitBranch size={16} strokeWidth={1.75} aria-hidden="true" />
-          <span className="d-main mono">{branch}</span>
-        </div>
-      )}
+      {branch &&
+        (onGit ? (
+          <button className="d-row" onClick={onGit} aria-label={`Git: ${branch}${gitNote ? `, ${gitNote}` : ""}`}>
+            <GitBranch size={16} strokeWidth={1.75} aria-hidden="true" />
+            <span className="d-main mono">{branch}</span>
+            {gitNote && <span className="end">{gitNote}</span>}
+          </button>
+        ) : (
+          <div className="d-row static">
+            <GitBranch size={16} strokeWidth={1.75} aria-hidden="true" />
+            <span className="d-main mono">{branch}</span>
+          </div>
+        ))}
       <button className="d-row" onClick={() => go("diff")}>
         <FileDiff size={16} strokeWidth={1.75} aria-hidden="true" />
         <span className="d-main">Changes</span>

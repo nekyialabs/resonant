@@ -1,6 +1,6 @@
 import { Fragment, memo, useMemo, type ReactNode } from "react";
-import { MessageSquarePlus } from "lucide-react";
-import { structuredPatch } from "diff";
+import { MessageSquarePlus, Undo2 } from "lucide-react";
+import { applyPatch, reversePatch, structuredPatch } from "diff";
 
 // A unified diff of two whole texts, with old and new line numbers, as in the side
 // panel's Diff tab and an artifact's "Compare" view.
@@ -10,6 +10,8 @@ export interface Row {
   text: string;
   oldNo?: number;
   newNo?: number;
+  /** On a hunk row: which hunk, counting from 0. */
+  hunk?: number;
 }
 
 export function patchRows(before: string, after: string, context = 3): { rows: Row[]; added: number; removed: number } {
@@ -17,8 +19,8 @@ export function patchRows(before: string, after: string, context = 3): { rows: R
   const rows: Row[] = [];
   let added = 0;
   let removed = 0;
-  for (const h of patch.hunks) {
-    rows.push({ kind: "hunk", text: `@@ −${h.oldStart},${h.oldLines} +${h.newStart},${h.newLines} @@` });
+  patch.hunks.forEach((h, hunk) => {
+    rows.push({ kind: "hunk", text: `@@ −${h.oldStart},${h.oldLines} +${h.newStart},${h.newLines} @@`, hunk });
     let o = h.oldStart;
     let n = h.newStart;
     for (const l of h.lines) {
@@ -33,8 +35,22 @@ export function patchRows(before: string, after: string, context = 3): { rows: R
         removed++;
       } else rows.push({ kind: "ctx", text, oldNo: o++, newNo: n++ });
     }
-  }
+  });
   return { rows, added, removed };
+}
+
+/**
+ * `after` with one of its hunks put back as it was in `before` (the same hunks patchRows shows),
+ * or null if it no longer applies. Also says which lines of `after` that part covered.
+ */
+export function revertHunk(before: string, after: string, hunk: number, context = 3): { text: string; lines: string } | null {
+  const patch = structuredPatch("a", "b", before, after, "", "", { context });
+  const h = patch.hunks[hunk];
+  if (!h) return null;
+  const text = applyPatch(after, reversePatch({ ...patch, hunks: [h] }));
+  if (text === false) return null;
+  const end = h.newStart + Math.max(0, h.newLines - 1);
+  return { text, lines: h.newLines ? (end > h.newStart ? `lines ${h.newStart}–${end}` : `line ${h.newStart}`) : `near line ${h.newStart}` };
 }
 
 /** The first line the change touches in the new text, for "Open in editor". */
@@ -70,10 +86,13 @@ export function PatchRows({
   label = "Changes",
   onComment,
   after,
+  onRevertHunk,
 }: {
   rows: Row[];
   onLine?: (line: number) => void;
   label?: string;
+  /** Adds "Revert this part" to each hunk's header. */
+  onRevertHunk?: (hunk: number) => void;
   /** Adds a "comment on this line" button to each line. */
   onComment?: (row: Row, index: number) => void;
   /** Drawn under a line: its comments, or the box to write one. */
@@ -85,6 +104,12 @@ export function PatchRows({
         r.kind === "hunk" ? (
           <div key={i} className="patch-line hunk">
             <span className="patch-hunk">{r.text}</span>
+            {onRevertHunk && r.hunk !== undefined && (
+              <button className="patch-revert" onClick={() => onRevertHunk(r.hunk!)} aria-label={`Revert this part (${r.text})`} data-tip="Put this part back as it was">
+                <Undo2 size={12} strokeWidth={1.75} aria-hidden="true" />
+                Revert
+              </button>
+            )}
           </div>
         ) : (
           <Fragment key={i}>
