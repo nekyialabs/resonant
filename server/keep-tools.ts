@@ -3,7 +3,7 @@ import { createSdkMcpServer, tool } from "./sdk.js";
 import { serverInstructions } from "./agent-guide.js";
 import { agentName } from "./clod-settings.js";
 import { Invalid, NotFound, type By } from "./home.js";
-import { CARE_KINDS, FLOWS, PET_EVENTS, ROUTINE_KINDS, SHELF_KINDS, SHELF_STATES, KeepStore, Unreadable, type Answer, type Counts, type LedgerDay, type SealedAnswer, type ShelfItem, type Slip, type Want } from "./keep.js";
+import { CARE_KINDS, FLOWS, PET_EVENTS, ROUTINE_KINDS, SHELF_KINDS, SHELF_STATES, STICKER_KINDS, KeepStore, Unreadable, type Answer, type Counts, type LedgerDay, type SealedAnswer, type ColouringPage, type ShelfItem, type Slip, type Sticker, type Want } from "./keep.js";
 
 // The keep tools: the same actions the person has on the Keep page, so the agent can log a
 // glass of water, tick a door, write its own win, settle the tally or ask the weekly question.
@@ -11,7 +11,7 @@ import { CARE_KINDS, FLOWS, PET_EVENTS, ROUTINE_KINDS, SHELF_KINDS, SHELF_STATES
 // outside this machine.
 
 export const KEEP_SERVER = "keep";
-const NAMES = ["ledger", "care", "routine", "door", "word", "tally", "rule", "cycle", "pet", "weekly", "slip", "want", "shelf"] as const;
+const NAMES = ["ledger", "care", "routine", "door", "word", "tally", "rule", "cycle", "pet", "weekly", "slip", "want", "shelf", "stickers"] as const;
 export const KEEP_TOOLS = NAMES.map((t) => `mcp__${KEEP_SERVER}__${t}`);
 
 let store: KeepStore | null = null;
@@ -263,6 +263,32 @@ export function keepServer(ctx: KeepToolContext) {
             return `Taken off the Shelf (kept as removed): ${s.removeShelf(must(a.id, "id"), by()).title}`;
           }),
       ),
+
+      tool(
+        "stickers",
+        "The Sticker book. give: a sticker for them (kind, and why: your reason, one line). take_back: one you gave. draw: a colouring page, as one <svg> line drawing with closed shapes (paths, circles, rects, polygons) left unfilled (fill=\"none\" or white) with dark strokes, a title, and a note shown under it; they colour shapes in on the page. colour: fill shape n (counted from 0, in document order) with a #hex colour, or clear it. list: the book with ids.",
+        {
+          action: z.enum(["list", "give", "take_back", "draw", "colour", "remove_page"]),
+          id: z.string().optional(),
+          kind: z.enum(STICKER_KINDS).optional(),
+          why: z.string().optional(),
+          title: z.string().optional(),
+          note: z.string().optional(),
+          svg: z.string().optional(),
+          shape: z.number().int().optional(),
+          colour: z.string().nullable().optional(),
+        },
+        async (a) =>
+          answer(() => {
+            const s = need();
+            if (a.action === "list") return describeStickers(s.stickerBook());
+            if (a.action === "give") return `Gave a ${s.giveSticker({ kind: a.kind, why: a.why }, by()).kind} sticker.`;
+            if (a.action === "take_back") return `Taken back (kept as removed): the ${s.takeBackSticker(must(a.id, "id"), by()).kind}.`;
+            if (a.action === "draw") return `Drew a colouring page [${s.drawPage({ title: a.title, note: a.note, svg: a.svg }, by()).id}].`;
+            if (a.action === "colour") return `Coloured: ${Object.keys(s.colour(must(a.id, "id"), a.shape, a.colour ?? null, by()).fills).length} shapes filled now.`;
+            return `Removed (kept as removed): ${s.removePage(must(a.id, "id"), by()).title}`;
+          }),
+      ),
     ],
   });
 }
@@ -386,6 +412,14 @@ export function describeShelf(items: ShelfItem[]): string {
     const list = items.filter((i) => i.kind === k);
     if (list.length) out.push("", `${SHELF_HEAD[k]}:`, ...list.map((i) => `- ${shelfLine(i)}`));
   }
+  return out.join("\n");
+}
+
+/** The Sticker book in words, for the agent. */
+export function describeStickers(b: { stickers: Sticker[]; pages: ColouringPage[] }): string {
+  const out = ["Keep › Sticker book:"];
+  out.push("", "Stickers (newest first):", ...(b.stickers.length ? b.stickers.slice(0, 30).map((x) => `- [${x.id}] ${x.day} ${x.kind} from ${who(x.by)} to ${x.to === "you" ? "them" : "you"}: "${x.why}"`) : ["- none yet"]));
+  out.push("", "Colouring pages:", ...(b.pages.length ? b.pages.map((p) => `- [${p.id}] "${p.title}" by ${who(p.by)}, ${Object.keys(p.fills).length} shapes coloured${p.strokes.length ? `, last by ${who(p.strokes.at(-1)!.by)} ${clock(p.strokes.at(-1)!.at)}` : ""}`) : ["- none yet"]));
   return out.join("\n");
 }
 

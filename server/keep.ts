@@ -29,7 +29,9 @@ export const SCALE_KINDS = ["energy", "wellbeing", "mood"] as const;
 export const ROUTINE_KINDS = ["meal", "water", "sleep", "shower", "movement", "medication"] as const;
 export const FLOWS = ["none", "spotting", "light", "medium", "heavy"] as const;
 export const PET_EVENTS = ["vet", "weight", "grooming", "other"] as const;
-export const PARTS = ["care", "routines", "doors", "pairs", "tally", "rules", "cycle", "pets", "weekly", "today", "shelf"] as const;
+export const PARTS = ["care", "routines", "doors", "pairs", "tally", "rules", "cycle", "pets", "weekly", "today", "shelf", "stickers"] as const;
+/** The sticker kinds (drawn on the page; no hearts). */
+export const STICKER_KINDS = ["star", "moon", "sun", "leaf", "flower", "cup"] as const;
 /** What sits on the Shelf (things enjoyed together). */
 export const SHELF_KINDS = ["film", "series", "book", "music", "recipe", "fun"] as const;
 /** Films, series and books: want to, on now (watching or reading), done. "For fun" uses want and done. */
@@ -256,6 +258,32 @@ export interface ShelfItem extends ShelfFields {
   removed?: Stamp;
 }
 
+export interface Sticker {
+  id: string;
+  kind: (typeof STICKER_KINDS)[number];
+  /** Who it's for: the other side from whoever gave it. */
+  to: Side;
+  why: string;
+  day: string;
+  by: By;
+  at: string;
+  removed?: Stamp;
+}
+/** A colouring page: an SVG the agent drew, a title and a note. Fills are by shape number. */
+export interface ColouringPage {
+  id: string;
+  title: string;
+  note: string | null;
+  svg: string;
+  by: By;
+  at: string;
+  /** Shape number (its order among the drawing's closed shapes) to colour. */
+  fills: Record<string, string>;
+  /** Every fill, in order, so nothing is silently painted over. */
+  strokes: { shape: number; colour: string | null; by: By; at: string }[];
+  removed?: Stamp;
+}
+
 interface Files {
   care: { entries: CareEntry[] };
   routines: { routines: Routine[] };
@@ -268,6 +296,7 @@ interface Files {
   weekly: { weeks: Week[] };
   today: { slips: Slip[]; wants: Want[] };
   shelf: { items: ShelfItem[] };
+  stickers: { stickers: Sticker[]; pages: ColouringPage[] };
 }
 
 const EMPTY: { [P in Part]: () => Files[P] } = {
@@ -282,6 +311,7 @@ const EMPTY: { [P in Part]: () => Files[P] } = {
   weekly: () => ({ weeks: [] }),
   today: () => ({ slips: [], wants: [] }),
   shelf: () => ({ items: [] }),
+  stickers: () => ({ stickers: [], pages: [] }),
 };
 
 const LABEL: Record<Part, string> = {
@@ -296,6 +326,7 @@ const LABEL: Record<Part, string> = {
   weekly: "the weekly question",
   today: "the slips and wants",
   shelf: "the Shelf",
+  stickers: "the Sticker book",
 };
 
 /** A part of the Ledger couldn't be read. Nothing is written to it until it can. */
@@ -1212,6 +1243,79 @@ export class KeepStore {
     return this.get("shelf")
       .items.filter((x) => !x.removed)
       .sort((a, b) => b.created.at.localeCompare(a.created.at));
+  }
+
+  // ── The Sticker book ──
+
+  giveSticker(input: { kind?: unknown; why?: unknown }, by: By): Sticker {
+    const f = this.get("stickers");
+    const n = this.now();
+    const st: Sticker = {
+      id: newId(),
+      kind: oneOf(STICKER_KINDS, input.kind, "The sticker"),
+      to: sideOf(by) === "you" ? "agent" : "you",
+      why: text(input.why, 300, "Why"),
+      day: n.day,
+      by,
+      at: n.iso,
+    };
+    f.stickers.push(st);
+    this.save("stickers");
+    return st;
+  }
+
+  takeBackSticker(id: unknown, by: By): Sticker {
+    const st = this.get("stickers").stickers.find((x) => x.id === id && !x.removed);
+    if (!st) throw new NotFound("There's no sticker with that id.");
+    if (sideOf(st.by) !== sideOf(by)) throw new Invalid("Only whoever gave a sticker can take it back.");
+    st.removed = { by, at: this.now().iso };
+    this.save("stickers");
+    return st;
+  }
+
+  drawPage(input: { title?: unknown; note?: unknown; svg?: unknown }, by: By): ColouringPage {
+    const f = this.get("stickers");
+    const svg = typeof input.svg === "string" ? input.svg.trim() : "";
+    if (!/^<svg[\s>]/i.test(svg) || !/<\/svg>$/i.test(svg)) throw new Invalid("A colouring page is one <svg>…</svg> drawing.");
+    if (svg.length > 200_000) throw new Invalid("That drawing is too big (200 KB at most).");
+    const n = this.now();
+    const page: ColouringPage = { id: newId(), title: text(input.title, 120, "The title"), note: optText(input.note, 600, "The note"), svg, by, at: n.iso, fills: {}, strokes: [] };
+    f.pages.push(page);
+    this.save("stickers");
+    return page;
+  }
+
+  /** Colour one shape of a page (or clear it with colour null). Each fill is kept in order. */
+  colour(id: unknown, shape: unknown, colour: unknown, by: By): ColouringPage {
+    const page = this.get("stickers").pages.find((x) => x.id === id && !x.removed);
+    if (!page) throw new NotFound("There's no colouring page with that id.");
+    const k = Number(shape);
+    if (!Number.isInteger(k) || k < 0 || k > 5000) throw new Invalid("The shape is a number, counted from 0.");
+    if (colour !== null && (typeof colour !== "string" || !/^#[0-9a-f]{6}$/i.test(colour))) throw new Invalid("A colour is like #a8c5e0, or null to clear it.");
+    const c = colour === null ? null : (colour as string).toLowerCase();
+    if ((page.fills[k] ?? null) === c) return page;
+    if (c) page.fills[k] = c;
+    else delete page.fills[k];
+    page.strokes.push({ shape: k, colour: c, by, at: this.now().iso });
+    this.save("stickers");
+    return page;
+  }
+
+  removePage(id: unknown, by: By): ColouringPage {
+    const page = this.get("stickers").pages.find((x) => x.id === id && !x.removed);
+    if (!page) throw new NotFound("There's no colouring page with that id.");
+    page.removed = { by, at: this.now().iso };
+    this.save("stickers");
+    return page;
+  }
+
+  /** The whole Sticker book, newest first. */
+  stickerBook(): { stickers: Sticker[]; pages: ColouringPage[] } {
+    const f = this.get("stickers");
+    return {
+      stickers: f.stickers.filter((x) => !x.removed).sort((a, b) => b.at.localeCompare(a.at)),
+      pages: f.pages.filter((x) => !x.removed).sort((a, b) => b.at.localeCompare(a.at)),
+    };
   }
 
   // ── Reading ──

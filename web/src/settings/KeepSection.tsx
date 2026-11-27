@@ -8,6 +8,7 @@ import { SavedNote, SettingsGroup, SettingsRow } from "./ui";
 const SHELVES = [
   { id: "ledger", title: "Ledger", hint: "Care, routines, the day's doors, wins and true things, slips and wants, the tally, rules, cycle, pet, counts, and the weekly question." },
   { id: "shelf", title: "Shelf", hint: "Things enjoyed together: films and series, books, songs sent, recipes, and a for-fun list." },
+  { id: "stickers", title: "Sticker book", hint: "Stickers given to each other with the reason why, a week to a page, and colouring pages the agent draws for you to colour in." },
 ];
 
 /**
@@ -85,7 +86,6 @@ export function KeepSection() {
             />
           </SettingsRow>
         ))}
-        <SettingsRow title="Sticker book" hint="Not built yet." />
       </SettingsGroup>
       <SettingsGroup title="Out and back in">
         <SettingsRow title="Export" hint="Everything in Keep as one plain JSON file. On the machine itself, npm run keep -- export <folder> writes one file per part.">

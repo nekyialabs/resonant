@@ -211,13 +211,45 @@ test("the Shelf: want, on, done with a line each; songs with why; recipes cooked
   assert.equal(s.shelf().some((x) => x.id === fun.id), false);
 });
 
+test("the Sticker book: stickers with why, taken back only by the giver; colouring pages keep every fill", () => {
+  const { s } = store();
+  const st = s.giveSticker({ kind: "star", why: "For drinking all the water." }, AGENT);
+  assert.equal(st.to, "you");
+  assert.equal(s.giveSticker({ kind: "cup", why: "For the tea." }, YOU).to, "agent");
+  assert.throws(() => s.giveSticker({ kind: "heart", why: "x" }, YOU), /sticker/i);
+  assert.throws(() => s.giveSticker({ kind: "moon" }, YOU), /Why/);
+  assert.throws(() => s.takeBackSticker(st.id, YOU), /Only whoever gave/);
+  s.takeBackSticker(st.id, AGENT);
+  assert.equal(s.stickerBook().stickers.length, 1);
+
+  assert.throws(() => s.drawPage({ title: "Fox", svg: "<div></div>" }, AGENT), /svg/);
+  const svg = '<svg viewBox="0 0 10 10"><circle cx="5" cy="5" r="4" fill="none" stroke="#000"/><rect x="1" y="1" width="2" height="2" fill="none" stroke="#000"/></svg>';
+  const page = s.drawPage({ title: "Fox in the ferns", note: "Colour him however you like.", svg }, AGENT);
+  s.colour(page.id, 0, "#E89A9A", YOU);
+  s.colour(page.id, 0, "#93c1e0", YOU);
+  s.colour(page.id, 1, "#f3dc86", YOU);
+  s.colour(page.id, 1, null, YOU);
+  assert.throws(() => s.colour(page.id, 0, "red", YOU), /#a8c5e0/);
+  assert.throws(() => s.colour(page.id, -1, "#000000", YOU), /number/);
+  const p = s.stickerBook().pages[0]!;
+  assert.deepEqual(p.fills, { 0: "#93c1e0" });
+  assert.deepEqual(p.strokes.map((x) => [x.shape, x.colour]), [
+    [0, "#e89a9a"],
+    [0, "#93c1e0"],
+    [1, "#f3dc86"],
+    [1, null],
+  ]);
+  s.removePage(page.id, YOU);
+  assert.equal(s.stickerBook().pages.length, 0);
+});
+
 test("export and import: plain files out, and back in without overwriting", () => {
   const a = store();
   a.s.logCare({ kind: "water" }, YOU);
   a.s.addRule("Sunday is for the question.", YOU);
   const out = path.join(a.dir, "export");
   const files = a.s.exportTo(out);
-  assert.equal(files.length, 12);
+  assert.equal(files.length, 13);
   assert.ok(fs.existsSync(path.join(out, "README.txt")));
 
   const b = store();
@@ -280,7 +312,7 @@ test("the routes: owner only, off until turned on, and the same actions as the t
 
   settings.setKeepSettings({ on: false });
   assert.equal((await call("GET", "/api/keep/ledger")).status, 404);
-  assert.deepEqual(await (await call("PATCH", "/api/keep/settings", { on: true })).json(), { on: true, shelves: ["ledger", "shelf"] });
+  assert.deepEqual(await (await call("PATCH", "/api/keep/settings", { on: true })).json(), { on: true, shelves: ["ledger", "shelf", "stickers"] });
   assert.equal((await call("POST", "/api/keep/care", { kind: "water" })).status, 200);
   const r = (await (await call("GET", "/api/keep/ledger")).json()) as { ledger: { care: { by: { kind: string } }[] }; week: { care: { water: { total: number } } } };
   assert.equal(r.ledger.care[0]!.by.kind, "you");

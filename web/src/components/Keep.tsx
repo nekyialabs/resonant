@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { toast } from "./ui/toast";
 import { KeepShelf } from "./KeepShelf";
+import { KeepStickers } from "./KeepStickers";
 import { I, PartError, Section, SheetView, Who, at, dayName, daysBetween, hm, localHM, nowHM, plural, shift, weekdayName, when, whoName, word, type Act, type Socket } from "./keep-ui";
 
 import {
@@ -112,7 +113,7 @@ export function KeepView({ socket, local, machineName, onSettings }: { socket: S
   return <Shelves socket={socket} onSettings={onSettings} />;
 }
 
-const SHELF_NAMES: Record<string, string> = { ledger: "Ledger", shelf: "Shelf" };
+const SHELF_NAMES: Record<string, string> = { ledger: "Ledger", shelf: "Shelf", stickers: "Sticker book" };
 const SHELF_KEY = "clod-keep-shelf";
 
 /** Keep's shelves (each on or off in Settings › Keep), one at a time, with a quiet switch when there's more than one. */
@@ -168,7 +169,7 @@ function Shelves({ socket, onSettings }: { socket: Socket; onSettings: () => voi
           </div>
         </div>
       )}
-      {shown === "shelf" ? <KeepShelf socket={socket} /> : <Ledger socket={socket} onSettings={onSettings} />}
+      {shown === "shelf" ? <KeepShelf socket={socket} /> : shown === "stickers" ? <KeepStickers socket={socket} /> : <Ledger socket={socket} onSettings={onSettings} />}
     </>
   );
 }

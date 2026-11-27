@@ -328,3 +328,34 @@ a.kp-ink-btn { display: inline-flex; align-items: center; gap: 4px; text-decorat
 .kp-recipe { padding: 16px 18px; border-radius: 12px; background: linear-gradient(180deg, var(--paper), var(--paper-2)); color: var(--paper-ink); box-shadow: var(--paper-glow); font: 400 17px/1.65 var(--serif); white-space: pre-wrap; overflow-wrap: anywhere; }
 .kp-addbox textarea.field { font: 400 15px/1.5 var(--serif); }
 .kp.kp-shelves-wrap { padding-bottom: 0; }
+
+/* ── Sticker book ── */
+.kp-weeknav { margin-top: 2px; }
+.kp-book { min-height: 150px; }
+.kp-stickers { list-style: none; margin: 0; padding: 0 4px; display: grid; gap: 14px; }
+.kp-st { position: relative; display: grid; justify-items: center; gap: 3px; text-align: center; }
+.kp-st .kp-art { margin-bottom: 2px; }
+.kp-st-why { font: italic 400 14px/1.4 var(--serif); color: var(--paper-ink); overflow-wrap: anywhere; }
+.kp-st-m { font: 400 11px/1.3 var(--sans); color: var(--paper-ink-2); }
+.kp-st-x { position: absolute; top: -4px; right: -4px; padding: 6px; }
+.kp-art { display: block; overflow: visible; }
+.kp-art-cut { filter: drop-shadow(0 1px 1.5px rgba(70, 45, 15, .32)); }
+.kp-pick { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.kp-pick button { display: grid; justify-items: center; gap: 4px; padding: 10px 4px 8px; border-radius: 12px; border: 1px solid var(--line); background: linear-gradient(180deg, var(--paper), var(--paper-2)); font: 500 var(--fs-12)/1.2 var(--sans); color: var(--paper-ink-2); cursor: pointer; }
+.kp-pick button.on { border-color: var(--paper-you); box-shadow: 0 0 0 2px var(--paper-you); color: var(--paper-ink); }
+.kp-colour { display: grid; gap: 12px; }
+.kp-canvas { border-radius: 12px; background: #fffdf8; box-shadow: var(--paper-glow); padding: 10px; }
+.kp-canvas:empty { display: none; }
+.kp-canvas svg { display: block; width: 100%; height: auto; max-height: 70vh; }
+.kp-canvas [data-n] { cursor: pointer; pointer-events: visible; transition: fill .15s; }
+.kp-canvas [data-n]:focus { outline: none; }
+.kp-canvas [data-n]:focus-visible { stroke: var(--paper-you); stroke-width: 3; }
+.kp-palette { display: flex; flex-wrap: wrap; gap: 8px; }
+.kp-palette button { width: 32px; height: 32px; border-radius: 50%; border: 0; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .14); cursor: pointer; }
+.kp-palette button.on { box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .14), 0 0 0 2px var(--bg), 0 0 0 4px var(--text-2); }
+.kp-palette .kp-rub { display: grid; place-items: center; background: var(--surface); color: var(--text-2); }
+.kp-page-note { font-size: var(--fs-14); }
+.kp-page-t { font: 500 16px/1.35 var(--serif); }
+@media (max-width: 640px) {
+  .kp-palette button { width: 36px; height: 36px; }
+}

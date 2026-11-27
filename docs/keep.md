@@ -1,6 +1,6 @@
 # Keep
 
-A third page beside Home and Command, for the records the two of you keep together. **Home is presence, Command is the machine, Keep is the life.** Its first shelf is the **Ledger**; the sticker book and the shelf of things enjoyed together come later, one at a time.
+A third page beside Home and Command, for the records the two of you keep together. **Home is presence, Command is the machine, Keep is the life.** Its first shelf is the **Ledger**; beside it are the **Shelf** of things enjoyed together and the **Sticker book**, one shelf at a time.
 
 ## How the page reads
 
@@ -41,6 +41,10 @@ Things enjoyed together, on its own shelf beside the Ledger (switch at the top o
 
 The agent's `shelf` tool does the same: list, add, change (the old version is kept), move, think, cooked, remove (kept as removed). No accent stripes down the side of cards here or anywhere in Keep.
 
+## The Sticker book
+
+Its own shelf too. **Stickers**: a star, moon, sun, leaf, flower or cup of tea, given to each other with one line on why. The book shows a week to a page (‹ to page back), stickers for you on the left leaf and for the agent on the right. Only whoever gave a sticker can take it back, and that's kept as a mark. **Colouring**: the agent draws a page (one SVG line drawing, a title and a note) and you colour it in on the page: pick a colour, tap a shape. The shapes are numbered in the drawing's order (paths, circles, rects, ellipses, polygons), so the agent can colour too. Every fill is kept in order, so nothing is painted over silently. Drawings are cleaned before they're shown (no scripts, links or outside pictures).
+
 ## Rules it keeps
 
 1. **Every record says who and when** (`by`: you, or the agent with its session; `at`).
@@ -51,8 +55,8 @@ The agent's `shelf` tool does the same: list, add, change (the old version is ke
 
 ## The agent's keep tools
 
-`ledger` (start here; add `counts: 7` or `30`), `care`, `routine`, `door`, `word`, `tally`, `rule`, `cycle`, `pet`, `weekly`, `slip`, `want`, `shelf`. They're allowed without asking, since they only change this machine's Keep. The person's weekly answer stays sealed from the agent until Sunday.
+`ledger` (start here; add `counts: 7` or `30`), `care`, `routine`, `door`, `word`, `tally`, `rule`, `cycle`, `pet`, `weekly`, `slip`, `want`, `shelf`, `stickers`. They're allowed without asking, since they only change this machine's Keep. The person's weekly answer stays sealed from the agent until Sunday.
 
 ## Storage
 
-`data/keep/<part>.json`, one file per part: `care`, `routines`, `doors`, `pairs`, `tally`, `rules`, `cycle`, `pets`, `weekly`, `today` (slips and wants), `shelf`. Each write goes to a temporary file first, and the last good copy stays beside it as `<part>.json.prev`. Days are in this machine's time zone (`CLOD_TIMEZONE`, or the system's).
+`data/keep/<part>.json`, one file per part: `care`, `routines`, `doors`, `pairs`, `tally`, `rules`, `cycle`, `pets`, `weekly`, `today` (slips and wants), `shelf`, `stickers` (stickers and colouring pages). Each write goes to a temporary file first, and the last good copy stays beside it as `<part>.json.prev`. Days are in this machine's time zone (`CLOD_TIMEZONE`, or the system's).

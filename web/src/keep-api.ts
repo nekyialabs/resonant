@@ -210,7 +210,30 @@ export interface ShelfItem extends ShelfFields {
   thoughts: { you: Thought | null; agent: Thought | null };
   cooked: Stamp[];
 }
-export type Part = "care" | "routines" | "doors" | "pairs" | "tally" | "rules" | "cycle" | "pets" | "weekly" | "today" | "shelf";
+export const STICKER_KINDS = ["star", "moon", "sun", "leaf", "flower", "cup"] as const;
+export type StickerKind = (typeof STICKER_KINDS)[number];
+export interface Sticker {
+  id: string;
+  kind: StickerKind;
+  /** Who it's for. */
+  to: Side;
+  why: string;
+  day: string;
+  by: By;
+  at: string;
+}
+export interface ColouringPage {
+  id: string;
+  title: string;
+  note: string | null;
+  svg: string;
+  by: By;
+  at: string;
+  /** Shape number (counted from 0 among the drawing's shapes, in order) to colour. */
+  fills: Record<string, string>;
+  strokes: { shape: number; colour: string | null; by: By; at: string }[];
+}
+export type Part = "care" | "routines" | "doors" | "pairs" | "tally" | "rules" | "cycle" | "pets" | "weekly" | "today" | "shelf" | "stickers";
 export interface LedgerDay {
   day: string;
   today: string;
@@ -283,6 +306,10 @@ export const keepApi = {
   thinkShelf: (id: string, text: string) => send("PUT", `/shelf/${enc(id)}/thought`, { text }),
   cookedShelf: (id: string) => send("POST", `/shelf/${enc(id)}/cooked`, {}),
   removeShelf: (id: string) => send("DELETE", `/shelf/${enc(id)}`),
+  stickers: () => send<{ stickers: Sticker[]; pages: ColouringPage[]; agent: string }>("GET", "/stickers"),
+  giveSticker: (kind: StickerKind, why: string) => send("POST", "/stickers", { kind, why }),
+  takeBackSticker: (id: string) => send("DELETE", `/stickers/${enc(id)}`),
+  fillPage: (id: string, shape: number, colour: string | null) => send("PUT", `/pages/${enc(id)}/fill`, { shape, colour }),
   exportUrl: "/api/keep/export",
   importBundle: (bundle: unknown) => send<{ imported: { part: Part; added: number; kept: number }[] }>("POST", "/import", bundle),
 };

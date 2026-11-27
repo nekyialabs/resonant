@@ -124,6 +124,11 @@ export function registerKeep(app: Express, store: KeepStore): void {
   r.post("/shelf/:id/cooked", handle((req, res) => res.json({ item: store.cookedShelf(id(req), YOU, body(req).day) })));
   r.delete("/shelf/:id", handle((req, res) => res.json({ item: store.removeShelf(id(req), YOU) })));
 
+  r.get("/stickers", handle((_req, res) => res.json({ ...store.stickerBook(), agent: agentName() })));
+  r.post("/stickers", handle((req, res) => res.json({ sticker: store.giveSticker(body(req), YOU) })));
+  r.delete("/stickers/:id", handle((req, res) => res.json({ sticker: store.takeBackSticker(id(req), YOU) })));
+  r.put("/pages/:id/fill", handle((req, res) => res.json({ page: store.colour(id(req), body(req).shape, body(req).colour ?? null, YOU) })));
+
   r.get("/export", handle((_req, res) => {
     const b = store.bundle();
     res.setHeader("Content-Disposition", `attachment; filename="keep-${b.exportedAt.slice(0, 10)}.json"`);
