@@ -368,3 +368,10 @@ button.d-row:disabled { opacity: 0.55; }
 @media (max-width: 640px) {
   .tools-chip span { display: none; }
 }
+
+/* A page on claude.ai (Claude Code's Artifact tool): opens Clod's copy beside the chat, links to the live page. */
+.cl-card { padding: 0 8px 0 0; gap: 4px; }
+.cl-card .cl-open { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; padding: 10px 4px 10px 10px; border: 0; background: none; color: inherit; font: inherit; text-align: left; border-radius: inherit; }
+.cl-card:has(.cl-open:active) { transform: scale(0.985); }
+.cl-card .cl-open:focus-visible { outline: 2px solid var(--amber); outline-offset: -2px; }
+.cl-card .cl-live { flex: none; }

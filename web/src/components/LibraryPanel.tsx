@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Code, File, FileCode, FileText, Image, MessageSquare, Pin, PinOff, Search, User, Library } from "lucide-react";
+import { Code, File, FileCode, FileText, Globe, Image, MessageSquare, Pin, PinOff, Search, User, Library } from "lucide-react";
 import { folderName } from "../folders";
 import { ARTIFACT_TAB, FILE_TAB, useWorkbench } from "../workbench";
 import { pinKey, workbenchApi, type LibSummary, type Pin as PinT } from "../workbenchApi";
@@ -118,7 +118,7 @@ export function LibraryPanel() {
           )
         ) : (
           shown.map((a) => {
-            const Icon = TYPE_ICON[a.type];
+            const Icon = a.url ? Globe : TYPE_ICON[a.type];
             const pin = { kind: "artifact", sessionId: a.sessionId, id: a.id, title: a.title } as const;
             const on = wb.isPinned(pinKey(pin));
             return (
@@ -163,7 +163,7 @@ function describe(a: LibSummary | undefined, sessionId: string) {
   if (!a) return "Kept artifact";
   const where = a.sessionId === sessionId ? "This conversation" : folderName(a.cwd);
   const who = a.lastBy === "you" ? " · edited by you" : "";
-  return `${where} · v${a.versions}${who} · ${ago(a.updatedAt)}`;
+  return `${a.url ? "claude.ai · " : ""}${where} · v${a.versions}${who} · ${ago(a.updatedAt)}`;
 }
 
 function ago(ms: number) {

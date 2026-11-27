@@ -728,6 +728,8 @@ export interface ClodSettings {
    * Clod older than it.
    */
   contextNote?: ContextNoteMode;
+  /** Sessions here get Claude Code's Artifact tool (pages on claude.ai). Missing from a Clod older than it. */
+  claudeArtifacts?: boolean;
   /** Home sessions: run by another app, so Clod shows them but never opens them. */
   noResume: string[];
   /**

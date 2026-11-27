@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Planting calendar</title>
+<style>
+  :root { --bg: #fbf8f2; --card: #ffffff; --ink: #2a241c; --muted: #6f6556; --line: #e6dfd2; --leaf: #3f7a4f; --sun: #c0862f; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg: #15130f; --card: #1f1c17; --ink: #ece4d6; --muted: #a89c8a; --line: #2f2a22; --leaf: #8fc79e; --sun: #e3b468; } }
+  :root[data-theme="dark"] { --bg: #15130f; --card: #1f1c17; --ink: #ece4d6; --muted: #a89c8a; --line: #2f2a22; --leaf: #8fc79e; --sun: #e3b468; }
+  body { margin: 0; padding: 24px 16px; background: var(--bg); color: var(--ink); font: 15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 640px; margin: 0 auto; }
+  h1 { font: 600 24px/1.2 Georgia, serif; margin: 0 0 4px; }
+  p.lede { color: var(--muted); margin: 0 0 20px; }
+  .grid { display: grid; gap: 10px; }
+  .row { display: grid; grid-template-columns: 110px 1fr; gap: 12px; align-items: center; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .row b { font-weight: 600; }
+  .bar { height: 10px; border-radius: 99px; background: linear-gradient(90deg, transparent var(--from), var(--leaf) var(--from), var(--leaf) var(--to), transparent var(--to)); border: 1px solid var(--line); }
+  .bar.sun { background: linear-gradient(90deg, transparent var(--from), var(--sun) var(--from), var(--sun) var(--to), transparent var(--to)); }
+  .months { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; margin: 14px 4px 0 126px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Planting calendar</h1>
+  <p class="lede">When each bed goes in, from the last frost to the first.</p>
+  <div class="grid">
+    <div class="row"><b>Tomatoes</b><div class="bar" style="--from:30%;--to:55%"></div></div>
+    <div class="row"><b>Beans</b><div class="bar" style="--from:38%;--to:70%"></div></div>
+    <div class="row"><b>Squash</b><div class="bar sun" style="--from:42%;--to:62%"></div></div>
+    <div class="row"><b>Garlic</b><div class="bar sun" style="--from:75%;--to:92%"></div></div>
+  </div>
+  <div class="months"><span>Jan</span><span>Apr</span><span>Jul</span><span>Oct</span><span>Dec</span></div>
+</main>
+</body>
+</html>

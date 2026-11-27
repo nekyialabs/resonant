@@ -93,6 +93,8 @@ export interface SpaceFacts {
   otherMachines: string[];
   /** Where Clod keeps its own files on this machine. */
   dataDir: string;
+  /** Sessions here have Claude Code's Artifact tool, for pages on claude.ai. */
+  claudeArtifacts?: boolean;
 }
 
 /**
@@ -123,7 +125,7 @@ You're running inside Clod, a web page the person uses to talk to you from their
 - <clod-context percent="...">: how full your context window was after your last reply, from Clod (once it's past half, unless this machine changed that). The person doesn't see it in the chat; it needs no answer.
 
 ## Reach for this when
-${reachFor()}
+${reachFor(f)}
 
 If a tool's details are hidden, load it by name with tool search first. Each of Clod's tool servers also has its own guide.
 
@@ -133,10 +135,15 @@ If a tool's details are hidden, load it by name with tool search first. Each of 
 - Other MCP servers, skills and plugins come from Claude Code's own settings, as in the terminal. mcp__clod__space lists what's connected now.`;
 }
 
-function reachFor(): string {
+function reachFor(f: SpaceFacts): string {
   const c = GUIDES.clod.tools;
   return [
     `- To show something you made: mcp__clod__artifact. ${firstSentence(c.artifact, 1)}`,
+    ...(f.claudeArtifacts
+      ? [
+          `- To publish a page on claude.ai, or open one of their claude.ai artifacts (a claude.ai/artifact/ link): Claude Code's Artifact tool. Publish there only when they ask for claude.ai or a link to share; to show something here, use mcp__clod__artifact. A page you publish or read also opens in Clod's side panel, as a copy.`,
+        ]
+      : []),
     `- To give them a real file: mcp__clod__send_file.`,
     `- To check a page or an artifact before they see it: mcp__clod__preview.`,
     `- To react to their message: mcp__clod__react.`,

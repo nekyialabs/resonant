@@ -2,7 +2,7 @@ import path from "node:path";
 import type { Express } from "express";
 import { config } from "./config.js";
 import { requireAuth } from "./auth.js";
-import { agentName, tellAgent } from "./clod-settings.js";
+import { agentName, claudeArtifacts, tellAgent } from "./clod-settings.js";
 import { localName, pairedMachines, probe } from "./machines.js";
 import { homeGlance } from "./home-tools.js";
 import { routinesGlance } from "./routine-tools.js";
@@ -26,6 +26,7 @@ function orientationText(): string {
     agentName: agentName(),
     otherMachines: pairedMachines().map((m) => m.name),
     dataDir: config.dataDir,
+    claudeArtifacts: claudeArtifacts(),
   });
 }
 

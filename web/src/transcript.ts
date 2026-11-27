@@ -348,7 +348,7 @@ export class Transcript {
     const walk = (items: Item[]) => {
       for (const item of items) {
         if (item.kind !== "tool") continue;
-        if (isArtifact(item) && item.result) n++;
+        if ((item.name === ARTIFACT_TOOL || item.name === CLAUDE_ARTIFACT_TOOL) && item.result) n++;
         walk(item.children);
       }
     };
@@ -632,6 +632,35 @@ export const PREVIEW_TOOL = "mcp__clod__preview";
 /** Claude's reactions show on the message, not as a step. */
 export const REACT_TOOL = "mcp__clod__react";
 export const isArtifact = (item: Item): item is ToolItem => item.kind === "tool" && item.name === ARTIFACT_TOOL;
+
+/** Claude Code's own Artifact tool: pages on claude.ai (server/claude-artifacts.ts). */
+export const CLAUDE_ARTIFACT_TOOL = "Artifact";
+const CLAUDE_URL = /https:\/\/claude\.ai\/(?:code\/)?artifact\/([A-Za-z0-9_-]{6,80})/;
+
+export interface ClaudePage {
+  action: "publish" | "read";
+  /** The live page on claude.ai. */
+  url: string;
+  /** Its id in Clod's library (server/claude-artifacts.ts libraryId). */
+  libraryId: string;
+  /** The local file Claude published, if any. */
+  file: string | null;
+}
+
+/** A claude.ai Artifact call that published or read a page, once it answered without an error. */
+export function claudePageOf(item: Item): ClaudePage | null {
+  if (item.kind !== "tool" || item.name !== CLAUDE_ARTIFACT_TOOL || !item.result || item.result.isError) return null;
+  const i = item.input as Record<string, unknown>;
+  const action = typeof i.action === "string" ? i.action : "publish";
+  if (action !== "publish" && action !== "read") return null;
+  if (action === "publish" && (i.asset === true || typeof i.file_path !== "string" || !/\.(html?|md|markdown|svg)$/i.test(i.file_path))) return null;
+  if (action === "read" && (i.path !== undefined || i.paths !== undefined || i.type_url !== undefined)) return null;
+  const m = (typeof i.url === "string" && CLAUDE_URL.exec(i.url)) || CLAUDE_URL.exec(item.result.text);
+  if (!m) return null;
+  const libraryId = `claude-${m[1].toLowerCase().replace(/[^a-z0-9-]/g, "-")}`.slice(0, 80);
+  return { action, url: `https://claude.ai/artifact/${m[1]}`, libraryId, file: typeof i.file_path === "string" ? i.file_path : null };
+}
+export const isClaudePage = (item: Item): boolean => claudePageOf(item) !== null;
 /**
  * Runs of two or more pictures sent one after another become one group (drawn as a grid);
  * everything else stays as it was.
@@ -659,7 +688,7 @@ export function groupPictures<T extends Item>(items: T[]): (T | ToolItem[])[] {
 export const SEND_FILE_TOOL = "mcp__clod__send_file";
 /** The agent asking Clod what this machine has (server/agent-space.ts). */
 export const SPACE_TOOL = "mcp__clod__space";
-const isShown = (item: Item): item is ToolItem => item.kind === "tool" && (item.name === ARTIFACT_TOOL || item.name === SEND_FILE_TOOL);
+const isShown = (item: Item): item is ToolItem => item.kind === "tool" && (item.name === ARTIFACT_TOOL || item.name === SEND_FILE_TOOL || isClaudePage(item));
 
 export interface ArtifactVersion {
   id: string;
@@ -674,8 +703,10 @@ export interface ArtifactVersion {
   version: number;
   /** Who wrote it. Absent means Claude. */
   by?: "claude" | "you";
-  /** Kept by the person from something Claude only showed. */
-  from?: "show" | "file" | "reply";
+  /** Kept by the person from something Claude only showed; "claude.ai": a page published to or read from claude.ai. */
+  from?: "show" | "file" | "reply" | "claude.ai";
+  /** For pages from claude.ai: the live page there. */
+  url?: string;
 }
 
 /** Reads one artifact call. Null when its input isn't usable. */

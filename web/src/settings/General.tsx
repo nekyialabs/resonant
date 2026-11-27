@@ -85,6 +85,23 @@ export function GeneralSection() {
           />
         </SettingsRow>
         <SettingsRow
+          title="claude.ai artifacts"
+          hint={
+            settings && settings.claudeArtifacts === undefined
+              ? `${name}'s Clod is older than this setting. Update it from Settings › Claude Code there first.`
+              : `Sessions on ${name} can publish pages to your claude.ai account and open your claude.ai artifacts from a link. Each one also opens here, beside the chat, as a copy; the live page stays on claude.ai. New sessions get it; open ones when they next start.`
+          }
+        >
+          {(!settings || settings.claudeArtifacts !== undefined) && (
+            <Switch
+              checked={settings?.claudeArtifacts ?? false}
+              disabled={!settings}
+              label="Let sessions use claude.ai artifacts"
+              onChange={(on) => void save({ claudeArtifacts: on })}
+            />
+          )}
+        </SettingsRow>
+        <SettingsRow
           title="Close idle sessions after"
           hint="A session open in Clod keeps its Claude Code process running between messages. It closes after this long with nothing happening, and picks up again from where it was."
         >

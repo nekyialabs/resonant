@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { config } from "./config.js";
 import { ARTIFACT_TOOL } from "./artifacts.js";
 import { findTranscript, readJsonl, subagentFiles } from "./transcripts.js";
+import { CLAUDE_ARTIFACT_TOOL, libraryId, readCall, readSnapshot, resultText, takePage } from "./claude-artifacts.js";
 
 // The artifact library, pins and notes for Claude, saved on this computer.
 //
@@ -28,8 +29,10 @@ export interface StoredVersion {
   at: number;
   /** The tool call that made it, for Claude's versions. */
   toolId?: string;
-  /** Kept by the person: from a "show" call, a file, or one of Claude's replies. */
-  from?: "show" | "file" | "reply";
+  /** Kept by the person: from a "show" call, a file, or one of Claude's replies. "claude.ai": a page Claude published to or read from claude.ai. */
+  from?: "show" | "file" | "reply" | "claude.ai";
+  /** For pages from claude.ai: the live page there. */
+  url?: string;
 }
 
 export interface StoredArtifact {
@@ -50,6 +53,8 @@ export interface ArtifactSummary {
   versions: number;
   lastBy: "claude" | "you";
   updatedAt: number;
+  /** Set for pages from claude.ai: the live page there. */
+  url?: string;
 }
 
 export type Pin =
@@ -125,13 +130,16 @@ interface ArtifactCall {
   order: number;
   input: Record<string, unknown>;
   ok: boolean;
+  /** Claude Code's own Artifact tool (claude.ai): its answer, once there is one. */
+  result?: string;
 }
 
 /** Every artifact call in a session's transcript and its subagents', oldest first. */
-async function artifactCalls(sessionId: string): Promise<{ calls: ArtifactCall[]; cwd: string | null }> {
+async function artifactCalls(sessionId: string): Promise<{ calls: ArtifactCall[]; claude: ArtifactCall[]; cwd: string | null }> {
   const transcript = await findTranscript(sessionId);
-  if (!transcript) return { calls: [], cwd: null };
+  if (!transcript) return { calls: [], claude: [], cwd: null };
   const byId = new Map<string, ArtifactCall>();
+  const claudeById = new Map<string, ArtifactCall>();
   let order = 0;
   let cwd: string | null = null;
   const read = async (file: string) => {
@@ -143,17 +151,26 @@ async function artifactCalls(sessionId: string): Promise<{ calls: ArtifactCall[]
       for (const block of content) {
         if (block?.type === "tool_use" && block.name === ARTIFACT_TOOL && typeof block.id === "string") {
           byId.set(block.id, { toolId: block.id, at, order: order++, input: block.input ?? {}, ok: true });
-        } else if (block?.type === "tool_result" && block.is_error) {
+        } else if (block?.type === "tool_use" && block.name === CLAUDE_ARTIFACT_TOOL && typeof block.id === "string") {
+          claudeById.set(block.id, { toolId: block.id, at, order: order++, input: block.input ?? {}, ok: true });
+        } else if (block?.type === "tool_result") {
           const call = byId.get(block.tool_use_id);
-          if (call) call.ok = false;
+          if (call && block.is_error) call.ok = false;
+          const claude = claudeById.get(block.tool_use_id);
+          if (claude) {
+            claude.ok = !block.is_error;
+            claude.result = resultText(block.content);
+          }
         }
       }
     });
   };
   await read(transcript.file);
   for (const file of await subagentFiles(transcript)) await read(file);
-  const calls = [...byId.values()].filter((c) => c.ok).sort((a, b) => a.at - b.at || a.order - b.order);
-  return { calls, cwd };
+  const byTime = (a: ArtifactCall, b: ArtifactCall) => a.at - b.at || a.order - b.order;
+  const calls = [...byId.values()].filter((c) => c.ok).sort(byTime);
+  const claude = [...claudeById.values()].filter((c) => c.ok && c.result !== undefined).sort(byTime);
+  return { calls, claude, cwd };
 }
 
 /** One artifact call from a session's transcript, if it's there and didn't fail. */
@@ -184,7 +201,7 @@ function renumber(a: StoredArtifact) {
 /** Copies the session's kept artifacts from its transcript into the library. */
 export function syncSession(sessionId: string): Promise<StoredArtifact[]> {
   return serial(async () => {
-    const { calls, cwd } = await artifactCalls(sessionId);
+    const { calls, claude, cwd } = await artifactCalls(sessionId);
     const data = await readSession(sessionId);
     const known = new Set<string>();
     for (const a of Object.values(data.artifacts)) for (const v of a.versions) if (v.toolId) known.add(v.toolId);
@@ -199,6 +216,36 @@ export function syncSession(sessionId: string): Promise<StoredArtifact[]> {
       renumber(a);
       changed = true;
     }
+    // Pages Claude published to claude.ai or read from there: one artifact per claude.ai page.
+    for (const call of claude) {
+      if (known.has(call.toolId)) continue;
+      const page = await claudePage(call, cwd);
+      if (!page) continue;
+      const id = libraryId(page.key);
+      const a = (data.artifacts[id] ??= { id, sessionId, cwd, createdAt: call.at, updatedAt: call.at, versions: [] });
+      const last = a.versions[a.versions.length - 1];
+      // Reading back the page just published (or read) adds nothing new.
+      if (last && last.content === page.content) {
+        if (!last.toolId) last.toolId = call.toolId;
+        known.add(call.toolId);
+        changed = true;
+        continue;
+      }
+      a.versions.push({
+        n: 0,
+        by: "claude",
+        from: "claude.ai",
+        url: page.url,
+        title: page.title ?? last?.title ?? "claude.ai artifact",
+        type: page.type,
+        content: page.content,
+        at: call.at,
+        toolId: call.toolId,
+      });
+      renumber(a);
+      known.add(call.toolId);
+      changed = true;
+    }
     if (cwd && data.cwd !== cwd) {
       data.cwd = cwd;
       for (const a of Object.values(data.artifacts)) a.cwd ??= cwd;
@@ -207,6 +254,14 @@ export function syncSession(sessionId: string): Promise<StoredArtifact[]> {
     if (changed) await writeJson(sessionFile(sessionId), data);
     return Object.values(data.artifacts);
   });
+}
+
+/** A claude.ai call's page: the copy taken when it answered, or the file as it is now. */
+async function claudePage(call: ArtifactCall, cwd: string | null) {
+  const snap = await readSnapshot(call.toolId);
+  if (snap) return snap;
+  const c = readCall(call.input, call.result ?? "");
+  return c ? takePage(c, call.result ?? "", cwd) : null;
 }
 
 export async function sessionArtifacts(sessionId: string): Promise<StoredArtifact[]> {
@@ -231,7 +286,8 @@ export async function listLibrary(): Promise<ArtifactSummary[]> {
     for (const a of Object.values(data?.artifacts ?? {})) {
       const last = a.versions[a.versions.length - 1];
       if (!last) continue;
-      out.push({ id: a.id, sessionId: a.sessionId, cwd: a.cwd, title: last.title, type: last.type, versions: a.versions.length, lastBy: last.by, updatedAt: a.updatedAt });
+      const url = [...a.versions].reverse().find((v) => v.url)?.url;
+      out.push({ id: a.id, sessionId: a.sessionId, cwd: a.cwd, title: last.title, type: last.type, versions: a.versions.length, lastBy: last.by, updatedAt: a.updatedAt, ...(url ? { url } : {}) });
     }
   }
   return out.sort((a, b) => b.updatedAt - a.updatedAt);

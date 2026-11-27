@@ -40,7 +40,9 @@ export interface LibVersion {
   content: string;
   at: number;
   toolId?: string;
-  from?: "show" | "file" | "reply";
+  from?: "show" | "file" | "reply" | "claude.ai";
+  /** For pages from claude.ai: the live page there. */
+  url?: string;
 }
 
 export interface LibArtifact {
@@ -61,6 +63,8 @@ export interface LibSummary {
   versions: number;
   lastBy: "claude" | "you";
   updatedAt: number;
+  /** Set for pages from claude.ai: the live page there. */
+  url?: string;
 }
 
 export type Pin =

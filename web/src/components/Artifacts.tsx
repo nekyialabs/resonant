@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BookmarkPlus, CircleAlert, Code, Copy, FileCode, FileText, History, Image, Layers, Maximize2, PanelRightOpen, Pencil, Pin, PinOff, X } from "lucide-react";
-import { artifactOf, type ArtifactVersion, type ToolItem } from "../transcript";
+import { BookmarkPlus, CircleAlert, Code, Copy, ExternalLink, FileCode, FileText, Globe, History, Image, Layers, Maximize2, PanelRightOpen, Pencil, Pin, PinOff, X } from "lucide-react";
+import { artifactOf, claudePageOf, type ArtifactVersion, type ToolItem } from "../transcript";
 import { useWorkbench } from "../workbench";
 import { pinKey } from "../workbenchApi";
 import { Markdown } from "./Markdown";
@@ -124,6 +124,41 @@ function ArtifactCard({ artifact }: { artifact: Omit<ArtifactVersion, "version">
   );
 }
 
+/**
+ * A page Claude published to claude.ai or read from there (Claude Code's own Artifact tool). claude.ai
+ * won't load inside another site, so the card opens Clod's copy beside the chat, and links to the live page.
+ */
+export function ClaudePageBlock({ tool }: { tool: ToolItem }) {
+  const wb = useWorkbench();
+  const page = useMemo(() => claudePageOf(tool), [tool]);
+  if (!page) return null;
+  const versions = wb?.artifacts.get(page.libraryId) ?? [];
+  const mine = versions.find((v) => v.toolId === tool.id);
+  const title = mine?.title ?? versions[versions.length - 1]?.title ?? (page.file ? page.file.split(/[\\/]/).pop() : null) ?? "claude.ai artifact";
+  const verb = page.action === "publish" ? "Published to claude.ai" : "Opened from claude.ai";
+  const ver = mine && versions.length > 1 ? ` · v${mine.version}` : "";
+  return (
+    <div className="art-card cl-card">
+      <button className="cl-open" onClick={() => wb?.openArtifact(page.libraryId, mine && mine.version < versions.length ? mine.version : undefined)} aria-label={`${title}: open beside the chat`}>
+        <span className="thumb">
+          <Globe size={18} strokeWidth={1.75} aria-hidden="true" />
+        </span>
+        <span className="t">
+          <b>{title}</b>
+          <small>
+            {verb}
+            {ver}
+          </small>
+        </span>
+        <PanelRightOpen className="open" size={16} strokeWidth={1.75} aria-hidden="true" />
+      </button>
+      <a className="btn icon sm muted cl-live" href={page.url} target="_blank" rel="noopener noreferrer" aria-label={`Open ${title} on claude.ai`} title="Open on claude.ai">
+        <ExternalLink size={14} strokeWidth={1.75} aria-hidden="true" />
+      </a>
+    </div>
+  );
+}
+
 /** A kept artifact as a side panel tab: this session's (ref = id) or another's (ref = session/id). */
 export function ArtifactPanel({ refId }: { refId: string }) {
   const wb = useWorkbench();
@@ -221,6 +256,11 @@ export function ArtifactPanel({ refId }: { refId: string }) {
             {isPinned ? <PinOff size={13} strokeWidth={1.75} aria-hidden="true" /> : <Pin size={13} strokeWidth={1.75} aria-hidden="true" />}
           </button>
           <CopyIcon text={a.content} label="Copy" plain />
+          {a.url && (
+            <a className="btn icon xs muted" href={a.url} target="_blank" rel="noopener noreferrer" aria-label="Open the live page on claude.ai" title="Open the live page on claude.ai">
+              <ExternalLink size={13} strokeWidth={1.75} aria-hidden="true" />
+            </a>
+          )}
         </span>
       </div>
       {elsewhere && !editing && <p className="wb-note ap-from">From another conversation. Edits go to that conversation's {agent}.</p>}
@@ -294,6 +334,7 @@ function footLine(a: ArtifactVersion, prev: ArtifactVersion | undefined, changed
   if (a.from === "show") return prev ? `You kept what ${agent} showed as v${shown}` : "Kept from the conversation";
   if (a.from === "file") return prev ? `You kept the file again as v${shown}` : `Kept from a file ${agent} wrote`;
   if (a.from === "reply") return "Kept from a reply";
+  if (a.from === "claude.ai") return `A copy of the page on claude.ai${prev ? `, v${shown}` : ""}. Saving data and asking Claude only work there`;
   if (!prev) return a.by === "you" ? "First version, yours" : "First version";
   return `${a.by === "you" ? "You" : agent} ${changed} in v${shown}`;
 }
@@ -440,9 +481,13 @@ function buildDoc(type: ArtifactVersion["type"], content: string, theme: { css: 
     `<style>${clodFontFaces()}</style>` +
     `<style id="clod-theme">${theme.css}</style>` +
     `<style>html,body{margin:0;background:transparent;color:var(--text);font:15px/1.6 var(--font-sans)}*{box-sizing:border-box}svg{max-width:100%;height:auto}</style>` +
-    `<script>${BRIDGE}</script>`;
+    `<script>${BRIDGE}</script>` +
+    // Full pages (such as ones from claude.ai) often theme themselves from data-theme: follow Clod's
+    // mode, unless the page set its own.
+    `<script>(function(d){if(!d.hasAttribute("data-theme"))d.setAttribute("data-theme","${theme.mode === "light" ? "light" : "dark"}")})(document.documentElement)</script>`;
   if (type === "svg") return `<!doctype html><html data-theme="${theme.mode}"><head>${head}</head><body>${content}</body></html>`;
-  if (/<head[^>]*>/i.test(content)) return content.replace(/<head[^>]*>/i, (m) => m + head);
+  // <head>, not <header>.
+  if (/<head(?:\s[^>]*)?>/i.test(content)) return content.replace(/<head(?:\s[^>]*)?>/i, (m) => m + head);
   if (/<html[^>]*>/i.test(content)) return content.replace(/<html[^>]*>/i, (m) => `${m}<head>${head}</head>`);
   return `<!doctype html><html data-theme="${theme.mode}"><head>${head}</head><body>${content}</body></html>`;
 }

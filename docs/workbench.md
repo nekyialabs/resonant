@@ -90,6 +90,19 @@ HTML and SVG artifacts run in a sandboxed frame with no access to Clod's page, a
 
 Artifacts belong to their session: Claude's versions are read from the transcript, and the library (`data/library/`) holds copies plus your own edits, so they survive restarts and forks.
 
+### claude.ai artifacts
+
+Claude Code has its own `Artifact` tool for pages on claude.ai (`claude.ai/artifact/<id>`): it publishes a local page to your claude.ai account, lists your artifacts and reads one back. Claude Code turns it off when an app runs it through the Agent SDK, so Clod switches it on for a machine's sessions when **Settings › General › claude.ai artifacts** is on (it sets `CLAUDE_CODE_ARTIFACT=1`; a line in `.env` wouldn't reach sessions, because Clod drops inherited `CLAUDE_*` variables). It's off until turned on, and new sessions pick it up. It needs Claude Code signed in with a claude.ai account.
+
+claude.ai won't let its pages load inside another site, so Clod shows its own copy:
+
+- When Claude publishes a page or reads one (from a link you give it), a card shows in the conversation. It opens the copy beside the chat, like a kept artifact, and its arrow opens the live page on claude.ai.
+- The copy is taken the moment the tool answers (`data/library/claude-ai/<tool call>.json`), from the file Claude published or the file the read saved, and goes into the library at turn end as `claude-<id>`. Publishing or reading the same page again adds a version when it changed. The Library marks these "claude.ai".
+- It's a copy: parts of a page that need claude.ai (saving shared data, asking Claude, knowing who's viewing) don't work in it. Someone else's shared artifact reads back as a summary, not the page, so there's nothing to show.
+- With the switch on, Clod's guide tells Claude to use its own `artifact` tool to show things here, and to publish to claude.ai only when you ask for claude.ai or a link.
+
+Full pages (claude.ai's or any) get `data-theme` set to Clod's mode unless they set their own, so a page that themes itself that way follows light and dark.
+
 ## Settings in `.env`
 
 | Variable | Default | What it does |
@@ -108,6 +121,7 @@ Artifacts belong to their session: Claude's versions are read from the transcrip
 ```
 server/
   workbench.ts        Diff, revert, files and Open in editor routes
+  claude-artifacts.ts claude.ai pages from Claude Code's Artifact tool: reading calls, copies
   changes.ts          what a session changed, read a bit at a time from its transcript
   library.ts          the artifact library, pins and notes for Claude
   library-routes.ts   their routes, and keeping a file as an artifact

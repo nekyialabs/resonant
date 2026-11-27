@@ -16,7 +16,8 @@ import { toContent, withNotes, withReply, type ContentBlock, type ReplyTo } from
 import { extraPlugins, noteTerminalCommands, readModStatus, rememberAgents, rememberCommands, statusList, toAgentTypes, toCommandInfo } from "./mods.js";
 import { ModSurface } from "./surface.js";
 import { sameMcp, toMcpInfo } from "./mcp-info.js";
-import { agentName, contextNote } from "./clod-settings.js";
+import { agentName, claudeArtifacts, contextNote } from "./clod-settings.js";
+import { ARTIFACT_ENV, CLAUDE_ARTIFACT_TOOL, resultText, snapshot } from "./claude-artifacts.js";
 import { AgentTasks } from "./agent-tasks.js";
 import type {
   AgentTypeInfo,
@@ -240,7 +241,8 @@ export class Runner {
         // An MCP server asking the person something: a sign-in page, or a short form.
         onElicitation: (request, opts) => this.askElicitation(request, opts.signal),
         stderr: (data) => process.stderr.write(`[claude ${this.sessionId ?? "new"}] ${data}`),
-        env: sessionEnv(),
+        // Claude Code's own Artifact tool (pages on claude.ai) is off under the SDK unless this is set.
+        env: claudeArtifacts() ? { ...sessionEnv(), [ARTIFACT_ENV]: "1" } : sessionEnv(),
       },
     });
     this.surface = new ModSurface(
@@ -724,6 +726,7 @@ export class Runner {
         this.emit({ type: "sdk", sessionId: this.sessionId!, message });
         if (this.agents.note(message)) this.emitAgents();
         if (message.type === "system") this.onSystem(message);
+        if (message.type === "assistant" || message.type === "user") this.watchClaudeArtifacts(message);
         if (message.type === "result") {
           // Copy this turn's kept artifacts into the library, so it lists them across sessions.
           if (this.sessionId) syncSession(this.sessionId).catch(() => {});
@@ -757,6 +760,28 @@ export class Runner {
       if (this.sessionId) this.setStatus("idle");
       this.events.onExit(this, error);
       this.markClosed();
+    }
+  }
+
+  /** claude.ai Artifact calls waiting for their answer, by tool call id. */
+  private claudeArtifactCalls = new Map<string, Record<string, unknown>>();
+
+  /**
+   * When a claude.ai Artifact call answers, copy its page now (claude-artifacts.ts): Claude may
+   * change the file again before the turn ends, and the library copies at turn end.
+   */
+  private watchClaudeArtifacts(message: SDKMessage): void {
+    const content = (message as { message?: { content?: unknown } }).message?.content;
+    if (!Array.isArray(content)) return;
+    for (const block of content as { type?: string; id?: string; name?: string; input?: unknown; tool_use_id?: string; is_error?: boolean; content?: unknown }[]) {
+      if (block?.type === "tool_use" && block.name === CLAUDE_ARTIFACT_TOOL && typeof block.id === "string") {
+        this.claudeArtifactCalls.set(block.id, (block.input ?? {}) as Record<string, unknown>);
+      } else if (block?.type === "tool_result" && typeof block.tool_use_id === "string") {
+        const input = this.claudeArtifactCalls.get(block.tool_use_id);
+        if (!input) continue;
+        this.claudeArtifactCalls.delete(block.tool_use_id);
+        if (!block.is_error) snapshot(block.tool_use_id, input, resultText(block.content), this.cwd).catch(() => {});
+      }
     }
   }
 

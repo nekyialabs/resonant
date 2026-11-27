@@ -69,6 +69,7 @@ export function toVersions(a: LibArtifact): ArtifactVersion[] {
     version: v.n,
     by: v.by,
     from: v.from,
+    url: v.url,
   }));
 }
 

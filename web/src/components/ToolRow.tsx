@@ -1,7 +1,7 @@
 import { useState, type ComponentType } from "react";
 import { BookOpen, Bot, Brain, ChevronRight, Compass, Eye, FilePlus, FolderSearch, Globe, Hammer, ListTodo, MessageCircleQuestion, MonitorCheck, Search, ShieldX, Sparkles, SquarePen, Terminal, type LucideProps, Wrench, X } from "lucide-react";
-import { ARTIFACT_TOOL, EDIT_TOOLS, PREVIEW_TOOL, SEND_FILE_TOOL, SPACE_TOOL, groupPictures, toolSummary, type Blocked, type Item, type ToolItem } from "../transcript";
-import { ArtifactBlock } from "./Artifacts";
+import { ARTIFACT_TOOL, EDIT_TOOLS, PREVIEW_TOOL, SEND_FILE_TOOL, SPACE_TOOL, groupPictures, isClaudePage, toolSummary, type Blocked, type Item, type ToolItem } from "../transcript";
+import { ArtifactBlock, ClaudePageBlock } from "./Artifacts";
 import { SentFileBlock, SentPictures } from "./SentFile";
 import { DiffView, diffForTool } from "./DiffView";
 import { FileShowToggle, fileKind } from "./FileShow";
@@ -99,6 +99,7 @@ export function WorkList({ items, cwd, latestTodoId, live }: { items: Item[]; cw
             if (item.name === "TodoWrite" && item.id === latestTodoId) return <PlanCard key={item.key} todos={item.input.todos} />;
             if (item.name === ARTIFACT_TOOL) return <ArtifactBlock key={item.key} tool={item} />;
             if (item.name === SEND_FILE_TOOL) return <SentFileBlock key={item.key} tool={item} />;
+            if (isClaudePage(item)) return <ClaudePageBlock key={item.key} tool={item} />;
             if (AGENT_TOOLS.has(item.name))
               return (
                 <ModToolSite key={item.key} tool={item}>

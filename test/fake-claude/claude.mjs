@@ -13,6 +13,9 @@
 //   "send file(s) <paths>" calls Clod's send_file tool once per path (through the SDK, as Claude Code calls an
 //                          in-process MCP server), so the page shows the file
 //   "clod-tool <server> <tool> <json>"  calls any of Clod's in-process tools with those arguments
+//   "claude-artifact publish <file>" / "claude-artifact read <claude.ai url>"
+//                          calls Claude Code's own Artifact tool (claude.ai pages), which only exists when
+//                          CLAUDE_CODE_ARTIFACT=1; a read saves the page under the session's tool-results, as the real one does
 //   "what were you told?"  replies with what Clod added to the system prompt, or that it added nothing
 //   "how full am i?"       replies with the <clod-context> line that came with the message, or says none came
 //   "write <file> <words>" writes the words to the file with its Write tool (relative to the folder), keeping
@@ -117,6 +120,30 @@ function result(text) {
   });
 }
 
+// Claude Code switches its Artifact tool off under the SDK unless this is set.
+const artifactsOn = process.env.CLAUDE_CODE_ARTIFACT === "1";
+
+/** Claude Code's own Artifact tool, as far as Clod cares: publish a local page, or read one back. */
+function claudeArtifact(action, arg) {
+  const id = `toolu_${crypto.randomUUID().slice(0, 8)}`;
+  if (action === "publish") {
+    const input = { file_path: path.resolve(cwd, arg), icon: "page", description: "A page for the test." };
+    assistant([{ type: "tool_use", id, name: "Artifact", input }]);
+    const key = "Fk" + crypto.createHash("sha1").update(input.file_path).digest("hex").slice(0, 20);
+    toolResult(id, `Published "${path.basename(arg)}" to https://claude.ai/artifact/${key}\nPrivate to you. This session now watches it.`);
+    return true;
+  }
+  const input = { action: "read", url: arg };
+  assistant([{ type: "tool_use", id, name: "Artifact", input }]);
+  const key = /artifact\/([A-Za-z0-9_-]+)/.exec(arg)?.[1] ?? "missing";
+  const saved = path.join(path.dirname(file), sessionId, "tool-results", `artifact-${key.toLowerCase()}.html`);
+  const html = `<!doctype html><html><head><meta charset=utf8><title>Garden plan</title><style>:root{--bg:#fff;--fg:#222}:root[data-theme="dark"]{--bg:#16130f;--fg:#eee}body{margin:0;padding:24px;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui}h1{font-size:22px}</style></head><body><h1>Garden plan</h1><p>Tomatoes in bed two, beans along the fence.</p></body></html>`;
+  fs.mkdirSync(path.dirname(saved), { recursive: true });
+  fs.writeFileSync(saved, html);
+  toolResult(id, `Artifact ${key} · version 1795689700-0df5 · owned by you (writer) · private · ${html.length} bytes\nSaved file: ${saved}\n<cowritten-artifact-html>${html.slice(0, 80)}`);
+  return true;
+}
+
 // File checkpoints, as Claude Code keeps them when the SDK turns them on: each of the person's
 // messages is a checkpoint, and a file's first change after one keeps a copy of it as it was.
 // Kept beside the transcript, so a resumed process can rewind too.
@@ -173,7 +200,7 @@ function init() {
   if (initSent) return;
   initSent = true;
   out({
-    type: "system", subtype: "init", cwd, session_id: sessionId, tools: ["Bash", "Read", "Edit"], mcp_servers: [], model,
+    type: "system", subtype: "init", cwd, session_id: sessionId, tools: ["Bash", "Read", "Edit", ...(artifactsOn ? ["Artifact", "ArtifactComments", "ArtifactData"] : [])], mcp_servers: [], model,
     permissionMode: mode, slash_commands: ["compact", "clear"], apiKeySource: "none", claude_code_version: "2.1.0", output_style: "default",
     agents: [], skills: [], plugins: [], uuid: crypto.randomUUID(),
   });
@@ -280,6 +307,20 @@ async function turn(text, uuid, content = text, heard = null) {
       assistant([{ type: "text", text: why ? `Not running it. You said: ${why[1]}` : "Okay, I didn't run it." }]);
       result("Denied.");
     }
+    return;
+  }
+  const art = /^claude-artifact (publish|read) (\S+)$/.exec(text.trim());
+  if (art) {
+    if (!artifactsOn) {
+      const said = "I don't have the Artifact tool here.";
+      assistant([{ type: "text", text: said }]);
+      result(said);
+      return;
+    }
+    claudeArtifact(art[1], art[2]);
+    const said = art[1] === "publish" ? "Published it on claude.ai." : "Opened it.";
+    assistant([{ type: "text", text: said }]);
+    result(said);
     return;
   }
   const write = /^write (\S+) ([\s\S]+)$/i.exec(text.trim());
