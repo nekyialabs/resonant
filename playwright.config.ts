@@ -5,6 +5,9 @@ import { defineConfig, devices } from "@playwright/test";
 // CLOD_BROWSER points at a Chromium to use instead of Playwright's own download.
 const executablePath = process.env.CLOD_BROWSER || undefined;
 const port = Number(process.env.E2E_PORT || 3299);
+// The Preview tab's own port. Not Clod's usual 3198, which a Clod already running on this
+// computer (or one left over from taking screenshots) may hold: then the preview tests fail.
+const previewPort = Number(process.env.E2E_PREVIEW_PORT || port + 1);
 
 export default defineConfig({
   testDir: "test/e2e",
@@ -27,7 +30,7 @@ export default defineConfig({
   webServer: {
     command: "node test/e2e/serve.mjs",
     url: `http://127.0.0.1:${port}/api/me`,
-    env: { PORT: String(port) },
+    env: { PORT: String(port), CLOD_PREVIEW_PORT: String(previewPort) },
     reuseExistingServer: !process.env.CI,
     timeout: 30_000,
   },
