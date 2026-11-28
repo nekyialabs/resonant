@@ -49,7 +49,7 @@
 .seg input:focus-visible + span { outline: 2px solid var(--amber); outline-offset: 1px; }
 
 /* Notifications and app: the footer's old popover card, laid flat. */
-.st-device .device-card { position: static; z-index: auto; max-height: none; padding: 0; border: 0; border-radius: 0; background: transparent; backdrop-filter: none; box-shadow: none; animation: none; font-size: 13px; }
+.st-device .device-card { position: static; z-index: auto; width: auto; max-height: none; padding: 0; border: 0; border-radius: 0; background: transparent; backdrop-filter: none; box-shadow: none; animation: none; font-size: 13px; }
 .st-device .device-card section { padding: 12px 14px; }
 
 /* Machines */
@@ -123,7 +123,6 @@
 .rt-machine { display: inline-flex; align-items: center; }
 .rt-machine .field { width: auto; height: 30px; padding: 0 28px 0 10px; font-size: 12px; }
 
-/* Phones: see mobile.css, where Settings becomes a list of sections you tap into. */
 @media (prefers-reduced-transparency: reduce) {
   .settings { backdrop-filter: none; }
 }
@@ -226,3 +225,61 @@
 /* Home sessions (Settings › General) */
 .st-home-row .st-row-hint code { font: 11px var(--mono); color: var(--text-3); overflow-wrap: anywhere; }
 .st-home-pick .select.st-home-add { flex: 1; min-width: 0; }
+
+/* ── Settings on a phone: a list of sections you tap into ───────────────
+   Kept last in this file on purpose: Settings loads on demand, so this stylesheet arrives after
+   mobile.css, and phone rules anywhere else lose to the base rules above. */
+@media (max-width: 640px) {
+  :root { --st-phone-card: var(--bg-3); }
+  :root[data-theme="light"] { --st-phone-card: var(--surface); }
+  .st-backdrop { padding: 0; align-items: stretch; }
+  .settings { flex-direction: column; width: 100%; height: 100%; max-height: none; border: 0; border-radius: 0; background: var(--bg); box-shadow: none; animation: sheet-up 0.34s cubic-bezier(0.32, 0.72, 0, 1); }
+  .st-phone-list, .st-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .st-body { animation: st-push 0.3s cubic-bezier(0.32, 0.72, 0, 1); }
+  /* Nav bar (back · close), then a large title, then the machine picker for "Each machine". */
+  .st-head { flex-wrap: wrap; align-items: center; gap: 0 8px; height: auto; min-height: 0; padding: env(safe-area-inset-top) 4px 6px 4px; border-bottom: 0; background: var(--bg); }
+  .st-head .st-back { order: 1; height: 44px; gap: 0; padding: 0 10px 0 2px; font: 400 16px var(--sans); color: var(--amber-text); --ic: var(--amber-text); }
+  .st-head-gap { order: 2; height: 44px; }
+  .st-close { order: 3; }
+  .st-head h2 { order: 4; flex: 1 1 100%; margin: 2px 12px 4px; font: 500 28px/1.2 var(--serif); letter-spacing: -0.01em; }
+  /* The machine picker: a visible pill under the title, not bare text, so it reads as something to tap. */
+  .st-head .select, .st-head .st-machine-select { order: 5; margin: 2px 12px 6px; max-width: calc(100% - 24px); }
+  .st-head .st-machine-select.native:has(> svg.lucide:first-child) select { height: 36px; padding: 0 32px 0 34px; border: 1px solid var(--line-2); border-radius: 999px; background: var(--input); color: var(--text); font: 500 15px var(--sans); }
+  .st-head .st-machine-select.native > svg.lucide:first-child { left: 13px; }
+  .st-head .st-machine-select.native .select-chev { right: 12px; }
+  .st-head .st-machine-select .select-btn { height: 36px; padding: 0 12px; border: 1px solid var(--line-2); border-radius: 999px; background: var(--input); color: var(--text); font: 500 14px var(--sans); }
+  .st-content { gap: 22px; padding: 10px 16px calc(28px + env(safe-area-inset-bottom)); max-width: none; }
+  .st-group-h { padding-left: 4px; }
+  .st-card { background: var(--st-phone-card); border-color: var(--line); border-radius: 14px; }
+  .st-row { flex-wrap: wrap; row-gap: 10px; padding: 12px 14px; }
+  .st-row:has(.switch) { flex-wrap: nowrap; }
+  .st-row-title { font-size: 15px; }
+  .st-row-hint { font-size: 13px; }
+  /* A row's control goes under its words, full width; switches and small number fields stay beside them. */
+  .st-row-ctl .field, .st-row-ctl .field.st-agent-name, .st-row > .field { flex: 1 1 100%; min-width: 0; width: 100%; }
+  .st-row-ctl .st-minutes .field { flex: none; width: 5.5rem; }
+  .st-row-ctl { flex: 1 1 100%; }
+  .st-row-ctl > .select, .st-row > .select { flex: 1 1 100%; width: 100%; }
+  .st-row-ctl > .select .select-btn, .st-row > .select .select-btn, .st-row-ctl > .select select, .st-row > .select select { width: 100%; }
+  .st-row:has(.switch) .st-row-ctl, .st-row:has(.st-minutes) .st-row-ctl { flex: none; }
+  .st-row-ctl > .seg { width: 100%; }
+  .st-row-ctl > .seg > label { flex: 1; }
+  .st-row-ctl > .seg span { justify-content: center; width: 100%; }
+  .st-lead { font-size: 14px; }
+  .mv-pair { flex-direction: column; }
+
+  /* The list */
+  .st-list .st-card > * + * { border-top: 0; }
+  .st-list-row { position: relative; display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 0 12px; border: 0; background: transparent; font: 16px var(--sans); color: var(--text); text-align: left; }
+  .st-list-row + .st-list-row::before { content: ""; position: absolute; top: 0; right: 0; left: 54px; height: 1px; background: var(--line); }
+  .st-list-row:active { background: var(--active); }
+  .st-list-row:focus-visible { outline-offset: -3px; border-radius: 14px; }
+  .st-list-ic { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; border: 1px solid var(--amber-line); background: var(--amber-wash); color: var(--amber-text); }
+  .st-list-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .st-list-row .st-dot { margin: 0; }
+  .st-list-chev { flex: none; color: var(--text-3); }
+  .st-list-signout { color: var(--st-failed); }
+  .st-list-signout .st-list-ic { border-color: color-mix(in srgb, var(--st-failed) 28%, transparent); background: var(--st-failed-wash); color: var(--st-failed); }
+}
+@keyframes st-push { from { opacity: 0.4; transform: translateX(28px); } }
+@media (prefers-reduced-motion: reduce) { .st-body, .settings { animation: none; } }

@@ -287,3 +287,38 @@ test("on a phone, Claude's orb flows in its colours, beside yours, and fits the 
   expect((await page.request.patch("/api/home/mantel", { data: { orb: null } })).ok()).toBe(true);
   expect((await page.request.patch("/api/home/card/orb", { data: { orb: null } })).ok()).toBe(true);
 });
+
+test("on a phone, Settings stacks each control under its words, and the machine picker sits under the title", async ({ page }) => {
+  // Two machines, so "Each machine" sections show the machine picker.
+  await page.route("**/api/machines", async (route) => {
+    const res = await route.fetch();
+    const body = (await res.json()) as { machines: Record<string, unknown>[] };
+    body.machines.push({ id: "vps", name: "vps", local: false, online: true, url: "https://vps.example", platform: "linux", commit: body.machines[0].commit });
+    await route.fulfill({ response: res, json: body });
+  });
+  await page.goto("/");
+  await page.getByPlaceholder("Password").fill(PASSWORD);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("navigation", { name: "Sessions" })).toBeAttached();
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("clod:settings", { detail: { section: "general" } })));
+  const dialog = page.getByRole("dialog", { name: "General" });
+  const picker = dialog.getByRole("combobox", { name: "Machine" });
+  await expect(picker).toBeVisible();
+  // Measured once the sheet has slid in.
+  await expect.poll(() => page.locator(".settings").evaluate((el) => el.getAnimations({ subtree: true }).every((a) => a.playState === "finished"))).toBe(true);
+  // Settings loads on demand, after the phone stylesheet: its phone rules must still win.
+  const box = async (l: ReturnType<typeof page.locator>) => (await l.boundingBox())!;
+  const title = await box(dialog.getByRole("heading", { name: "General" }));
+  const pick = await box(picker);
+  const card = await box(dialog.locator(".st-card").first());
+  expect(pick.y).toBeGreaterThanOrEqual(title.y + title.height - 1);
+  expect(card.y).toBeGreaterThanOrEqual(pick.y + pick.height);
+  // Agent's name: the words, then the field under them, full width.
+  const row = dialog.locator(".st-row").filter({ hasText: "Agent's name" });
+  const words = await box(row.locator(".st-row-text"));
+  const field = await box(row.getByRole("textbox"));
+  expect(field.y).toBeGreaterThanOrEqual(words.y + words.height);
+  expect(field.width).toBeGreaterThan(words.width - 2);
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+});

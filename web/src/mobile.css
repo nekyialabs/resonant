@@ -120,54 +120,9 @@ button, a, label, summary, [role="button"], input, select, textarea { -webkit-ta
 .as-act:focus-visible, .as-cancel:focus-visible { outline-offset: -3px; }
 @media (prefers-reduced-transparency: reduce) { .as-group, .as-cancel { background: var(--surface); backdrop-filter: none; } }
 
-/* ── Settings on a phone: a list of sections you tap into ───────────── */
-@media (max-width: 640px) {
-  :root { --st-phone-card: var(--bg-3); }
-  :root[data-theme="light"] { --st-phone-card: var(--surface); }
-  .st-backdrop { padding: 0; align-items: stretch; }
-  .settings { flex-direction: column; width: 100%; height: 100%; max-height: none; border: 0; border-radius: 0; background: var(--bg); box-shadow: none; animation: sheet-up 0.34s cubic-bezier(0.32, 0.72, 0, 1); }
-  .st-phone-list, .st-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-  .st-body { animation: st-push 0.3s cubic-bezier(0.32, 0.72, 0, 1); }
-  /* Nav bar (back · close), then a large title, then the machine picker for "Each machine". */
-  .st-head { flex-wrap: wrap; align-items: center; gap: 0 8px; height: auto; min-height: 0; padding: env(safe-area-inset-top) 4px 6px 4px; border-bottom: 0; background: var(--bg); }
-  .st-head .st-back { order: 1; height: 44px; gap: 0; padding: 0 10px 0 2px; font: 400 16px var(--sans); color: var(--amber-text); --ic: var(--amber-text); }
-  .st-head-gap { order: 2; height: 44px; }
-  .st-close { order: 3; }
-  .st-head h2 { order: 4; flex: 1 1 100%; margin: 2px 12px 4px; font: 500 28px/1.2 var(--serif); letter-spacing: -0.01em; }
-  .st-head .select, .st-head .st-machine-select { order: 5; margin: 2px 12px 4px; }
-  .st-content { gap: 22px; padding: 10px 16px calc(28px + env(safe-area-inset-bottom)); max-width: none; }
-  .st-group-h { padding-left: 4px; }
-  .st-card { background: var(--st-phone-card); border-color: var(--line); border-radius: 14px; }
-  .st-row { flex-wrap: wrap; padding: 12px 14px; }
-  .st-row:has(.switch) { flex-wrap: nowrap; }
-  .st-row-title { font-size: 15px; }
-  .st-row-hint { font-size: 13px; }
-  .st-row-ctl .field { min-width: 0; width: 100%; }
-  .st-row-ctl { flex: 1 1 100%; }
-  .st-row-ctl > .select, .st-row > .select { flex: 1 1 100%; width: 100%; }
-  .st-row-ctl > .select .select-btn, .st-row > .select .select-btn, .st-row-ctl > .select select, .st-row > .select select { width: 100%; }
-  .st-row:has(.switch) .st-row-ctl, .st-row:has(.st-minutes) .st-row-ctl { flex: none; }
-  .st-row-ctl > .seg { width: 100%; }
-  .st-row-ctl > .seg > label { flex: 1; }
-  .st-row-ctl > .seg span { justify-content: center; width: 100%; }
-  .st-lead { font-size: 14px; }
-  .mv-pair { flex-direction: column; }
-
-  /* The list */
-  .st-list .st-card > * + * { border-top: 0; }
-  .st-list-row { position: relative; display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 0 12px; border: 0; background: transparent; font: 16px var(--sans); color: var(--text); text-align: left; }
-  .st-list-row + .st-list-row::before { content: ""; position: absolute; top: 0; right: 0; left: 54px; height: 1px; background: var(--line); }
-  .st-list-row:active { background: var(--active); }
-  .st-list-row:focus-visible { outline-offset: -3px; border-radius: 14px; }
-  .st-list-ic { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; border: 1px solid var(--amber-line); background: var(--amber-wash); color: var(--amber-text); }
-  .st-list-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .st-list-row .st-dot { margin: 0; }
-  .st-list-chev { flex: none; color: var(--text-3); }
-  .st-list-signout { color: var(--st-failed); }
-  .st-list-signout .st-list-ic { border-color: color-mix(in srgb, var(--st-failed) 28%, transparent); background: var(--st-failed-wash); color: var(--st-failed); }
-}
-@keyframes st-push { from { opacity: 0.4; transform: translateX(28px); } }
-@media (prefers-reduced-motion: reduce) { .st-body, .settings, .as-sheet { animation: none; } }
+/* Settings on a phone lives at the end of settings/settings.css: Settings loads on demand, so
+   its stylesheet comes after this one and its base rules would beat phone rules kept here. */
+@media (prefers-reduced-motion: reduce) { .as-sheet { animation: none; } }
 
 /* A crowded phone header (status, cost, tools) never squeezes the title to nothing: it keeps
    a few letters and a tappable width (24px or more, for Rename). */
