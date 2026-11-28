@@ -4,7 +4,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { BuiltInEars } from "./listen/engine.js";
 import { PICTURE_LAYOUT } from "./listen/picture.js";
+import { LAUGHTER, type Moment } from "./listen/moments.js";
 import { BuiltInSpeech, type Speech, type Words } from "./listen/speech.js";
+import type { VoiceMeasures } from "./listen/voice.js";
 
 // Hearing: Claude can't hear audio, so Clod listens for it. Each audio file (a voice note on
 // Home, an audio file sent in chat) is listened to on this machine with Google's YAMNet sound
@@ -34,6 +36,10 @@ export interface Heard {
   instruments: string[];
   genres: string[];
   sounds: HeardSound[];
+  /** Each sound once, with its likeliest one or two names and how sure, from the voice or the room. */
+  moments?: Moment[];
+  /** What named the sounds ("CED small"). */
+  soundModel?: string | null;
   tempo: number | null;
   key: string | null;
   /** A picture of the sound on this machine (waveform, spectrogram, chroma), made for music. */
@@ -108,11 +114,23 @@ export function fromListen(raw: unknown): Heard {
       details: Array.isArray(s?.details) ? s.details.map(String).slice(0, 4) : [],
       at: Array.isArray(s?.times) ? s.times.map((t: unknown) => Number((t as number[])?.[0]) || 0).slice(0, 4) : [],
     })),
+    ...(Array.isArray(r.moments) ? { moments: fromMoments(r.moments) } : {}),
+    soundModel: typeof r.model?.name === "string" ? String(r.model.name).replace(/ \(.*$/, "") : null,
     tempo: typeof music?.tempo_bpm === "number" ? Math.round(music.tempo_bpm) : null,
     key: music?.key && (music.key.confidence ?? 1) >= 0.6 ? `${music.key.tonic} ${music.key.mode}` : null,
     words: fromSpeech(r.speech),
     heardAt: new Date().toISOString(),
   };
+}
+
+/** Moments as a listener gave them, kept to what Clod understands. */
+function fromMoments(raw: unknown[]): Moment[] {
+  return raw.slice(0, 24).flatMap((m: any): Moment[] => {
+    const labels = Array.isArray(m?.labels) ? m.labels.slice(0, 2).map((l: any) => ({ label: String(l?.label ?? ""), score: Number(l?.score) || 0 })).filter((l: { label: string }) => l.label) : [];
+    if (!labels.length) return [];
+    const sure = m.sure === "sure" || m.sure === "likely" ? m.sure : "unsure";
+    return [{ start: Number(m.start) || 0, end: Number(m.end) || 0, labels, sure, from: m.from === "voice" ? "voice" : "room" }];
+  });
 }
 
 /** Words a hear-music listen wrote down itself (faster-whisper's shape), if it did. */
@@ -137,12 +155,58 @@ const sung = (h: Heard) => (h.mix.singing ?? 0) > (h.mix.speech ?? 0);
 
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
 
+const score = (v: number) => v.toFixed(2).replace(/^0/, "");
+
+/** A moment for Claude: "0:28 wail, moan or gasp (unsure: .34, .29)", "0:00–0:20 music (likely, .48)". */
+function momentLine(m: Moment): string {
+  const when = m.end - m.start > 3 ? `${clock(m.start)}–${clock(m.end)}` : clock(m.start);
+  const names = m.labels.map((l) => l.label.toLowerCase());
+  const scores = m.labels.map((l) => score(l.score)).join(", ");
+  return `${when} ${names.length > 1 ? `${names[0]} or ${names[1]}` : names[0]} (${m.sure}${m.labels.length > 1 ? ":" : ","} ${scores})`;
+}
+
+/**
+ * The voice as plain measurements, for Claude: pace, loudness, pauses, pitch, and laughter when
+ * the sound model listened. `moments` is null when it didn't (just the words).
+ */
+export function voiceText(v: VoiceMeasures, moments: Moment[] | null): string {
+  const bits: string[] = [`talking for ${clock(v.talking)}`];
+  if (v.wordsPerMinute) bits.push(`${v.wordsPerMinute} words a minute`);
+  if (v.loudness) {
+    const l = v.loudness;
+    const change = Math.abs(l.change) >= 3 ? `, ${Math.abs(l.change)} dB ${l.change > 0 ? "louder" : "quieter"} by the end` : ", steady from start to end";
+    bits.push(`loudness ${l.median} dBFS in the middle (${l.low} to ${l.high})${change}`);
+  }
+  if (v.pauses) {
+    const p = v.pauses;
+    bits.push(p.count ? `${p.count} pause${p.count === 1 ? "" : "s"} of half a second or more (${p.perMinute} a minute, ${p.average} s on average, longest ${p.longest} s at ${clock(p.longestAt)})` : "no pauses of half a second or more");
+  }
+  if (v.pitch) bits.push(`pitch around ${v.pitch.median} Hz (${v.pitch.low} to ${v.pitch.high})`);
+  if (moments) {
+    const laughs = moments.filter((m) => m.from === "voice" && LAUGHTER.has(m.labels[0]!.label));
+    bits.push(laughs.length ? `laughing at ${laughs.map((m) => `${clock(m.start)} (${m.sure})`).join(", ")}` : "no laughter heard");
+  } else bits.push("laughter not listened for (just the words)");
+  return `Voice (measured, not interpreted): ${bits.join("; ")}.`;
+}
+
 /** What Claude reads about an audio file. */
 export function heardText(h: HearResult): string {
   if (!isHeard(h)) return `Clod couldn't listen to it: ${h.error}`;
-  const how = h.words ? "a sound model names the sounds, and Whisper writes down the words" : "a sound model; it names sounds";
+  const sounds = h.soundModel ?? "a sound model";
+  const how = h.words ? `${sounds} names the sounds, and ${h.words.model} writes down the words` : `${sounds}; it names sounds`;
   const lines = [`What Clod heard (${how}): ${h.summary}`];
-  if (h.sounds.length) {
+  const talk = h.words && !sung(h) && h.words.voice ? h.words.voice : null;
+  if (talk) lines.push(voiceText(talk, h.moments ?? null));
+  if (h.moments) {
+    const voice = h.moments.filter((m) => m.from === "voice");
+    const room = h.moments.filter((m) => m.from === "room");
+    const scores = "scores are the sound model's, 0 to 1";
+    if (voice.length) lines.push(`Sounds from the voice (${scores}): ${voice.map(momentLine).join("; ")}`);
+    const space = h.sounds.filter((s) => /^(Inside|Outside)/.test(s.label)).map((s) => s.label.toLowerCase());
+    lines.push(
+      `Room, apart from the voice: ${room.length ? `${room.map(momentLine).join("; ")}` : "nothing stood out"}${space.length ? `. Space: ${space.slice(0, 2).join(", ")}` : ""}${!voice.length && room.length ? ` (${scores})` : ""}`,
+    );
+  } else if (h.sounds.length) {
     lines.push(
       "Sounds: " +
         h.sounds
@@ -162,7 +226,7 @@ const MAX_WORDS_CHARS = 20_000;
 
 /** What was said, for Claude: one line, or a line per stretch of talk with when it starts. Always last in heardText. */
 export function wordsText(w: Words, sung = false): string {
-  const head = `Words (${w.model} on this machine${w.language ? `, ${w.language}` : ""}${sung ? "; sung, so less sure" : ""}; may have mistakes):`;
+  const head = `Words (${w.model} on this machine${w.language ? `, ${w.language}` : ""}${sung ? "; sung, so less sure" : ""}${w.fellBack ? `; ${w.fellBack}` : ""}; may have mistakes):`;
   if (!w.segments.length) return `${head} none made out.`;
   const body = w.segments.length === 1 ? ` ${w.segments[0]!.text}` : "\n" + w.segments.map((s) => `${clock(s.at)} ${s.text}`).join("\n");
   return head + (body.length > MAX_WORDS_CHARS ? `${body.slice(0, MAX_WORDS_CHARS)} … (cut here)` : body);
@@ -238,9 +302,9 @@ export function defaultEars(dataDir: string): Ears {
   return custom ? hearMusicEars(custom) : builtInEars(dataDir);
 }
 
-/** Clod's own speech to text (Whisper; the model lives in dataDir/hearing). */
-export function defaultSpeech(dataDir: string): Speech {
-  return new BuiltInSpeech(dataDir);
+/** Clod's own speech to text (the model lives in dataDir/hearing); `want` is the model this machine picked in Settings. */
+export function defaultSpeech(dataDir: string, want?: () => string | null): Speech {
+  return new BuiltInSpeech(dataDir, { want });
 }
 
 export class Hearing {
@@ -254,7 +318,15 @@ export class Hearing {
     private readonly ears: Ears = defaultEars("data"),
     /** Writes down what's said; null for sounds only. */
     private readonly speech: Speech | null = null,
-  ) {}
+  ) {
+    if (speech) speech.onChange = () => this.speechChanged();
+  }
+
+  /** What writes the words down changed (a new choice in Settings, or a better model arrived): look again. */
+  speechChanged(): void {
+    this.speechFound = null;
+    if (this.known) void this.status();
+  }
 
   /** Whether speech to text works, cached like the ears. */
   private locateSpeech(): Promise<{ command: string } | { reason: string }> {
@@ -410,7 +482,8 @@ export async function hearAttachments<A extends { kind: string; name: string; me
         const length = f.seconds ? ` (${clock(f.seconds)})` : "";
         const lines = [
           `A voice message${length}, recorded by the person and sent to you in chat. Saved on this machine at ${saved}.`,
-          `What Clod heard (Whisper writes down the words): ${WORDS_ONLY}`,
+          `What Clod heard (${words.model} writes down the words): ${WORDS_ONLY}`,
+          ...(words.voice ? [voiceText(words.voice, null)] : []),
           wordsText(words),
         ];
         out.push({ ...(rest as A), kind: "text", mediaType: "text/plain", name: `${f.name} · heard`, data: lines.join("\n") });

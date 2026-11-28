@@ -5,11 +5,12 @@ import { config, ROOT } from "./config.js";
 import { passwordMatches, requireAuth, requireOwner, setSessionCookie, signOutEverywhere } from "./auth.js";
 import { cleanSettings, defaultSettings } from "./models.js";
 import type { ClodSettings, ContextNoteMode, SessionSettings, VoiceListening } from "./protocol.js";
+import { recommendedSpeech, SPEECH_MODELS, speechModelInstalled } from "./listen/speech.js";
 
 // Settings this machine's Clod keeps for itself, changed from Settings on the page.
 //
 //   GET   /api/settings           what's set now
-//   PATCH /api/settings           { defaults?, idleCloseMinutes?, liveWindowMinutes?, modPanes?, agentName?, tellAgent?, contextNote?, claudeArtifacts?, noResume?, voiceListening?, carryOn? }
+//   PATCH /api/settings           { defaults?, idleCloseMinutes?, liveWindowMinutes?, modPanes?, agentName?, tellAgent?, contextNote?, claudeArtifacts?, noResume?, voiceListening?, speechModel?, carryOn? }
 //   POST  /api/settings/password  { current, next }  (signed-in owner only, never a peer key)
 //
 // They live in data/settings.json and win over the matching lines in .env. Defaults are
@@ -39,6 +40,8 @@ type Stored = {
   terminalShell?: string;
   /** "full": voice messages are listened to in full. Just the words unless turned on. */
   voiceListening?: VoiceListening;
+  /** The speech model this machine picked (listen/speech.ts SPEECH_MODELS). "auto" unless set. */
+  speechModel?: string;
   /** Keep on this machine (keep-routes.ts): off unless turned on, and which shelves it shows. */
   keep?: { on: boolean; shelves: string[]; note?: false };
 };
@@ -90,6 +93,15 @@ export const withAgentName = (text: string): string => (agentName() === DEFAULT_
 export const claudeArtifacts = (): boolean => stored.claudeArtifacts === true;
 /** How voice messages sent to this machine are heard: just the words, or in full. */
 export const voiceListening = (): VoiceListening => (stored.voiceListening === "full" ? "full" : "words");
+
+/** The speech model this machine picked: "auto", or one of SPEECH_MODELS. */
+export const speechModel = (): string => (stored.speechModel && SPEECH_MODELS[stored.speechModel] ? stored.speechModel : "auto");
+
+let speechStatus: () => string | null = () => null;
+/** Where Settings reads what writes the words down right now (hearing.ts). */
+export function setSpeechStatus(fn: () => string | null): void {
+  speechStatus = fn;
+}
 
 /** Whether sessions here start with Clod's orientation at the end of the system prompt. */
 export const tellAgent = (): boolean => stored.tellAgent !== false;
@@ -179,6 +191,16 @@ export function currentSettings(): ClodSettings {
     noResume: noResume(),
     carryOn: carryOnAfterRestart(),
     voiceListening: voiceListening(),
+    speechModel: speechModel(),
+    speechModels: Object.entries(SPEECH_MODELS).map(([id, m]) => ({
+      id,
+      label: m.label,
+      mb: m.mb,
+      english: Boolean(m.english),
+      installed: speechModelInstalled(config.dataDir, id),
+      recommended: id === recommendedSpeech(),
+    })),
+    speechStatus: speechStatus(),
   };
 }
 
@@ -272,6 +294,12 @@ export function updateSettings(body: Record<string, unknown>): ClodSettings {
   }
   if (body.voiceListening === "full") next.voiceListening = "full";
   else if (body.voiceListening === "words") delete next.voiceListening;
+  if ("speechModel" in body) {
+    const v = body.speechModel;
+    if (v === null || v === "auto") delete next.speechModel;
+    else if (typeof v === "string" && SPEECH_MODELS[v]) next.speechModel = v;
+    else throw new Error(`speechModel is "auto" or one of ${Object.keys(SPEECH_MODELS).join(", ")}.`);
+  }
   if ("agentName" in body) {
     const name = cleanAgentName(body.agentName);
     if (name) next.agentName = name;

@@ -108,3 +108,18 @@ test("voice messages are heard for just the words until full listening is turned
   assert.equal(settings.updateSettings({ voiceListening: "loud" }).voiceListening, "full");
   assert.equal(settings.updateSettings({ voiceListening: "words" }).voiceListening, "words");
 });
+
+test("each machine picks its speech model, the best available unless it chooses", () => {
+  assert.equal(settings.speechModel(), "auto");
+  const now = settings.currentSettings();
+  assert.equal(now.speechModel, "auto");
+  assert.deepEqual(
+    now.speechModels?.map((m) => m.id),
+    ["tiny", "base", "small", "small.en", "turbo", "parakeet"],
+  );
+  assert.equal(now.speechModels?.find((m) => m.recommended)?.id, "parakeet");
+  assert.equal(settings.updateSettings({ speechModel: "small.en" }).speechModel, "small.en");
+  assert.equal(settings.speechModel(), "small.en");
+  assert.throws(() => settings.updateSettings({ speechModel: "huge" }), /speechModel is "auto" or one of/);
+  assert.equal(settings.updateSettings({ speechModel: "auto" }).speechModel, "auto");
+});

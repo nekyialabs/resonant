@@ -85,7 +85,8 @@ test("scores become what a listener would say", () => {
   assert.equal(d.sounds.length, 1, "animal is folded away, bark folds into dog");
   assert.deepEqual(d.sounds[0]!.details, ["Bark"]);
   assert.deepEqual(d.sounds[0]!.times, [[0.96, 2.4]]);
-  assert.equal(d.summary, "0:05 of audio: mostly speech (70%), with quiet (30%). Also heard: dog (bark) at 0:01.");
+  assert.equal(d.summary, "0:05 of audio: mostly speech (70%), with quiet (30%). Also heard: dog at 0:01.");
+  assert.deepEqual(d.moments, [{ start: 1, end: 2.4, labels: [{ label: "Dog", score: 0.7 }], sure: "sure", from: "room" }]);
   assert.equal(describe([], 0).summary, "Nothing to hear: the file is empty.");
   assert.equal(clock(3725), "1:02:05");
 

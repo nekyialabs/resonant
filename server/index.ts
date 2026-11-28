@@ -32,7 +32,7 @@ import { confirmSdkStart } from "./sdk.js";
 import { registerAgentSpace } from "./agent-space.js";
 import { installCrashHandlers, noteCleanStop, startedAt } from "./diagnostics.js";
 import { registerDiagnostics } from "./diagnostics-routes.js";
-import { adoptAgentName, agentName, carryOnAfterRestart, onSettingsChange, registerSettings, sessionDefaults, updateSettings } from "./clod-settings.js";
+import { adoptAgentName, agentName, carryOnAfterRestart, onSettingsChange, registerSettings, sessionDefaults, setSpeechStatus, speechModel, updateSettings } from "./clod-settings.js";
 import { peerOf } from "./peers.js";
 import { registerWorkbench } from "./workbench.js";
 import { registerGit } from "./git-routes.js";
@@ -99,8 +99,13 @@ const keep = new KeepStore(undefined, () => hub.notifyKeepChanged());
 setKeepBackend(keep);
 // Claude can't hear audio, so Clod listens: voice notes on Home and audio sent in chat. Sounds
 // are named, and what's said is written down.
-const hearing = new Hearing(defaultEars(config.dataDir), defaultSpeech(config.dataDir));
+const hearing = new Hearing(defaultEars(config.dataDir), defaultSpeech(config.dataDir, speechModel));
 hub.hearing = hearing;
+setSpeechStatus(() => {
+  const w = hearing.known?.words;
+  return w ? (w.command ?? w.reason) : null;
+});
+onSettingsChange((changed) => changed.includes("speechModel") && hearing.speechChanged());
 hearing.onStatus = () => hub.notifyHomeChanged();
 const listenToNote = (note: Note) => {
   const file = note.audio && home.filePath(note.audio.id);

@@ -171,7 +171,7 @@ test("voice messages get just the words unless full listening is on; attached fi
   assert.equal(listened, 0, "no sound model for just the words");
   assert.equal(quick.length, 1);
   assert.match(quick[0]!.data, /^A voice message \(0:02\), recorded by the person/);
-  assert.match(quick[0]!.data, /^What Clod heard \(Whisper writes down the words\): Words only\. Full listening is off/m);
+  assert.match(quick[0]!.data, /^What Clod heard \(Whisper test writes down the words\): Words only\. Full listening is off/m);
   assert.match(quick[0]!.data, /Words \(Whisper test on this machine, en; may have mistakes\): Water the beds$/);
   const { heardFile } = await import("../web/src/transcript.ts");
   const read = heardFile({ type: "document", title: quick[0]!.name, source: { type: "text", data: quick[0]!.data } });
@@ -329,7 +329,7 @@ test("talk is written down for Claude, with when each part starts; sounds withou
   const talk = await hearing.hear("/x/talk.wav");
   assert.ok(isHeard(talk) && talk.words?.segments.length === 2);
   const text = heardText(talk);
-  assert.match(text, /^What Clod heard \(a sound model names the sounds, and Whisper writes down the words\): heard talk.wav/);
+  assert.match(text, /^What Clod heard \(a sound model names the sounds, and Whisper test writes down the words\): heard talk.wav/);
   assert.match(text, /\nWords \(Whisper test on this machine, en; may have mistakes\):\n0:00 Water the tomatoes\.\n1:05 Then check the beds\.$/);
 
   const rain = await hearing.hear("/x/rain.wav");

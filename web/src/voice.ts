@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 // it like any audio attachment, so the machine hears it and writes down the words
 // (server/hearing.ts).
 
-/** The longest voice message: at 48 kbps that is about 5 MB, well under the 15 MB audio limit. */
+/** The longest voice message: at 64 kbps that is about 7 MB, well under the 15 MB audio limit. */
 export const VOICE_MAX_SECONDS = 15 * 60;
 
 export type VoicePhase = "idle" | "starting" | "recording";
@@ -124,7 +124,10 @@ export function useVoiceRecorder(opts: { onDone: (file: File, seconds: number, p
     setElapsed(0);
     let stream: MediaStream;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      // The browser's clean-up is off: noise suppression would take the room away (the music, the
+      // kettle, the rain Clod listens for), and automatic gain would flatten how loud the voice
+      // is. Clod hears the recording as it was.
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
     } catch (err) {
       setPhase("idle");
       cbs.current.onError(micError(err));
@@ -133,7 +136,7 @@ export function useVoiceRecorder(opts: { onDone: (file: File, seconds: number, p
     const type = pickType();
     let media: MediaRecorder;
     try {
-      media = new MediaRecorder(stream, { ...(type ? { mimeType: type } : {}), audioBitsPerSecond: 48_000 });
+      media = new MediaRecorder(stream, { ...(type ? { mimeType: type } : {}), audioBitsPerSecond: 64_000 });
     } catch {
       stream.getTracks().forEach((t) => t.stop());
       setPhase("idle");

@@ -828,9 +828,24 @@ export interface ClodSettings {
    * Clod older than it.
    */
   voiceListening?: VoiceListening;
+  /** Which model writes down speech on this machine: "auto" (the recommended one, or the best one here while it downloads) or a model's id. Missing from a Clod older than it. */
+  speechModel?: string;
+  /** The speech models it can use, and whether each is on this machine yet. */
+  speechModels?: SpeechModelChoice[];
+  /** What writes the words down right now, or why nothing can ("Whisper base on this machine; getting Parakeet…"). */
+  speechStatus?: string | null;
 }
 
 export type VoiceListening = "words" | "full";
+
+export interface SpeechModelChoice {
+  id: string;
+  label: string;
+  mb: number;
+  english: boolean;
+  installed: boolean;
+  recommended: boolean;
+}
 
 // ---- Skills, MCP servers and plugins (Settings and the session's tools) ----
 

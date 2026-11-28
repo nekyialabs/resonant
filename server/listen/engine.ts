@@ -5,12 +5,14 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { Worker } from "node:worker_threads";
 import { SAMPLE_RATE } from "./dsp.js";
-import type { ListenOptions } from "./core.js";
+import type { GivenScores, ListenOptions } from "./core.js";
+import { CedTagger, SOUND_MODEL, TAG_HOP_SECONDS, TAG_WINDOW_SECONDS } from "./tagger.js";
 
-// Clod's own ears: YAMNet run in a worker thread, ffmpeg to open the audio. The model weights
-// (yamnet.h5, about 15 MB, Apache 2.0) come from Google's AudioSet bucket the first time, are
-// checked against their SHA-256, and are kept in Clod's data folder, so updates keep them.
-// ffmpeg is the one on PATH, or FFMPEG, or the copy npm install brings (ffmpeg-static).
+// Clod's own ears: the CED sound model through sherpa-onnx (tagger.ts), or YAMNet in a worker
+// thread where that can't be had; ffmpeg to open the audio. YAMNet's weights (yamnet.h5, about
+// 15 MB, Apache 2.0) come from Google's AudioSet bucket the first time, are checked against
+// their SHA-256, and are kept in Clod's data folder, so updates keep them. ffmpeg is the one on
+// PATH, or FFMPEG, or the copy npm install brings (ffmpeg-static).
 
 export const MODEL_URL = "https://storage.googleapis.com/audioset/yamnet.h5";
 const MODEL_SHA256 = "13c3308955bbfaef262f175ac9c40e47b134573a93984f009220dd7cc12a1744";
@@ -83,15 +85,39 @@ export async function decodeAudio(file: string, maxSeconds: number): Promise<Flo
 export class BuiltInEars {
   private model: Promise<string> | null = null;
   private worker: Worker | null = null;
+  private workerModel: string | null = null;
   private idle: NodeJS.Timeout | null = null;
   private nextId = 1;
   private readonly pending = new Map<number, { resolve: (l: Listened) => void; reject: (e: Error) => void }>();
+  readonly tagger: CedTagger;
 
-  constructor(private readonly dataDir: string) {}
+  constructor(
+    private readonly dataDir: string,
+    tagger?: CedTagger,
+  ) {
+    this.tagger = tagger ?? new CedTagger(dataDir);
+  }
 
-  /** Where the model lives: CLOD_SOUND_MODEL, else data/hearing/yamnet.h5. */
+  /** Where YAMNet lives: CLOD_SOUND_MODEL when it names a .h5, else data/hearing/yamnet.h5. */
   modelPath(): string {
-    return process.env.CLOD_SOUND_MODEL?.trim() || path.join(this.dataDir, "hearing", "yamnet.h5");
+    const env = process.env.CLOD_SOUND_MODEL?.trim();
+    return env && /\.h5$/i.test(env) ? env : path.join(this.dataDir, "hearing", "yamnet.h5");
+  }
+
+  /** Whether CED listens: wanted on this machine, and its model is here (or downloads). */
+  private async useCed(): Promise<boolean> {
+    if (!this.tagger.wanted()) return false;
+    if (!this.tagger.installed() && fs.existsSync(this.modelPath())) {
+      // YAMNet is already here: keep listening with it while CED downloads, for next time.
+      void this.tagger.ensureModel().catch(() => undefined);
+      return false;
+    }
+    try {
+      await this.tagger.ensureModel();
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   private findFfmpeg(): Promise<string | null> {
@@ -103,7 +129,7 @@ export class BuiltInEars {
     this.model ??= (async () => {
       const target = this.modelPath();
       if (fs.existsSync(target)) return target;
-      if (process.env.CLOD_SOUND_MODEL?.trim()) throw new Error(`CLOD_SOUND_MODEL points at ${target}, which isn't there.`);
+      if (/\.h5$/i.test(process.env.CLOD_SOUND_MODEL?.trim() ?? "")) throw new Error(`CLOD_SOUND_MODEL points at ${target}, which isn't there.`);
       fs.mkdirSync(path.dirname(target), { recursive: true });
       const part = `${target}.part`;
       try {
@@ -126,12 +152,14 @@ export class BuiltInEars {
   async locate(): Promise<{ command: string } | { reason: string }> {
     const ffmpeg = await this.findFfmpeg();
     if (!ffmpeg) return { reason: "Clod needs ffmpeg to open audio files, and it isn't on this machine. Run npm install again, or install ffmpeg." };
+    const where = `ffmpeg: ${ffmpeg === "ffmpeg" ? "on PATH" : ffmpeg}`;
+    if (await this.useCed()) return { command: `built in (${SOUND_MODEL.label} sound model; ${where})` };
     try {
       await this.ensureModel();
     } catch (e) {
       return { reason: (e as Error).message };
     }
-    return { command: `built in (YAMNet sound model; ffmpeg: ${ffmpeg === "ffmpeg" ? "on PATH" : ffmpeg})` };
+    return { command: `built in (YAMNet sound model; ${where})` };
   }
 
   /** Any audio (or a video's sound) as 16 kHz mono samples, the first maxSeconds of it. */
@@ -139,8 +167,11 @@ export class BuiltInEars {
     return decodeAudio(file, maxSeconds);
   }
 
-  private thread(model: string): Worker {
+  private thread(model: string | null): Worker {
+    // A thread started for CED alone has no YAMNet to load; start one that has.
+    if (this.worker && model && this.workerModel !== model && !this.pending.size) this.stop();
     if (this.worker) return this.worker;
+    this.workerModel = model;
     const ts = import.meta.url.endsWith(".ts");
     const w = new Worker(new URL(ts ? "./worker.ts" : "./worker.js", import.meta.url), { workerData: { model } });
     w.on("message", (m: { id: number; result?: unknown; picture?: Uint8Array | null; error?: string }) => {
@@ -174,6 +205,7 @@ export class BuiltInEars {
   }
 
   stop(): void {
+    this.tagger.rest();
     const w = this.worker;
     this.worker = null;
     if (w) void w.terminate();
@@ -181,8 +213,13 @@ export class BuiltInEars {
 
   /** Listen to a file: what hear-music's listen would say, and a picture for music. */
   async listen(file: string, maxSeconds: number, opts: ListenOptions = {}): Promise<Listened> {
-    const model = await this.ensureModel();
+    const ced = await this.useCed();
+    const model = ced ? null : await this.ensureModel();
     const wave = await this.decode(file, maxSeconds);
+    let given: GivenScores | undefined;
+    if (ced) {
+      given = { scores: await this.tagger.scores(wave), window: TAG_WINDOW_SECONDS, hop: TAG_HOP_SECONDS, model: `${SOUND_MODEL.label} (AudioSet, 521 sounds)` };
+    }
     const w = this.thread(model);
     if (this.idle) clearTimeout(this.idle);
     // Held open while it listens; let go when idle (rest).
@@ -199,7 +236,7 @@ export class BuiltInEars {
         resolve: (l) => (clearTimeout(timer), resolve(l)),
         reject: (e) => (clearTimeout(timer), reject(e)),
       });
-      w.postMessage({ id, wave, opts }, [wave.buffer as ArrayBuffer]);
+      w.postMessage({ id, wave, opts, given }, [wave.buffer as ArrayBuffer]);
     });
   }
 }

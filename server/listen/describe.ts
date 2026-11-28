@@ -1,5 +1,6 @@
 import { LABELS, type Label } from "./labels.js";
 import { PATCH_HOP_SECONDS, PATCH_SECONDS } from "./dsp.js";
+import { findMoments, type Moment } from "./moments.js";
 
 // Turning YAMNet's scores (one row of 521 per 0.48 s) into what a listener would say: how much
 // is speech, music or quiet, which sounds happen and when, which instruments play, and a summary.
@@ -18,6 +19,8 @@ const GENERIC = new Set([
   "Music", "Musical instrument", "Speech", "Silence", "Sound effect", "Inside, small room", "Inside, large room or hall",
   "Outside, urban or manmade", "Outside, rural or natural", "Noise", "Environmental noise", "Static",
   "Hubbub, speech noise, speech babble",
+  // A voice through a phone's or a browser's processing often scores as synthetic; it isn't a voice to name.
+  "Speech synthesizer",
 ]);
 const AMBIENCE_GROUP = "Channel, environment and background";
 
@@ -47,6 +50,8 @@ export interface Description {
   sounds: Sound[];
   timeline: { start: number; end: number; label: string; also: string[] }[];
   top: { label: string; kind: string; mean: number; peak: number }[];
+  /** Each sound once, with its likeliest one or two names and how sure, from the voice or the room. */
+  moments: Moment[];
 }
 
 const round = (v: number, places: number) => Math.round(v * 10 ** places) / 10 ** places;
@@ -73,9 +78,16 @@ function runs(mask: boolean[], gap = 1): [number, number][] {
   return out;
 }
 
-const span = (a: number, b: number, duration: number): [number, number] => [
-  round(a * PATCH_HOP_SECONDS, 2),
-  round(Math.min(b * PATCH_HOP_SECONDS + PATCH_SECONDS, duration), 2),
+/** How the model's windows sit in time, in seconds. */
+export interface Timing {
+  window: number;
+  hop: number;
+}
+const YAMNET_TIMING: Timing = { window: PATCH_SECONDS, hop: PATCH_HOP_SECONDS };
+
+const spanOf = (t: Timing) => (a: number, b: number, duration: number): [number, number] => [
+  round(a * t.hop, 2),
+  round(Math.min(b * t.hop + t.window, duration), 2),
 ];
 
 /** Drop a label when a more specific one under it was also heard (piano over keyboard). */
@@ -108,7 +120,13 @@ function foldSounds(rows: Sound[], index: Map<string, number>, labels: Label[]):
   return [...kept.values()];
 }
 
-function summary(mix: Record<string, number>, voices: Ranked[], instruments: Ranked[], genres: Ranked[], sounds: Sound[], duration: number): string {
+/** A moment in a few words: "laughter at 0:12", "a cat or a dog at 0:30 (unsure)". */
+export function momentWords(m: Moment): string {
+  const names = m.labels.map((l) => l.label.toLowerCase()).join(" or ");
+  return `${names} at ${clock(m.start)}${m.sure === "unsure" ? " (unsure)" : ""}`;
+}
+
+function summary(mix: Record<string, number>, voices: Ranked[], instruments: Ranked[], genres: Ranked[], sounds: Sound[], duration: number, moments: Moment[]): string {
   const parts: string[] = [];
   const shares = Object.entries(mix)
     .filter(([k, v]) => k !== "other" && v >= 0.1)
@@ -118,31 +136,26 @@ function summary(mix: Record<string, number>, voices: Ranked[], instruments: Ran
     const amount = shares[0]![1] >= 0.5 ? "mostly" : "some";
     parts.push(`${clock(duration)} of audio: ${amount} ${lead[0]}${lead.length > 1 ? `, with ${join(lead.slice(1))}` : ""}.`);
   } else parts.push(`${clock(duration)} of audio, mostly other sounds.`);
-  const named = voices.filter((v) => v.label !== "Speech" && v.label !== "Singing").map((v) => v.label.toLowerCase());
+  // Only voices that run through the file, not a passing score (a talking voice briefly called "mantra").
+  const named = voices.filter((v) => v.label !== "Speech" && v.label !== "Singing" && v.score >= 0.15).map((v) => v.label.toLowerCase());
   if (named.length) parts.push(`Voices: ${join(named.slice(0, 3))}.`);
   if (instruments.length) parts.push(`Instruments: ${join(instruments.slice(0, 5).map((i) => i.label.toLowerCase()))}.`);
   if (genres.length && (mix.music ?? 0) >= 0.3) parts.push(`Sounds like ${join(genres.slice(0, 2).map((g) => g.label))}.`);
-  const events = sounds.filter((s) => !s.ambience).slice(0, 6);
-  if (events.length) {
-    const bits = events.map((s) => {
-      let name = s.label.toLowerCase();
-      if (s.details.length) name += ` (${s.details.slice(0, 3).map((d) => d.toLowerCase()).join(", ")})`;
-      return s.times[0] ? `${name} at ${clock(s.times[0][0])}` : name;
-    });
-    parts.push(`Also heard: ${join(bits)}.`);
-  }
+  const events = moments.filter((m) => m.labels[0]!.label !== "Music").slice(0, 6);
+  if (events.length) parts.push(`Also heard: ${join(events.map(momentWords))}.`);
   const rooms = sounds.filter((s) => s.ambience).slice(0, 2).map((s) => s.label.toLowerCase());
   if (rooms.length) parts.push(`Space: ${join(rooms)}.`);
   return parts.join(" ");
 }
 
 /** Summarise per-window scores (one Float32Array of 521 per window). */
-export function describe(scores: Float32Array[], duration: number, top = 8, labels: Label[] = LABELS): Description {
+export function describe(scores: Float32Array[], duration: number, top = 8, labels: Label[] = LABELS, timing: Timing = YAMNET_TIMING): Description {
   const n = scores.length;
+  const span = spanOf(timing);
   const names = labels.map((l) => l.name);
   const index = new Map(names.map((name, i) => [name, i]));
   if (n === 0) {
-    return { summary: "Nothing to hear: the file is empty.", mix: {}, voices: [], instruments: [], genres: [], sounds: [], timeline: [], top: [] };
+    return { summary: "Nothing to hear: the file is empty.", mix: {}, voices: [], instruments: [], genres: [], sounds: [], timeline: [], top: [], moments: [] };
   }
   const strongest = (kinds: string[]) => {
     const cols = labels.flatMap((l, i) => (kinds.includes(l.kind) ? [i] : []));
@@ -169,7 +182,7 @@ export function describe(scores: Float32Array[], duration: number, top = 8, labe
       if (v >= PRESENT) present[i] += 1;
     }
   }
-  const seconds = (i: number) => round(present[i]! * PATCH_HOP_SECONDS, 1);
+  const seconds = (i: number) => round(present[i]! * timing.hop, 1);
 
   const musical = scores.map((_, w) => music[w]! || singing[w]!);
   const ranked = (kinds: string[], minPeak: number, within?: boolean[]): Ranked[] => {
@@ -226,5 +239,9 @@ export function describe(scores: Float32Array[], duration: number, top = 8, labe
   const order = [...mean.keys()].sort((a, b) => mean[b]! - mean[a]!).slice(0, top);
   const topRows = order.map((i) => ({ label: names[i]!, kind: labels[i]!.kind, mean: round(mean[i]!, 3), peak: round(peak[i]!, 3) }));
 
-  return { summary: summary(mix, voices, instruments, genres, sounds, duration), mix, voices, instruments, genres, sounds, timeline: timeline.slice(0, 200), top: topRows };
+  const moments = findMoments(scores, labels, timing, duration);
+  return {
+    summary: summary(mix, voices, instruments, genres, sounds, duration, moments),
+    mix, voices, instruments, genres, sounds, timeline: timeline.slice(0, 200), top: topRows, moments,
+  };
 }

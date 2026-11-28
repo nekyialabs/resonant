@@ -3,7 +3,8 @@ import { describe } from "./describe.js";
 import { drawPicture } from "./picture.js";
 import type { Yamnet } from "./yamnet.js";
 
-// One listen, start to finish, on 16 kHz mono audio: YAMNet's scores, what they add up to,
+// One listen, start to finish, on 16 kHz mono audio: the sound model's scores (YAMNet's, worked
+// out here, or CED's, worked out before with sherpa-onnx), what they add up to,
 // tempo and key for music, and a picture for music and singing. Runs in a worker thread.
 
 /** Music or singing at least this share of the file gets a picture. */
@@ -15,10 +16,20 @@ export interface ListenOptions {
   picture?: boolean;
 }
 
-export function listenTo(net: Yamnet, wave: Float32Array, opts: ListenOptions = {}) {
+/** Scores another model already gave (CED, tagger.ts), with its windows and name. */
+export interface GivenScores {
+  scores: Float32Array[];
+  window: number;
+  hop: number;
+  model: string;
+}
+
+/** Listen with YAMNet (`net`), or describe scores another model gave. */
+export function listenTo(net: Yamnet | null, wave: Float32Array, opts: ListenOptions = {}, given?: GivenScores) {
   const duration = wave.length / SAMPLE_RATE;
-  const scores = patches(logMel(wave)).map((p) => net.scores(p));
-  const said = describe(scores, duration, opts.top ?? 8);
+  const timing = given ? { window: given.window, hop: given.hop } : { window: PATCH_SECONDS, hop: PATCH_HOP_SECONDS };
+  const scores = given ? given.scores : patches(logMel(wave)).map((p) => net!.scores(p));
+  const said = describe(scores, duration, opts.top ?? 8, undefined, timing);
   let music: { tempo_bpm: number | null; key: ReturnType<typeof estimateKey> } | null = null;
   if ((said.mix.music ?? 0) >= 0.4 && duration >= 5) {
     // hear-music's analysis, at 16 kHz: frames of 64 ms every 16 ms for the beat.
@@ -35,7 +46,7 @@ export function listenTo(net: Yamnet, wave: Float32Array, opts: ListenOptions = 
     duration: Math.round(duration * 100) / 100,
     ...said,
     music_analysis: music,
-    model: { name: "YAMNet (AudioSet, 521 classes)", window_seconds: PATCH_SECONDS, hop_seconds: PATCH_HOP_SECONDS },
+    model: { name: given?.model ?? "YAMNet (AudioSet, 521 classes)", window_seconds: timing.window, hop_seconds: timing.hop },
   };
   const wantsPicture = (said.mix.music ?? 0) + (said.mix.singing ?? 0) >= PICTURE_SHARE;
   return { result, picture: opts.picture && wantsPicture ? drawPicture(wave) : null };
