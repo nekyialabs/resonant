@@ -127,3 +127,20 @@ test("the outbox: moves that make no sense change nothing", () => {
   assert.equal(step(list, { type: "add", item: item("a") }), list, "the same message twice");
   assert.equal(step(list, { type: "lost", machine: "other" }), list);
 });
+
+test("the outbox: a voice message is heard on its machine before it goes in", () => {
+  let list = step([], { type: "add", item: item("v") });
+  assert.equal(step(list, { type: "hearing", cid: "v" }), list, "only a message on its way is heard");
+  list = step(list, { type: "sending", cid: "v" });
+  list = step(list, { type: "hearing", cid: "v" });
+  assert.equal(list[0]!.state, "hearing");
+  // The socket dropped while it was heard: it goes again with the same cid, and the machine says it's still hearing it.
+  list = step(list, { type: "lost", machine: "local" });
+  assert.equal(list[0]!.state, "waiting");
+  list = step(list, { type: "sending", cid: "v" });
+  list = step(list, { type: "hearing", cid: "v" });
+  // Hearing can fail like any send: it says why, with Try again.
+  const refused = step(list, { type: "refused", cid: "v", error: "The audio didn't arrive whole." });
+  assert.deepEqual([refused[0]!.state, refused[0]!.error], ["failed", "The audio didn't arrive whole."]);
+  assert.equal(step(list, { type: "taken", cid: "v" }).length, 0);
+});

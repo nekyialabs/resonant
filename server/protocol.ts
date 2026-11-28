@@ -612,6 +612,11 @@ export type ServerMessage =
   | { type: "hello"; outbox?: 1 }
   /** A "send" with a cid arrived: taken (again: it came before), or turned down with error. */
   | { type: "sent"; cid: string; sessionId: string; again?: true; error?: string }
+  /**
+   * A "send" with a cid has audio this machine is hearing first (Whisper can take minutes):
+   * it arrived whole, and "sent" follows once it goes in. Sent again to a copy that asks meanwhile.
+   */
+  | { type: "hearing"; cid: string; sessionId: string }
   /** For a "watch" socket: what a notification from this machine would say. */
   | { type: "notice"; notice: Notice }
   /** A raw Claude Agent SDK message from a running session. */

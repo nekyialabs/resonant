@@ -149,3 +149,52 @@
 .kp-offline {
   padding-top: 4px;
 }
+
+/* A voice message on its way (Outgoing.tsx VoiceOnItsWay): the chat's voice row, a little
+   quieter, with a slow light running along its waveform while it's sent and heard. */
+.sent-audio.voice-out {
+  /* As wide as it'll be once it's in the conversation, so nothing jumps when it lands. */
+  width: min(20rem, 72vw);
+  border-style: dashed;
+}
+.sent-audio.voice-out .play {
+  cursor: default;
+  opacity: 0.85;
+}
+.sent-audio.voice-out .wave {
+  cursor: default;
+}
+.sent-audio.voice-out .wave i {
+  background: var(--lavender);
+  opacity: 0.3;
+  animation: voice-out-run 2.4s ease-in-out infinite;
+}
+@keyframes voice-out-run {
+  0%,
+  100% {
+    opacity: 0.3;
+  }
+  20% {
+    opacity: 0.9;
+  }
+  45% {
+    opacity: 0.3;
+  }
+}
+.sent-audio.voice-out.still {
+  border-style: solid;
+}
+.sent-audio.voice-out.still .wave i {
+  animation: none;
+  background: var(--text-3);
+  opacity: 0.55;
+}
+.u-msg.outgoing.is-failed .sent-audio.voice-out .play {
+  background: var(--text-3);
+}
+@media (prefers-reduced-motion: reduce) {
+  .sent-audio.voice-out .wave i {
+    animation: none;
+    opacity: 0.6;
+  }
+}

@@ -705,7 +705,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
       when: req.when,
       id: req.when ? newId() : undefined,
       replyTo: req.replyTo,
-    });
+    }, { peaks: req.peaks });
     return true;
   };
   sendFromPanel.current = (prompt: string) => {
@@ -1026,7 +1026,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
             <StreamingReply draft={draft} busy={busy} waiting={permissions.length > 0} />
             <RetryLine socket={socket} sessionId={sessionId} />
             <RestartNote socket={socket} sessionId={sessionId} />
-            <Outgoing machine={socket.machine} sessionId={sessionId} connected={connected} onEdit={(text) => setRestore({ text, at: Date.now() })} />
+            <Outgoing machine={socket.machine} sessionId={sessionId} connected={connected} onEdit={(text, files) => setRestore({ text, files, at: Date.now() })} />
             </Boundary>
           </div>
         </div>

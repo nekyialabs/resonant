@@ -26,6 +26,8 @@ export interface SendRequest {
   when?: "steer" | "queue";
   /** The message this answers, picked with Reply. */
   replyTo?: ReplyRef;
+  /** A voice message's waveform from its recording (voice.ts peaksOf), drawn while it's on its way. Page only. */
+  peaks?: number[];
 }
 
 interface Props {
@@ -89,7 +91,7 @@ interface Pending extends Attachment {
   /** Text you pasted, kept as a file because it was big: "1,204 lines · 48 KB". */
   pasted?: string;
   /** A voice message recorded here: its length in seconds, and a link to play it back. */
-  recorded?: { seconds: number; url: string };
+  recorded?: { seconds: number; url: string; peaks?: number[] };
 }
 
 const MAX_FILES = 10;
@@ -138,6 +140,14 @@ function readAs(file: File, how: "base64" | "text"): Promise<string> {
 }
 
 /** Turn a picked, pasted or dropped file into something the agent can read, or say why not. */
+/** An attachment's base64 back as a file (a voice message put back in the box). */
+function fromBase64(data: string, type: string): Blob {
+  const raw = atob(data);
+  const bytes = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+  return new Blob([bytes], { type });
+}
+
 async function toPending(file: File, agent: string): Promise<Pending> {
   const name = file.name || (file.type.startsWith("image/") ? "pasted image" : "file");
   const id = Math.random().toString(36).slice(2);
@@ -308,6 +318,8 @@ export function Composer(props: Props) {
           id: newId(),
           size: Math.round((f.data.length * 3) / 4),
           ...(f.kind === "image" ? { url: `data:${f.mediaType};base64,${f.data}` } : {}),
+          // A voice message comes back as one, to play and send again.
+          ...(f.voice ? { recorded: { seconds: f.seconds ?? 0, url: URL.createObjectURL(fromBase64(f.data, f.mediaType)) } } : {}),
         })),
       ]);
     }
@@ -354,11 +366,11 @@ export function Composer(props: Props) {
   const sendWhenRecorded = useRef(false);
   const [sendNow, setSendNow] = useState(0);
   const voice = useVoiceRecorder({
-    onDone: (file, seconds) => {
+    onDone: (file, seconds, peaks) => {
       void (async () => {
         try {
           const p = await toPending(file, agent);
-          p.recorded = { seconds, url: URL.createObjectURL(file) };
+          p.recorded = { seconds, url: URL.createObjectURL(file), peaks };
           setFiles((prev) => (prev.length >= MAX_FILES ? (forget(p), prev) : [...prev, p]));
           if (sendWhenRecorded.current) setSendNow((n) => n + 1);
         } catch (err) {
@@ -450,6 +462,7 @@ export function Composer(props: Props) {
       ]),
       when: working ? (when ?? "steer") : undefined,
       replyTo: reply,
+      peaks: files.find((f) => f.recorded?.peaks?.length)?.recorded?.peaks,
     });
     if (!sent) return;
     if (reply) props.onClearReply?.();

@@ -230,6 +230,8 @@ export class Hub {
   onSessionMessage: (message: unknown) => void = () => {};
   /** Listens to audio sent in chat (index.ts sets it). */
   hearing: Hearing | null = null;
+  /** Messages with a cid going in right now (a voice message is heard first), and who waits for the answer. */
+  private going = new Map<string, { sockets: Set<WebSocket>; hearing: boolean }>();
 
   /** Audio in a message becomes what Clod heard in it, as text Claude reads. */
   private listen(files: Attachment[]): Promise<Attachment[]> {
@@ -366,10 +368,13 @@ export class Hub {
   }
 
   /** A prompt for an existing session (a "send"). */
-  private async sendMessage(socket: WebSocket, msg: Extract<ClientMessage, { type: "send" }>): Promise<void> {
+  private async sendMessage(socket: WebSocket, msg: Extract<ClientMessage, { type: "send" }>, onHearing?: () => void): Promise<void> {
     if (!isSessionId(msg.sessionId)) throw new Error("Unknown session");
     if (isNoResume(msg.sessionId)) throw new Error(NO_RESUME_MESSAGE);
-    const attachments = await this.listen(cleanAttachments(msg.attachments));
+    const files = cleanAttachments(msg.attachments);
+    // Hearing a voice message can take minutes (Whisper): the page shows it's here and being heard.
+    if (this.hearing && files.some((f) => f.kind === "audio")) onHearing?.();
+    const attachments = await this.listen(files);
     const text = cleanText(msg.text, attachments.length > 0);
     // Model and effort the page leaves out mean Clod's defaults (Settings › Defaults).
     const { model, effort } = clodDefaults();
@@ -496,26 +501,44 @@ export class Hub {
         // A message the page may send again (its outbox): each cid is taken once, and answered.
         const cid = onceId(msg.cid);
         if (!cid) return this.sendMessage(socket, msg);
+        // Still going in here (a voice message being heard): this copy waits for the same answer,
+        // and hears that it's being heard, so the page stops waiting on the socket.
+        const going = this.going.get(cid);
+        if (going) {
+          going.sockets.add(socket);
+          if (going.hearing) this.send(socket, { type: "hearing", cid, sessionId: msg.sessionId });
+          return;
+        }
         const seen = once.seen(cid);
         if (seen) {
-          // Still going in on another socket (attachments being heard): its answer comes then,
+          // Taken by another Clod process just now, or before a restart: its answer comes then,
           // and the page asks again. A minute on, it was taken before a restart.
           if (seen.status === undefined && Date.now() - seen.at < 60_000) return;
           return this.send(socket, { type: "sent", cid, sessionId: msg.sessionId, again: true });
         }
         once.take(cid);
+        const run = { sockets: new Set([socket]), hearing: false };
+        this.going.set(cid, run);
+        const answer = (m: ServerMessage) => {
+          for (const s of run.sockets) this.send(s, m);
+        };
         try {
-          await this.sendMessage(socket, msg);
+          await this.sendMessage(socket, msg, () => {
+            run.hearing = true;
+            answer({ type: "hearing", cid, sessionId: msg.sessionId });
+          });
         } catch (err) {
           // Nothing was sent, so trying again may work: the page shows why under the message,
           // with Try again (instead of the usual error line).
           once.forget(cid);
           const error = err instanceof Error ? err.message : String(err);
-          this.send(socket, { type: "sent", cid, sessionId: msg.sessionId, error });
+          answer({ type: "sent", cid, sessionId: msg.sessionId, error });
           return;
+        } finally {
+          this.going.delete(cid);
         }
         once.answered(cid, 200, { ok: true });
-        this.send(socket, { type: "sent", cid, sessionId: msg.sessionId });
+        answer({ type: "sent", cid, sessionId: msg.sessionId });
         return;
       }
       case "regenerate": {

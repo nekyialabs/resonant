@@ -1,19 +1,28 @@
-import { useEffect, useState } from "react";
-import { Clock, CloudOff, LoaderCircle, Paperclip, RotateCw } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Check, Clock, CloudOff, LoaderCircle, Mic, Paperclip, RotateCw } from "lucide-react";
 import { removeOutgoing, retryOutgoing, useOutgoing, type Outgoing as Item } from "../outbox";
+import type { Attachment } from "../api";
 import { copyTime } from "../copies";
+import { clockOf, VOICE_BARS } from "../voice";
+import { useAgentName } from "../agent";
+import "../sent-files.css";
+import "../voice.css";
 import "../outbox.css";
 
 // Messages on their way (outbox.ts), under the conversation until their machine has them: then
 // the conversation shows them as usual. A quick send never shows here; one that waits says so.
+// A voice message always shows, straight away: it's heard on the machine before it goes in (that
+// can take a while), and a message that vanished meanwhile would read as lost.
 
 /** A message younger than this, on a working connection, is just going: nothing to say yet. */
 const QUIET_MS = 1200;
 
-export function Outgoing({ machine, sessionId, connected, onEdit }: { machine: string; sessionId: string; connected: boolean; onEdit: (text: string) => void }) {
+const voiceOf = (x: Item) => x.msg.attachments?.find((a) => a.voice);
+
+export function Outgoing({ machine, sessionId, connected, onEdit }: { machine: string; sessionId: string; connected: boolean; onEdit: (text: string, files?: Attachment[]) => void }) {
   const items = useOutgoing(machine, sessionId);
   const [, tick] = useState(0);
-  const young = items.filter((x) => x.state !== "failed" && connected && Date.now() - x.at < QUIET_MS);
+  const young = items.filter((x) => x.state !== "failed" && connected && !voiceOf(x) && Date.now() - x.at < QUIET_MS);
   useEffect(() => {
     if (!young.length) return;
     const t = window.setTimeout(() => tick((n) => n + 1), QUIET_MS);
@@ -30,19 +39,20 @@ export function Outgoing({ machine, sessionId, connected, onEdit }: { machine: s
   );
 }
 
-function OutgoingMessage({ item, connected, onEdit }: { item: Item; connected: boolean; onEdit: (text: string) => void }) {
-  const files = item.msg.attachments?.length ?? 0;
+function OutgoingMessage({ item, connected, onEdit }: { item: Item; connected: boolean; onEdit: (text: string, files?: Attachment[]) => void }) {
+  const agent = useAgentName();
   const failed = item.state === "failed";
+  const voice = voiceOf(item);
+  const files = item.msg.attachments ?? [];
+  // Edit takes it out of the outbox and puts it back in the box: words and files, a voice message as one.
+  const edit = () => {
+    removeOutgoing(item.cid);
+    onEdit(item.msg.text, files.length ? files : undefined);
+  };
   return (
-    <div className={`u-msg outgoing ${failed ? "is-failed" : ""}`}>
-      {files > 0 && (
-        <div className="msg-files">
-          <span className="msg-file">
-            <Paperclip size={13} strokeWidth={1.75} aria-hidden="true" />
-            {files === 1 ? (item.msg.attachments![0]!.voice ? "Voice message" : item.msg.attachments![0]!.name) : `${files} files`}
-          </span>
-        </div>
-      )}
+    <div className={`u-msg outgoing ${failed ? "is-failed" : ""} ${voice ? "has-voice" : ""}`}>
+      <OutgoingFiles files={files} />
+      {voice && <VoiceOnItsWay voice={voice} peaks={item.peaks} still={failed || (!connected && item.state === "waiting")} />}
       {item.msg.text && <div className="u-bub">{item.msg.text}</div>}
       <p className="out-state" role="status">
         {failed ? (
@@ -52,14 +62,7 @@ function OutgoingMessage({ item, connected, onEdit }: { item: Item; connected: b
               <RotateCw size={12} strokeWidth={1.75} aria-hidden="true" />
               Try again
             </button>
-            <button
-              type="button"
-              className="out-act"
-              onClick={() => {
-                removeOutgoing(item.cid);
-                onEdit(item.msg.text);
-              }}
-            >
+            <button type="button" className="out-act" onClick={edit}>
               Edit
             </button>
           </>
@@ -69,25 +72,67 @@ function OutgoingMessage({ item, connected, onEdit }: { item: Item; connected: b
             <span>Waiting on this device. It sends when Clod is back.</span>
             {/* Once it went out, Clod may have it already: only the same message may go again. */}
             {!item.tried && (
-              <button
-                type="button"
-                className="out-act"
-                onClick={() => {
-                  removeOutgoing(item.cid);
-                  onEdit(item.msg.text);
-                }}
-              >
+              <button type="button" className="out-act" onClick={edit}>
                 Edit
               </button>
             )}
           </>
+        ) : item.state === "hearing" ? (
+          <>
+            <Check size={12} strokeWidth={2} aria-hidden="true" />
+            <span title={`Clod writes down the words before ${agent} gets it.`}>{voice ? "Received. Processing voice…" : "Received. Listening to the audio…"}</span>
+          </>
         ) : (
           <>
             <LoaderCircle size={12} strokeWidth={1.75} aria-hidden="true" className="spin" />
-            <span>Sending…</span>
+            <span>{voice ? "Sending voice message…" : "Sending…"}</span>
           </>
         )}
       </p>
+    </div>
+  );
+}
+
+/** The files going with a message, other than a voice message (drawn on its own below). */
+export function OutgoingFiles({ files }: { files: Attachment[] }) {
+  const others = files.filter((a) => !a.voice);
+  if (!others.length) return null;
+  return (
+    <div className="msg-files">
+      <span className="msg-file">
+        <Paperclip size={13} strokeWidth={1.75} aria-hidden="true" />
+        {others.length === 1 ? others[0]!.name : `${others.length} files`}
+      </span>
+    </div>
+  );
+}
+
+/**
+ * A voice message on its way: the chat's own voice row, with the recording's waveform and a slow
+ * light running along it while it's sent and heard. `still` when it isn't moving (waiting
+ * offline, or not sent).
+ */
+function VoiceOnItsWay({ voice, peaks, still }: { voice: Attachment; peaks?: number[]; still: boolean }) {
+  // Without a meter (no Web Audio), a quiet even shape: it still reads as sound.
+  const bars = useMemo(() => (peaks?.length ? peaks : Array.from({ length: VOICE_BARS }, (_, i) => 0.35 + 0.25 * Math.sin(i * 0.9) ** 2)), [peaks]);
+  return (
+    <div className="msg-heard">
+      <div className={`sent-audio mine voice-out ${still ? "still" : ""}`} aria-label={`Voice message${voice.seconds ? `, ${clockOf(voice.seconds)}` : ""}`}>
+        <span className="play" aria-hidden="true">
+          <Mic size={15} strokeWidth={2} />
+        </span>
+        <span className="mid">
+          <span className="top">
+            <b>Voice message</b>
+            <span className="d">{voice.seconds ? clockOf(voice.seconds) : ""}</span>
+          </span>
+          <span className="wave" aria-hidden="true">
+            {bars.map((h, i) => (
+              <i key={i} style={{ height: `${Math.round(18 + Math.min(1, h) * 82)}%`, animationDelay: `${((i / bars.length) * 2.4).toFixed(2)}s` }} />
+            ))}
+          </span>
+        </span>
+      </div>
     </div>
   );
 }

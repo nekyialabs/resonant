@@ -11,13 +11,19 @@ import { idbAll, idbDelete, idbPut } from "./idb";
 // Each message moves through a few states, and only step() moves it:
 //
 //   waiting ──sending──▶ sending ──taken──▶ (gone)
-//      ▲                    │ └──refused──▶ failed ──retry──▶ waiting
-//      └───────lost─────────┘                  └──remove──▶ (gone, back in the box)
+//      ▲                    │ │ └──refused──▶ failed ──retry──▶ waiting
+//      │                    │ hearing                 └──remove──▶ (gone, back in the box)
+//      │                    ▼ │
+//      ├───────lost──── hearing ──taken──▶ (gone)    (and refused, as from sending)
+//      └───────lost─────────┘
+//
+// "hearing": the machine has it whole and is hearing its audio first (a voice message through
+// Whisper can take minutes), so the page shows that and stops waiting on the socket.
 //
 // Keep's taps have an outbox of their own at the end of this file (keep-api.ts uses it).
 
 export type SendMessage = Extract<ClientMessage, { type: "send" }>;
-export type OutState = "waiting" | "sending" | "failed";
+export type OutState = "waiting" | "sending" | "hearing" | "failed";
 export interface Outgoing {
   cid: string;
   machine: string;
@@ -30,11 +36,15 @@ export interface Outgoing {
   error?: string;
   /** It went out at least once, so the machine may have it: only the same id may go again. */
   tried?: boolean;
+  /** A voice message's waveform, 0 to 1, from the recording: drawn while it's on its way. Never sent. */
+  peaks?: number[];
 }
 
 export type OutEvent =
   | { type: "add"; item: Outgoing }
   | { type: "sending"; cid: string }
+  /** The machine has it, and hears its audio before it goes in. */
+  | { type: "hearing"; cid: string }
   | { type: "taken"; cid: string }
   | { type: "refused"; cid: string; error: string }
   /** The machine's socket dropped: what was on its way waits again. */
@@ -56,14 +66,16 @@ export function step(items: readonly Outgoing[], e: OutEvent): readonly Outgoing
       return items.some((x) => x.cid === e.item.cid) ? items : [...items, e.item];
     case "sending":
       return set(e.cid, ["waiting"], { state: "sending", error: undefined, tried: true });
+    case "hearing":
+      return set(e.cid, ["sending"], { state: "hearing" });
     case "refused":
-      return set(e.cid, ["waiting", "sending"], { state: "failed", error: e.error });
+      return set(e.cid, ["waiting", "sending", "hearing"], { state: "failed", error: e.error });
     case "retry":
       return set(e.cid, ["failed"], { state: "waiting", error: undefined });
-    case "lost":
-      return items.some((x) => x.machine === e.machine && x.state === "sending")
-        ? items.map((x) => (x.machine === e.machine && x.state === "sending" ? { ...x, state: "waiting" } : x))
-        : items;
+    case "lost": {
+      const away = (x: Outgoing) => x.machine === e.machine && (x.state === "sending" || x.state === "hearing");
+      return items.some(away) ? items.map((x) => (away(x) ? { ...x, state: "waiting" as const } : x)) : items;
+    }
     case "taken":
     case "remove":
       return items.some((x) => x.cid === e.cid) ? items.filter((x) => x.cid !== e.cid) : items;
@@ -113,12 +125,30 @@ const timers = new Map<string, number>();
 
 /** How long a message waits for "sent" before the socket is taken to be dead and opened again. */
 const answerWithin = (m: SendMessage) => (m.attachments?.length ? 60_000 : 10_000);
+/**
+ * Once the machine says it's hearing the audio: as long as hearing may take there (10 minutes
+ * for the words, 2 for the picture, server/hearing.ts), with room to spare.
+ */
+const HEARING_MS = 15 * 60_000;
+
+/** Wait this long for the answer, then take the socket to be dead and open it again (the message goes again). */
+function awaitAnswer(item: Outgoing, link: Link, ms: number): void {
+  window.clearTimeout(timers.get(item.cid));
+  timers.set(
+    item.cid,
+    window.setTimeout(() => {
+      timers.delete(item.cid);
+      const now = items.find((x) => x.cid === item.cid);
+      if ((now?.state === "sending" || now?.state === "hearing") && links.get(item.machine) === link) link.socket.restart();
+    }, ms),
+  );
+}
 
 function transmit(item: Outgoing): void {
   const link = links.get(item.machine);
   if (!link?.ready || item.state !== "waiting") return;
   // One at a time per session, so two messages written offline arrive in the order written.
-  if (items.some((x) => x.sessionId === item.sessionId && x.state === "sending")) return;
+  if (items.some((x) => x.sessionId === item.sessionId && (x.state === "sending" || x.state === "hearing"))) return;
   const first = items.find((x) => x.sessionId === item.sessionId && x.state === "waiting");
   if (first && first.cid !== item.cid) return;
   if (!link.durable) {
@@ -128,15 +158,7 @@ function transmit(item: Outgoing): void {
   }
   if (!link.socket.transmit(item.msg)) return;
   dispatch({ type: "sending", cid: item.cid });
-  window.clearTimeout(timers.get(item.cid));
-  timers.set(
-    item.cid,
-    window.setTimeout(() => {
-      timers.delete(item.cid);
-      const now = items.find((x) => x.cid === item.cid);
-      if (now?.state === "sending" && links.get(item.machine) === link) link.socket.restart();
-    }, answerWithin(item.msg)),
-  );
+  awaitAnswer(item, link, answerWithin(item.msg));
 }
 
 function flush(machine: string): void {
@@ -153,6 +175,11 @@ export function attachOutbox(socket: Socket): () => void {
       link.durable = msg.outbox === 1;
       void loaded.then(() => flush(socket.machine));
       void flushKeep(socket.machine);
+    } else if (msg.type === "hearing") {
+      const item = items.find((x) => x.cid === msg.cid);
+      if (!item) return;
+      dispatch({ type: "hearing", cid: msg.cid });
+      awaitAnswer(item, link, HEARING_MS);
     } else if (msg.type === "sent") {
       window.clearTimeout(timers.get(msg.cid));
       timers.delete(msg.cid);
@@ -173,9 +200,9 @@ export function attachOutbox(socket: Socket): () => void {
 }
 
 /** Send a message through the outbox: saved first, then sent, now or once the machine is back. */
-export function sendDurable(machine: string, msg: Omit<SendMessage, "cid">): Outgoing {
+export function sendDurable(machine: string, msg: Omit<SendMessage, "cid">, extra: { peaks?: number[] } = {}): Outgoing {
   const cid = newId();
-  const item: Outgoing = { cid, machine, sessionId: msg.sessionId, msg: { ...msg, cid }, at: Date.now(), state: "waiting" };
+  const item: Outgoing = { cid, machine, sessionId: msg.sessionId, msg: { ...msg, cid }, at: Date.now(), state: "waiting", ...(extra.peaks?.length ? { peaks: extra.peaks } : {}) };
   dispatch({ type: "add", item });
   void loaded.then(() => transmit(item));
   return item;

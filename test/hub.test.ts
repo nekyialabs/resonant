@@ -287,6 +287,49 @@ test("a message sent twice with the same cid is taken once, and both copies are 
   assert.match(String(refused.error), /Unknown session/);
 });
 
+test("a voice message says it's being heard before it goes in, to every copy that asks", async () => {
+  // Ears that wait until the test lets them finish, as Whisper takes its time.
+  let finish: () => void = () => {};
+  const done = new Promise<void>((r) => (finish = r));
+  hub.hearing = {
+    hearWords: async () => null,
+    hearWithPicture: async () => (await done, { error: "test ears" }),
+  } as unknown as typeof hub.hearing;
+  try {
+    const p = await page();
+    p.send({ type: "subscribe", sessionId: started });
+    await p.next((m) => m.type === "hello", "hello");
+    p.mark();
+    const cid = "cid-voice-0001";
+    const voice = { kind: "audio", name: "Voice message", mediaType: "audio/webm", data: Buffer.from("not really opus").toString("base64"), voice: true, seconds: 3 };
+    p.send({ type: "send", sessionId: started, text: "", attachments: [voice], cid });
+    const heard = await p.next((m) => m.type === "hearing" && m.cid === cid, "hearing");
+    assert.equal(heard.sessionId, started);
+    // The page lost its socket meanwhile and sends it again: it hears the same, and isn't taken twice.
+    const q = await page();
+    q.send({ type: "subscribe", sessionId: started });
+    q.mark();
+    q.send({ type: "send", sessionId: started, text: "", attachments: [voice], cid });
+    await q.next((m) => m.type === "hearing" && m.cid === cid, "hearing, on the second socket");
+    assert.ok(!p.seen.some((m) => m.type === "sent" && m.cid === cid), "not sent while it's heard");
+    finish();
+    const a = await p.next((m) => m.type === "sent" && m.cid === cid, "sent");
+    const b = await q.next((m) => m.type === "sent" && m.cid === cid, "sent, on the second socket");
+    assert.equal(a.again, undefined);
+    assert.equal(b.again, undefined);
+    await p.next(isStatus("idle"), "idle");
+    assert.equal(p.seen.filter(isStatus("running")).length, 1, "one turn");
+    // A message without audio is never "heard".
+    p.mark();
+    p.send({ type: "send", sessionId: started, text: "just words", cid: "cid-voice-0002" });
+    await p.next((m) => m.type === "sent" && m.cid === "cid-voice-0002", "sent");
+    assert.ok(!p.seen.some((m) => m.type === "hearing" && m.cid === "cid-voice-0002"));
+    await p.next(isStatus("idle"), "idle");
+  } finally {
+    hub.hearing = null;
+  }
+});
+
 test("bad messages get an error back, not a crash", async () => {
   const p = await page();
   p.send({ type: "no_such_thing" });

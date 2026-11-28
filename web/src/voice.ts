@@ -33,6 +33,27 @@ export function clockOf(seconds: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
+/** How many bars a voice message's waveform has, as the chat's audio player draws it. */
+export const VOICE_BARS = 40;
+
+/**
+ * The recording's loudness in VOICE_BARS bars, 0 to 1: the loudest moment in each slice, scaled
+ * so the loudest bar is full height. Empty when there was no meter.
+ */
+export function peaksOf(levels: number[], bars = VOICE_BARS): number[] {
+  if (!levels.length) return [];
+  const out: number[] = [];
+  for (let i = 0; i < bars; i++) {
+    const from = Math.floor((i * levels.length) / bars);
+    const to = Math.max(from + 1, Math.floor(((i + 1) * levels.length) / bars));
+    let max = 0;
+    for (let j = from; j < to && j < levels.length; j++) max = Math.max(max, levels[j]!);
+    out.push(max);
+  }
+  const top = Math.max(...out);
+  return top > 0 ? out.map((v) => Math.round((v / top) * 100) / 100) : out;
+}
+
 /** What to tell the person when the microphone won't open. */
 function micError(err: unknown): string {
   const name = err instanceof DOMException ? err.name : "";
@@ -53,6 +74,8 @@ interface Live {
   startedAt: number;
   /** What happens when it stops: keep the recording, or throw it away. */
   keep: boolean;
+  /** How loud it was, about 15 times a second, for the waveform drawn while it's sent. */
+  levels: number[];
 }
 
 export interface VoiceRecorder {
@@ -72,7 +95,7 @@ export interface VoiceRecorder {
  * The recorder behind the microphone button. onDone gets the finished file and its length;
  * onError a sentence for the person.
  */
-export function useVoiceRecorder(opts: { onDone: (file: File, seconds: number) => void; onError: (message: string) => void }): VoiceRecorder {
+export function useVoiceRecorder(opts: { onDone: (file: File, seconds: number, peaks: number[]) => void; onError: (message: string) => void }): VoiceRecorder {
   const [phase, setPhase] = useState<VoicePhase>("idle");
   const [level, setLevel] = useState(0);
   const [elapsed, setElapsed] = useState(0);
@@ -117,7 +140,7 @@ export function useVoiceRecorder(opts: { onDone: (file: File, seconds: number) =
       cbs.current.onError("This browser can't record audio.");
       return;
     }
-    const l: Live = { stream, media, chunks: [], ctx: null, raf: 0, startedAt: Date.now(), keep: true };
+    const l: Live = { stream, media, chunks: [], ctx: null, raf: 0, startedAt: Date.now(), keep: true, levels: [] };
     live.current = l;
     media.ondataavailable = (e) => {
       if (e.data.size) l.chunks.push(e.data);
@@ -141,7 +164,7 @@ export function useVoiceRecorder(opts: { onDone: (file: File, seconds: number) =
       }
       // "audio/webm;codecs=opus" → "audio/webm": the server checks the bare type.
       const mime = (media.mimeType || type || "audio/webm").split(";")[0]!.trim();
-      cbs.current.onDone(new File(l.chunks, "Voice message", { type: mime }), seconds);
+      cbs.current.onDone(new File(l.chunks, "Voice message", { type: mime }), seconds, peaksOf(l.levels));
     };
     media.onerror = () => {
       l.keep = false;
@@ -172,7 +195,9 @@ export function useVoiceRecorder(opts: { onDone: (file: File, seconds: number) =
           for (const v of buf) sum += (v - 128) * (v - 128);
           const rms = Math.sqrt(sum / buf.length) / 128;
           // Square root: quiet speech still moves the bars, and silence stays near rest.
-          setLevel(Math.min(1, Math.sqrt(rms) * 1.6));
+          const level = Math.min(1, Math.sqrt(rms) * 1.6);
+          setLevel(level);
+          if (l.media.state === "recording" && l.levels.length < VOICE_MAX_SECONDS * 16) l.levels.push(level);
         };
         l.raf = requestAnimationFrame(tick);
       }
