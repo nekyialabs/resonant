@@ -112,10 +112,10 @@ interface Props {
   onOpen: (sessionId: string) => void;
   onMenu: () => void;
   onSettings: (section: string) => void;
-  /** Keep is on on this machine (the one this page is served from). */
+  /** Keep is on on at least one machine. */
   keepOn?: boolean;
-  /** This page's own machine: Keep is only ever shown there. */
-  local?: string;
+  /** The machines that have Keep turned on. */
+  keepMachines?: string[];
 }
 
 export function HomeView(props: Props) {
@@ -164,9 +164,9 @@ export function HomeView(props: Props) {
           ) : page === "keep" ? (
             <KeepView
               key={machine}
+              machine={machine}
               socket={props.socket}
-              local={machine === props.local}
-              machineName={machines.find((m) => m.id === machine)?.name ?? "that machine"}
+              machineName={machines.find((m) => m.id === machine)?.name ?? "this machine"}
               onSettings={() => props.onSettings("keep")}
             />
           ) : (

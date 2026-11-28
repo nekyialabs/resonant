@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { LOCAL } from "../api";
-import { keepApi, type KeepSettings } from "../keep-api";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { keepFor, type KeepSettings } from "../keep-api";
 import { Switch } from "./ext";
 import { useSettings } from "./sections";
 import { SavedNote, SettingsGroup, SettingsRow } from "./ui";
@@ -13,7 +12,7 @@ const SHELVES = [
 
 /**
  * Keep on one machine: on or off, which shelves it shows, and its records out to a file and back.
- * Keep only answers someone signed in to its own machine, so another machine's is set there.
+ * Each machine's Keep lives on that machine; this sets it from any of your Clods.
  */
 export function KeepSection() {
   const { machine, machines } = useSettings();
@@ -23,15 +22,16 @@ export function KeepSection() {
   const [saved, setSaved] = useState(false);
   const [imported, setImported] = useState<string | null>(null);
   const file = useRef<HTMLInputElement>(null);
-  const here = machine === LOCAL;
+  const keepApi = useMemo(() => keepFor(machine), [machine]);
 
   const load = useCallback(() => {
-    if (!here) return;
+    setState(null);
+    setError("");
     keepApi
       .settings()
       .then(setState)
       .catch((err: Error) => setError(err.message));
-  }, [here]);
+  }, [keepApi]);
   useEffect(load, [load]);
 
   const save = async (patch: Partial<KeepSettings>) => {
@@ -58,22 +58,14 @@ export function KeepSection() {
     }
   };
 
-  if (!here)
-    return (
-      <>
-        <p className="st-lead">Keep holds the records the two of you keep together. It stays on the machine it's kept on, and another machine can't open it.</p>
-        <p className="st-note">To turn Keep on for {name}, open Clod at {name}'s own address and come back here.</p>
-      </>
-    );
-
   return (
     <>
       <p className="st-lead">
         Keep is a third page beside Home and Command, for the records the two of you keep together: the Ledger first. It lives on {name}'s disk and is never
-        synced to another machine.
+        copied to another machine, though any of your Clods can open it.
       </p>
       <SettingsGroup>
-        <SettingsRow title={`Keep on ${name}`} hint="Off unless you turn it on. Turning it off hides the page and the agent's keep tools; nothing is deleted.">
+        <SettingsRow title={`Keep on ${name}`} hint="Off unless you turn it on. Turning it off hides this machine's Keep and its sessions' keep tools; nothing is deleted.">
           <Switch label={`Keep on ${name}`} checked={Boolean(state?.on)} disabled={!state} onChange={(on) => void save({ on })} />
         </SettingsRow>
         {SHELVES.map(({ id, title, hint }) => (

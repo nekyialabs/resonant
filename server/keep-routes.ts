@@ -1,14 +1,16 @@
 import express, { type Express, type NextFunction, type Request, type Response } from "express";
-import { requireOwner } from "./auth.js";
+import { requireAuth } from "./auth.js";
 import { agentName, keepSettings, setKeepSettings } from "./clod-settings.js";
 import { Invalid, NotFound, type By } from "./home.js";
 import { KeepStore, Unreadable } from "./keep.js";
 
 // Keep, from the page. index.ts calls registerKeep before its /api 404 handler.
 //
-// Owner only: someone signed in to this machine. Another machine's key is refused, so Keep is
-// never read or written from another Clod (it holds health and body records). Off until turned
-// on here; while off, everything but the switch answers 404.
+// Someone signed in to this machine, or a paired Clod with its peer key passing a signed-in
+// person's request through (/api/m/<id>/keep/...), so each machine's Keep can be opened from any
+// of your Clods. A peer key already opens that machine's sessions, so this gives it nothing more.
+// The records stay on this machine and are never copied anywhere. Off until turned on (here or
+// from a paired Clod's Settings › Keep); while off, everything but the switch answers 404.
 //
 //   GET    /api/keep/settings                  { on, shelves }; PATCH to change
 //   GET    /api/keep/ledger?day=YYYY-MM-DD     the day, with 7 and 30 days of counts
@@ -52,7 +54,7 @@ export function registerKeep(app: Express, store: KeepStore): void {
   const id = (req: Request) => String(req.params.id);
   const ok = (res: Response) => res.json({ ok: true });
   const r = express.Router();
-  r.use(requireOwner);
+  r.use(requireAuth);
 
   r.get("/settings", handle((_req, res) => res.json(keepSettings())));
   r.patch("/settings", handle((req, res) => res.json(setKeepSettings(body(req)))));

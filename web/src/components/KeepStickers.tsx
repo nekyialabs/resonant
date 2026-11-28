@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight, Eraser, Palette, Sticker as StickerIcon, X } from "lucide-react";
 import { toast } from "./ui/toast";
-import { keepApi, STICKER_KINDS, type ColouringPage, type Sticker, type StickerKind } from "../keep-api";
+import { useKeep, STICKER_KINDS, type ColouringPage, type Sticker, type StickerKind } from "../keep-api";
 import { I, PartError, Section, SheetView, dayName, shift, when, word, plural, type Act, type Socket } from "./keep-ui";
 
 // Keep › Sticker book. Stickers given to each other, each with the reason it was given, laid out a
@@ -13,6 +13,7 @@ type Tab = "stickers" | "colouring";
 type Book = { stickers: Sticker[]; pages: ColouringPage[]; agent: string };
 
 function useBook(socket: Socket) {
+  const keepApi = useKeep();
   const [data, setData] = useState<Book | null>(null);
   const [error, setError] = useState("");
   const refresh = useCallback(
@@ -24,7 +25,7 @@ function useBook(socket: Socket) {
           setError("");
         })
         .catch((err: Error) => setError(err.message)),
-    [],
+    [keepApi],
   );
   useEffect(() => {
     void refresh();
@@ -67,6 +68,7 @@ function plainLine(b: Book): string {
 }
 
 export function KeepStickers({ socket }: { socket: Socket }) {
+  const keepApi = useKeep();
   const { data, setData, error, act, refresh } = useBook(socket);
   const [tab, setTab] = useState<Tab>("stickers");
   if (!data)
@@ -110,6 +112,7 @@ const KIND_NAME: Record<StickerKind, string> = {
 };
 
 function Stickers({ book, act }: { book: Book; act: Act }) {
+  const keepApi = useKeep();
   const now = weekOf(today());
   const [week, setWeek] = useState(now);
   const [giving, setGiving] = useState(false);
@@ -167,6 +170,7 @@ function Stickers({ book, act }: { book: Book; act: Act }) {
 }
 
 function GiveSheet({ name, act, onClose }: { name: string; act: Act; onClose: () => void }) {
+  const keepApi = useKeep();
   const [kind, setKind] = useState<StickerKind | null>(null);
   const [why, setWhy] = useState("");
   return (
@@ -387,6 +391,7 @@ function loadPurify() {
 const SHAPES = "path, circle, rect, ellipse, polygon";
 
 function PageView({ page, book, act, setBook }: { page: ColouringPage; book: Book; act: Act; setBook: (b: Book) => void }) {
+  const keepApi = useKeep();
   const box = useRef<HTMLDivElement>(null);
   const [colour, setColour] = useState<string | null>(COLOURS[5]!.hex);
   const [drawn, setDrawn] = useState<"wait" | "ok" | "bad">("wait");

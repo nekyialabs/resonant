@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { BookOpen, ChevronDown, ChevronRight, Clapperboard, CookingPot, ExternalLink, Music, Sparkles, X, type LucideIcon } from "lucide-react";
 import { toast } from "./ui/toast";
-import { keepApi, type ShelfItem, type ShelfKind, type ShelfState } from "../keep-api";
+import { useKeep, type ShelfItem, type ShelfKind, type ShelfState } from "../keep-api";
 import { I, PartError, Section, SheetView, Who, at, when, word, plural, type Act, type Socket } from "./keep-ui";
 
 // Keep › Shelf: things enjoyed together. Films and series and books move from want to, to on now,
@@ -27,6 +27,7 @@ interface Ctx {
 }
 
 function useShelf(socket: Socket) {
+  const keepApi = useKeep();
   const [data, setData] = useState<{ items: ShelfItem[]; agent: string } | null>(null);
   const [error, setError] = useState("");
   const refresh = useCallback(
@@ -38,7 +39,7 @@ function useShelf(socket: Socket) {
           setError("");
         })
         .catch((err: Error) => setError(err.message)),
-    [],
+    [keepApi],
   );
   useEffect(() => {
     void refresh();
@@ -76,6 +77,7 @@ function plainLine(items: ShelfItem[], name: string): string {
 }
 
 export function KeepShelf({ socket }: { socket: Socket }) {
+  const keepApi = useKeep();
   const { data, error, act, refresh } = useShelf(socket);
   const [tab, setTab] = useState<Tab>("watch");
   const [openId, setOpenId] = useState<string | null>(null);
@@ -165,6 +167,7 @@ function Watch({ ctx, tab }: { ctx: Ctx; tab: "watch" | "book" }) {
 }
 
 function AddWatch({ ctx, book }: { ctx: Ctx; book: boolean }) {
+  const keepApi = useKeep();
   const [title, setTitle] = useState<string | null>(null);
   const [kind, setKind] = useState<"film" | "series">("film");
   if (title === null)
@@ -204,6 +207,7 @@ function AddWatch({ ctx, book }: { ctx: Ctx; book: boolean }) {
 }
 
 function ItemSheet({ ctx, item, onGone }: { ctx: Ctx; item: ShelfItem; onGone: () => void }) {
+  const keepApi = useKeep();
   const { act, name } = ctx;
   const book = item.kind === "book";
   const L = STATE_LABEL(book);
@@ -257,6 +261,7 @@ function ItemSheet({ ctx, item, onGone }: { ctx: Ctx; item: ShelfItem; onGone: (
 }
 
 function MyLine({ ctx, item }: { ctx: Ctx; item: ShelfItem }) {
+  const keepApi = useKeep();
   const [text, setText] = useState<string | null>(null);
   const t = item.thoughts.you;
   if (text !== null)
@@ -299,6 +304,7 @@ function MyLine({ ctx, item }: { ctx: Ctx; item: ShelfItem }) {
 // ───────────────────────── Music ─────────────────────────
 
 function Songs({ ctx }: { ctx: Ctx }) {
+  const keepApi = useKeep();
   const { items, name, act } = ctx;
   const songs = items.filter((i) => i.kind === "music");
   const [title, setTitle] = useState("");
@@ -406,6 +412,7 @@ function Recipes({ ctx }: { ctx: Ctx }) {
 }
 
 function RecipeForm({ ctx, item, onDone }: { ctx: Ctx; item?: ShelfItem; onDone: () => void }) {
+  const keepApi = useKeep();
   const [title, setTitle] = useState(item?.title ?? "");
   const [from, setFrom] = useState(item?.from ?? "");
   const [body, setBody] = useState(item?.body ?? "");
@@ -434,6 +441,7 @@ function RecipeForm({ ctx, item, onDone }: { ctx: Ctx; item?: ShelfItem; onDone:
 }
 
 function RecipeSheet({ ctx, item, onGone }: { ctx: Ctx; item: ShelfItem; onGone: () => void }) {
+  const keepApi = useKeep();
   const { act, name } = ctx;
   const [editing, setEditing] = useState(false);
   if (editing) return <RecipeForm ctx={ctx} item={item} onDone={() => setEditing(false)} />;
@@ -474,6 +482,7 @@ function RecipeSheet({ ctx, item, onGone }: { ctx: Ctx; item: ShelfItem; onGone:
 // ───────────────────────── For fun ─────────────────────────
 
 function Fun({ ctx }: { ctx: Ctx }) {
+  const keepApi = useKeep();
   const { items, name, act } = ctx;
   const list = items.filter((i) => i.kind === "fun");
   const todo = list.filter((i) => i.state !== "done");

@@ -6,11 +6,11 @@ A third page beside Home and Command, for the records the two of you keep togeth
 
 The Ledger is laid out as a day, not a dashboard: **today first, then the rest**. From the top: the date (step back a day with ‹), a greeting and one or two plain sentences made from what's kept (slips waiting, what's still open, the water so far, a pet's next due date within a week; never a score), any slips the agent left (**While you slept** in the morning) and the agent's want for the day, one ribbon of the six care counts (tap one to see and log it, or **+ glass** for water), **Still open** (routines in their window and unticked doors, each with a round tick; what's done folds under one line), **How today is** (energy, wellbeing and mood; tap one to set it), the day's pages (your win and true thing on the left leaf, the agent's on the right), **This week** (the sealed question in one line), and **The rest of the Ledger**: tally, cycle, pet, rules and the 7- and 30-day counts, each one row that opens in a sheet. Desks get the same single column.
 
-## On or off, per machine
+## On or off, per machine; open from any of your Clods
 
-Keep is **off** until it's turned on in **Settings › Keep** on that machine. When it's on, the sidebar, the Home/Command switch and the palette show **Keep**, and that machine's sessions get the `keep` tools. Turning it off hides them; nothing is deleted.
+Each machine has its own Keep, and it's **off** until it's turned on for that machine: in **Settings › Keep** (pick the machine at the top of Settings), or with **Turn Keep on** on the Keep page. When a machine's Keep is on, that machine's sessions get the `keep` tools. Turning it off hides that Keep and those tools; nothing is deleted.
 
-Keep only answers someone signed in to its own machine. Another machine's key is refused (`requireOwner`), so Keep is never read or written through a paired Clod, and **nothing in Keep is synced**. On another machine's page, Keep says to open that machine's own address.
+Keep shows in the sidebar, the Home/Command switch and the palette when **any** of your machines has it on. The Keep page has the same machine row as Home and Command: pick a machine to open its Keep. Another machine's Keep is read and written through the paired Clod's relay (`/api/m/<id>/keep/...`, with that Clod's peer key), the same way its sessions are, so **its records stay on its own disk and nothing in Keep is synced or copied**. A machine running an older Clod refuses this until it's updated.
 
 ## The Ledger
 

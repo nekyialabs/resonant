@@ -1,6 +1,8 @@
-// Keep: the page's side of server/keep-routes.ts. Types mirror server/keep.ts. Keep is only
-// ever read from this machine's own address (never through a paired machine), so there's no
-// machine here: it's always "/api/keep".
+// Keep: the page's side of server/keep-routes.ts. Types mirror server/keep.ts. Each machine keeps
+// its own Keep: keepFor(machine) reads and writes that machine's, here at /api/keep or through
+// the relay at /api/m/<id>/keep. The Keep page provides its machine's with KeepContext.
+import { createContext, useContext } from "react";
+import { LOCAL, apiBase } from "./api";
 
 export type By = { kind: "claude"; sessionId: string | null } | { kind: "you" };
 export type Side = "you" | "agent";
@@ -34,7 +36,8 @@ export interface CareEntry {
   at: string;
 }
 
-export type RoutineStatus = { state: "done"; time: string; by: By; entryId: string } | { state: "pending"; until: string } | { state: "later"; from: string } | { state: "missed" };
+export type RoutineStatus =
+  { state: "done"; time: string; by: By; entryId: string } | { state: "pending"; until: string } | { state: "later"; from: string } | { state: "missed" };
 export interface Routine {
   id: string;
   label: string;
@@ -266,53 +269,67 @@ async function json<T>(res: Response): Promise<T> {
   if (!res.ok) throw new Error((body as { error?: string }).error || `Request failed (${res.status})`);
   return body as T;
 }
-const send = <T = unknown>(method: string, path: string, body?: unknown) =>
-  fetch(`/api/keep${path}`, { method, headers: body ? { "Content-Type": "application/json" } : undefined, body: body ? JSON.stringify(body) : undefined }).then((r) => json<T>(r));
 const enc = encodeURIComponent;
 
-export const keepApi = {
-  settings: () => send<KeepSettings>("GET", "/settings"),
-  setSettings: (patch: Partial<KeepSettings>) => send<KeepSettings>("PATCH", "/settings", patch),
-  ledger: (day?: string) => send<LedgerResponse>("GET", `/ledger${day ? `?day=${enc(day)}` : ""}`),
-  reload: () => send("POST", "/reload"),
-  logCare: (b: { kind: CareKind; value?: number | null; note?: string; day?: string; time?: string }) => send("POST", "/care", b),
-  removeCare: (id: string) => send("DELETE", `/care/${enc(id)}`),
-  addRoutine: (b: { label: string; kind: RoutineKind; from: string; to: string; days?: number[] }) => send("POST", "/routines", b),
-  retireRoutine: (id: string) => send("DELETE", `/routines/${enc(id)}`),
-  tickRoutine: (id: string, day?: string) => send("POST", `/routines/${enc(id)}/tick`, { day }),
-  addDoor: (label: string) => send("POST", "/doors", { label }),
-  retireDoor: (id: string) => send("DELETE", `/doors/${enc(id)}`),
-  tickDoor: (id: string, done: boolean, day?: string) => send("PUT", `/doors/${enc(id)}/tick`, { done, day }),
-  writeWord: (kind: "win" | "true", text: string, day?: string) => send("PUT", "/words", { kind, text, day }),
-  addOwed: (what: string, owes: Side) => send("POST", "/tally", { what, owes }),
-  settleOwed: (id: string, how: string) => send("POST", `/tally/${enc(id)}/settle`, { how }),
-  addRule: (text: string) => send("POST", "/rules", { text }),
-  editRule: (id: string, text: string) => send("PATCH", `/rules/${enc(id)}`, { text }),
-  retireRule: (id: string) => send("DELETE", `/rules/${enc(id)}`),
-  startPeriod: (day?: string) => send("POST", "/cycle/start", { day }),
-  endPeriod: (day?: string) => send("POST", "/cycle/end", { day }),
-  logCycleDay: (b: Partial<Omit<CycleDay, "id" | "by" | "at">>) => send("PUT", "/cycle/day", b),
-  addPet: (b: { name: string; kind?: string }) => send("POST", "/pets", b),
-  addPetEvent: (id: string, b: { kind: PetEvent["kind"]; day?: string; note?: string; weightKg?: number | null; due?: string }) => send("POST", `/pets/${enc(id)}/events`, b),
-  ask: (question: string) => send("PUT", "/weekly/question", { question }),
-  answer: (text: string) => send("PUT", "/weekly/answer", { text }),
-  seeSlip: (id: string) => send("POST", `/slips/${enc(id)}/seen`),
-  heartSlip: (id: string, on: boolean) => send("PUT", `/slips/${enc(id)}/heart`, { on }),
-  closeWant: (whose: Side, how: string, day?: string) => send("POST", "/want/close", { whose, how, day }),
-  shelf: () => send<{ items: ShelfItem[]; agent: string }>("GET", "/shelf"),
-  addShelf: (b: Partial<ShelfFields> & { kind: ShelfKind; state?: ShelfState }) => send("POST", "/shelf", b),
-  editShelf: (id: string, b: Partial<ShelfFields>) => send("PATCH", `/shelf/${enc(id)}`, b),
-  moveShelf: (id: string, state: ShelfState) => send("PUT", `/shelf/${enc(id)}/state`, { state }),
-  thinkShelf: (id: string, text: string) => send("PUT", `/shelf/${enc(id)}/thought`, { text }),
-  cookedShelf: (id: string) => send("POST", `/shelf/${enc(id)}/cooked`, {}),
-  removeShelf: (id: string) => send("DELETE", `/shelf/${enc(id)}`),
-  stickers: () => send<{ stickers: Sticker[]; pages: ColouringPage[]; agent: string }>("GET", "/stickers"),
-  giveSticker: (kind: StickerKind, why: string) => send("POST", "/stickers", { kind, why }),
-  takeBackSticker: (id: string) => send("DELETE", `/stickers/${enc(id)}`),
-  fillPage: (id: string, shape: number, colour: string | null) => send("PUT", `/pages/${enc(id)}/fill`, { shape, colour }),
-  exportUrl: "/api/keep/export",
-  importBundle: (bundle: unknown) => send<{ imported: { part: Part; added: number; kept: number }[] }>("POST", "/import", bundle),
-};
+/** One machine's Keep. */
+export function keepFor(machine: string) {
+  const base = `${apiBase(machine)}/keep`;
+  const send = <T = unknown>(method: string, path: string, body?: unknown) =>
+    fetch(`${base}${path}`, { method, headers: body ? { "Content-Type": "application/json" } : undefined, body: body ? JSON.stringify(body) : undefined }).then(
+      (r) => json<T>(r),
+    );
+  return {
+    settings: () => send<KeepSettings>("GET", "/settings"),
+    setSettings: (patch: Partial<KeepSettings>) => send<KeepSettings>("PATCH", "/settings", patch),
+    ledger: (day?: string) => send<LedgerResponse>("GET", `/ledger${day ? `?day=${enc(day)}` : ""}`),
+    reload: () => send("POST", "/reload"),
+    logCare: (b: { kind: CareKind; value?: number | null; note?: string; day?: string; time?: string }) => send("POST", "/care", b),
+    removeCare: (id: string) => send("DELETE", `/care/${enc(id)}`),
+    addRoutine: (b: { label: string; kind: RoutineKind; from: string; to: string; days?: number[] }) => send("POST", "/routines", b),
+    retireRoutine: (id: string) => send("DELETE", `/routines/${enc(id)}`),
+    tickRoutine: (id: string, day?: string) => send("POST", `/routines/${enc(id)}/tick`, { day }),
+    addDoor: (label: string) => send("POST", "/doors", { label }),
+    retireDoor: (id: string) => send("DELETE", `/doors/${enc(id)}`),
+    tickDoor: (id: string, done: boolean, day?: string) => send("PUT", `/doors/${enc(id)}/tick`, { done, day }),
+    writeWord: (kind: "win" | "true", text: string, day?: string) => send("PUT", "/words", { kind, text, day }),
+    addOwed: (what: string, owes: Side) => send("POST", "/tally", { what, owes }),
+    settleOwed: (id: string, how: string) => send("POST", `/tally/${enc(id)}/settle`, { how }),
+    addRule: (text: string) => send("POST", "/rules", { text }),
+    editRule: (id: string, text: string) => send("PATCH", `/rules/${enc(id)}`, { text }),
+    retireRule: (id: string) => send("DELETE", `/rules/${enc(id)}`),
+    startPeriod: (day?: string) => send("POST", "/cycle/start", { day }),
+    endPeriod: (day?: string) => send("POST", "/cycle/end", { day }),
+    logCycleDay: (b: Partial<Omit<CycleDay, "id" | "by" | "at">>) => send("PUT", "/cycle/day", b),
+    addPet: (b: { name: string; kind?: string }) => send("POST", "/pets", b),
+    addPetEvent: (id: string, b: { kind: PetEvent["kind"]; day?: string; note?: string; weightKg?: number | null; due?: string }) =>
+      send("POST", `/pets/${enc(id)}/events`, b),
+    ask: (question: string) => send("PUT", "/weekly/question", { question }),
+    answer: (text: string) => send("PUT", "/weekly/answer", { text }),
+    seeSlip: (id: string) => send("POST", `/slips/${enc(id)}/seen`),
+    heartSlip: (id: string, on: boolean) => send("PUT", `/slips/${enc(id)}/heart`, { on }),
+    closeWant: (whose: Side, how: string, day?: string) => send("POST", "/want/close", { whose, how, day }),
+    shelf: () => send<{ items: ShelfItem[]; agent: string }>("GET", "/shelf"),
+    addShelf: (b: Partial<ShelfFields> & { kind: ShelfKind; state?: ShelfState }) => send("POST", "/shelf", b),
+    editShelf: (id: string, b: Partial<ShelfFields>) => send("PATCH", `/shelf/${enc(id)}`, b),
+    moveShelf: (id: string, state: ShelfState) => send("PUT", `/shelf/${enc(id)}/state`, { state }),
+    thinkShelf: (id: string, text: string) => send("PUT", `/shelf/${enc(id)}/thought`, { text }),
+    cookedShelf: (id: string) => send("POST", `/shelf/${enc(id)}/cooked`, {}),
+    removeShelf: (id: string) => send("DELETE", `/shelf/${enc(id)}`),
+    stickers: () => send<{ stickers: Sticker[]; pages: ColouringPage[]; agent: string }>("GET", "/stickers"),
+    giveSticker: (kind: StickerKind, why: string) => send("POST", "/stickers", { kind, why }),
+    takeBackSticker: (id: string) => send("DELETE", `/stickers/${enc(id)}`),
+    fillPage: (id: string, shape: number, colour: string | null) => send("PUT", `/pages/${enc(id)}/fill`, { shape, colour }),
+    exportUrl: `${base}/export`,
+    importBundle: (bundle: unknown) => send<{ imported: { part: Part; added: number; kept: number }[] }>("POST", "/import", bundle),
+  };
+}
+export type KeepApi = ReturnType<typeof keepFor>;
+
+/** This page's own machine's Keep. */
+export const keepApi = keepFor(LOCAL);
+/** The Keep the page is showing: set by KeepView for the machine picked at the top. */
+export const KeepContext = createContext<KeepApi>(keepApi);
+export const useKeep = () => useContext(KeepContext);
 
 export const isSealed = (a: Answer | Sealed | null): a is Sealed => Boolean(a && "sealed" in a);
 export const hasCounts = (c: Counts | { error: string }): c is Counts => "care" in c;

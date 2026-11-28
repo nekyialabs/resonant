@@ -293,7 +293,7 @@ test("cycle: day of the cycle and the next start from the gaps between starts", 
   assert.equal(c.periodDays, 5);
 });
 
-test("the routes: owner only, off until turned on, and the same actions as the tools", async () => {
+test("the routes: signed in here or through a paired Clod, off until turned on, and the same actions as the tools", async () => {
   const { s } = store();
   const app = express();
   app.use(express.json());
@@ -319,6 +319,18 @@ test("the routes: owner only, off until turned on, and the same actions as the t
   assert.equal(r.ledger.care[0]!.by.kind, "you");
   assert.equal(r.week.care.water.total, 1);
   assert.equal((await call("POST", "/api/keep/care", { kind: "nope" })).status, 400);
+
+  // Another of your Clods opens this machine's Keep with its peer key (the relay sends it on).
+  const peers = await import("../server/peers.ts");
+  const { key } = peers.redeemPairingCode(peers.createPairingCode().code, "pc")!;
+  const peer = (method: string, p: string, body?: object) =>
+    fetch(base + p, { method, headers: { authorization: `Bearer ${key}`, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+  assert.equal((await peer("POST", "/api/keep/care", { kind: "meal", note: "From the PC" })).status, 200);
+  const fromPeer = (await (await peer("GET", "/api/keep/ledger")).json()) as { ledger: { care: { kind: string; note: string | null; by: { kind: string } }[] } };
+  const meal = fromPeer.ledger.care.find((e) => e.kind === "meal")!;
+  assert.equal(meal.note, "From the PC");
+  assert.equal(meal.by.kind, "you");
+  assert.equal((await fetch(base + "/api/keep/ledger", { headers: { authorization: "Bearer clodk_wrong" } })).status, 401);
 
   // The agent's tools write to the same store, as the agent.
   setKeepBackend(s);

@@ -69,7 +69,7 @@ import { readHash, useMachines, writeHash, type Row } from "./machines";
 import { groupByMachine, OTHER, type FolderGroup, type MachineGroup } from "./sidebarGroups";
 import { RoutinesView, Settings } from "./lazyPages";
 import { HomeView, needsCount, useCommandData, type HomePage } from "./components/Home";
-import { useKeepOn } from "./keepOn";
+import { useKeepMachines } from "./keepOn";
 import { RoutinesApiContext, routinesFor } from "./routines-api";
 import { needsAttention } from "./settings/attention";
 import { usePresence } from "./presence";
@@ -336,7 +336,8 @@ function Shell({ onLogout }: { onLogout: () => void }) {
   const [routinesOpen, setRoutinesOpen] = useState(false);
   // Home (the two of you) and Command (the machine), one of each per machine.
   const [homePage, setHomePage] = useState<HomePage | null>(() => (location.hash === "#home" ? "home" : location.hash === "#command" ? "command" : location.hash === "#keep" ? "keep" : null));
-  const keepOn = useKeepOn(sockets.get(LOCAL));
+  const keepMachines = useKeepMachines(sockets);
+  const keepOn = keepMachines.length > 0;
   const [homePick, setHomePick] = useState(LOCAL);
   // Every machine's watchers want to know you're here, not just this one's.
   const everywhere = useMemo(() => ({ send: (msg: ClientMessage) => sockets.forEach((x) => x.send(msg)) }) as Socket, [sockets]);
@@ -397,6 +398,8 @@ function Shell({ onLogout }: { onLogout: () => void }) {
     setTries(null);
     setHomePage(page);
     if (machine) setHomePick(machine);
+    // Keep opens on a machine that has one: the one already picked, else this page's own first.
+    else if (page === "keep" && !keepMachines.includes(homePick) && keepMachines[0]) setHomePick(keepMachines[0]);
     setRoutinesOpen(false);
     setUsageOpen(false);
     setNewOpen(false);
@@ -913,7 +916,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
     { id: "skills", label: "Skills", keywords: "skills commands slash settings", Icon: WandSparkles, run: () => openSettings("skills") },
     { id: "plugins", label: "Plugins and mods", keywords: "plugins mods marketplace install settings", Icon: Puzzle, run: () => openSettings("mods") },
     { id: "home", label: "Home", keywords: "mantel orb notes card countdown", Icon: House, run: () => openHome("home") },
-    ...(keepOn ? [{ id: "keep", label: "Keep: the Ledger", keywords: "ledger care water routines doors tally rules cycle pet weekly question", Icon: BookMarked, run: () => openHome("keep", LOCAL) }] : []),
+    ...(keepOn ? [{ id: "keep", label: "Keep: the Ledger", keywords: "ledger care water routines doors tally rules cycle pet weekly question", Icon: BookMarked, run: () => openHome("keep") }] : []),
     { id: "command", label: "Command: what needs you on this machine", keywords: "approvals needs you status mcp usage", Icon: Server, run: () => openHome("command") },
     { id: "routines", label: "Routines, timers and watchers", keywords: "schedule cron reminder timer watcher orchestrator", Icon: CalendarClock, run: openRoutines },
     { id: "sidebar", label: "Show or hide the sidebar", Icon: PanelLeft, keys: keys("toggleSidebar"), run: toggleSidebar },
@@ -1002,7 +1005,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
             {needsTotal > 0 && <span className="cnt">{needsTotal}</span>}
           </button>
           {keepOn && (
-            <button className="home-nav" aria-current={homePage === "keep" ? "page" : undefined} onClick={() => openHome("keep", LOCAL)}>
+            <button className="home-nav" aria-current={homePage === "keep" ? "page" : undefined} onClick={() => openHome("keep")}>
               <BookMarked size={16} strokeWidth={1.75} aria-hidden="true" />
               Keep
             </button>
@@ -1159,11 +1162,11 @@ function Shell({ onLogout }: { onLogout: () => void }) {
             onOpen={(id) => open(id, null, homeMachine)}
             onMenu={toggleMenu}
             onSettings={(section) => {
-              setSettingsMachine(section === "keep" ? LOCAL : homeMachine);
+              setSettingsMachine(homeMachine);
               openSettings(section);
             }}
             keepOn={keepOn}
-            local={LOCAL}
+            keepMachines={keepMachines}
           />
         </AgentNameContext.Provider>
       ) : newOpen ? (

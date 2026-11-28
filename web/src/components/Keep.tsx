@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   CalendarRange,
   Check,
@@ -33,7 +33,9 @@ import {
   SCALE_KINDS,
   hasCounts,
   isSealed,
-  keepApi,
+  useKeep,
+  keepFor,
+  KeepContext,
   type CareEntry,
   type CareKind,
   type Counts,
@@ -67,6 +69,7 @@ const CARE: Record<CareKind, { label: string; short: string; Icon: LucideIcon }>
 };
 
 function useLedger(socket: Socket) {
+  const keepApi = useKeep();
   const [day, setDay] = useState<string | null>(null);
   const [data, setData] = useState<LedgerResponse | null>(null);
   const [error, setError] = useState("");
@@ -81,7 +84,7 @@ function useLedger(socket: Socket) {
           setError("");
         })
         .catch((err: Error) => setError(err.message)),
-    [],
+    [keepApi],
   );
   useEffect(() => {
     void refresh();
@@ -100,25 +103,24 @@ function useLedger(socket: Socket) {
   return { data, error, setDay, act, refresh };
 }
 
-export function KeepView({ socket, local, machineName, onSettings }: { socket: Socket; local: boolean; machineName: string; onSettings: () => void }) {
-  if (!local)
-    return (
-      <div className="kp">
-        <p className="kp-date">
-          <Lock {...I} size={13} /> Keep
-        </p>
-        <p className="kp-plain">Keep stays on the machine it's kept on. To see {machineName}'s, open Clod at {machineName}'s own address.</p>
-      </div>
-    );
-  return <Shelves socket={socket} onSettings={onSettings} />;
+/** One machine's Keep, read from that machine wherever this page is (its records stay there). */
+export function KeepView({ machine, socket, machineName, onSettings }: { machine: string; socket: Socket; machineName: string; onSettings: () => void }) {
+  const api = useMemo(() => keepFor(machine), [machine]);
+  return (
+    <KeepContext.Provider value={api}>
+      <Shelves socket={socket} machineName={machineName} onSettings={onSettings} />
+    </KeepContext.Provider>
+  );
 }
 
 const SHELF_NAMES: Record<string, string> = { ledger: "Ledger", shelf: "Shelf", stickers: "Sticker book" };
 const SHELF_KEY = "clod-keep-shelf";
 
 /** Keep's shelves (each on or off in Settings › Keep), one at a time, with a quiet switch when there's more than one. */
-function Shelves({ socket, onSettings }: { socket: Socket; onSettings: () => void }) {
-  const [shelves, setShelves] = useState<string[] | null>(null);
+function Shelves({ socket, machineName, onSettings }: { socket: Socket; machineName: string; onSettings: () => void }) {
+  const keepApi = useKeep();
+  const [state, setState] = useState<{ on: boolean; shelves: string[] } | { error: string } | null>(null);
+  const [turning, setTurning] = useState(false);
   const [pick, setPick] = useState<string>(() => {
     try {
       return localStorage.getItem(SHELF_KEY) ?? "ledger";
@@ -130,12 +132,48 @@ function Shelves({ socket, onSettings }: { socket: Socket; onSettings: () => voi
     const load = () =>
       keepApi
         .settings()
-        .then((k) => setShelves(k.shelves))
-        .catch(() => setShelves(["ledger"]));
+        .then(setState)
+        .catch((err: Error) => setState({ error: err.message }));
     void load();
     return socket.on((msg) => (msg.type === "home_changed" || msg.type === "keep_changed") && void load());
-  }, [socket]);
-  if (!shelves) return null;
+  }, [socket, keepApi]);
+  if (!state) return null;
+  if ("error" in state)
+    return (
+      <div className="kp">
+        <h1 className="kp-greet">Keep on {machineName}.</h1>
+        <p className="kp-plain">
+          {machineName}'s Keep couldn't be opened: {state.error} If {machineName} runs an older Clod, it needs updating before its Keep can be opened from here.
+        </p>
+      </div>
+    );
+  if (!state.on)
+    return (
+      <div className="kp">
+        <h1 className="kp-greet">Keep is off on {machineName}.</h1>
+        <p className="kp-plain">Each machine keeps its own Keep, on that machine. Turning it on gives {machineName} a Keep of its own, and its sessions the keep tools.</p>
+        <div className="kp-form-row kp-off-acts">
+          <button
+            className="btn sm primary"
+            disabled={turning}
+            onClick={() => {
+              setTurning(true);
+              void keepApi
+                .setSettings({ on: true })
+                .then(setState)
+                .catch((err: Error) => toast({ text: err.message, kind: "error" }))
+                .finally(() => setTurning(false));
+            }}
+          >
+            Turn Keep on for {machineName}
+          </button>
+          <button className="btn sm ghost" onClick={onSettings}>
+            Settings › Keep
+          </button>
+        </div>
+      </div>
+    );
+  const { shelves } = state;
   if (!shelves.length)
     return (
       <div className="kp">
@@ -187,6 +225,7 @@ type RestKind = "tally" | "cycle" | "pet" | "rules" | "counts";
 type Sheet = { kind: "care"; care: CareKind } | { kind: RestKind | "weekly" | "manage" };
 
 function Ledger({ socket, onSettings }: { socket: Socket; onSettings: () => void }) {
+  const keepApi = useKeep();
   const { data, error, setDay, act, refresh } = useLedger(socket);
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const close = useCallback(() => setSheet(null), []);
@@ -374,6 +413,7 @@ function Strip({ ctx, hour }: { ctx: Ctx; hour: number }) {
 }
 
 function SlipCard({ ctx, slip }: { ctx: Ctx; slip: Slip }) {
+  const keepApi = useKeep();
   const { name, act, d } = ctx;
   return (
     <li className={`kp-slip ${slip.seen ? "seen" : ""}`}>
@@ -407,6 +447,7 @@ function SlipCard({ ctx, slip }: { ctx: Ctx; slip: Slip }) {
 }
 
 function WantCard({ ctx, want }: { ctx: Ctx; want: Want }) {
+  const keepApi = useKeep();
   const { name, act, isToday, dayArg } = ctx;
   const [how, setHow] = useState<string | null>(null);
   return (
@@ -445,6 +486,7 @@ function WantCard({ ctx, want }: { ctx: Ctx; want: Want }) {
 // ───────────────────────── Care: one ribbon ─────────────────────────
 
 function Ribbon({ ctx, onOpen }: { ctx: Ctx; onOpen: (k: CareKind) => void }) {
+  const keepApi = useKeep();
   const { d, act, dayArg } = ctx;
   const entries = d.care!;
   return (
@@ -493,6 +535,7 @@ function Ribbon({ ctx, onOpen }: { ctx: Ctx; onOpen: (k: CareKind) => void }) {
 }
 
 function CareSheet({ ctx, kind }: { ctx: Ctx; kind: CareKind }) {
+  const keepApi = useKeep();
   const { d, name, act, isToday, dayArg } = ctx;
   const entries = d.care!.filter((e) => e.kind === kind);
   const [note, setNote] = useState("");
@@ -536,6 +579,7 @@ function CareSheet({ ctx, kind }: { ctx: Ctx; kind: CareKind }) {
 }
 
 function EntryRow({ e, name, label, act }: { e: CareEntry; name: string; label: string; act: Act }) {
+  const keepApi = useKeep();
   return (
     <li>
       <span className="kp-t">{hm(e.time)}</span>
@@ -560,6 +604,7 @@ function EntryRow({ e, name, label, act }: { e: CareEntry; name: string; label: 
 // ───────────────────────── Still open, and what's done ─────────────────────────
 
 function Open({ ctx, onManage }: { ctx: Ctx; onManage: () => void }) {
+  const keepApi = useKeep();
   const { d, name, act, isToday, dayArg } = ctx;
   const [fold, setFold] = useState(false);
   const routines = d.routines!;
@@ -661,6 +706,7 @@ function Open({ ctx, onManage }: { ctx: Ctx; onManage: () => void }) {
 const DAYS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
 
 function Manage({ ctx }: { ctx: Ctx }) {
+  const keepApi = useKeep();
   const { d, act, name } = ctx;
   const [label, setLabel] = useState("");
   return (
@@ -725,6 +771,7 @@ function Manage({ ctx }: { ctx: Ctx }) {
 }
 
 function RoutineForm({ act }: { act: Act }) {
+  const keepApi = useKeep();
   const [label, setLabel] = useState("");
   const [kind, setKind] = useState<RoutineKind>("medication");
   const [from, setFrom] = useState("08:00");
@@ -769,6 +816,7 @@ function RoutineForm({ act }: { act: Act }) {
 // ───────────────────────── How today is ─────────────────────────
 
 function Feel({ ctx }: { ctx: Ctx }) {
+  const keepApi = useKeep();
   const { d, name, act, dayArg } = ctx;
   const [open, setOpen] = useState<CareKind | null>(null);
   const by = (k: CareKind) => d.care!.filter((e) => e.kind === k);
@@ -856,6 +904,7 @@ function Words({ w }: { w: DayWord }) {
 }
 
 function Mine({ ctx, kind, w }: { ctx: Ctx; kind: "win" | "true"; w: DayWord | null }) {
+  const keepApi = useKeep();
   const { act, dayArg } = ctx;
   const [text, setText] = useState<string | null>(null);
   const label = KIND_LABEL[kind];
@@ -929,6 +978,7 @@ function WeekLine({ ctx, onOpen }: { ctx: Ctx; onOpen: () => void }) {
 }
 
 function Weekly({ ctx }: { ctx: Ctx }) {
+  const keepApi = useKeep();
   const { d, name, act } = ctx;
   const w = d.weekly!;
   const [asking, setAsking] = useState("");
@@ -1074,6 +1124,7 @@ function Rest({ ctx, err, onOpen }: { ctx: Ctx; err: (p: Part) => string | undef
 // ───────────────────────── Tally ─────────────────────────
 
 function Tally({ ctx }: { ctx: Ctx }) {
+  const keepApi = useKeep();
   const { d, name, act } = ctx;
   const t = d.tally!;
   const [settling, setSettling] = useState<string | null>(null);
@@ -1165,6 +1216,7 @@ function Tally({ ctx }: { ctx: Ctx }) {
 // ───────────────────────── Cycle ─────────────────────────
 
 function Cycle({ ctx }: { ctx: Ctx }) {
+  const keepApi = useKeep();
   const { d, act, isToday, dayArg } = ctx;
   const c = d.cycle!;
   const l = c.log;
@@ -1240,6 +1292,7 @@ function Cycle({ ctx }: { ctx: Ctx }) {
 // ───────────────────────── Pet ─────────────────────────
 
 function Pets({ ctx }: { ctx: Ctx }) {
+  const keepApi = useKeep();
   const { d, act, name: agent } = ctx;
   const [name, setName] = useState("");
   const pet = d.pets![0];
@@ -1312,6 +1365,7 @@ function PetRow({ e, right, agent }: { e: PetEvent; right: string; agent: string
 }
 
 function PetEventForm({ act, petId }: { act: Act; petId: string }) {
+  const keepApi = useKeep();
   const [kind, setKind] = useState<PetEvent["kind"]>("vet");
   const [note, setNote] = useState("");
   const [kg, setKg] = useState("");
@@ -1355,6 +1409,7 @@ function PetEventForm({ act, petId }: { act: Act; petId: string }) {
 // ───────────────────────── Rules ─────────────────────────
 
 function Rules({ ctx }: { ctx: Ctx }) {
+  const keepApi = useKeep();
   const { d, name, act } = ctx;
   const rules = d.rules!;
   const [text, setText] = useState("");
