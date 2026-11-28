@@ -29,7 +29,7 @@ import { KeepStore, Unreadable } from "./keep.js";
 //   POST   /api/keep/pets/:id/events           { kind, day?, note?, weightKg?, due? }; DELETE /api/keep/pet-events/:id
 //   PUT    /api/keep/weekly/question           { question }; PUT /api/keep/weekly/answer { text }
 //   GET    /api/keep/export                    everything, as one JSON file
-//   POST   /api/keep/import                    an export; adds what isn't here, overwrites nothing
+//   POST   /api/keep/import[?check=1]          an export; adds what isn't here, overwrites nothing (check: says what it would do)
 
 const YOU: By = { kind: "you" };
 
@@ -138,7 +138,7 @@ export function registerKeep(app: Express, store: KeepStore): void {
     res.setHeader("Content-Disposition", `attachment; filename="keep-${b.exportedAt.slice(0, 10)}.json"`);
     res.json(b);
   }));
-  r.post("/import", handle((req, res) => res.json({ imported: store.importBundle(req.body) })));
+  r.post("/import", handle((req, res) => res.json({ imported: store.importBundle(req.body, { check: req.query.check === "1" }) })));
 
   app.use("/api/keep", r);
 }

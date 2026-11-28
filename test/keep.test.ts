@@ -273,6 +273,231 @@ test("export and import: plain files out, and back in without overwriting", () =
   assert.throws(() => b.s.importBundle({ hello: 1 }), /isn't a Keep export/);
 });
 
+test("an import from outside Clod isn't undone by the running Clod's next write", () => {
+  const running = store();
+  running.s.logCare({ kind: "water" }, YOU);
+  running.s.writeWord("win", "Walked to the shop", YOU);
+  // The CLI: another store on the same folder, as npm run keep -- import makes.
+  const cli = new KeepStore(running.dir);
+  const src = store("2026-11-20T09:00:00Z");
+  src.s.logCare({ kind: "meal", note: "Old ledger soup" }, YOU);
+  src.s.addRule("Old rule", AGENT);
+  cli.importBundle(src.s.bundle());
+  // The running Clod sees it at once, and its next writes keep it.
+  assert.ok(running.s.day("2026-11-20", "you").care!.some((e) => e.note === "Old ledger soup"));
+  running.s.logCare({ kind: "meal", note: "Lunch" }, YOU);
+  running.s.addRule("New rule", YOU);
+  const file = (p: string) => JSON.parse(fs.readFileSync(path.join(running.dir, "keep", `${p}.json`), "utf8"));
+  assert.deepEqual(
+    file("care").entries.map((e: { note: string | null }) => e.note),
+    [null, "Old ledger soup", "Lunch"],
+  );
+  assert.deepEqual(
+    file("rules").rules.map((r: { text: string }) => r.text),
+    ["Old rule", "New rule"],
+  );
+});
+
+test("a write never lands over a file something else changed in the moment between", () => {
+  const { s, dir } = store();
+  s.logCare({ kind: "water" }, YOU);
+  const f = path.join(dir, "keep", "care.json");
+  const outside = JSON.parse(fs.readFileSync(f, "utf8"));
+  outside.entries.push({ ...outside.entries[0], id: "outside1" });
+  // Read for a change, then the file moves under it before the save.
+  const care = (s as unknown as { get: (p: string) => { entries: unknown[] } }).get("care");
+  care.entries.push({ id: "mine" });
+  fs.writeFileSync(`${f}.x`, JSON.stringify(outside));
+  fs.renameSync(`${f}.x`, f);
+  assert.throws(() => (s as unknown as { save: (p: string) => void }).save("care"), /changed outside Clod just now/);
+  const ids = JSON.parse(fs.readFileSync(f, "utf8")).entries.map((e: { id: string }) => e.id);
+  assert.equal(ids.length, 2);
+  assert.ok(ids.includes("outside1"));
+  // Read again: the next write builds on it.
+  s.logCare({ kind: "meal" }, YOU);
+  assert.equal(JSON.parse(fs.readFileSync(f, "utf8")).entries.length, 3);
+});
+
+test("a part whose file goes missing while Clod runs is unreadable, not empty", () => {
+  const { s, dir } = store();
+  s.logCare({ kind: "water" }, YOU);
+  fs.renameSync(path.join(dir, "keep", "care.json"), path.join(dir, "keep", "care.moved"));
+  assert.throws(() => s.logCare({ kind: "meal" }, YOU), /has gone/);
+  assert.throws(() => s.logCare({ kind: "meal" }, YOU), /has gone/);
+  assert.ok(!fs.existsSync(path.join(dir, "keep", "care.json")));
+  // Back where it was: read again by itself.
+  fs.renameSync(path.join(dir, "keep", "care.moved"), path.join(dir, "keep", "care.json"));
+  s.logCare({ kind: "meal" }, YOU);
+  assert.equal(s.day(undefined, "you").care!.length, 2);
+});
+
+test("an import runs the write methods' checks, and nothing comes in if one fails", () => {
+  const src = store();
+  const tea = src.s.addRoutine({ label: "Tea", kind: "water", from: "08:00", to: "10:00" }, YOU);
+  src.s.tickRoutine(tea.id, {}, YOU);
+  const door = src.s.addDoor("Morning", YOU);
+  src.s.tickDoor(door.id, true, YOU);
+  src.s.writeWord("true", "Tired but here", AGENT);
+  src.s.logCycleDay({ flow: "light", mood: 3 }, YOU);
+  src.s.giveSticker({ kind: "paw", why: "Fed the cat" }, AGENT);
+  const good = src.s.bundle();
+  const bad = (edit: (parts: Record<string, Record<string, Record<string, unknown>[]>>) => void) => {
+    const b = structuredClone(good) as unknown as { parts: Record<string, Record<string, Record<string, unknown>[]>> };
+    edit(b.parts);
+    return b;
+  };
+
+  const dest = store();
+  const fails = (b: unknown, re: RegExp) => assert.throws(() => dest.s.importBundle(b), re);
+  fails(
+    bad((p) => (p.care.entries[0].kind = "nap")),
+    /What was logged must be one of/,
+  );
+  fails(
+    bad((p) => (p.care.entries[0].time = "25:00")),
+    /The time must be a time/,
+  );
+  fails(
+    bad((p) => (p.care.entries[0].day = "2027-01-01")),
+    /hasn't come yet/,
+  );
+  fails(
+    bad((p) => (p.care.entries[0].value = 40)),
+    /Water is a number of glasses/,
+  );
+  fails(
+    bad((p) => (p.care.entries[0].routineId = "nope")),
+    /The routine it ticked \(nope\) isn't in Keep or in this import/,
+  );
+  fails(
+    bad((p) => (p.doors.ticks[0].doorId = "gone")),
+    /The door it ticks/,
+  );
+  fails(
+    bad((p) => (p.routines.routines[0].from = "11:00")),
+    /end after it starts/,
+  );
+  fails(
+    bad((p) => (p.pairs.words[0].side = "you")),
+    /written by its own side/,
+  );
+  fails(
+    bad((p) => (p.pairs.words[0].text = "x".repeat(601))),
+    /longer than 600/,
+  );
+  fails(
+    bad((p) => (p.cycle.days[0].mood = 9)),
+    /1 to 5/,
+  );
+  fails(
+    bad((p) => (p.stickers.stickers[0].to = "agent")),
+    /other side/,
+  );
+  fails(
+    bad((p) => (p.care.entries[0].by = { kind: "someone" })),
+    /Who wrote it/,
+  );
+  fails(
+    bad((p) => (p.rules.rules = [{ text: "No id" }])),
+    /needs an id/,
+  );
+  // Every problem is listed at once.
+  assert.throws(
+    () =>
+      dest.s.importBundle(
+        bad((p) => {
+          p.care.entries[0].time = "nine";
+          p.doors.ticks[0].day = "yesterday";
+        }),
+      ),
+    (err: Error) => /2 records don't pass/.test(err.message) && /care\.entries\[0\]/.test(err.message) && /doors\.ticks\[0\]/.test(err.message),
+  );
+  // Nothing came in from any of those.
+  assert.equal(fs.existsSync(path.join(dest.dir, "keep", "care.json")), false);
+  assert.equal(fs.existsSync(path.join(dest.dir, "keep", "routines.json")), false);
+  // The good one does.
+  const r = dest.s.importBundle(good);
+  assert.equal(
+    r.reduce((n, x) => n + x.added, 0),
+    7,
+  );
+});
+
+test("an import leaves out a second record for a one-a-day key, and says so", () => {
+  const dest = store();
+  const door = dest.s.addDoor("Morning", YOU);
+  dest.s.tickDoor(door.id, true, YOU);
+  dest.s.writeWord("win", "Here already", YOU);
+  dest.s.logCycleDay({ flow: "light" }, YOU);
+  const stamp = { by: YOU, at: "2026-11-27T08:00:00.000Z" };
+  const word = (id: string, kind: string, side: string, by: object, txt: string) => ({
+    id,
+    day: "2026-11-27",
+    kind,
+    side,
+    text: txt,
+    by,
+    at: stamp.at,
+    was: [],
+  });
+  const bundle = {
+    format: "clod-keep",
+    version: 1,
+    parts: {
+      doors: {
+        doors: [],
+        ticks: [
+          { id: "t1", doorId: door.id, day: "2026-11-27", ...stamp, removed: null },
+          { id: "t2", doorId: door.id, day: "2026-11-26", ...stamp, removed: null },
+          { id: "t3", doorId: door.id, day: "2026-11-26", ...stamp, removed: null },
+          { id: "t4", doorId: door.id, day: "2026-11-26", ...stamp, removed: stamp },
+        ],
+      },
+      pairs: {
+        words: [
+          word("w1", "win", "you", YOU, "From the old ledger"),
+          word("w2", "true", "agent", AGENT, "One"),
+          word("w3", "true", "agent", AGENT, "Two"),
+          word("w4", "win", "agent", AGENT, "Theirs"),
+        ],
+      },
+      cycle: {
+        periods: [],
+        days: [{ id: "c1", day: "2026-11-27", flow: "heavy", symptoms: [], mood: null, energy: null, note: null, ...stamp, was: [] }],
+      },
+    },
+  };
+  const check = dest.s.importBundle(bundle, { check: true });
+  // Checking writes nothing.
+  assert.equal(dest.s.day(undefined, "you").pairs!.true.agent, null);
+  const report = dest.s.importBundle(bundle);
+  assert.deepEqual(check, report);
+  const by = Object.fromEntries(report.map((x) => [x.part, x]));
+  assert.equal(by.doors.added, 2); // t2, and t4 (a removed tick)
+  assert.deepEqual(
+    by.doors.skipped.map((x) => x.id),
+    ["t1", "t3"],
+  );
+  assert.match(by.doors.skipped[0].why, /Keep has a tick for that door on 2026-11-27 already/);
+  assert.match(by.doors.skipped[1].why, /this import has a tick for that door on 2026-11-26 twice/);
+  assert.deepEqual(
+    by.pairs.skipped.map((x) => x.id),
+    ["w1", "w3"],
+  );
+  assert.equal(by.cycle.skipped[0].id, "c1");
+  const day = dest.s.day("2026-11-27", "you");
+  assert.equal(day.pairs!.win.you!.text, "Here already");
+  assert.equal(day.pairs!.true.agent!.text, "One");
+  assert.equal(day.pairs!.win.agent!.text, "Theirs");
+  assert.equal(day.cycle!.log!.flow, "light");
+  // Again: all here by id now, or left out again; nothing doubles.
+  const again = dest.s.importBundle(bundle);
+  assert.equal(
+    again.reduce((n, x) => n + x.added, 0),
+    0,
+  );
+});
+
 test("cycle: day of the cycle and the next start from the gaps between starts", () => {
   const { s, set } = store("2026-08-07T09:00:00Z");
   for (const [a, b] of [

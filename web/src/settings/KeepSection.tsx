@@ -55,7 +55,9 @@ export function KeepSection() {
       const { imported } = await keepApi.importBundle(JSON.parse(await f.text()));
       const added = imported.reduce((a, x) => a + x.added, 0);
       const kept = imported.reduce((a, x) => a + x.kept, 0);
-      setImported(`${added} record${added === 1 ? "" : "s"} came in.${kept ? ` ${kept} were here already and stayed as they are.` : ""}`);
+      const left = imported.flatMap((x) => x.skipped);
+      const leftOut = left.length ? ` ${left.length} left out, as Keep keeps one of each a day: ${left.slice(0, 3).map((s) => s.why).join("; ")}${left.length > 3 ? "; …" : ""}.` : "";
+      setImported(`${added} record${added === 1 ? "" : "s"} came in.${kept ? ` ${kept} were here already and stayed as they are.` : ""}${leftOut}`);
     } catch (err) {
       setError(err instanceof SyntaxError ? "That file isn't a Keep export." : (err as Error).message);
     }

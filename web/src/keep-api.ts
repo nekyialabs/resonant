@@ -325,7 +325,7 @@ export function keepFor(machine: string) {
     takeBackSticker: (id: string) => send("DELETE", `/stickers/${enc(id)}`),
     fillPage: (id: string, shape: number, colour: string | null) => send("PUT", `/pages/${enc(id)}/fill`, { shape, colour }),
     exportUrl: `${base}/export`,
-    importBundle: (bundle: unknown) => send<{ imported: { part: Part; added: number; kept: number }[] }>("POST", "/import", bundle),
+    importBundle: (bundle: unknown) => send<{ imported: { part: Part; added: number; kept: number; skipped: { list: string; id: string; why: string }[] }[] }>("POST", "/import", bundle),
   };
 }
 export type KeepApi = ReturnType<typeof keepFor>;
