@@ -64,7 +64,7 @@ export const GUIDES = {
       ledger: "Start here. The day as you see it, with ids, who did what and when; add counts for 7 or 30 days. A part that can't be read says so: never take that as nothing logged.",
       care: "To log their care when they tell you (meals, water, sleep, shower, movement, medication; energy, wellbeing and mood 1 to 5), or remove a wrong entry.",
       routine: "Routines with a care kind, a time window and days. Status is worked out from the care log; tick logs the care that does it.",
-      door: "The day's doors (small daily rituals): add, rename or retire one, or tick it.",
+      door: "The day's doors (small daily rituals): add, rename or retire one, or tick it. A door can have a greeting (a few ways of saying it, separated by commas): when their message opens with one, Clod ticks it for them. Set one only when they ask.",
       word: "Your own win and one true thing for the day, shown facing theirs.",
       tally: "Things owed between you, and how each was settled.",
       rule: "Standing rules you both keep. Rarely, and only when agreed.",
@@ -121,6 +121,8 @@ export interface SpaceFacts {
   voiceListening?: "words" | "full";
   /** When the hidden <clod-context> note comes: past half (the default), after every reply, or never. */
   contextNote?: "half" | "always" | "off";
+  /** Each of their messages comes with the hidden <clod-keep> line on the day in the Ledger. */
+  keepNote?: boolean;
   /** The person has a terminal of their own in the side panel here (on by default). */
   terminal?: boolean;
 }
@@ -156,6 +158,10 @@ export function orientation(f: SpaceFacts): string {
       : [
           `- <clod-context percent="...">: how full your context window was after your last reply${f.contextNote === "always" ? "" : ", once it's past half"}. They don't see it; it needs no answer.`,
         ];
+  if (f.keepNote && shelves.includes("ledger"))
+    context.push(
+      `- <clod-keep day="..." now="...">: where today stands in Keep's Ledger as their message came in: doors ticked and still open, routines, anything owed, and whether each of you has written a win and a true thing ("you" is you, "them" is them). Let it steer the day; they don't see it, and it needs no answer of its own. The keep ledger tool has the detail.`,
+    );
   return `# Your space in Clod
 
 You're running inside Clod, a web page the person uses to talk to you from their computer and their phone. This session runs on the machine "${f.machine}".${named}${others}

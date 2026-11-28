@@ -40,6 +40,7 @@ import {
   type CareKind,
   type Counts,
   type DayWord,
+  type Door,
   type LedgerDay,
   type LedgerResponse,
   type Part,
@@ -746,6 +747,7 @@ function Manage({ ctx }: { ctx: Ctx }) {
                 <span className="kp-meta">
                   <Who by={x.created.by} name={name} /> · {when(x.created.at, false)}
                 </span>
+                <DoorGreeting door={x} act={act} name={name} />
               </span>
               <button className="kp-x" aria-label={`Retire ${x.label}`} title="Retire (it stays in the record)" onClick={() => void act(() => keepApi.retireDoor(x.id))}>
                 <X {...I} />
@@ -767,6 +769,56 @@ function Manage({ ctx }: { ctx: Ctx }) {
         </button>
       </form>
     </div>
+  );
+}
+
+/**
+ * A door's greeting: words that tick it when the person's message to the agent opens with them
+ * (a morning door and "good morning"). Off unless set; the server does the ticking.
+ */
+function DoorGreeting({ door, act, name }: { door: Door; act: Act; name: string }) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState(door.greeting ?? "");
+  const keepApi = useKeep();
+  const save = (value: string) => void act(() => keepApi.setDoorGreeting(door.id, value)).then(() => setOpen(false), () => {});
+  if (!open)
+    return (
+      <button
+        className="kp-link kp-greet-link"
+        onClick={() => {
+          setText(door.greeting ?? "");
+          setOpen(true);
+        }}
+      >
+        {door.greeting ? `Ticks when you say \u201c${door.greeting}\u201d` : "Tick it with a greeting"}
+      </button>
+    );
+  return (
+    <form
+      className="kp-form kp-greet-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        save(text);
+      }}
+    >
+      <input className="field" autoFocus placeholder="good morning, morning love" aria-label={`Greeting for ${door.label}`} value={text} onChange={(e) => setText(e.target.value)} maxLength={120} />
+      <span className="kp-quiet">
+        When a message to {name} starts with this, the door ticks by itself. A few ways of saying it can go in, separated by commas.
+      </span>
+      <span className="kp-form-row end">
+        {door.greeting && (
+          <button type="button" className="btn sm ghost kp-push" onClick={() => save("")}>
+            Turn off
+          </button>
+        )}
+        <button type="button" className={`btn sm ghost${door.greeting ? "" : " kp-push"}`} onClick={() => setOpen(false)}>
+          Cancel
+        </button>
+        <button className="btn sm primary" type="submit" disabled={!text.trim() || text.trim() === door.greeting}>
+          Save
+        </button>
+      </span>
+    </form>
   );
 }
 

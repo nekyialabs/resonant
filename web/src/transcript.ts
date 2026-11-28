@@ -755,8 +755,8 @@ const NOTE = /^\s*<clod-note say="([^"]*)">[\s\S]*?<\/clod-note>\s*/;
 /** Takes Clod's notes for Claude (server/library.ts) off the front of a prompt. */
 export function splitNotes(text: string): { notes: string[]; text: string } {
   const notes: string[] = [];
-  // How full the context was (server/context.ts contextLine): for Claude only, so it goes
-  // quietly, wherever it sits (a regenerated or resent prompt can carry an older one too).
+  // How full the context was (server/context.ts contextLine) and the day in Keep (server/keep-note.ts):
+  // for Claude only, so they go quietly, wherever they sit (a regenerated or resent prompt can carry older ones too).
   text = withoutContextNotes(text);
   for (;;) {
     const m = NOTE.exec(text);
@@ -767,9 +767,9 @@ export function splitNotes(text: string): { notes: string[]; text: string } {
   return { notes, text };
 }
 
-const CONTEXT_NOTE = /<clod-context\b[^>]*>[\s\S]*?<\/clod-context>\s*/g;
+const CONTEXT_NOTE = /<clod-(context|keep)\b[^>]*>[\s\S]*?<\/clod-\1>\s*/g;
 
-/** A prompt without Clod's context window notes, which are for Claude and never shown. */
+/** A prompt without Clod's notes on the context window and on the day in Keep, which are for Claude and never shown. */
 export const withoutContextNotes = (text: string): string => text.replace(CONTEXT_NOTE, "");
 
 const REPLY = /^\s*<clod-reply to="([^"]*)" of="([^"]*)">([\s\S]*?)<\/clod-reply>\s*/;

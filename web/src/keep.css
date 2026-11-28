@@ -365,3 +365,8 @@ a.kp-ink-btn { display: inline-flex; align-items: center; gap: 4px; text-decorat
   .kp-palette button { width: 36px; height: 36px; }
 }
 .kp-off-acts { margin-top: 16px; }
+
+/* A door's greeting (Change routines and doors): a quiet link under its name, a small form when open. */
+.kp-greet-link { padding: 2px 0 0; font-size: var(--fs-12); font-weight: 400; color: var(--text-3); text-align: left; }
+.kp-greet-link:hover { color: var(--amber-text); }
+.kp-greet-form { margin-top: 6px; }

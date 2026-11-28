@@ -14,7 +14,8 @@ import { KEEP_SERVER, keepServer } from "./keep-tools.js";
 import { config } from "./config.js";
 import { syncSession, takeNotes } from "./library.js";
 import { isMode, rememberModels, toModelOptions } from "./models.js";
-import { toContent, withNotes, withReply, type ContentBlock, type ReplyTo } from "./prompt.js";
+import { toContent, withNoteBlock, withNotes, withReply, type ContentBlock, type ReplyTo } from "./prompt.js";
+import { greetDoors, keepNoteNow } from "./keep-note.js";
 import { extraPlugins, noteTerminalCommands, readModStatus, rememberAgents, rememberCommands, statusList, toAgentTypes, toCommandInfo } from "./mods.js";
 import { ModSurface } from "./surface.js";
 import { sameMcp, toMcpInfo } from "./mcp-info.js";
@@ -114,6 +115,8 @@ export interface SendOptions {
   id?: string;
   /** The message the person is answering. */
   replyTo?: ReplyTo;
+  /** The person typed it (not a routine or Clod itself), so it may tick a door by its greeting. */
+  person?: boolean;
 }
 
 /** Start a resumed session at an earlier point, leaving out the turn after it (regenerate). */
@@ -177,6 +180,8 @@ export class Runner {
   private readonly prompts: Prompt[] = [];
   /** How full the context window is, after the last turn. */
   context: ContextInfo | null = null;
+  /** Doors the person's greeting ticked since the last turn began, for the Keep line. */
+  private greeted: string[] = [];
   /** Shells and Monitors running in the background (background.ts). */
   readonly background = new BackgroundTasks();
 
@@ -448,6 +453,8 @@ export class Runner {
    */
   async send(text: string, settings?: SessionSettings, opts: SendOptions = {}): Promise<void> {
     this.lastActivity = Date.now();
+    // Typed by the person: a door whose greeting it opens with is ticked (Keep, off unless set).
+    if (opts.person) this.greeted.push(...greetDoors(text));
     const content = withReply(toContent(text, opts.attachments ?? []), opts.replyTo);
     if (this.status !== "idle") {
       const id = opts.id && /^[\w-]{8,64}$/.test(opts.id) ? opts.id : crypto.randomUUID();
@@ -478,7 +485,8 @@ export class Runner {
   async begin(content: string | ContentBlock[], settings?: SessionSettings, uuid: string = crypto.randomUUID()): Promise<void> {
     this.setStatus("running");
     const notes = (await takeNotes(this.sessionId).catch(() => "")) + (wantsContextLine(contextNote(), this.context) ? contextLine(this.context) : "");
-    const prompt = withNotes(notes, content);
+    // Where the day stands in Keep, beside each message (keep-note.ts), with any door the person's greeting just ticked.
+    const prompt = withNoteBlock(keepNoteNow(this.greeted.splice(0)), withNotes(notes, content));
     this.startTurn(prompt.content, uuid);
     if (settings) await this.applySettings(settings);
     if (prompt.before) this.input.push(prompt.before, { shouldQuery: false });

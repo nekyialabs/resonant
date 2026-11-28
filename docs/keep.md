@@ -53,6 +53,12 @@ Its own shelf too. **Stickers**: a star, heart, paw, moon, lion, kitten, leaf, s
 4. **A read that fails says so.** A file that can't be read is never taken as empty: that part shows the error and Try again, the agent's `ledger` says so, and nothing is written over it.
 5. **Export and import.** Settings › Keep downloads everything as one JSON file and reads one back. On the machine, `npm run keep -- export <folder>` writes one plain file per part plus a README, and `npm run keep -- import <folder>` reads them back. An import adds what isn't there and never overwrites a record that is.
 
+## The day, beside each message
+
+With Keep and the Ledger on, each of the person's messages reaches the agent with a hidden `<clod-keep>` line on where the day stands: doors ticked (when and by whom) and still open, routines (open now, later, done, missed), anything owed either way, and whether each side has written a win and a true thing. It goes as a text block of its own ahead of the person's words, so it never shows in their bubble, in search, or in a session's title (`server/keep-note.ts`). **Tell the agent about the day** in Settings › Keep turns it off for that machine.
+
+A door can also have a **greeting**: a few ways of saying it, separated by commas (`good morning, morning love`). When a message the person types opens with one of them (as whole words; case, accents and punctuation don't matter), Clod ticks that door for them, once a day, and the line says so. Off for every door until set under **Change routines and doors**; the old wording is kept when it changes.
+
 ## The agent's keep tools
 
 `ledger` (start here; add `counts: 7` or `30`), `care`, `routine`, `door`, `word`, `tally`, `rule`, `cycle`, `pet`, `weekly`, `slip`, `want`, `shelf`, `stickers`. They're allowed without asking, since they only change this machine's Keep. The person's weekly answer stays sealed from the agent until Sunday.

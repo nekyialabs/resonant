@@ -55,6 +55,8 @@ export interface Door {
   created: Stamp;
   was: Was[];
   tick: { id: string; by: By; at: string } | null;
+  /** Words that tick it when the person's message opens with them, a few separated by commas. Off unless set. */
+  greeting?: string | null;
 }
 export interface DayWord {
   id: string;
@@ -262,6 +264,8 @@ export interface LedgerResponse {
 export interface KeepSettings {
   on: boolean;
   shelves: string[];
+  /** The agent reads a line on the day in the Ledger with each message. */
+  note: boolean;
 }
 
 async function json<T>(res: Response): Promise<T> {
@@ -291,6 +295,7 @@ export function keepFor(machine: string) {
     addDoor: (label: string) => send("POST", "/doors", { label }),
     retireDoor: (id: string) => send("DELETE", `/doors/${enc(id)}`),
     tickDoor: (id: string, done: boolean, day?: string) => send("PUT", `/doors/${enc(id)}/tick`, { done, day }),
+    setDoorGreeting: (id: string, greeting: string) => send("PUT", `/doors/${enc(id)}/greeting`, { greeting }),
     writeWord: (kind: "win" | "true", text: string, day?: string) => send("PUT", "/words", { kind, text, day }),
     addOwed: (what: string, owes: Side) => send("POST", "/tally", { what, owes }),
     settleOwed: (id: string, how: string) => send("POST", `/tally/${enc(id)}/settle`, { how }),

@@ -96,6 +96,21 @@ export function withNotes(notes: string, content: string | ContentBlock[]): { be
   return { before: null, content: [{ type: "text", text: notes.trimEnd() }, ...content] };
 }
 
+/**
+ * Put a note ahead of a prompt as a text block of its own (the Keep line, keep-note.ts). Claude Code
+ * names a session from its prompts, passing over any text that opens with a tag, so a block of its
+ * own leaves the person's words to name it. A "/" command must stay first, so there the note joins
+ * the message that goes just before it.
+ */
+export function withNoteBlock(note: string, prompt: { before: string | null; content: string | ContentBlock[] }): { before: string | null; content: string | ContentBlock[] } {
+  if (!note) return prompt;
+  const { before, content } = prompt;
+  const first = typeof content === "string" ? content : content[0]?.type === "text" ? content[0].text : "";
+  if (first.trimStart().startsWith("/")) return { before: [note.trimEnd(), before].filter(Boolean).join("\n\n"), content };
+  const blocks: ContentBlock[] = typeof content === "string" ? [{ type: "text", text: content }] : content;
+  return { before, content: [{ type: "text", text: note.trimEnd() }, ...blocks] };
+}
+
 const esc = (s: string) => s.replace(/[&"<>]/g, (c) => ({ "&": "&amp;", '"': "&quot;", "<": "&lt;", ">": "&gt;" })[c] ?? c);
 
 /** Checks a reply-to the page sent. */

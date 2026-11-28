@@ -113,9 +113,9 @@ export interface Prompt {
 
 const NOTE = /^\s*<clod-note say="[^"]*">[\s\S]*?<\/clod-note>\s*/;
 const REPLY = /^\s*<clod-reply\b[^>]*>[\s\S]*?<\/clod-reply>\s*/;
-const CONTEXT = /<clod-context\b[^>]*>[\s\S]*?<\/clod-context>\s*/g;
+const CONTEXT = /<clod-(context|keep)\b[^>]*>[\s\S]*?<\/clod-\1>\s*/g;
 
-/** Text without Clod's context window notes (server/context.ts contextLine), wherever they sit. */
+/** Text without Clod's context window notes (context.ts contextLine) or Keep lines (keep-note.ts), wherever they sit. */
 export const withoutContextNotes = (text: string): string => text.replace(CONTEXT, "");
 
 /** The person's words in a prompt, without the notes Clod put in front. */

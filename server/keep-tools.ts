@@ -19,6 +19,8 @@ let store: KeepStore | null = null;
 export function setKeepBackend(s: KeepStore): void {
   store = s;
 }
+/** The store, once index.ts has handed it over (keep-note.ts reads the day from it). */
+export const keepBackend = (): KeepStore | null => store;
 
 export interface KeepToolContext {
   sessionId: () => string | null;
@@ -102,12 +104,22 @@ export function keepServer(ctx: KeepToolContext) {
 
       tool(
         "door",
-        "The day's doors: a short list of daily rituals, each ticked with who and when.",
-        { action: z.enum(["add", "rename", "retire", "tick", "untick"]), id: z.string().optional(), label: z.string().optional(), day },
+        "The day's doors: a short list of daily rituals, each ticked with who and when. greeting sets the words that tick a door when their message opens with them (a few ways, separated by commas; empty turns it off). Only when they ask.",
+        {
+          action: z.enum(["add", "rename", "retire", "tick", "untick", "greeting"]),
+          id: z.string().optional(),
+          label: z.string().optional(),
+          greeting: z.string().optional().describe('For greeting: e.g. "good morning, morning love". Empty turns it off.'),
+          day,
+        },
         async (a) =>
           answer(() => {
             const s = need();
             if (a.action === "add") return `Added door [${s.addDoor(a.label, by()).id}]`;
+            if (a.action === "greeting") {
+              const d = s.setDoorGreeting(must(a.id, "id"), a.greeting ?? "", by());
+              return d.greeting ? `${d.label} now ticks when their message opens with: ${d.greeting}` : `${d.label} no longer ticks by a greeting.`;
+            }
             if (a.action === "rename") return `Renamed (the old name is kept): ${s.renameDoor(must(a.id, "id"), a.label, by()).label}`;
             if (a.action === "retire") return `Retired door ${s.retireDoor(must(a.id, "id"), by()).label}`;
             const t = s.tickDoor(must(a.id, "id"), a.action === "tick", by(), a.day);
@@ -347,7 +359,7 @@ export function describe(d: LedgerDay, name: string): string {
           })
         : ["- none set"]),
     );
-  if (d.doors) out.push("", "Doors:", ...(d.doors.length ? d.doors.map((x) => `- [${x.id}] ${x.label}: ${x.tick ? `ticked ${clock(x.tick.at)} by ${who(x.tick.by)}` : "not yet"}`) : ["- none set"]));
+  if (d.doors) out.push("", "Doors:", ...(d.doors.length ? d.doors.map((x) => `- [${x.id}] ${x.label}: ${x.tick ? `ticked ${clock(x.tick.at)} by ${who(x.tick.by)}` : "not yet"}${x.greeting ? ` (ticks on their greeting: ${x.greeting})` : ""}`) : ["- none set"]));
   if (d.pairs) {
     const w = (x: { text: string } | null) => (x ? `"${x.text}"` : "not written");
     out.push("", `Win: theirs ${w(d.pairs.win.you)}; yours ${w(d.pairs.win.agent)}`, `True thing: theirs ${w(d.pairs.true.you)}; yours ${w(d.pairs.true.agent)}`);

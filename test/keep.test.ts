@@ -313,7 +313,7 @@ test("the routes: signed in here or through a paired Clod, off until turned on, 
 
   settings.setKeepSettings({ on: false });
   assert.equal((await call("GET", "/api/keep/ledger")).status, 404);
-  assert.deepEqual(await (await call("PATCH", "/api/keep/settings", { on: true })).json(), { on: true, shelves: ["ledger", "shelf", "stickers"] });
+  assert.deepEqual(await (await call("PATCH", "/api/keep/settings", { on: true })).json(), { on: true, shelves: ["ledger", "shelf", "stickers"], note: true });
   assert.equal((await call("POST", "/api/keep/care", { kind: "water" })).status, 200);
   const r = (await (await call("GET", "/api/keep/ledger")).json()) as { ledger: { care: { by: { kind: string } }[] }; week: { care: { water: { total: number } } } };
   assert.equal(r.ledger.care[0]!.by.kind, "you");

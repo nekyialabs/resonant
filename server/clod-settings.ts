@@ -40,7 +40,7 @@ type Stored = {
   /** "full": voice messages are listened to in full. Just the words unless turned on. */
   voiceListening?: VoiceListening;
   /** Keep on this machine (keep-routes.ts): off unless turned on, and which shelves it shows. */
-  keep?: { on: boolean; shelves: string[] };
+  keep?: { on: boolean; shelves: string[]; note?: false };
 };
 
 /**
@@ -205,21 +205,32 @@ export function setTerminalSettings(t: { enabled?: boolean; peers?: boolean; she
 export const KEEP_SHELVES = ["ledger", "shelf", "stickers"] as const;
 
 /** Keep on this machine: off unless turned on here. Never synced to another machine. */
-export const keepSettings = (): { on: boolean; shelves: string[] } => ({
+export const keepSettings = (): KeepSettings => ({
   on: stored.keep?.on === true,
   shelves: (stored.keep?.shelves ?? [...KEEP_SHELVES]).filter((s) => (KEEP_SHELVES as readonly string[]).includes(s)),
+  // The Keep line with each message (keep-note.ts): on with the Ledger unless turned off.
+  note: stored.keep?.note !== false,
 });
 
+export interface KeepSettings {
+  on: boolean;
+  shelves: string[];
+  /** The agent reads a line on the day in the Ledger with each of the person's messages. */
+  note: boolean;
+}
+
 /** Turn Keep on or off here, or pick its shelves. Its own route (keep-routes.ts), owner only. */
-export function setKeepSettings(k: { on?: unknown; shelves?: unknown }): { on: boolean; shelves: string[] } {
+export function setKeepSettings(k: { on?: unknown; shelves?: unknown; note?: unknown }): KeepSettings {
   const cur = keepSettings();
   if (k.on !== undefined && typeof k.on !== "boolean") throw new Error("on is true or false.");
+  if (k.note !== undefined && typeof k.note !== "boolean") throw new Error("note is true or false.");
   let shelves = cur.shelves;
   if (k.shelves !== undefined) {
     if (!Array.isArray(k.shelves) || k.shelves.some((s) => !(KEEP_SHELVES as readonly string[]).includes(s as string))) throw new Error(`Shelves are some of: ${KEEP_SHELVES.join(", ")}.`);
     shelves = KEEP_SHELVES.filter((s) => (k.shelves as string[]).includes(s));
   }
-  stored = { ...stored, keep: { on: (k.on as boolean | undefined) ?? cur.on, shelves } };
+  const note = (k.note as boolean | undefined) ?? cur.note;
+  stored = { ...stored, keep: { on: (k.on as boolean | undefined) ?? cur.on, shelves, ...(note ? {} : { note: false }) } };
   fs.writeFileSync(file(), JSON.stringify(stored, null, 2));
   for (const fn of listeners) fn(["keep"]);
   return keepSettings();

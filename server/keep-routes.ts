@@ -12,7 +12,7 @@ import { KeepStore, Unreadable } from "./keep.js";
 // The records stay on this machine and are never copied anywhere. Off until turned on (here or
 // from a paired Clod's Settings › Keep); while off, everything but the switch answers 404.
 //
-//   GET    /api/keep/settings                  { on, shelves }; PATCH to change
+//   GET    /api/keep/settings                  { on, shelves, note }; PATCH to change
 //   GET    /api/keep/ledger?day=YYYY-MM-DD     the day, with 7 and 30 days of counts
 //   POST   /api/keep/reload                    read the files again (after "couldn't read")
 //   POST   /api/keep/care                      { kind, value?, note?, day?, time? }; DELETE /api/keep/care/:id
@@ -20,6 +20,7 @@ import { KeepStore, Unreadable } from "./keep.js";
 //   POST   /api/keep/routines/:id/tick         { day?, time?, note?, value? }
 //   POST   /api/keep/doors                     { label }; PATCH/DELETE /api/keep/doors/:id
 //   PUT    /api/keep/doors/:id/tick            { done, day? }
+//   PUT    /api/keep/doors/:id/greeting        { greeting } words that tick it from a message; "" turns it off
 //   PUT    /api/keep/words                     { kind: win|true, text, day? } your own side
 //   POST   /api/keep/tally                     { what, owes }; POST /api/keep/tally/:id/settle { how }; DELETE /api/keep/tally/:id
 //   POST   /api/keep/rules                     { text }; PATCH/DELETE /api/keep/rules/:id
@@ -86,6 +87,7 @@ export function registerKeep(app: Express, store: KeepStore): void {
   r.post("/doors", handle((req, res) => res.json({ door: store.addDoor(body(req).label, YOU) })));
   r.patch("/doors/:id", handle((req, res) => res.json({ door: store.renameDoor(id(req), body(req).label, YOU) })));
   r.delete("/doors/:id", handle((req, res) => res.json({ door: store.retireDoor(id(req), YOU) })));
+  r.put("/doors/:id/greeting", handle((req, res) => res.json({ door: store.setDoorGreeting(id(req), body(req).greeting, YOU) })));
   r.put("/doors/:id/tick", handle((req, res) => res.json({ tick: store.tickDoor(id(req), body(req).done !== false, YOU, body(req).day) })));
 
   r.put("/words", handle((req, res) => res.json({ word: store.writeWord(body(req).kind, body(req).text, YOU, body(req).day) })));

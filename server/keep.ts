@@ -97,6 +97,13 @@ export interface Door {
   created: Stamp;
   was: Was[];
   retired: Stamp | null;
+  /**
+   * What the person types to tick this door by itself (a morning greeting), a few ways of saying
+   * it separated by commas. Absent or null: off, which is how every door starts.
+   */
+  greeting?: string | null;
+  /** Earlier greetings, kept when it's changed or turned off. */
+  greetingWas?: Was<string | null>[];
 }
 export interface DoorTick {
   id: string;
@@ -387,6 +394,29 @@ function scale(v: unknown, what: string): number {
 const optText = (v: unknown, max: number, what: string) => (v === undefined || v === null || (typeof v === "string" && !v.trim()) ? null : text(v, max, what));
 const sideOf = (by: By): Side => (by.kind === "you" ? "you" : "agent");
 const newId = () => crypto.randomUUID().slice(0, 8);
+
+// ── Greetings ──
+
+/** Lower case, accents and punctuation gone, one space between words: how a greeting is compared. */
+function plainWords(s: string): string {
+  return s
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+}
+
+/** A door's greeting as the ways of saying it, split at commas. */
+export function greetingPhrases(greeting: string): string[] {
+  return greeting.split(",").map(plainWords).filter(Boolean);
+}
+
+/** Whether a message opens with one of the greeting's phrases, as whole words ("morning" doesn't match "mornings"). */
+export function greets(greeting: string, message: string): boolean {
+  const said = plainWords(message);
+  return greetingPhrases(greeting).some((p) => said === p || said.startsWith(`${p} `));
+}
 
 // ── Computed views ──
 
@@ -1316,6 +1346,35 @@ export class KeepStore {
       stickers: f.stickers.filter((x) => !x.removed).sort((a, b) => b.at.localeCompare(a.at)),
       pages: f.pages.filter((x) => !x.removed).sort((a, b) => b.at.localeCompare(a.at)),
     };
+  }
+
+  // ── Greetings that tick a door ──
+
+  /** Sets the words that tick a door when the person's message starts with them. Empty turns it off. */
+  setDoorGreeting(id: string, phrase: unknown, by: By): Door {
+    const f = this.get("doors");
+    const d = f.doors.find((x) => x.id === id && !x.retired);
+    if (!d) throw new NotFound("That door");
+    const next = optText(phrase, 120, "The greeting");
+    if (next !== null && !greetingPhrases(next).length) throw new Invalid("The greeting needs a word or two.");
+    const prev = d.greeting ?? null;
+    if (next === prev) return d;
+    (d.greetingWas ??= []).push({ value: prev, by, at: this.now().iso });
+    d.greeting = next;
+    this.save("doors");
+    return d;
+  }
+
+  /**
+   * The person's message, checked against each door's greeting: a door whose greeting it starts
+   * with is ticked for today, by them, unless it already is. Returns the doors it ticked.
+   */
+  greet(message: string, by: By): Door[] {
+    const f = this.get("doors");
+    const day = this.today();
+    const hits = f.doors.filter((d) => !d.retired && d.greeting && greets(d.greeting, message) && !f.ticks.some((t) => t.doorId === d.id && t.day === day && !t.removed));
+    for (const d of hits) this.tickDoor(d.id, true, by);
+    return hits;
   }
 
   // ── Reading ──

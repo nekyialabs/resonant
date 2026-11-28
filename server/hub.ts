@@ -485,7 +485,7 @@ export class Hub {
           }
           this.broadcast({ type: "sessions_changed" });
         }
-        await runner.send(text, settings, { attachments, when: msg.when, id: msg.id, replyTo: cleanReplyTo(msg.replyTo) });
+        await runner.send(text, settings, { attachments, when: msg.when, id: msg.id, replyTo: cleanReplyTo(msg.replyTo), person: true });
         return;
       }
       case "regenerate": {
@@ -618,7 +618,7 @@ export class Hub {
         }
         const runner = this.registry.create(cwd, null, settings);
         this.starters.set(runner, { socket, clientRef: String(msg.clientRef) });
-        await runner.send(text, settings, { attachments });
+        await runner.send(text, settings, { attachments, person: true });
         return;
       }
       case "mode": {
@@ -935,7 +935,7 @@ export class Hub {
       // Back before the first message: the new one starts a new conversation in the same folder.
       const runner = this.registry.create(cwd, null, settings);
       const started = new Promise<string>((resolve, reject) => this.serverStarts.set(runner, { resolve, reject }));
-      await runner.send(text, settings, { attachments, replyTo });
+      await runner.send(text, settings, { attachments, replyTo, person: true });
       const next = await started;
       for (const s of this.subscriptions.get(id) ?? []) {
         this.subscribe(s, next);
@@ -948,7 +948,7 @@ export class Hub {
     }
     const runner = this.registry.create(cwd, id, settings, { at: r.parent });
     this.broadcast({ type: "sessions_changed" });
-    await runner.send(text, settings, { attachments, replyTo });
+    await runner.send(text, settings, { attachments, replyTo, person: true });
   }
 
   /** Tell a page which other apps run a session now. */

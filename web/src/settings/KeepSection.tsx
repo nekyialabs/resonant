@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useAgentName } from "../agent";
 import { keepFor, type KeepSettings } from "../keep-api";
 import { Switch } from "./ext";
 import { useSettings } from "./sections";
@@ -23,6 +24,8 @@ export function KeepSection() {
   const [imported, setImported] = useState<string | null>(null);
   const file = useRef<HTMLInputElement>(null);
   const keepApi = useMemo(() => keepFor(machine), [machine]);
+  const here = useAgentName();
+  const agent = machines.find((m) => m.id === machine)?.agentName || here;
 
   const load = useCallback(() => {
     setState(null);
@@ -78,6 +81,12 @@ export function KeepSection() {
             />
           </SettingsRow>
         ))}
+        <SettingsRow
+          title={`Tell ${agent} about the day`}
+          hint={`With each of your messages, ${agent} also reads a line you don't see on where the day stands in the Ledger: doors ticked and still open, routines, anything owed, and whether each of you has written a win and a true thing.`}
+        >
+          <Switch label={`Tell ${agent} about the day`} checked={Boolean(state?.on && state.note && state.shelves.includes("ledger"))} disabled={!state?.on || !state.shelves.includes("ledger")} onChange={(note) => void save({ note })} />
+        </SettingsRow>
       </SettingsGroup>
       <SettingsGroup title="Out and back in">
         <SettingsRow title="Export" hint="Everything in Keep as one plain JSON file. On the machine itself, npm run keep -- export <folder> writes one file per part.">

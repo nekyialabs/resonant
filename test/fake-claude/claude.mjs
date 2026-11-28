@@ -26,6 +26,7 @@
 //                          get_task_output reads and stop_task ends
 //   "long command"         a Bash command that runs until it ends (30 s) or is moved to the background
 //   "how full am i?"       replies with the <clod-context> line that came with the message, or says none came
+//   "how is the day?"      replies with the <clod-keep> line that came with the message, or says none came
 //   "Name a git branch"    replies "plant-labels" (Clod naming a worktree's branch)
 //   "plant labels"         writes src/labels.ts in its folder: longest with Opus, shorter with Sonnet, one line with Haiku
 //   "please run the dev server on <port>"  runs a Bash command that prints http://localhost:<port>/, as a dev server does
@@ -224,7 +225,7 @@ function init() {
   });
 }
 
-async function turn(text, uuid, content = text, heard = null) {
+async function turn(text, uuid, content = text, heard = null, keepLine = null) {
   init();
   turns++;
   // Saved as sent, files included, the way Claude Code keeps a prompt.
@@ -253,6 +254,12 @@ async function turn(text, uuid, content = text, heard = null) {
   }
   if (/^what were you told\?$/i.test(text.trim())) {
     const said = appended ? `Clod told me:\n\n${appended}` : "Clod added nothing to my system prompt.";
+    assistant([{ type: "text", text: said }]);
+    result(said);
+    return;
+  }
+  if (/^how is the day\?$/i.test(text.trim())) {
+    const said = keepLine ? `Keep says: ${keepLine}` : "No Keep line came with this message.";
     assistant([{ type: "text", text: said }]);
     result(said);
     return;
@@ -818,14 +825,20 @@ const RICH_REPLY = [
 ].join("\n");
 
 function promptText(content) {
-  const text = typeof content === "string" ? content : (content || []).filter((b) => b.type === "text").map((b) => b.text).join("\n");
-  // Clod's context line rides at the front; the scripts below match on the person's words.
+  let text = typeof content === "string" ? content : (content || []).filter((b) => b.type === "text").map((b) => b.text).join("\n");
+  // Clod's Keep line comes first as a block of its own, then the context line at the front of the
+  // person's words; the scripts below match on the words.
+  const k = KEEP_LINE.exec(text);
+  heardKeep = k ? k[1] : null;
+  if (k) text = text.slice(k[0].length);
   const m = CONTEXT_LINE.exec(text);
   heardContext = m ? m[1] : null;
   return m ? text.slice(m[0].length) : text;
 }
 const CONTEXT_LINE = /^\s*<clod-context\b[^>]*>([\s\S]*?)<\/clod-context>\s*/;
+const KEEP_LINE = /^\s*(<clod-keep\b[^>]*>[\s\S]*?<\/clod-keep>)\s*/;
 let heardContext = null;
+let heardKeep = null;
 
 let chain = Promise.resolve();
 const rl = readline.createInterface({ input: process.stdin });
@@ -950,7 +963,8 @@ rl.on("line", (line) => {
     }
     const text = promptText(msg.message?.content);
     const heard = heardContext;
-    chain = chain.then(() => turn(text, msg.uuid, msg.message?.content ?? text, heard)).catch((err) => process.stderr.write(String(err?.stack || err) + "\n"));
+    const keepLine = heardKeep;
+    chain = chain.then(() => turn(text, msg.uuid, msg.message?.content ?? text, heard, keepLine)).catch((err) => process.stderr.write(String(err?.stack || err) + "\n"));
   }
 });
 rl.on("close", () => chain.then(() => process.exit(0)));
