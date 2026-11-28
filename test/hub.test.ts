@@ -437,6 +437,108 @@ test("a routine Claude set up asks before acting in a Full access session, for t
   assert.deepEqual(modes, []);
 });
 
+/** A saved session nobody has open, old enough not to look open in a terminal. */
+function closedSession(id: string): void {
+  const file = writeSession("tmp-work", id, [user("an older chat", { cwd: work, sessionId: id })]);
+  const old = new Date(Date.now() - 60 * 60_000);
+  fs.utimesSync(file, old, old);
+}
+
+test("a mode picked for a closed session is kept: other pages see it, and its next message resumes in it", async () => {
+  const id = "44444444-4444-4444-8444-444444444444";
+  closedSession(id);
+  const a = await page();
+  a.send({ type: "subscribe", sessionId: id });
+  a.send({ type: "mode", sessionId: id, mode: "acceptEdits" });
+  await a.next((m) => m.type === "mode" && m.sessionId === id && m.mode === "acceptEdits", "the pick, back to the page");
+  assert.equal(hub.modes.get(id), "acceptEdits");
+  // Another page (the phone) that never saw the pick hears it as it opens the session.
+  const b = await page();
+  b.send({ type: "subscribe", sessionId: id });
+  await b.next((m) => m.type === "mode" && m.sessionId === id && m.mode === "acceptEdits", "the kept mode");
+  // It sends without saying a mode (an older page): the session resumes in the kept one.
+  b.send({ type: "send", sessionId: id, text: "carry on" });
+  await b.next(saysText("You said: carry on"), "the reply");
+  await b.next(isStatus("idle"), "idle");
+  assert.equal(hub.registry.get(id)?.mode, "acceptEdits");
+  // Switched while open, then closed (a restart, or idle too long): still kept.
+  const runner = hub.registry.get(id)!;
+  b.send({ type: "mode", sessionId: id, mode: "plan" });
+  await b.next((m) => m.type === "mode" && m.mode === "plan", "the switch");
+  runner.close();
+  await runner.closed;
+  const c = await page();
+  c.send({ type: "subscribe", sessionId: id });
+  await c.next((m) => m.type === "mode" && m.sessionId === id && m.mode === "plan", "the mode it had when it closed");
+});
+
+test("a page that says Ask before acting outright gets it, whatever was kept", async () => {
+  const id = "45454545-4545-4545-8545-454545454545";
+  closedSession(id);
+  hub.modes.set(id, "acceptEdits");
+  const p = await page();
+  p.send({ type: "subscribe", sessionId: id });
+  p.send({ type: "send", sessionId: id, text: "ask me first", settings: { mode: "default" } });
+  await p.next(saysText("You said: ask me first"), "the reply");
+  await p.next(isStatus("idle"), "idle");
+  assert.equal(hub.registry.get(id)?.mode, "default");
+  assert.equal(hub.modes.get(id), "default");
+});
+
+test("a new session keeps the mode it started in, Clod's default one too", async () => {
+  const p = await page();
+  p.send({ type: "start", clientRef: "ref-mode", cwd: work, text: "start editing", settings: { mode: "acceptEdits" } });
+  const s = await p.next((m) => m.type === "session_started" && m.clientRef === "ref-mode", "session_started");
+  await p.next(isStatus("idle"), "idle");
+  assert.equal(hub.modes.get(String(s.sessionId)), "acceptEdits");
+});
+
+test("a routine reopening a closed session runs in its kept mode, but never picks Full access up by itself", async () => {
+  type R = NonNullable<ReturnType<typeof hub.registry.get>>;
+  const idle = (r: R) =>
+    new Promise<void>((resolve) => {
+      const t = setInterval(() => r.status === "idle" && (clearInterval(t), resolve()), 20);
+    });
+  const id = "46464646-4646-4646-8646-464646464646";
+  closedSession(id);
+  hub.modes.set(id, "acceptEdits");
+  assert.equal(await hub.sendFromServer(id, "tidy up"), null);
+  let runner = hub.registry.get(id)!;
+  assert.equal(runner.mode, "acceptEdits");
+  await idle(runner);
+  // A run in its own mode goes back to the kept one, and the kept one doesn't change.
+  assert.equal(await hub.sendFromServer(id, "plan it", "plan"), null);
+  assert.equal(hub.modes.get(id), "acceptEdits", "the run's mode isn't the session's");
+  await idle(runner);
+  for (let i = 0; i < 100 && runner.mode !== "acceptEdits"; i++) await new Promise((res) => setTimeout(res, 20));
+  assert.equal(runner.mode, "acceptEdits");
+  assert.equal(hub.modes.get(id), "acceptEdits");
+  runner.close();
+  await runner.closed;
+
+  // Kept in Full access: a run nobody watches opens it in Ask, and Full access stays kept for the person.
+  hub.modes.set(id, "bypassPermissions");
+  assert.equal(await hub.sendFromServer(id, "quietly"), null);
+  runner = hub.registry.get(id)!;
+  assert.equal(runner.mode, "default");
+  assert.equal(runner.canBypass, false);
+  await idle(runner);
+  assert.equal(hub.modes.get(id), "bypassPermissions");
+  runner.close();
+  await runner.closed;
+});
+
+test("kept modes outlast a restart", async () => {
+  const { SessionModes } = await import("../server/session-modes.ts");
+  const file = path.join(tmp, "modes-restart.json");
+  const before = new SessionModes(file);
+  before.set(SESSION_B, "plan");
+  before.flush();
+  const after = new SessionModes(file);
+  assert.equal(after.get(SESSION_B), "plan");
+  assert.equal(after.get("77777777-7777-4777-8777-777777777777"), undefined);
+});
+
 test("sessions don't inherit a parent Claude Code's variables", () => {
   const env = sessionEnv({ PATH: "/bin", CLAUDECODE: "1", CLAUDE_CODE_ENTRYPOINT: "cli", CLAUDE_CONFIG_DIR: "/c", ANTHROPIC_BASE_URL: "http://x", ANTHROPIC_API_KEY: "k" });
   assert.deepEqual(env, { PATH: "/bin", CLAUDE_CONFIG_DIR: "/c", ANTHROPIC_API_KEY: "k" });

@@ -18,6 +18,7 @@ import { observeForPush } from "./push.js";
 import { hearAttachments, type Hearing } from "./hearing.js";
 import { queueNote } from "./library.js";
 import { carryOnNote, spell, stoppedNote, TurnStore, type SavedTurns } from "./turns.js";
+import { SessionModes } from "./session-modes.js";
 import { readExtras } from "./answers.js";
 import { MESSAGE_ID, absolutePaths, backupFiles, clearRewind, pendingRewind, restoreBackup, rewindPoint, saveRewind, shownPath, toState, type StoredRewind } from "./rewind.js";
 import type { Attachment, ClientMessage, ModNode, OutsideProcess, PermissionMode, RewindPreview, ServerMessage, SessionSettings } from "./protocol.js";
@@ -63,8 +64,28 @@ export class Hub {
   /** What happened to the turns the last restart cut off (Settings › Diagnostics). */
   carried: CarriedTurn[] = [];
 
-  constructor(turns?: TurnStore) {
+  /** Each session's permission mode, so every page and every resume gets it back (session-modes.ts). */
+  readonly modes: SessionModes;
+
+  constructor(turns?: TurnStore, modes?: SessionModes) {
     this.turns = turns ?? new TurnStore();
+    this.modes = modes ?? new SessionModes();
+  }
+
+  /**
+   * The mode a session goes on in when the page doesn't say: the one it had last. During a
+   * routine's run that's the mode the session goes back to, not the run's own.
+   */
+  private ownMode(sessionId: string): PermissionMode | undefined {
+    const runner = this.registry.get(sessionId);
+    return runner ? (runner.modeAfter ?? runner.mode) : this.modes.get(sessionId);
+  }
+
+  /** Settings for opening a session again: these, with the session's own mode if they have none. */
+  private withOwnMode(sessionId: string, settings: SessionSettings): SessionSettings {
+    if (settings.mode) return settings;
+    const mode = this.ownMode(sessionId);
+    return mode ? { ...settings, mode } : settings;
   }
 
   readonly registry = new RunnerRegistry({
@@ -72,6 +93,8 @@ export class Hub {
       if (message.type === "status" || message.type === "queue") this.turns.note(sessionId, this.registry.get(sessionId));
       if (message.type === "status" && message.status !== "idle") this.stopped.delete(sessionId);
       if (message.type === "sdk") this.onSessionMessage(message.message);
+      // A routine's run switches the mode for that run only: what's kept is the one it goes back to.
+      if (message.type === "mode") this.modes.set(sessionId, this.registry.get(sessionId)?.modeAfter ?? message.mode);
       // What Command shows changed: an approval, a question, or an MCP server's state.
       if (["permission_request", "permission_resolved", "elicitation", "elicitation_resolved", "mcp_status"].includes(message.type)) this.notifyHomeChanged();
       this.publish(sessionId, message);
@@ -91,6 +114,8 @@ export class Hub {
     onSessionId: (runner, sessionId) => {
       // A new session's turn started before it had an id to be written down under.
       this.turns.note(sessionId, runner);
+      // A new session (or a copy) starts out in the mode it was opened with.
+      if (!this.modes.has(sessionId)) this.modes.set(sessionId, runner.modeAfter ?? runner.mode);
       this.serverStarts.get(runner)?.resolve(sessionId);
       this.serverStarts.delete(runner);
       const starter = this.starters.get(runner);
@@ -104,6 +129,8 @@ export class Hub {
     onSessionSwitch: (runner, from, to) => {
       this.turns.forget(from);
       this.turns.note(to, runner);
+      // The conversation goes on under a new id: its mode goes with it.
+      this.modes.set(to, runner.modeAfter ?? runner.mode);
       // Pages on the old conversation follow it to the new one, as they do after a fork.
       for (const socket of this.subscriptions.get(from) ?? []) {
         this.subscribe(socket, to);
@@ -268,10 +295,10 @@ export class Hub {
     if (await pendingRewind(sessionId)) return { wait: "You went back in that session and haven't sent yet." };
     let runner = this.registry.get(sessionId);
     if (runner && runner.status !== "idle") return busy;
+    // The mode to go back to after this run: the session's own, open here or not.
+    const back: PermissionMode = this.ownMode(sessionId) ?? "default";
     // A routine Claude set up never takes Full access from the session: that run asks instead.
-    if (!mode && limits?.noFullAccess && runner?.mode === "bypassPermissions") mode = "default";
-    // The mode to go back to after this run: the session's own, or Ask for one not open here.
-    const back: PermissionMode = runner?.mode ?? "default";
+    if (!mode && limits?.noFullAccess && back === "bypassPermissions") mode = "default";
     // Full access needs Claude Code started in it: reopen an idle session that wasn't.
     if (runner && mode === "bypassPermissions" && !runner.canBypass) {
       const { cwd, settings } = runner;
@@ -296,10 +323,15 @@ export class Hub {
       // Opened here while this looked (a message from the page): that run goes first, and
       // this one tries again in a minute. One Claude Code per session.
       if (this.registry.get(sessionId)) return busy;
-      runner = this.registry.create(checkDir(info.cwd), sessionId, mode ? { mode } : undefined);
+      // In the routine's mode, else the session's own. Full access is never picked up from
+      // memory by a run nobody watches: a routine that should have it says so itself.
+      mode ??= back === "bypassPermissions" ? "default" : back;
+      runner = this.registry.create(checkDir(info.cwd), sessionId, { mode });
       this.broadcast({ type: "sessions_changed" });
     }
-    if (mode) runner.sendForRun(text, mode, back);
+    // Back to Full access needs Claude Code started in it: the session keeps it for the
+    // person's next message (it's still remembered), and this run just ends.
+    if (mode && mode !== back && !(back === "bypassPermissions" && !runner.canBypass)) runner.sendForRun(text, mode, back);
     else runner.send(text);
     return null;
   }
@@ -308,6 +340,7 @@ export class Hub {
   shutdown(): void {
     this.turns.freeze();
     this.registry.closeAll();
+    this.modes.flush();
   }
 
   /**
@@ -378,7 +411,10 @@ export class Hub {
     const text = cleanText(msg.text, attachments.length > 0);
     // Model and effort the page leaves out mean Clod's defaults (Settings › Defaults).
     const { model, effort } = clodDefaults();
-    const settings = { model, effort, ...cleanSettings(msg.settings) };
+    // A page that doesn't say which mode (an older page) gets the one the session had.
+    const settings = this.withOwnMode(msg.sessionId, { model, effort, ...cleanSettings(msg.settings) });
+    // The mode the person sent in is the session's now (a copy gets its own as it starts).
+    if (settings.mode && !msg.fork) this.modes.set(msg.sessionId, settings.mode);
     const waiting = await pendingRewind(msg.sessionId);
     if (waiting) return this.carryOnFrom(socket, waiting, text, settings, attachments, cleanReplyTo(msg.replyTo));
     let runner = this.registry.get(msg.sessionId);
@@ -443,7 +479,9 @@ export class Hub {
             agents: runner.agents.list(),
           });
         } else if (!isNoResume(msg.sessionId)) {
-          // Not open here: say whether another app has it, before anyone types.
+          // Not open here: the mode it goes on in, and whether another app has it, before anyone types.
+          const mode = this.modes.get(msg.sessionId);
+          if (mode) this.send(socket, { type: "mode", sessionId: msg.sessionId, mode });
           void this.checkElsewhere(socket, msg.sessionId);
         }
         const stopped = !runner && this.stopped.get(msg.sessionId);
@@ -482,7 +520,7 @@ export class Hub {
         }
         if (this.registry.get(msg.sessionId)) throw new Error("This session is already open here.");
         const { model, effort } = clodDefaults();
-        this.registry.create(cwd, msg.sessionId, { model, effort, ...cleanSettings(msg.settings) });
+        this.registry.create(cwd, msg.sessionId, this.withOwnMode(msg.sessionId, { model, effort, ...cleanSettings(msg.settings) }));
         this.publish(msg.sessionId, { type: "elsewhere", sessionId: msg.sessionId, processes: [] });
         this.broadcast({ type: "sessions_changed" });
         const what = closed.map((p) => `${p.name || "the process"} (PID ${p.pid})`).join(", ");
@@ -566,7 +604,7 @@ export class Hub {
         const turn = await lastTurn(msg.sessionId, cwd);
         if (!turn) throw new Error("There's no reply to regenerate here.");
         const { model, effort } = clodDefaults();
-        const settings = { model, effort, ...(old?.settings ?? {}), ...cleanSettings(msg.settings) };
+        const settings = this.withOwnMode(msg.sessionId, { model, effort, ...(old?.settings ?? {}), ...cleanSettings(msg.settings) });
         if (old) {
           old.close();
           await old.closed;
@@ -675,16 +713,19 @@ export class Hub {
         return;
       }
       case "mode": {
+        if (!isSessionId(msg.sessionId)) throw new Error("Unknown session");
         if (!isMode(msg.mode)) throw new Error("Unknown permission mode");
-        // A session that isn't open here takes the mode with its next message.
         const runner = this.registry.get(msg.sessionId);
-        if (!runner) return;
-        if (msg.mode === "bypassPermissions" && !runner.canBypass) {
-          // Claude Code takes Full access only at start: it reopens with the next message.
-          if (runner.status !== "idle") throw new Error("Full access starts after this turn ends.");
+        if (runner && !(msg.mode === "bypassPermissions" && !runner.canBypass)) {
+          await runner.setMode(msg.mode);
           return;
         }
-        await runner.setMode(msg.mode);
+        // Claude Code takes Full access only at start: it reopens with the next message.
+        if (runner && runner.status !== "idle") throw new Error("Full access starts after this turn ends.");
+        // Not open here (or waiting to reopen in Full access): kept for its next message, and
+        // every page on it shows the pick.
+        this.modes.set(msg.sessionId, msg.mode);
+        this.publish(msg.sessionId, { type: "mode", sessionId: msg.sessionId, mode: msg.mode });
         return;
       }
       case "unqueue": {
@@ -918,7 +959,7 @@ export class Hub {
       return "This session changed in the last few minutes, so it may be open in a terminal. Files can go back once it's closed there, or after you send a message here.";
     }
     // Opened here while this looked: use that one.
-    const runner = this.registry.get(sessionId) ?? this.registry.create(cwd, sessionId, clodDefaults());
+    const runner = this.registry.get(sessionId) ?? this.registry.create(cwd, sessionId, { ...clodDefaults(), ...this.withOwnMode(sessionId, {}) });
     this.broadcast({ type: "sessions_changed" });
     return runner;
   }

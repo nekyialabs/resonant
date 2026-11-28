@@ -30,7 +30,7 @@ Claude can send you a real file from the computer with its `send_file` tool (`mc
 
 ### Composer
 
-- **Model, effort and mode** chips under the box. Modes are Ask before acting, Accept edits, Plan, and Full access (which asks you to confirm, and starts when the session reopens).
+- **Model, effort and mode** chips under the box. Modes are Ask before acting, Accept edits, Plan, and Full access (which asks you to confirm, and starts when the session reopens). The machine keeps each session's mode, so it stays the same after a reload or a restart, and on every device. A routine that reopens a closed session runs in its mode, but never picks Full access up by itself.
 - **While Claude works**, Enter steers (your message goes in at Claude's next step) and `Ctrl Enter` (or the clock button next to Send, the way to do it on a phone) queues it for after the turn. Queued messages can be edited or taken back.
 - **Files**: attach them, paste images, or drag them in. `@` finds files in the session's folder.
 - **`/`** opens the session's commands: mod and plugin commands first, then skills and your own, then Claude Code's. For a session that isn't open yet, Clod starts Claude Code briefly in its folder (no prompt, nothing saved) to read the list, then keeps it for 10 minutes.

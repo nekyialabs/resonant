@@ -505,8 +505,9 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
             setQueue(msg.items);
             break;
           case "mode":
+            // Claude Code switched (a plan approved), another page picked one, or, for a
+            // session not open here, the mode the machine kept for it.
             setLiveMode(msg.mode);
-            // Remember it, so the session resumes in the same mode later.
             setSettingsRef.current(msg.mode);
             break;
           case "elsewhere":
@@ -749,10 +750,9 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
   };
   const changeMode = (m: PermissionMode) => {
     setSettingsRef.current(m);
-    if (summary?.live) {
-      setLiveMode(m);
-      socket.send({ type: "mode", sessionId, mode: m });
-    }
+    if (summary?.live) setLiveMode(m);
+    // The machine keeps it too, open or not, so other pages and a restart don't lose it.
+    socket.send({ type: "mode", sessionId, mode: m });
   };
 
   const send = (req: SendRequest) => {
@@ -773,7 +773,8 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
       sessionId,
       text: req.text,
       fork: fork && copyOffered ? true : undefined,
-      settings,
+      // The mode on screen, said outright: "Ask before acting" too, so nothing else fills it in.
+      settings: { ...settings, mode },
       attachments: req.attachments.length ? req.attachments : undefined,
       when: req.when,
       id: req.when ? newId() : undefined,
@@ -806,7 +807,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
   const regenerate = () => {
     setError("");
     stick.current = true;
-    socket.send({ type: "regenerate", sessionId, settings });
+    socket.send({ type: "regenerate", sessionId, settings: { ...settings, mode } });
   };
   const openElsewhere = elsewhere.length > 0 && !summary?.live && !home;
   const canRegenerate = connected && !busy && !home && !openElsewhere && !(summary?.maybeOpenElsewhere && !summary.live) && !rewinds.rewind;
@@ -815,7 +816,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
   const canRewind = connected && !busy && !home;
   const takeOver = (pids: number[]) => {
     setError("");
-    socket.send({ type: "take_over", sessionId, pids, settings });
+    socket.send({ type: "take_over", sessionId, pids, settings: { ...settings, mode } });
   };
   const chat = useSteadyChatActions({
     reactions,
