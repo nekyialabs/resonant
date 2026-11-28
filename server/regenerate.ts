@@ -1,6 +1,6 @@
 import { getSessionMessages } from "./sdk.js";
 import { findTranscript, readJsonl } from "./transcripts.js";
-import { promptText } from "./reactions.js";
+import { promptText, withoutContextNotes } from "./reactions.js";
 import type { ContentBlock } from "./prompt.js";
 
 // Regenerate: throw away Claude's last reply and run the prompt again. Claude Code can resume
@@ -46,10 +46,21 @@ export async function lastTurn(sessionId: string, cwd?: string | null): Promise<
   await readJsonl(file.file, (entry) => {
     if (entry.uuid === prompt && entry.type === "user") {
       const content = entry.message?.content;
-      if (typeof content === "string" || Array.isArray(content)) found = { prompt, parent: entry.parentUuid ?? null, content };
+      if (typeof content === "string" || Array.isArray(content)) found = { prompt, parent: entry.parentUuid ?? null, content: freshContent(content) };
     }
   });
   return found;
+}
+
+/**
+ * The prompt without the context note it went with: that reading is out of date by now, and
+ * Runner.begin puts a fresh one in front when it has one.
+ */
+function freshContent(content: string | ContentBlock[]): string | ContentBlock[] {
+  if (typeof content === "string") return withoutContextNotes(content);
+  return content
+    .map((b) => (b?.type === "text" ? { ...b, text: withoutContextNotes(b.text) } : b))
+    .filter((b) => b?.type !== "text" || b.text.trim());
 }
 
 function hasFiles(content: unknown): boolean {

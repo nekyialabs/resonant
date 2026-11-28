@@ -226,6 +226,18 @@ test("the agent hears how full it is past half by default, every time, or never"
   const shown = t.items.find((i) => i.kind === "user") as { text: string; notes?: string[] };
   assert.equal(shown.text, "Plan the beds");
   assert.ok(!shown.notes?.length);
+  // Wherever it sits (after a reply's quote, or an older one a resent prompt carried), it stays
+  // out of the bubble, and so out of what Copy, Reply and Edit from here take from it.
+  const quoted = `<clod-reply to="a-1" of="your message">Three beds</clod-reply>\n${line}Why south?`;
+  assert.equal(promptText(line + quoted), "Why south?");
+  t.add({ type: "user", uuid: "u-ctx2", message: { role: "user", content: [{ type: "text", text: line + line + quoted }] } }, false);
+  const again = t.items.filter((i) => i.kind === "user").at(-1) as { text: string; replyTo?: { text: string } };
+  assert.equal(again.text, "Why south?");
+  assert.equal(again.replyTo?.text, "Three beds");
+  // A prompt that is only the note shows nothing.
+  const before = t.items.length;
+  t.add({ type: "user", uuid: "u-ctx3", message: { role: "user", content: line } }, false);
+  assert.equal(t.items.length, before);
   assert.throws(() => updateSettings({ contextNote: "sometimes" }), /always/);
 });
 
@@ -411,6 +423,14 @@ test("past half, Claude's next message says how full; the context tool measures 
   await p.next(isIdle, "idle");
   // The person doesn't see it: the echo and the saved prompt read as typed.
   assert.ok((await chain(id)).includes("user: how full am i?"));
+  // Regenerate doesn't send that reading again: it's out of date by then.
+  p.mark();
+  p.send({ type: "regenerate", sessionId: id });
+  await p.next((m) => m.type === "rewound", "rewound");
+  await p.next(isIdle, "idle");
+  const resent = (await getSessionMessages(id, { dir: work })).filter((m) => m.type === "user").at(-1);
+  assert.ok(!JSON.stringify(resent?.message).includes("clod-context"));
+  assert.ok(JSON.stringify(resent?.message).includes("how full am i?"));
   updateSettings({ contextNote: "off" });
   try {
     p.mark();

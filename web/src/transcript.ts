@@ -631,13 +631,10 @@ const NOTE = /^\s*<clod-note say="([^"]*)">[\s\S]*?<\/clod-note>\s*/;
 /** Takes Clod's notes for Claude (server/library.ts) off the front of a prompt. */
 export function splitNotes(text: string): { notes: string[]; text: string } {
   const notes: string[] = [];
+  // How full the context was (server/context.ts contextLine): for Claude only, so it goes
+  // quietly, wherever it sits (a regenerated or resent prompt can carry an older one too).
+  text = withoutContextNotes(text);
   for (;;) {
-    // How full the context was (server/context.ts contextLine): for Claude only, so it goes quietly.
-    const c = CONTEXT_NOTE.exec(text);
-    if (c) {
-      text = text.slice(c[0].length);
-      continue;
-    }
     const m = NOTE.exec(text);
     if (!m) break;
     notes.push(m[1].replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&"));
@@ -646,7 +643,10 @@ export function splitNotes(text: string): { notes: string[]; text: string } {
   return { notes, text };
 }
 
-const CONTEXT_NOTE = /^\s*<clod-context\b[^>]*>[\s\S]*?<\/clod-context>\s*/;
+const CONTEXT_NOTE = /<clod-context\b[^>]*>[\s\S]*?<\/clod-context>\s*/g;
+
+/** A prompt without Clod's context window notes, which are for Claude and never shown. */
+export const withoutContextNotes = (text: string): string => text.replace(CONTEXT_NOTE, "");
 
 const REPLY = /^\s*<clod-reply to="([^"]*)" of="([^"]*)">([\s\S]*?)<\/clod-reply>\s*/;
 const unescape = (s: string) => s.replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
