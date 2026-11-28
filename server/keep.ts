@@ -30,8 +30,8 @@ export const ROUTINE_KINDS = ["meal", "water", "sleep", "shower", "movement", "m
 export const FLOWS = ["none", "spotting", "light", "medium", "heavy"] as const;
 export const PET_EVENTS = ["vet", "weight", "grooming", "other"] as const;
 export const PARTS = ["care", "routines", "doors", "pairs", "tally", "rules", "cycle", "pets", "weekly", "today", "shelf", "stickers"] as const;
-/** The sticker kinds (drawn on the page; no hearts). */
-export const STICKER_KINDS = ["star", "moon", "sun", "leaf", "flower", "cup"] as const;
+/** The sticker kinds, drawn on the page: Sage and Robin's own seven, then sun, flower and a cup of tea. */
+export const STICKER_KINDS = ["star", "heart", "paw", "moon", "lion", "kitten", "leaf", "sun", "flower", "cup"] as const;
 /** What sits on the Shelf (things enjoyed together). */
 export const SHELF_KINDS = ["film", "series", "book", "music", "recipe", "fun"] as const;
 /** Films, series and books: want to, on now (watching or reading), done. "For fun" uses want and done. */

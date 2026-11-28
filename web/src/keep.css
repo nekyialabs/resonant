@@ -226,6 +226,11 @@ button.kp-tick:hover { border-color: var(--shared); background: color-mix(in srg
 .kp-feel-b b.agent { color: var(--agent); }
 .kp-feel-b b.none { color: var(--text-3); }
 .kp-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 14px; }
+.kp-dots { display: inline-flex; gap: 6px; }
+.kp-dot { display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0; border-radius: 50%; border: 1px solid var(--line-2); background: none; font: 500 var(--fs-13)/1 var(--sans); color: var(--text-2); cursor: pointer; }
+.kp-dot:hover { background: var(--hover); color: var(--text); }
+.kp-dot.you { background: var(--you); border-color: var(--you); color: var(--bg); }
+.kp-dot.agent { background: var(--agent); border-color: var(--agent); color: var(--bg); }
 
 /* The day's pages: an open book, you on the left, the agent on the right. */
 .kp-spread { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); border-radius: 12px; background: linear-gradient(90deg, var(--paper) 0 49.6%, var(--paper-2) 50%, var(--paper) 50.4% 100%); box-shadow: var(--paper-glow); color: var(--paper-ink); overflow: hidden; }
@@ -340,9 +345,9 @@ a.kp-ink-btn { display: inline-flex; align-items: center; gap: 4px; text-decorat
 .kp-st-x { position: absolute; top: -4px; right: -4px; padding: 6px; }
 .kp-art { display: block; overflow: visible; }
 .kp-art-cut { filter: drop-shadow(0 1px 1.5px rgba(70, 45, 15, .32)); }
-.kp-pick { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.kp-pick button { display: grid; justify-items: center; gap: 4px; padding: 10px 4px 8px; border-radius: 12px; border: 1px solid var(--line); background: linear-gradient(180deg, var(--paper), var(--paper-2)); font: 500 var(--fs-12)/1.2 var(--sans); color: var(--paper-ink-2); cursor: pointer; }
-.kp-pick button.on { border-color: var(--paper-you); box-shadow: 0 0 0 2px var(--paper-you); color: var(--paper-ink); }
+.kp-stpick { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.kp-stpick button { display: grid; justify-items: center; align-content: start; gap: 4px; padding: 8px 2px 7px; border-radius: 12px; border: 1px solid var(--line); background: linear-gradient(180deg, var(--paper), var(--paper-2)); font: 500 var(--fs-12)/1.2 var(--sans); color: var(--paper-ink-2); cursor: pointer; }
+.kp-stpick button.on { border-color: var(--paper-you); box-shadow: 0 0 0 2px var(--paper-you); color: var(--paper-ink); }
 .kp-colour { display: grid; gap: 12px; }
 .kp-canvas { border-radius: 12px; background: #fffdf8; box-shadow: var(--paper-glow); padding: 10px; }
 .kp-canvas:empty { display: none; }

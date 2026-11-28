@@ -96,7 +96,18 @@ export function KeepStickers({ socket }: { socket: Socket }) {
 
 // ───────────────────────── Stickers ─────────────────────────
 
-const KIND_NAME: Record<StickerKind, string> = { star: "Star", moon: "Moon", sun: "Sun", leaf: "Leaf", flower: "Flower", cup: "Cup of tea" };
+const KIND_NAME: Record<StickerKind, string> = {
+  star: "Star",
+  heart: "Heart",
+  paw: "Paw",
+  moon: "Moon",
+  lion: "Lion",
+  kitten: "Kitten",
+  leaf: "Leaf",
+  sun: "Sun",
+  flower: "Flower",
+  cup: "Cup of tea",
+};
 
 function Stickers({ book, act }: { book: Book; act: Act }) {
   const now = weekOf(today());
@@ -167,10 +178,10 @@ function GiveSheet({ name, act, onClose }: { name: string; act: Act; onClose: ()
           if (kind) void act(() => keepApi.giveSticker(kind, why)).then(onClose);
         }}
       >
-        <div className="kp-pick" role="radiogroup" aria-label="Which sticker">
+        <div className="kp-stpick" role="radiogroup" aria-label="Which sticker">
           {STICKER_KINDS.map((k) => (
             <button key={k} type="button" role="radio" aria-checked={kind === k} className={kind === k ? "on" : ""} onClick={() => setKind(k)}>
-              <StickerArt kind={k} />
+              <StickerArt kind={k} size={44} />
               <span>{KIND_NAME[k]}</span>
             </button>
           ))}
@@ -209,6 +220,26 @@ const cut = { fill: "#fffdf8", stroke: "#fffdf8", strokeWidth: 9, strokeLinejoin
 const line = (c: string, w = 1.6) => ({ stroke: c, strokeWidth: w, strokeLinejoin: "round" as const, strokeLinecap: "round" as const });
 const ART: Record<StickerKind, (c: boolean) => ReactNode> = {
   star: (c) => <polygon points={starPoints} {...(c ? cut : { fill: "#f2c14e", ...line("#c98f1d") })} />,
+  heart: (c) => (
+    <>
+      <path d="M32 54C15 42 8 32 8 23a12 12 0 0 1 24-5 12 12 0 0 1 24 5c0 9-7 19-24 31z" {...(c ? cut : { fill: "#ea7f93", ...line("#c25670") })} />
+      {!c && <path d="M16 22a6 6 0 0 1 6-6" fill="none" {...line("#f8c3cd", 2.4)} />}
+    </>
+  ),
+  paw: (c) => (
+    <>
+      {[
+        [15, 28, -20],
+        [25, 17, -8],
+        [39, 17, 8],
+        [49, 28, 20],
+      ].map(([x, y, r]) => (
+        <ellipse key={x} cx={x} cy={y} rx="6" ry="7.5" transform={`rotate(${r} ${x} ${y})`} {...(c ? cut : { fill: "#a07a62", ...line("#765644", 1.4) })} />
+      ))}
+      <path d="M32 33c9 0 17 8 17 15 0 5-4 8-9 8-3 0-5-2-8-2s-5 2-8 2c-5 0-9-3-9-8 0-7 8-15 17-15z" {...(c ? cut : { fill: "#a07a62", ...line("#765644", 1.4) })} />
+      {!c && <path d="M27 44c2-2 8-2 10 0" fill="none" {...line("#e8b9a6", 1.6)} />}
+    </>
+  ),
   moon: (c) => (
     <>
       <path d="M38 9a23 23 0 1 0 17 37A18 18 0 0 1 38 9z" {...(c ? cut : { fill: "#cfd8ec", ...line("#8592b8") })} />
@@ -226,6 +257,41 @@ const ART: Record<StickerKind, (c: boolean) => ReactNode> = {
         <line key={i} x1="32" y1="9" x2="32" y2="16" transform={`rotate(${i * 45} 32 32)`} {...(c ? cut : line("#e8893a", 3.4))} />
       ))}
       <circle cx="32" cy="32" r="12" {...(c ? cut : { fill: "#f6a94c", ...line("#e07f2c") })} />
+    </>
+  ),
+  lion: (c) => (
+    <>
+      {Array.from({ length: 12 }, (_, i) => (
+        <circle key={i} cx="32" cy="12" r="8" transform={`rotate(${i * 30} 32 33)`} {...(c ? cut : { fill: "#d58a3c", ...line("#a8642a", 1.3) })} />
+      ))}
+      <circle cx="32" cy="33" r="17" {...(c ? cut : { fill: "#d58a3c", stroke: "none" })} />
+      <circle cx="21" cy="22" r="4.5" {...(c ? cut : { fill: "#f1c46e", ...line("#b98431", 1.3) })} />
+      <circle cx="43" cy="22" r="4.5" {...(c ? cut : { fill: "#f1c46e", ...line("#b98431", 1.3) })} />
+      <circle cx="32" cy="34" r="13.5" {...(c ? cut : { fill: "#f4ce7c", ...line("#b98431", 1.4) })} />
+      {!c && (
+        <>
+          <circle cx="27" cy="31" r="1.8" fill="#4a3424" />
+          <circle cx="37" cy="31" r="1.8" fill="#4a3424" />
+          <path d="M29.5 36h5l-2.5 3z" fill="#8a5636" {...line("#8a5636", 1)} />
+          <path d="M32 39c0 2-2 3-4 3M32 39c0 2 2 3 4 3" fill="none" {...line("#8a5636", 1.3)} />
+        </>
+      )}
+    </>
+  ),
+  kitten: (c) => (
+    <>
+      <path d="M13 49c-4-9-4-20 1-28l-1-13 12 8c5-1.5 9-1.5 14 0l12-8-1 13c5 8 5 19 1 28-4 5-11 8-19 8s-15-3-19-8z" {...(c ? cut : { fill: "#bdb6c9", ...line("#7f7893", 1.4) })} />
+      {!c && (
+        <>
+          <path d="M17 13l1 8 6-4zM47 13l-1 8-6-4z" fill="#eeb3c0" stroke="none" />
+          <ellipse cx="24.5" cy="35" rx="3" ry="3.8" fill="#3b3646" />
+          <ellipse cx="39.5" cy="35" rx="3" ry="3.8" fill="#3b3646" />
+          <circle cx="25.5" cy="33.8" r="1" fill="#fff" />
+          <circle cx="40.5" cy="33.8" r="1" fill="#fff" />
+          <path d="M29.5 41h5L32 43.5z" fill="#e48aa0" {...line("#e48aa0", 1)} />
+          <path d="M32 43.5c0 2-2 3-3.5 3M32 43.5c0 2 2 3 3.5 3M8 40l11 1M8 46l11-2M56 40l-11 1M56 46l-11-2" fill="none" {...line("#7f7893", 1.2)} />
+        </>
+      )}
     </>
   ),
   leaf: (c) => (

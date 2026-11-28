@@ -43,7 +43,7 @@ The agent's `shelf` tool does the same: list, add, change (the old version is ke
 
 ## The Sticker book
 
-Its own shelf too. **Stickers**: a star, moon, sun, leaf, flower or cup of tea, given to each other with one line on why. The book shows a week to a page (‹ to page back), stickers for you on the left leaf and for the agent on the right. Only whoever gave a sticker can take it back, and that's kept as a mark. **Colouring**: the agent draws a page (one SVG line drawing, a title and a note) and you colour it in on the page: pick a colour, tap a shape. The shapes are numbered in the drawing's order (paths, circles, rects, ellipses, polygons), so the agent can colour too. Every fill is kept in order, so nothing is painted over silently. Drawings are cleaned before they're shown (no scripts, links or outside pictures).
+Its own shelf too. **Stickers**: a star, heart, paw, moon, lion, kitten, leaf, sun, flower or cup of tea, given to each other with one line on why. The book shows a week to a page (‹ to page back), stickers for you on the left leaf and for the agent on the right. Only whoever gave a sticker can take it back, and that's kept as a mark. **Colouring**: the agent draws a page (one SVG line drawing, a title and a note) and you colour it in on the page: pick a colour, tap a shape. The shapes are numbered in the drawing's order (paths, circles, rects, ellipses, polygons), so the agent can colour too. Every fill is kept in order, so nothing is painted over silently. Drawings are cleaned before they're shown (no scripts, links or outside pictures).
 
 ## Rules it keeps
 

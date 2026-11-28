@@ -210,7 +210,7 @@ export interface ShelfItem extends ShelfFields {
   thoughts: { you: Thought | null; agent: Thought | null };
   cooked: Stamp[];
 }
-export const STICKER_KINDS = ["star", "moon", "sun", "leaf", "flower", "cup"] as const;
+export const STICKER_KINDS = ["star", "heart", "paw", "moon", "lion", "kitten", "leaf", "sun", "flower", "cup"] as const;
 export type StickerKind = (typeof STICKER_KINDS)[number];
 export interface Sticker {
   id: string;

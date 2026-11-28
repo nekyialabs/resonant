@@ -216,11 +216,12 @@ test("the Sticker book: stickers with why, taken back only by the giver; colouri
   const st = s.giveSticker({ kind: "star", why: "For drinking all the water." }, AGENT);
   assert.equal(st.to, "you");
   assert.equal(s.giveSticker({ kind: "cup", why: "For the tea." }, YOU).to, "agent");
-  assert.throws(() => s.giveSticker({ kind: "heart", why: "x" }, YOU), /sticker/i);
+  for (const kind of ["heart", "paw", "lion", "kitten"]) assert.equal(s.giveSticker({ kind, why: "Ours." }, YOU).kind, kind);
+  assert.throws(() => s.giveSticker({ kind: "unicorn", why: "x" }, YOU), /sticker/i);
   assert.throws(() => s.giveSticker({ kind: "moon" }, YOU), /Why/);
   assert.throws(() => s.takeBackSticker(st.id, YOU), /Only whoever gave/);
   s.takeBackSticker(st.id, AGENT);
-  assert.equal(s.stickerBook().stickers.length, 1);
+  assert.equal(s.stickerBook().stickers.length, 5);
 
   assert.throws(() => s.drawPage({ title: "Fox", svg: "<div></div>" }, AGENT), /svg/);
   const svg = '<svg viewBox="0 0 10 10"><circle cx="5" cy="5" r="4" fill="none" stroke="#000"/><rect x="1" y="1" width="2" height="2" fill="none" stroke="#000"/></svg>';

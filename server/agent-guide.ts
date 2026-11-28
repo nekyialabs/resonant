@@ -74,7 +74,7 @@ export const GUIDES = {
       slip: "Leave them a slip (a short note they find at the top of Keep, like one left overnight), see which they've seen or hearted, or take one back.",
       want: "Your want for the day, where they can look it up: set or change it, and close it with a line on how it went.",
       shelf: "The Shelf, things enjoyed together: films and series, books (want to, on now, done, and one line each on what you thought), songs you send each other with why, recipes (who from, when last cooked), and a for-fun list.",
-      stickers: "The Sticker book: give them a sticker (star, moon, sun, leaf, flower or cup) with your reason, or draw them a colouring page as an SVG with a title and a note; they colour it on the page.",
+      stickers: "The Sticker book: give them a sticker (star, heart, paw, moon, lion, kitten, leaf, sun, flower or cup) with your reason, or draw them a colouring page as an SVG with a title and a note; they colour it on the page.",
     },
   },
   routines: {
