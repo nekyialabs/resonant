@@ -6,10 +6,8 @@ export const ROOMS = ["hearth", "workshop", "kitchen", "den", "guest-room", "gar
 export const CARD_FIELDS = ["outfit", "nails", "hair", "energy", "room", "note"] as const;
 export const NOTES_PER_SIDE = 6;
 export const MAX_PINNED = 6;
-export const ORB_COLORS = ["amber", "lavender", "teal", "gold", "rose", "violet", "deep-red", "white", "black", "dim"] as const;
-export const ORB_SHAPES = ["sphere", "crescent", "pulse", "cluster", "ember", "spire", "halo", "fracture"] as const;
-export const ORB_INTENSITIES = ["dull", "normal", "bright", "neon"] as const;
-export const ORB_MOTIONS = ["slow-drift", "hold-steady", "fast-flicker", "surge", "tremor"] as const;
+export const ORB_COLORS = ["amber", "lavender", "teal", "rose", "gold", "violet", "red", "white"] as const;
+export const ORB_ENERGIES = ["resting", "calm", "lively", "bright"] as const;
 export type CardField = (typeof CARD_FIELDS)[number];
 
 export type By = { kind: "claude"; sessionId: string | null } | { kind: "you" };
@@ -19,12 +17,10 @@ export interface Stamp {
   at: string;
 }
 
+/** A soft, flowing light: one or two colours, and an energy (null is calm). */
 export interface Orb {
-  color: string;
-  shape: string | null;
-  intensity: string | null;
-  motion: string | null;
-  blend: string | null;
+  colors: string[];
+  energy: string | null;
 }
 
 export interface HomeFile {
@@ -177,7 +173,7 @@ export function homeFor(machine: string) {
     /** Pin or take down; keep for good or let go. */
     setNote: (id: string, change: { pinned?: boolean; kept?: boolean }) => send("PATCH", `${base}/notes/${encodeURIComponent(id)}`, change).then((r) => json<H>(r)),
     /** Your own orb and face. null clears. */
-    setYourOrb: (change: { orb?: Partial<Orb> | null; face?: string | null }) => send("PATCH", `${base}/card/orb`, change).then((r) => json<H>(r)),
+    setYourOrb: (change: { orb?: Orb | null; face?: string | null }) => send("PATCH", `${base}/card/orb`, change).then((r) => json<H>(r)),
     removeNote: (id: string) => send("DELETE", `${base}/notes/${encodeURIComponent(id)}`).then((r) => json<H>(r)),
     addCountdown: (label: string, date: string) => send("POST", `${base}/countdowns`, { label, date }).then((r) => json<H>(r)),
     remove: (what: "countdowns" | "made" | "circling" | "pins", id: string) => send("DELETE", `${base}/${what}/${encodeURIComponent(id)}`).then((r) => json<H>(r)),

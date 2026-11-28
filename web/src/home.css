@@ -59,9 +59,6 @@ button.tile:hover { border-color: var(--line-2); }
 .hm-orbs { display: flex; align-items: flex-end; justify-content: center; gap: 56px; }
 .hm-yours { display: grid; justify-items: center; gap: 4px; background: none; border: 0; padding: 0 0 6px; color: inherit; font: inherit; cursor: pointer; border-radius: 12px; }
 .hm-yours .hm-orbwrap { min-height: 64px; align-items: end; }
-.horb.you { --d: 56px; margin: 0; }
-.horb.you.s-ember { --d: 40px; }
-.horb.you.s-cluster { --d: 34px; box-shadow: 24px 12px 0 -8px var(--core), -22px 14px 0 -10px var(--core), 0 0 18px 4px var(--glow); }
 .horb-empty { width: 56px; height: 56px; border-radius: 50%; border: 1px dashed var(--line-2); background: color-mix(in srgb, var(--st-input) 6%, transparent); }
 .hm-yours:hover .horb-empty { border-color: var(--st-input); }
 .hm-yface { font: 500 13px/1 var(--sans); color: var(--st-input); text-shadow: 0 0 10px rgba(168, 147, 192, .35); white-space: nowrap; margin-top: 4px; }
@@ -76,7 +73,8 @@ button.tile:hover { border-color: var(--line-2); }
 .oe-t { font: 600 var(--fs-15)/1 var(--sans); }
 .oe-sub { margin: -8px 0 0; font: 400 var(--fs-12)/1.45 var(--sans); color: var(--text-3); }
 .oe-preview { display: grid; justify-items: center; align-content: center; gap: 4px; min-height: 96px; padding-top: 6px; }
-.oe-preview .horb.you { --d: 64px; }
+.oe-preview .lorb.you { --d: 64px; }
+.oe-hint { margin: -6px 0 0; font: 400 var(--fs-12)/1.45 var(--sans); color: var(--text-3); }
 .oe-row { border: 0; margin: 0; padding: 0; display: grid; gap: 8px; min-width: 0; }
 .oe-row legend, .oe-l { padding: 0; font: 500 var(--fs-11)/1 var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--text-3); margin-bottom: 8px; }
 .oe-face { gap: 0; }
@@ -84,8 +82,8 @@ button.tile:hover { border-color: var(--line-2); }
 .oe-sw { width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--line-2); padding: 0; cursor: pointer; background: var(--c, var(--soft-fill)); }
 .oe-sw.on { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--text-2); }
 .oe-sw.none { background: linear-gradient(135deg, transparent 46%, var(--text-3) 47% 53%, transparent 54%), var(--soft-fill); }
-.sw-amber { --c: #d89b3a; } .sw-lavender { --c: #a893c0; } .sw-teal { --c: #4fa89e; } .sw-gold { --c: #e2b93b; } .sw-rose { --c: #d47f95; }
-.sw-violet { --c: #8a63d2; } .sw-deep-red { --c: #a8332b; } .sw-white { --c: #e9e4da; } .sw-black { --c: #1c1916; } .sw-dim { --c: #6d655a; }
+.sw-amber { --c: #d89b3a; } .sw-lavender { --c: #a893c0; } .sw-teal { --c: #5eaba5; } .sw-gold { --c: #c4a872; } .sw-rose { --c: #c97a8f; }
+.sw-violet { --c: #8a5cc0; } .sw-red { --c: #b8324a; } .sw-white { --c: #e8e4dc; }
 .oe-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .oe-chip { height: 28px; padding: 0 11px; border-radius: var(--r-pill); border: 1px solid var(--line); background: none; color: var(--text-2); font: 400 var(--fs-12)/1 var(--sans); cursor: pointer; }
 .oe-chip.on { border-color: var(--st-input); color: var(--text); background: color-mix(in srgb, var(--st-input) 14%, transparent); }
@@ -103,45 +101,17 @@ button.tile:hover { border-color: var(--line-2); }
   .oe-chip { height: 32px; }
 }
 
-/* The orb (Resonant's recipe): colour, shape, brightness, motion, a second colour. */
-.horb { --d: 112px; --hi: rgba(255, 220, 160, .7); --core: #d89b3a; --edge: rgba(90, 58, 14, .55); --glow: rgba(216, 155, 58, .4); --glow-k: 1; width: var(--d); height: var(--d); border-radius: 50%; position: relative; margin: 10px 0 6px;
-  background: radial-gradient(circle, var(--hi) 0%, var(--core) 58%, var(--edge) 100%);
-  box-shadow: 0 0 calc(var(--d) * .286 * var(--glow-k)) calc(var(--d) * .057 * var(--glow-k)) var(--glow), 0 0 calc(var(--d) * .686 * var(--glow-k)) calc(var(--d) * .229 * var(--glow-k)) var(--glow); }
-.horb::before { content: ""; position: absolute; inset: 0; border-radius: inherit; background: radial-gradient(circle at 30% 25%, var(--hi), transparent 52%); }
-.horb.c-lavender { --hi: rgba(220, 200, 240, .55); --core: #a893c0; --edge: #4a3e5e; --glow: rgba(168, 147, 192, .4); }
-.horb.c-teal { --hi: rgba(190, 240, 235, .6); --core: #4fa89e; --edge: #1e4a45; --glow: rgba(79, 168, 158, .4); }
-.horb.c-gold { --hi: rgba(255, 240, 180, .75); --core: #e2b93b; --edge: #6b5212; --glow: rgba(226, 185, 59, .45); }
-.horb.c-rose { --hi: rgba(255, 210, 220, .6); --core: #d47f95; --edge: #5e2f3b; --glow: rgba(212, 127, 149, .4); }
-.horb.c-violet { --hi: rgba(220, 200, 255, .6); --core: #8a63d2; --edge: #352257; --glow: rgba(138, 99, 210, .42); }
-.horb.c-deep-red { --hi: rgba(255, 170, 160, .5); --core: #a8332b; --edge: #3d0f0c; --glow: rgba(168, 51, 43, .45); }
-.horb.c-white { --hi: rgba(255, 255, 255, .95); --core: #e9e4da; --edge: #8d877d; --glow: rgba(240, 235, 225, .35); }
-.horb.c-black { --hi: rgba(120, 110, 100, .5); --core: #1c1916; --edge: #000; --glow: rgba(90, 80, 70, .35); }
-.horb.c-dim { --hi: rgba(200, 190, 175, .35); --core: #6d655a; --edge: #2a2620; --glow: rgba(109, 101, 90, .25); }
-.horb.i-dull { --glow-k: .45; filter: saturate(.7) brightness(.85); }
-.horb.i-bright { --glow-k: 1.35; filter: brightness(1.08); }
-.horb.i-neon { --glow-k: 1.8; filter: saturate(1.35) brightness(1.15); }
-.horb.s-crescent { -webkit-mask: radial-gradient(circle at 68% 38%, transparent 38%, #000 39%); mask: radial-gradient(circle at 68% 38%, transparent 38%, #000 39%); box-shadow: none; filter: drop-shadow(0 0 18px var(--glow)); }
-.horb.s-halo { background: radial-gradient(circle, transparent 48%, var(--core) 52%, var(--hi) 60%, var(--core) 68%, transparent 72%); }
-.horb.s-halo::before { display: none; }
-.horb.s-ember { --d: 76px; }
-.horb.s-spire { width: calc(var(--d) * .62); border-radius: 50% 50% 46% 46% / 64% 64% 36% 36%; }
-.horb.s-cluster { --d: 64px; box-shadow: 46px 22px 0 -14px var(--core), -42px 26px 0 -18px var(--core), 0 0 32px 8px var(--glow); }
-.horb.s-fracture { -webkit-mask: conic-gradient(#000 0 82deg, transparent 82deg 90deg, #000 90deg 200deg, transparent 200deg 207deg, #000 207deg); mask: conic-gradient(#000 0 82deg, transparent 82deg 90deg, #000 90deg 200deg, transparent 200deg 207deg, #000 207deg); }
-.horb.blend::after { content: ""; position: absolute; inset: 8%; border-radius: inherit; background: radial-gradient(circle at 72% 70%, var(--b), transparent 50%); mix-blend-mode: screen; animation: swirl 18s linear infinite; }
-.horb.b-amber { --b: rgba(216, 155, 58, .55); } .horb.b-lavender { --b: rgba(168, 147, 192, .6); } .horb.b-teal { --b: rgba(79, 168, 158, .55); }
-.horb.b-gold { --b: rgba(226, 185, 59, .55); } .horb.b-rose { --b: rgba(212, 127, 149, .55); } .horb.b-violet { --b: rgba(138, 99, 210, .55); }
-.horb.b-deep-red { --b: rgba(168, 51, 43, .55); } .horb.b-white { --b: rgba(255, 255, 255, .5); } .horb.b-black { --b: rgba(0, 0, 0, .5); } .horb.b-dim { --b: rgba(109, 101, 90, .5); }
-@keyframes swirl { to { transform: rotate(360deg); } }
-.horb.m-slow-drift { animation: orb-drift 9s ease-in-out infinite alternate; }
-.horb.m-fast-flicker { animation: orb-flicker 1.6s steps(6) infinite; }
-.horb.m-surge { animation: orb-surge 3.2s ease-in-out infinite; }
-.horb.m-tremor { animation: orb-tremor .35s linear infinite; }
-.horb.s-pulse { animation: orb-surge 2.4s ease-in-out infinite; }
-@keyframes orb-drift { from { transform: translate(0, 0); } to { transform: translate(4px, -5px); } }
+/*
+ * The orb: a soft, flowing light (web/src/orb-gl.ts draws it on the canvas). The canvas is twice
+ * the orb's size so the glow has room; it never takes clicks. Without WebGL, .flat shows the same
+ * colours as a still, soft light.
+ */
+.lorb { --d: 112px; position: relative; display: block; width: var(--d); height: var(--d); margin: 10px 0 6px; }
+.lorb canvas { position: absolute; left: calc(var(--d) * -.5); top: calc(var(--d) * -.5); width: calc(var(--d) * 2); height: calc(var(--d) * 2); pointer-events: none; }
+.lorb.flat::before { content: ""; position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(circle at 38% 40%, var(--oa) 0 30%, transparent 62%), radial-gradient(circle at 66% 64%, var(--ob) 0 28%, transparent 64%), color-mix(in srgb, var(--oa) 70%, var(--ob)); -webkit-mask-image: radial-gradient(circle, #000 0 58%, transparent 71%); mask-image: radial-gradient(circle, #000 0 58%, transparent 71%); box-shadow: 0 0 calc(var(--d) * .3) color-mix(in srgb, var(--ob) 40%, transparent); }
+.lorb.you { --d: 56px; margin: 0; }
+/* The recording dot's blink. */
 @keyframes orb-flicker { 0%, 100% { opacity: 1; } 30% { opacity: .82; } 60% { opacity: .94; } 80% { opacity: .78; } }
-@keyframes orb-surge { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.07); } }
-@keyframes orb-tremor { 0% { transform: translate(0, 0); } 25% { transform: translate(1px, -1px); } 50% { transform: translate(-1px, 1px); } 75% { transform: translate(1px, 1px); } }
-@media (prefers-reduced-motion: reduce) { .horb, .horb::after, .hm-kao { animation: none !important; } }
 
 /* Small tiles: needs-you count and countdowns. */
 .big { display: flex; align-items: baseline; flex-wrap: wrap; font: 500 44px/1 var(--serif); color: var(--text); letter-spacing: -.01em; }
@@ -317,10 +287,10 @@ button.hm-row:hover .r, button.hm-row:hover .ico2 { color: var(--text-2); }
   .tile.mantel { min-height: 330px; }
   .tile.mantel .inner { padding: 40px 16px 18px; }
   .hm-note { font-size: var(--fs-15); }
-  .horb { --d: 92px; }
+  .lorb { --d: 92px; }
   .hm-kao { left: calc(50% + 50px); }
   .hm-orbs { gap: 28px; }
-  .horb.you { --d: 48px; }
+  .lorb.you { --d: 48px; }
   .horb-empty { width: 48px; height: 48px; }
   .hm-pic { width: 8rem; height: 8rem; }
   .big { font-size: 34px; }

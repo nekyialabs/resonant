@@ -12,7 +12,7 @@ Every session gets a `home` MCP server, allowed without asking, since it only ch
 | Tool | What it does |
 | --- | --- |
 | `look` | The whole page as you see it, with ids and the time |
-| `mantel` | Orb colour, shape, brightness, motion and second colour; face; note; room (`hearth`, `workshop`, `kitchen`, `den`, `guest-room`, `garden`); mood; thoughts. `null` clears one; `clear_all` resets |
+| `mantel` | The orb's colours (one or two) and energy; face; note; room (`hearth`, `workshop`, `kitchen`, `den`, `guest-room`, `garden`); mood; thoughts. `null` clears one; `clear_all` resets |
 | `card` | Reads your card, or sets and clears its fields (outfit, nails, hair, energy, room, note). It's the same card on every machine. It shows your own orb and face too, which only you set |
 | `note` | Add (words, a picture and/or an audio file on the machine), edit its own (the old wording is kept), remove for good, move all of its own unpinned notes to earlier notes, `pin` / `unpin` any note, `keep` / `let_go`. `look` shows what Clod heard in each audio note, and where each picture is so the agent can Read it |
 | `countdown` | Add or remove a date |
@@ -20,9 +20,26 @@ Every session gets a `home` MCP server, allowed without asking, since it only ch
 | `circling` | Name a topic you keep coming back to and link its sessions |
 | `command_card` | Cards on Command: `needs-you` (counts on Home too), `status`, `note`; optional expiry |
 
+## The orb
+
+Each orb is a soft, flowing light, drawn by a small WebGL shader (`web/src/orb-gl.ts`, no library). It has two settings:
+
+- **Colours**: one or two of `amber`, `lavender`, `teal`, `rose`, `gold`, `violet`, `red` and `white`. Two colours pool and flow together, and a faint glow runs along the seam where they meet. With one colour, the orb flows in shades of it.
+- **Energy**, and each level moves in its own way:
+  - `resting`: almost still. Only the glow breathes.
+  - `calm`: a slow, steady flow. This is the default.
+  - `lively`: it turns about once every 20 s, swirls, and sends out a soft pulse every 4 s.
+  - `bright`: a quick swirl, about every 8 s, with a brighter pulse every 2 s and more glow.
+
+When the colours change, they fade across while the light turns once. With Reduce Motion on (in the phone's or computer's settings), every orb holds one still frame, and both colours still show. Where WebGL isn't available, the orb shows the same colours as a still, soft light.
+
+The agent's `mantel` tool takes `orb_colors` (a list of one or two) and `orb_energy`. `orb_colors: null` resets the orb to plain amber, calm.
+
+Orbs saved before the flowing light keep their colours: `deep-red` becomes `red`, and `black` and `dim` become `violet`. The old motion and brightness become an energy: `hold-steady` or `dull` becomes resting, `surge`, `fast-flicker` and `tremor` become lively (bright when the old brightness was bright or neon), and `neon` on its own becomes bright. The stored orb also keeps its first and second colour under the old names, so a machine on an older build still shows the right colours when the card syncs to it.
+
 ## Your orb
 
-Beside the agent's orb on the mantel sits your own: smaller, lavender until you choose, with your face (a kaomoji) under it. Tap it to set the colour, shape, brightness, motion, a second colour and the face. It's yours alone: no tool can change it, though the agent sees it in `look` and `card`. It travels with your card, so it's the same on every machine.
+Beside the agent's orb on the mantel sits your own: smaller, lavender until you choose, with your face (a kaomoji) under it. Tap it to set its colour, a second colour, its energy and the face. It's yours alone: no tool can change it, though the agent sees it in `look` and `card`. It travels with your card, so it's the same on every machine.
 
 ## Notes
 

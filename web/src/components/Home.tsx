@@ -39,7 +39,7 @@ import {
 } from "lucide-react";
 import { subagentLabel } from "./Approval";
 import { apiFor, type MachineInfo, type ServerMessage, type SessionSummary, type Socket, type VersionInfo } from "../api";
-import { daysUntil, homeFor, isHeard, isPinned, roomLabel, CARD_FIELDS, MAX_PINNED, NOTES_PER_SIDE, ORB_COLORS, ORB_INTENSITIES, ORB_MOTIONS, ORB_SHAPES, type By, type CardField, type CommandView as CommandData, type HomeApi, type HomeState, type Note } from "../home-api";
+import { daysUntil, homeFor, isHeard, isPinned, roomLabel, CARD_FIELDS, MAX_PINNED, NOTES_PER_SIDE, ORB_COLORS, ORB_ENERGIES, type By, type CardField, type Orb, type CommandView as CommandData, type HomeApi, type HomeState, type Note } from "../home-api";
 import { routinesFor, type Routine } from "../routines-api";
 import { ago } from "../time";
 import { toolSummary } from "../transcript";
@@ -53,6 +53,7 @@ import { isPhone } from "../mobile";
 import { RecordingPill } from "./RecordingPill";
 import { canRecordVoice, clockOf, useVoiceRecorder } from "../voice";
 import "../home.css";
+import { LiquidOrb, ORB_HEX, startOrb } from "../orb-gl";
 import { agentRenamed, useAgentName, withAgent } from "../agent";
 import { KeepView } from "./Keep";
 import "../keep.css";
@@ -239,7 +240,7 @@ function HomeBento({ machine, machines, socket, sessions, command, onOpen, onPag
           <div className="hm-orbs">
             <div className="hm-orbwrap">
               <OrbView orb={m.orb} />
-              {m.face && <span className={`hm-kao ${m.orb?.color === "lavender" ? "lav" : ""}`}>{m.face}</span>}
+              {m.face && <span className={`hm-kao ${m.orb?.colors?.[0] === "lavender" ? "lav" : ""}`}>{m.face}</span>}
             </div>
             <YourOrb home={home} act={act} homeApi={homeApi} />
           </div>
@@ -338,17 +339,65 @@ const clock = (iso: string) => {
   return `${d.toLocaleDateString([], { day: "numeric", month: "short", year: d.getFullYear() === today.getFullYear() ? undefined : "numeric" })} ${t}`;
 };
 
-function OrbView({ orb, fallback = "amber", className = "" }: { orb: HomeState["mantel"]["orb"] | undefined; fallback?: string; className?: string }) {
-  const o = orb ?? { color: fallback, shape: null, intensity: null, motion: null, blend: null };
+/**
+ * An orb: a soft, flowing light (web/src/orb-gl.ts). Where the browser can't draw WebGL it shows
+ * the same colours as a still, soft light.
+ */
+function OrbView({ orb, fallback = "amber", className = "" }: { orb: Orb | null | undefined; fallback?: string; className?: string }) {
+  const colors = orb?.colors?.length ? orb.colors : [fallback];
+  const energy = orb?.energy ?? "calm";
+  const ref = useRef<HTMLCanvasElement>(null);
+  const gl = useRef<LiquidOrb | null>(null);
+  const [flat, setFlat] = useState(false);
+  const key = colors.join("+");
+  useEffect(() => {
+    const c = ref.current;
+    if (!c) return;
+    let o: LiquidOrb;
+    try {
+      o = new LiquidOrb(c, colors, energy);
+    } catch {
+      setFlat(true);
+      return;
+    }
+    gl.current = o;
+    const stop = startOrb(o);
+    const seen = typeof IntersectionObserver === "function" ? new IntersectionObserver(([e]) => void (o.visible = Boolean(e?.isIntersecting))) : null;
+    seen?.observe(c);
+    const lost = (e: Event) => (e.preventDefault(), setFlat(true));
+    c.addEventListener("webglcontextlost", lost);
+    return () => {
+      stop();
+      seen?.disconnect();
+      c.removeEventListener("webglcontextlost", lost);
+      o.destroy();
+      gl.current = null;
+    };
+    // The orb is made once; colour and energy changes go through set() below, so they fade across.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => gl.current?.set(colors, energy), [key, energy]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [a, b] = [ORB_HEX[colors[0]!] ?? ORB_HEX.amber, ORB_HEX[colors[1] ?? colors[0]!] ?? ORB_HEX.amber];
   return (
-    <div
-      className={`horb c-${o.color} s-${o.shape ?? "sphere"} i-${o.intensity ?? "normal"} m-${o.motion ?? "slow-drift"} ${o.blend ? `blend b-${o.blend}` : ""} ${className}`}
+    <span
+      className={`lorb ${className} ${flat ? "flat" : ""}`.trim()}
+      data-colors={key}
+      data-energy={energy}
+      style={{ "--oa": a, "--ob": b } as React.CSSProperties}
       aria-hidden="true"
-    />
+    >
+      {!flat && <canvas ref={ref} />}
+    </span>
   );
 }
 
-type OrbDraft = { color: string; shape: string | null; intensity: string | null; motion: string | null; blend: string | null };
+type OrbDraft = Orb;
+const ENERGY_WORDS: Record<string, string> = {
+  resting: "Almost still. Only the glow breathes.",
+  calm: "A slow, steady flow.",
+  lively: "It turns, swirls, and a soft pulse goes out every few seconds.",
+  bright: "A quick swirl, a brighter pulse, more glow.",
+};
 const words = (v: string) => v.replace(/-/g, " ");
 
 /**
@@ -403,7 +452,7 @@ function OrbEditor({ home, onClose, onSave }: { home: HomeState; onClose: () => 
     d?.showModal();
     return () => d?.close();
   }, []);
-  const o: OrbDraft = draft ?? { color: "lavender", shape: null, intensity: null, motion: null, blend: null };
+  const o: OrbDraft = draft ?? { colors: ["lavender"], energy: null };
   const put = (patch: Partial<OrbDraft>) => setDraft({ ...o, ...patch });
   const save = (change: { orb: OrbDraft | null; face: string | null }) => {
     setBusy(true);
@@ -437,25 +486,21 @@ function OrbEditor({ home, onClose, onSave }: { home: HomeState; onClose: () => 
           <legend>Colour</legend>
           <div className="oe-swatches">
             {ORB_COLORS.map((c) => (
-              <button key={c} type="button" className={`oe-sw sw-${c} ${o.color === c ? "on" : ""}`} aria-label={words(c)} aria-pressed={o.color === c} title={words(c)} onClick={() => put({ color: c })} />
+              <button key={c} type="button" className={`oe-sw sw-${c} ${o.colors[0] === c ? "on" : ""}`} aria-label={words(c)} aria-pressed={o.colors[0] === c} title={words(c)} onClick={() => put({ colors: o.colors[1] && o.colors[1] !== c ? [c, o.colors[1]] : [c] })} />
             ))}
           </div>
         </fieldset>
-        <Choice label="Shape" list={ORB_SHAPES} value={o.shape ?? "sphere"} pick={(v) => put({ shape: v === "sphere" ? null : v })} />
-        <details className="oe-more">
-          <summary>Light and motion</summary>
-          <Choice label="Brightness" list={ORB_INTENSITIES} value={o.intensity ?? "normal"} pick={(v) => put({ intensity: v === "normal" ? null : v })} />
-          <Choice label="Motion" list={ORB_MOTIONS} value={o.motion ?? "slow-drift"} pick={(v) => put({ motion: v === "slow-drift" ? null : v })} />
-          <fieldset className="oe-row">
-            <legend>Second colour</legend>
-            <div className="oe-swatches">
-              <button type="button" className={`oe-sw none ${o.blend ? "" : "on"}`} aria-label="None" aria-pressed={!o.blend} title="None" onClick={() => put({ blend: null })} />
-              {ORB_COLORS.map((c) => (
-                <button key={c} type="button" className={`oe-sw sw-${c} ${o.blend === c ? "on" : ""}`} aria-label={`Blend ${words(c)}`} aria-pressed={o.blend === c} title={words(c)} onClick={() => put({ blend: c })} />
-              ))}
-            </div>
-          </fieldset>
-        </details>
+        <fieldset className="oe-row">
+          <legend>Second colour</legend>
+          <div className="oe-swatches">
+            <button type="button" className={`oe-sw none ${o.colors[1] ? "" : "on"}`} aria-label="No second colour" aria-pressed={!o.colors[1]} title="None: it flows in shades of one colour" onClick={() => put({ colors: [o.colors[0]!] })} />
+            {ORB_COLORS.filter((c) => c !== o.colors[0]).map((c) => (
+              <button key={c} type="button" className={`oe-sw sw-${c} ${o.colors[1] === c ? "on" : ""}`} aria-label={`Second colour ${words(c)}`} aria-pressed={o.colors[1] === c} title={words(c)} onClick={() => put({ colors: [o.colors[0]!, c] })} />
+            ))}
+          </div>
+        </fieldset>
+        <Choice label="Energy" list={ORB_ENERGIES} value={o.energy ?? "calm"} pick={(v) => put({ energy: v === "calm" ? null : v })} />
+        <p className="oe-hint">{ENERGY_WORDS[o.energy ?? "calm"]}</p>
         <label className="oe-row oe-face">
           <span className="oe-l">Face</span>
           <input className="field sm" value={face} maxLength={24} placeholder="a kaomoji, like (˶ᵔ ᵕ ᵔ˶)" onChange={(e) => setFace(e.target.value)} />

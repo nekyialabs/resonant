@@ -13,10 +13,10 @@ import { isHeard, type HearResult } from "./hearing.js";
 // Everything lives in data/home.json, files (audio, pictures, selfie) in data/home-files/. Sessions on
 // this machine change it through the home tools (home-tools.ts); the page through home-routes.ts.
 
-export const ORB_COLORS = ["amber", "lavender", "teal", "gold", "rose", "violet", "deep-red", "white", "black", "dim"] as const;
-export const ORB_SHAPES = ["sphere", "crescent", "pulse", "cluster", "ember", "spire", "halo", "fracture"] as const;
-export const ORB_INTENSITIES = ["dull", "normal", "bright", "neon"] as const;
-export const ORB_MOTIONS = ["slow-drift", "hold-steady", "fast-flicker", "surge", "tremor"] as const;
+/** The orb is a soft, flowing light: one or two colours, and an energy for how it moves. */
+export const ORB_COLORS = ["amber", "lavender", "teal", "rose", "gold", "violet", "red", "white"] as const;
+/** resting: almost still. calm (the default): a slow flow. lively: turns, swirls, a pulse every 4 s. bright: a quick swirl, a pulse every 2 s. */
+export const ORB_ENERGIES = ["resting", "calm", "lively", "bright"] as const;
 export const ROOMS = ["hearth", "workshop", "kitchen", "den", "guest-room", "garden"] as const;
 export const CARD_FIELDS = ["outfit", "nails", "hair", "energy", "room", "note"] as const;
 export const PIN_KINDS = ["needs-you", "status", "note"] as const;
@@ -51,12 +51,30 @@ export interface Stamp {
   at: string;
 }
 
+export type OrbEnergy = (typeof ORB_ENERGIES)[number];
+
 export interface Orb {
-  color: OrbColor;
-  shape: (typeof ORB_SHAPES)[number] | null;
-  intensity: (typeof ORB_INTENSITIES)[number] | null;
-  motion: (typeof ORB_MOTIONS)[number] | null;
-  blend: OrbColor | null;
+  /** One or two colours. With one, the light pools in a deeper shade of it. */
+  colors: OrbColor[];
+  /** null is calm. */
+  energy: OrbEnergy | null;
+  /**
+   * The first and second colour again, as Clod builds before the liquid orb stored them, so a
+   * machine still on an older build shows the right colours when the card syncs to it.
+   */
+  color?: string;
+  blend?: string | null;
+}
+
+/** What an orb patch can carry: the new fields, or the old ones (an older page or machine). */
+export interface OrbPatch {
+  colors?: string[] | null;
+  energy?: string | null;
+  color?: string;
+  blend?: string | null;
+  shape?: string | null;
+  intensity?: string | null;
+  motion?: string | null;
 }
 
 export interface Mantel {
@@ -226,20 +244,62 @@ function isDate(s: string): boolean {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
 }
 
-/** An orb changed by a patch: what's given replaces, null clears, the rest stays. */
-export function orbFrom(prev: Orb | null | undefined, o: Partial<Orb>, color: OrbColor): Orb {
+const LEGACY_COLOR: Record<string, OrbColor | undefined> = { "deep-red": "red", black: "violet", dim: "violet" };
+const OLD_NAME: Partial<Record<OrbColor, string>> = { red: "deep-red" };
+
+/** An orb from before the liquid orb (colour, shape, brightness, motion, blend), in today's terms. */
+export function orbFromLegacy(o: OrbPatch): Orb {
+  const pick = (c: unknown): OrbColor | null => (typeof c !== "string" ? null : (ORB_COLORS as readonly string[]).includes(c) ? (c as OrbColor) : (LEGACY_COLOR[c] ?? null));
+  const first = pick(o.color) ?? "amber";
+  const dark = o.color === "black" || o.color === "dim";
+  const second = o.blend === "black" || o.blend === "dim" ? null : pick(o.blend);
+  const colors = second && second !== first ? [first, second] : [first];
+  let energy: OrbEnergy | null = null;
+  if (o.motion === "hold-steady" || o.intensity === "dull" || dark) energy = "resting";
+  else if (o.motion === "surge" || o.motion === "fast-flicker" || o.motion === "tremor") energy = o.intensity === "bright" || o.intensity === "neon" ? "bright" : "lively";
+  else if (o.intensity === "neon") energy = "bright";
+  return withMirror({ colors, energy });
+}
+
+function withMirror(o: { colors: OrbColor[]; energy: OrbEnergy | null }): Orb {
+  const name = (c: OrbColor | undefined) => (c ? (OLD_NAME[c] ?? c) : null);
+  return { colors: o.colors, energy: o.energy, color: name(o.colors[0]) ?? "amber", blend: name(o.colors[1]) };
+}
+
+/** An orb changed by a patch: what's given replaces, null clears to the default, the rest stays. */
+export function orbFrom(prev: Orb | null | undefined, o: OrbPatch, color: OrbColor): Orb {
   if (!o || typeof o !== "object") throw new Invalid("The orb must be an object.");
-  return {
-    color: o.color !== undefined ? oneOf(ORB_COLORS, o.color, "The orb colour") : (prev?.color ?? color),
-    shape: o.shape !== undefined ? (o.shape === null ? null : oneOf(ORB_SHAPES, o.shape, "The orb shape")) : (prev?.shape ?? null),
-    intensity: o.intensity !== undefined ? (o.intensity === null ? null : oneOf(ORB_INTENSITIES, o.intensity, "The orb brightness")) : (prev?.intensity ?? null),
-    motion: o.motion !== undefined ? (o.motion === null ? null : oneOf(ORB_MOTIONS, o.motion, "The orb motion")) : (prev?.motion ?? null),
-    blend: o.blend !== undefined ? (o.blend === null ? null : oneOf(ORB_COLORS, o.blend, "The second colour")) : (prev?.blend ?? null),
-  };
+  // An older page sends the old fields: read them in today's terms.
+  if (o.colors === undefined && o.energy === undefined && ["color", "blend", "shape", "intensity", "motion"].some((k) => k in o)) {
+    const base = prev ? { color: prev.color ?? prev.colors[0], blend: prev.blend ?? prev.colors[1] ?? null } : {};
+    return orbFromLegacy({ ...base, ...o });
+  }
+  let colors = prev?.colors?.length ? prev.colors : [color];
+  if (o.colors !== undefined) {
+    if (o.colors === null) colors = [color];
+    else {
+      if (!Array.isArray(o.colors) || o.colors.length < 1 || o.colors.length > 2) throw new Invalid("The orb takes one or two colours.");
+      colors = o.colors.map((c) => oneOf(ORB_COLORS, c, "The orb colour"));
+      if (colors.length === 2 && colors[0] === colors[1]) colors = [colors[0]!];
+    }
+  }
+  const energy = o.energy !== undefined ? (o.energy === null ? null : oneOf(ORB_ENERGIES, o.energy, "The orb energy")) : (prev?.energy ?? null);
+  return withMirror({ colors, energy });
+}
+
+/** A stored orb of either age, checked, in today's terms. null when it doesn't check out. */
+export function readOrb(raw: unknown, color: OrbColor): Orb | null {
+  if (!raw || typeof raw !== "object") return null;
+  try {
+    const o = raw as OrbPatch;
+    return Array.isArray(o.colors) ? orbFrom(null, { colors: o.colors, energy: o.energy ?? null }, color) : orbFromLegacy(o);
+  } catch {
+    return null;
+  }
 }
 
 export interface MantelPatch {
-  orb?: Partial<Orb> | null;
+  orb?: OrbPatch | null;
   face?: string | null;
   note?: string | null;
   room?: string | null;
@@ -351,7 +411,7 @@ export class HomeStore {
    * Your own orb and face, beside the agent's. They're yours alone: only the page sets them
    * (the agent's tools can read them, not change them). null clears; undefined leaves as is.
    */
-  setYourOrb(patch: { orb?: Partial<Orb> | null; face?: string | null }, by: By): Card {
+  setYourOrb(patch: { orb?: OrbPatch | null; face?: string | null }, by: By): Card {
     if (by.kind !== "you") throw new Invalid("Your orb and face are yours alone to set.");
     const card = this.state.card;
     const orb = patch.orb === undefined ? undefined : patch.orb === null ? null : orbFrom(card.orb, patch.orb, "lavender");
@@ -731,8 +791,8 @@ export class HomeStore {
       const base = empty();
       return {
         companion: typeof raw.companion === "string" && raw.companion.trim() ? raw.companion : base.companion,
-        mantel: { ...base.mantel, ...(raw.mantel ?? {}) },
-        card: { ...base.card, ...(raw.card ?? {}), fields: { ...(raw.card?.fields ?? {}) }, stamps: { ...(raw.card?.stamps ?? {}) } },
+        mantel: { ...base.mantel, ...(raw.mantel ?? {}), orb: readOrb(raw.mantel?.orb, "amber") },
+        card: { ...base.card, ...(raw.card ?? {}), fields: { ...(raw.card?.fields ?? {}) }, stamps: { ...(raw.card?.stamps ?? {}) }, orb: readOrb(raw.card?.orb, "lavender") ?? undefined },
         notes: Array.isArray(raw.notes) ? raw.notes : [],
         earlier: Array.isArray(raw.earlier) ? raw.earlier : [],
         countdowns: Array.isArray(raw.countdowns) ? raw.countdowns : [],
@@ -852,14 +912,7 @@ export function cleanCard(raw: unknown): Card {
     selfie = { id: f.id, name: short(f.name, 120) ?? "selfie", mime: f.mime.toLowerCase(), bytes: typeof f.bytes === "number" && f.bytes >= 0 ? f.bytes : 0 };
   }
   // Your orb and face. One that doesn't check out is left off, not refused: the rest of the card still counts.
-  let orb: Orb | null = null;
-  if (c.orb && typeof c.orb === "object") {
-    try {
-      orb = orbFrom(null, c.orb as Partial<Orb>, "lavender");
-    } catch {
-      orb = null;
-    }
-  }
+  const orb = readOrb(c.orb, "lavender");
   const face = short(c.face, 24);
   const b = c.by as { kind?: unknown; sessionId?: unknown } | null | undefined;
   const by: By | null =

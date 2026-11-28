@@ -264,3 +264,26 @@ test("on a phone, a note with a picture can be left on Home, and its ⋯ opens a
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);
 });
+
+test("on a phone, Claude's orb flows in its colours, beside yours, and fits the screen", async ({ page }) => {
+  await page.goto("/");
+  await page.getByPlaceholder("Password").fill(PASSWORD);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("button", { name: "Sessions" }).first().click();
+  await page.locator(".home-nav", { hasText: "Home" }).click();
+  expect((await page.request.patch("/api/home/mantel", { data: { orb: { colors: ["amber", "lavender"], energy: "lively" } } })).ok()).toBe(true);
+  expect((await page.request.patch("/api/home/card/orb", { data: { orb: { colors: ["lavender", "rose"] } } })).ok()).toBe(true);
+  const orb = page.locator(".tile.mantel .hm-orbs > .hm-orbwrap .lorb");
+  await expect(orb).toHaveAttribute("data-colors", "amber+lavender");
+  await expect(page.locator(".hm-yours .lorb")).toHaveAttribute("data-colors", "lavender+rose");
+  expect(await orb.evaluate((e) => (e as HTMLElement).offsetWidth)).toBe(92);
+  const canvas = orb.locator("canvas");
+  const a = await canvas.screenshot();
+  await page.waitForTimeout(700);
+  expect(a.equals(await canvas.screenshot()), "it moves").toBe(false);
+  // The glow has room, and nothing on the page is wider than the screen.
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+  expect((await page.request.patch("/api/home/mantel", { data: { orb: null } })).ok()).toBe(true);
+  expect((await page.request.patch("/api/home/card/orb", { data: { orb: null } })).ok()).toBe(true);
+});

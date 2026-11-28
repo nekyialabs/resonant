@@ -71,19 +71,111 @@ test("a note carries a picture, stays up when pinned, and says who took it down"
   await expect(note).toHaveCount(0);
 });
 
+test("Claude's orb is a flowing light: its colours and energy show, each energy moves its own way, and Reduce Motion stills it", async ({ page }) => {
+  test.setTimeout(60_000);
+  await signIn(page);
+  await page.locator(".home-nav", { hasText: "Home" }).click();
+  const setOrb = async (orb: Record<string, unknown> | null) => expect((await page.request.patch("/api/home/mantel", { data: { orb } })).ok()).toBe(true);
+  const orb = page.locator(".tile.mantel .hm-orbs > .hm-orbwrap .lorb");
+  const canvas = orb.locator("canvas");
+  // Two pictures of the orb a moment apart: the same when it's still, different when it moves.
+  const moves = async (gap = 700) => {
+    const a = await canvas.screenshot();
+    await page.waitForTimeout(gap);
+    return !a.equals(await canvas.screenshot());
+  };
+
+  // Sage's orb: amber with lavender.
+  await setOrb({ colors: ["amber", "lavender"], energy: "lively" });
+  await expect(orb).toHaveAttribute("data-colors", "amber+lavender");
+  await expect(orb).toHaveAttribute("data-energy", "lively");
+  await expect(orb).not.toHaveClass(/flat/); // drawn by WebGL, not the still fallback
+  // It draws light in the middle, warm (amber) or lavender: read the middle of a picture of it.
+  const png = (await canvas.screenshot()).toString("base64");
+  const [r, g, b] = await page.evaluate(async (src) => {
+    const img = new Image();
+    img.src = `data:image/png;base64,${src}`;
+    await img.decode();
+    const c = document.createElement("canvas");
+    c.width = img.width;
+    c.height = img.height;
+    const x = c.getContext("2d")!;
+    x.drawImage(img, 0, 0);
+    const d = x.getImageData(Math.floor(img.width / 2) - 3, Math.floor(img.height / 2) - 3, 6, 6).data;
+    const avg = (k: number) => [...d].filter((_, i) => i % 4 === k).reduce((s, v) => s + v, 0) / 36;
+    return [avg(0), avg(1), avg(2)];
+  }, png);
+  const lit = Math.max(r, g, b);
+  expect(lit).toBeGreaterThan(120); // light, not the dark room behind
+  expect(r).toBeGreaterThan(g * 0.9); // amber or lavender, never green
+  expect(await moves()).toBe(true);
+
+  // Every energy is taken, and each one that moves does move.
+  for (const energy of ["resting", "calm", "lively", "bright"]) {
+    await setOrb({ energy });
+    await expect(orb, energy).toHaveAttribute("data-energy", energy);
+    if (energy !== "resting") expect(await moves(energy === "calm" ? 1200 : 600), `${energy} moves`).toBe(true);
+  }
+  // Lively and bright move a lot more than calm in the same time: compare how many pixels change.
+  const change = async (gap: number) => {
+    const a = await canvas.screenshot();
+    await page.waitForTimeout(gap);
+    const b = await canvas.screenshot();
+    let d = 0;
+    for (let i = 0; i < Math.min(a.length, b.length); i++) if (a[i] !== b[i]) d++;
+    return d;
+  };
+  await setOrb({ energy: "calm" });
+  const calm = await change(500);
+  await setOrb({ energy: "bright" });
+  await page.waitForTimeout(300);
+  const bright = await change(500);
+  expect(bright).toBeGreaterThan(calm);
+
+  // Every colour, alone and as a pair.
+  for (const colors of [["teal"], ["rose", "violet"], ["red", "gold"], ["white", "lavender"]]) {
+    await setOrb({ colors });
+    await expect(orb).toHaveAttribute("data-colors", colors.join("+"));
+  }
+
+  // Reduce Motion: it holds one still frame, and keeps its colours.
+  await setOrb({ colors: ["amber", "lavender"], energy: "bright" });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.waitForTimeout(300);
+  expect(await moves()).toBe(false);
+  await expect(orb).toHaveAttribute("data-colors", "amber+lavender");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.waitForTimeout(200);
+  expect(await moves()).toBe(true);
+
+  // Cleared, it's plain amber and calm again.
+  await setOrb(null);
+  await expect(orb).toHaveAttribute("data-colors", "amber");
+  await expect(orb).toHaveAttribute("data-energy", "calm");
+});
+
 test("your own orb sits beside Claude's, and only you set it", async ({ page }) => {
   await signIn(page);
   await page.locator(".home-nav", { hasText: "Home" }).click();
   await page.getByRole("button", { name: "Set your orb and face" }).click();
   const editor = page.getByRole("dialog", { name: "Your orb" });
   await editor.getByRole("button", { name: "teal", exact: true }).click();
-  await editor.getByRole("button", { name: "halo" }).click();
+  await editor.getByRole("button", { name: "Second colour gold" }).click();
+  await editor.getByRole("button", { name: "bright", exact: true }).click();
+  await expect(editor.locator(".lorb")).toHaveAttribute("data-colors", "teal+gold");
+  await expect(editor.getByText("A quick swirl, a brighter pulse, more glow.")).toBeVisible();
   await editor.getByPlaceholder(/kaomoji/).fill("(˶ᵔ ᵕ ᵔ˶)");
   await editor.getByRole("button", { name: "Done" }).click();
   await expect(editor).toHaveCount(0);
   const mine = page.getByRole("button", { name: "you: your orb and face. Change them" });
-  await expect(mine.locator(".horb.c-teal.s-halo")).toBeVisible();
+  await expect(mine.locator(".lorb")).toHaveAttribute("data-colors", "teal+gold");
+  await expect(mine.locator(".lorb")).toHaveAttribute("data-energy", "bright");
   await expect(mine).toContainText("(˶ᵔ ᵕ ᵔ˶)");
+  // No second colour: it flows in shades of one.
+  await mine.click();
+  await page.getByRole("dialog", { name: "Your orb" }).getByRole("button", { name: "No second colour" }).click();
+  await page.getByRole("dialog", { name: "Your orb" }).getByRole("button", { name: "Done" }).click();
+  await expect(mine.locator(".lorb")).toHaveAttribute("data-colors", "teal");
   await mine.click();
   await page.getByRole("dialog", { name: "Your orb" }).getByRole("button", { name: "Clear" }).click();
   await expect(page.getByRole("button", { name: "Set your orb and face" })).toBeVisible();

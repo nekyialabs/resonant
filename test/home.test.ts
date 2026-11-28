@@ -5,7 +5,7 @@ import path from "node:path";
 import type { AddressInfo } from "node:net";
 import { tmp } from "./helpers.ts";
 
-const { HomeStore, NOTES_PER_SIDE, EARLIER_DAYS, MAX_PINNED, isPinned, cleanCard, mergeCards } = await import("../server/home.ts");
+const { HomeStore, ORB_COLORS, ORB_ENERGIES, orbFromLegacy, readOrb, NOTES_PER_SIDE, EARLIER_DAYS, MAX_PINNED, isPinned, cleanCard, mergeCards } = await import("../server/home.ts");
 const { homeServer, setHomeBackend } = await import("../server/home-tools.ts");
 const { registerHome, PlanLimits, command } = await import("../server/home-routes.ts");
 const auth = await import("../server/auth.ts");
@@ -129,29 +129,54 @@ test("pins are capped; edits keep the old wording; Claude can't remove a kept no
 
 test("your own orb and face are yours alone, and travel with your card", () => {
   const s = fresh();
-  assert.throws(() => s.setYourOrb({ orb: { color: "teal" } }, { kind: "claude", sessionId: THIS }), /yours alone/);
-  const card = s.setYourOrb({ orb: { color: "lavender", shape: "halo" }, face: "(◕‿◕)" }, { kind: "you" });
-  assert.equal(card.orb?.color, "lavender");
-  assert.equal(card.orb?.shape, "halo");
+  assert.throws(() => s.setYourOrb({ orb: { colors: ["teal"] } }, { kind: "claude", sessionId: THIS }), /yours alone/);
+  const card = s.setYourOrb({ orb: { colors: ["lavender", "rose"], energy: "lively" }, face: "(◕‿◕)" }, { kind: "you" });
+  assert.deepEqual(card.orb?.colors, ["lavender", "rose"]);
+  assert.equal(card.orb?.energy, "lively");
   assert.equal(card.face, "(◕‿◕)");
   assert.ok(card.stamps?.orb && card.stamps?.face);
-  assert.throws(() => s.setYourOrb({ orb: { color: "plaid" as never } }, { kind: "you" }), /orb colour/);
-  s.setYourOrb({ orb: { motion: "surge" } }, { kind: "you" });
-  assert.equal(s.get().card.orb?.shape, "halo", "a patch keeps what isn't changed");
+  assert.throws(() => s.setYourOrb({ orb: { colors: ["plaid"] } }, { kind: "you" }), /orb colour/);
+  s.setYourOrb({ orb: { energy: "resting" } }, { kind: "you" });
+  assert.deepEqual(s.get().card.orb?.colors, ["lavender", "rose"], "a patch keeps what isn't changed");
 
   // Another machine's card: a newer orb wins, an older one doesn't, and a clear travels too.
   const other = structuredClone(s.get().card);
   const later = new Date(Date.now() + 60_000).toISOString();
-  other.orb = { color: "rose", shape: null, intensity: null, motion: null, blend: null };
+  other.orb = { colors: ["rose"], energy: null };
   other.stamps = { ...other.stamps, orb: later };
   other.face = null;
   other.stamps.face = later;
   assert.ok(s.adoptCard(cleanCard(JSON.parse(JSON.stringify(other)))));
-  assert.equal(s.get().card.orb?.color, "rose");
+  assert.deepEqual(s.get().card.orb?.colors, ["rose"]);
   assert.equal(s.get().card.face, undefined, "the face cleared on the other machine is cleared here");
-  const merged = mergeCards(s.get().card, { ...other, orb: { color: "gold", shape: null, intensity: null, motion: null, blend: null }, stamps: { ...other.stamps, orb: "2000-01-01T00:00:00.000Z" } });
-  assert.equal(merged.orb?.color, "rose", "an older orb doesn't win");
-  assert.equal(cleanCard({ orb: { color: "plaid" }, face: "  ", fields: {} }).orb, undefined, "a bad orb from another machine is left off");
+  const merged = mergeCards(s.get().card, { ...other, orb: { colors: ["gold"], energy: null }, stamps: { ...other.stamps, orb: "2000-01-01T00:00:00.000Z" } });
+  assert.deepEqual(merged.orb?.colors, ["rose"], "an older orb doesn't win");
+  assert.equal(cleanCard({ orb: { colors: ["plaid"] }, face: "  ", fields: {} }).orb, undefined, "a bad orb from another machine is left off");
+  // A machine still on an older build sends the old kind of orb: it reads in today's terms.
+  assert.deepEqual(cleanCard({ orb: { color: "deep-red", shape: "halo", intensity: null, motion: "surge", blend: "gold" }, fields: {} }).orb?.colors, ["red", "gold"]);
+});
+
+test("an orb from before the liquid orb carries over: colours kept, motion and brightness become an energy", () => {
+  const e = (o: Record<string, unknown>) => orbFromLegacy(o as never);
+  assert.deepEqual(e({ color: "amber", blend: "lavender", motion: "slow-drift" }), { colors: ["amber", "lavender"], energy: null, color: "amber", blend: "lavender" });
+  assert.equal(e({ color: "amber", motion: "hold-steady" }).energy, "resting");
+  assert.equal(e({ color: "amber", intensity: "dull" }).energy, "resting");
+  assert.equal(e({ color: "amber", motion: "surge" }).energy, "lively");
+  assert.equal(e({ color: "amber", motion: "tremor", intensity: "neon" }).energy, "bright");
+  assert.equal(e({ color: "amber", intensity: "neon" }).energy, "bright");
+  assert.deepEqual(e({ color: "black", blend: "dim" }).colors, ["violet"], "dark colours become violet, resting; a dark blend is dropped");
+  assert.equal(e({ color: "black" }).energy, "resting");
+  assert.deepEqual(e({ color: "teal", blend: "teal" }).colors, ["teal"]);
+  // The stored orb keeps the first and second colour under their old names too, for older builds.
+  assert.equal(readOrb({ colors: ["red", "amber"], energy: "calm" }, "amber")?.color, "deep-red");
+  assert.equal(readOrb({ colors: ["red", "amber"], energy: "calm" }, "amber")?.blend, "amber");
+  assert.equal(readOrb({ colors: [] }, "amber"), null);
+  // A Home file from before keeps its orbs.
+  const dir = fs.mkdtempSync(path.join(tmp, `home-${++dirNo}-`));
+  fs.writeFileSync(path.join(dir, "home.json"), JSON.stringify({ mantel: { orb: { color: "amber", shape: null, intensity: null, motion: "slow-drift", blend: "lavender" } }, card: { fields: {}, orb: { color: "lavender", motion: "surge", blend: "rose" } } }));
+  const h = new HomeStore(dir);
+  assert.deepEqual(h.get().mantel.orb?.colors, ["amber", "lavender"]);
+  assert.equal(h.get().card.orb?.energy, "lively");
 });
 
 test("with a name source (Settings), Home shows and changes the agent's name there", () => {
@@ -171,17 +196,68 @@ test("with a name source (Settings), Home shows and changes the agent's name the
 
 test("the mantel keeps what isn't changed, and moving rooms stamps the time", () => {
   const s = fresh();
-  s.setMantel({ orb: { color: "lavender", shape: "halo" }, room: "den", note: "Quiet tonight." }, { kind: "claude", sessionId: THIS });
+  s.setMantel({ orb: { colors: ["lavender", "teal"] }, room: "den", note: "Quiet tonight." }, { kind: "claude", sessionId: THIS });
   const first = s.get().mantel;
-  assert.equal(first.orb?.color, "lavender");
+  assert.deepEqual(first.orb?.colors, ["lavender", "teal"]);
   assert.ok(first.roomSince);
-  s.setMantel({ orb: { motion: "slow-drift" }, face: "( ˘ᵕ˘ )" }, { kind: "claude", sessionId: THIS });
+  s.setMantel({ orb: { energy: "bright" }, face: "( ˘ᵕ˘ )" }, { kind: "claude", sessionId: THIS });
   const m = s.get().mantel;
-  assert.equal(m.orb?.shape, "halo");
-  assert.equal(m.orb?.motion, "slow-drift");
+  assert.deepEqual(m.orb?.colors, ["lavender", "teal"]);
+  assert.equal(m.orb?.energy, "bright");
   assert.equal(m.roomSince, first.roomSince, "same room, same time");
   assert.throws(() => s.setMantel({ room: "attic" }, { kind: "you" }), /must be one of/);
-  assert.throws(() => s.setMantel({ orb: { color: "plaid" as never } }, { kind: "you" }), /must be one of/);
+  assert.throws(() => s.setMantel({ orb: { colors: ["plaid"] } }, { kind: "you" }), /must be one of/);
+  assert.throws(() => s.setMantel({ orb: { colors: ["amber", "teal", "rose"] } }, { kind: "you" }), /one or two colours/);
+  // An older page sends the old fields: they still work.
+  s.setMantel({ orb: { color: "gold", motion: "hold-steady" } }, { kind: "you" });
+  assert.deepEqual(s.get().mantel.orb?.colors, ["gold", "teal"]);
+  assert.equal(s.get().mantel.orb?.energy, "resting");
+});
+
+test("every orb colour and energy goes through the mantel tool and stays", async () => {
+  const s = fresh();
+  setHomeBackend(s);
+  const server = homeServer({ sessionId: () => THIS, cwd: fs.mkdtempSync(path.join(tmp, "home-orb-")) });
+  const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+  await (server.instance as { connect: (t: unknown) => Promise<void> }).connect(serverSide);
+  const client = new Client({ name: "test", version: "1.0.0" });
+  await client.connect(clientSide);
+  after(() => client.close());
+  const call = async (args: Record<string, unknown>) => {
+    const res = (await client.callTool({ name: "mantel", arguments: args })) as { content: { text: string }[]; isError?: boolean };
+    return { text: res.content.map((c) => c.text).join("\n"), isError: Boolean(res.isError) };
+  };
+
+  // Sage's orb: amber with lavender, then an energy in a later call. Nothing set earlier is lost.
+  await call({ orb_colors: ["amber", "lavender"] });
+  const r = await call({ orb_energy: "lively" });
+  assert.deepEqual(s.get().mantel.orb, { colors: ["amber", "lavender"], energy: "lively", color: "amber", blend: "lavender" });
+  assert.match(r.text, /orb: amber \+ lavender, lively/);
+  await call({ note: "Kettle's on." });
+  assert.equal(s.get().mantel.orb?.energy, "lively", "changing the note leaves the orb");
+
+  for (const a of ORB_COLORS)
+    for (const b of ORB_COLORS) {
+      assert.equal((await call({ orb_colors: a === b ? [a] : [a, b] })).isError, false, `${a} + ${b}`);
+      assert.deepEqual(s.get().mantel.orb?.colors, a === b ? [a] : [a, b]);
+    }
+  for (const energy of ORB_ENERGIES) {
+    await call({ orb_energy: energy });
+    assert.equal(s.get().mantel.orb?.energy, energy);
+  }
+  await call({ orb_energy: null });
+  assert.equal(s.get().mantel.orb?.energy, null, "null energy is calm");
+  assert.match((await call({})).text, /calm/);
+  // Refused, and nothing changes: three colours, none, a colour or energy that doesn't exist.
+  const before = structuredClone(s.get().mantel.orb);
+  assert.equal((await call({ orb_colors: ["amber", "teal", "rose"] })).isError, true);
+  assert.equal((await call({ orb_colors: [] })).isError, true);
+  assert.equal((await call({ orb_colors: ["green"] })).isError, true);
+  assert.equal((await call({ orb_energy: "frantic" })).isError, true);
+  assert.deepEqual(s.get().mantel.orb, before);
+  // null colours reset the orb to plain amber, calm, and say so.
+  assert.match((await call({ orb_colors: null })).text, /orb: amber, calm \(the default/);
+  assert.equal(s.get().mantel.orb, null);
 });
 
 test("Claude uses the home tools through a real MCP client", async () => {
@@ -200,7 +276,7 @@ test("Claude uses the home tools through a real MCP client", async () => {
     return { text: res.content.map((c) => c.text).join("\n"), isError: Boolean(res.isError) };
   };
 
-  assert.match((await call("mantel", { orb_color: "amber", orb_blend: "lavender", face: "(´｡• ᵕ •｡`)", room: "hearth", mood: "Warm.", note: "Here." })).text, /orb: amber/);
+  assert.match((await call("mantel", { orb_colors: ["amber", "lavender"], face: "(´｡• ᵕ •｡`)", room: "hearth", mood: "Warm.", note: "Here." })).text, /orb: amber \+ lavender/);
   assert.equal(s.get().mantel.by?.kind, "claude");
   assert.match((await call("card", { set: { outfit: "grey hoodie", energy: "low" } })).text, /outfit: grey hoodie/);
   assert.match((await call("note", { action: "add", text: "For you.", audio_path: "hello.mp3" })).text, /Left note/);
@@ -234,12 +310,12 @@ test("Claude uses the home tools through a real MCP client", async () => {
   assert.equal(s.get().notes.find((n) => n.id === mine.id)!.pins![0]!.up.by.kind, "claude");
   assert.match((await call("note", { action: "remove", id: mine.id })).isError ? "refused" : "", /refused/, "a pinned note is taken down first");
   assert.match((await call("note", { action: "keep", id: pictured.id })).text, /Kept/);
-  s.setYourOrb({ orb: { color: "lavender" }, face: "(˶ᵔ ᵕ ᵔ˶)" }, { kind: "you" });
+  s.setYourOrb({ orb: { colors: ["lavender"] }, face: "(˶ᵔ ᵕ ᵔ˶)" }, { kind: "you" });
   const look2 = (await call("look")).text;
   assert.match(look2, /pinned by you/);
   assert.match(look2, /kept for good by you/);
   assert.match(look2, /\[picture sky\.png, file: .*sky|\[picture sky\.png, file: /);
-  assert.match(look2, /their own orb \(theirs alone to set\): lavender; their face: \(˶ᵔ ᵕ ᵔ˶\)/);
+  assert.match(look2, /their own orb \(theirs alone to set\): lavender, calm; their face: \(˶ᵔ ᵕ ᵔ˶\)/);
   assert.match((await call("note", { action: "unpin", id: mine.id })).text, /Taken down/);
   assert.match((await call("look")).text, /was pinned by you .*taken down by you/);
 });
@@ -304,9 +380,11 @@ test("the routes need a login, take uploads, and Command lists what waits", asyn
   assert.equal(after2.pins![0]!.down?.by.kind, "you");
   assert.equal(after2.kept?.by.kind, "you");
   assert.equal((await json("PATCH", `/api/home/notes/${noteId}`, {})).status, 400);
-  assert.equal((await json("PATCH", "/api/home/card/orb", { orb: { color: "teal", shape: "ember" }, face: "(ᵔᴥᵔ)" })).status, 200);
-  assert.equal(s.get().card.orb?.shape, "ember");
-  assert.equal((await json("PATCH", "/api/home/card/orb", { orb: { color: "plaid" } })).status, 400);
+  assert.equal((await json("PATCH", "/api/home/card/orb", { orb: { colors: ["teal", "gold"], energy: "bright" }, face: "(ᵔᴥᵔ)" })).status, 200);
+  assert.equal(s.get().card.orb?.energy, "bright");
+  assert.equal((await json("PATCH", "/api/home/card/orb", { orb: { colors: ["plaid"] } })).status, 400);
+  assert.equal((await json("PATCH", "/api/home/mantel", { orb: { colors: ["rose"], energy: "resting" } })).status, 200);
+  assert.deepEqual(s.get().mantel.orb?.colors, ["rose"]);
   assert.equal((await json("PATCH", "/api/home/card/orb", { orb: null, face: null })).status, 200);
   assert.equal(s.get().card.orb, null);
 

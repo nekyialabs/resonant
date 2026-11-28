@@ -48,7 +48,7 @@ export const GUIDES = {
       "Home is a page in Clod for you and the person on this machine; it updates live while they look. Command is its sister page for running the machine. Keep both true: change what's no longer so.",
     tools: {
       look: "Start here. The whole Home page as they see it, with ids and the time. Notes include what Clod heard in audio notes and where the files are.",
-      mantel: "How you show up on Home: orb (colour, shape, intensity, motion), face, note, the room you're in, your mood and thoughts. Give only what changes.",
+      mantel: "How you show up on Home: orb (one or two colours, and an energy: resting, calm, lively, bright), face, note, the room you're in, your mood and thoughts. Give only what changes.",
       card: "The person's card: outfit, nails, hair, energy, room, note, selfie. Change it when they tell you something in chat. It's the same card on every machine they use. Their own orb and face show there too: theirs alone to set.",
       note: "Notes between you two, at most a few each way on the wall. Leave one (words, a picture, an audio file), edit yours (old wording kept), pin any so it stays up or take it down, keep one for good. Voice notes are never let go by themselves.",
       countdown: "Countdowns to dates that matter to them.",

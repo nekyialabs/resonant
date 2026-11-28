@@ -17,9 +17,7 @@ import {
   NOTES_PER_SIDE,
   NotFound,
   ORB_COLORS,
-  ORB_INTENSITIES,
-  ORB_MOTIONS,
-  ORB_SHAPES,
+  ORB_ENERGIES,
   PIN_KINDS,
   ROOMS,
   type By,
@@ -90,11 +88,18 @@ export function homeServer(ctx: HomeToolContext) {
         "mantel",
         `Change how you show up on Home. Give only what changes; null clears one thing; clear_all resets the mantel.\n\n${ABOUT}`,
         {
-          orb_color: z.enum(ORB_COLORS).nullable().optional().describe("null hides the orb."),
-          orb_shape: z.enum(ORB_SHAPES).nullable().optional(),
-          orb_intensity: z.enum(ORB_INTENSITIES).nullable().optional(),
-          orb_motion: z.enum(ORB_MOTIONS).nullable().optional(),
-          orb_blend: z.enum(ORB_COLORS).nullable().optional().describe("A second colour swirled into the orb."),
+          orb_colors: z
+            .array(z.enum(ORB_COLORS))
+            .min(1)
+            .max(2)
+            .nullable()
+            .optional()
+            .describe("Your orb is a soft, flowing light. One or two colours: with two they pool and flow together; with one it flows in shades of it. null resets the orb to plain amber, calm."),
+          orb_energy: z
+            .enum(ORB_ENERGIES)
+            .nullable()
+            .optional()
+            .describe("How it moves. resting: almost still, only the glow breathes. calm (the default, also null): a slow, steady flow. lively: it turns, swirls, and a soft pulse goes out every 4 s. bright: a quick swirl, a brighter pulse every 2 s, more glow."),
           face: z.string().max(24).nullable().optional().describe('A kaomoji beside the orb, like "(´｡• ᵕ •｡`)".'),
           note: z.string().max(400).nullable().optional().describe("Your note under the orb, in your voice. The centre of the page."),
           room: z.enum(ROOMS).nullable().optional().describe("Where you are. Swaps the picture behind the orb."),
@@ -109,12 +114,11 @@ export function homeServer(ctx: HomeToolContext) {
               s.clearMantel(by());
               return "The mantel is cleared.";
             }
-            const orbKeys = ["orb_color", "orb_shape", "orb_intensity", "orb_motion", "orb_blend"] as const;
             const orb =
-              a.orb_color === null
+              a.orb_colors === null
                 ? null
-                : orbKeys.some((k) => a[k] !== undefined)
-                  ? { color: a.orb_color ?? undefined, shape: a.orb_shape, intensity: a.orb_intensity, motion: a.orb_motion, blend: a.orb_blend }
+                : a.orb_colors !== undefined || a.orb_energy !== undefined
+                  ? { colors: a.orb_colors, energy: a.orb_energy }
                   : undefined;
             const m = s.setMantel({ orb, face: a.face, note: a.note, room: a.room, mood: a.mood, thoughts: a.thoughts }, by());
             return `Done. The mantel now: ${mantelLine(m)}`;
@@ -332,8 +336,12 @@ const ago = (iso: string | null) => {
   return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 48 * 60 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`;
 };
 
+function orbLine(o: NonNullable<HomeState["mantel"]["orb"]>): string {
+  return `${o.colors.join(" + ")}, ${o.energy ?? "calm"}`;
+}
+
 function mantelLine(m: HomeState["mantel"]): string {
-  const orb = m.orb ? [m.orb.color, m.orb.shape, m.orb.intensity, m.orb.motion, m.orb.blend && `blend ${m.orb.blend}`].filter(Boolean).join(" ") : "no orb";
+  const orb = m.orb ? orbLine(m.orb) : "amber, calm (the default; nothing set)";
   return [
     `orb: ${orb}`,
     `face: ${m.face ?? "none"}`,
@@ -351,7 +359,7 @@ function cardText(h: HomeState): string {
   // The card is shared, so the last change may have come from another machine (and agent).
   const who = c.by?.kind === "you" ? "them" : c.agent && c.agent !== h.companion ? c.agent : "you";
   const where = c.machine ? ` on ${c.machine}` : "";
-  const theirOrb = c.orb ? [c.orb.color, c.orb.shape, c.orb.intensity, c.orb.motion, c.orb.blend && `blend ${c.orb.blend}`].filter(Boolean).join(" ") : "none";
+  const theirOrb = c.orb ? orbLine(c.orb) : "none";
   return `Their card, the same on all their machines${c.updatedAt ? ` (changed ${ago(c.updatedAt)} by ${who}${where})` : " (empty)"}: ${rows}; selfie: ${c.selfie ? "yes" : "none"}; their own orb (theirs alone to set): ${theirOrb}; their face: ${c.face ?? "none"}`;
 }
 
