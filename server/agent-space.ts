@@ -105,7 +105,7 @@ export async function spaceReport(s: SessionFacts): Promise<string> {
   lines.push(`- Files you've sent: ${path.join(d, "sent-files")}`);
   lines.push(`- Kept artifacts and the person's edits: ${path.join(d, "library")}`);
   lines.push(`- Audio sent in chat: ${path.join(d, "chat-audio")}`);
-  lines.push(`- Home's files (audio notes, selfies, pictures of sound): ${path.join(d, "home-files")}`);
+  lines.push(`- Home's files (audio notes, note pictures, selfies, pictures of sound): ${path.join(d, "home-files")}`);
   if (keep.on) lines.push(`- Keep's records, never synced to another machine: ${path.join(d, "keep")}`);
   lines.push(`- Claude Code's own settings, skills and MCP config are where the terminal keeps them; Clod's Settings page changes them.`);
   return lines.join("\n");

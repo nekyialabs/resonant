@@ -106,3 +106,36 @@ test("on a phone, the session header keeps room for the title and the chips live
   await sheet.getByRole("button", { name: /Cost so far/ }).click();
   await expect(sheet.getByText("API-equivalent estimate")).toBeVisible();
 });
+
+test("on a phone, a note with a picture can be left on Home, and its ⋯ opens a sheet to pin it", async ({ page }) => {
+  await page.goto("/");
+  await page.getByPlaceholder("Password").fill(PASSWORD);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("button", { name: "Sessions" }).first().click();
+  await page.locator(".home-nav", { hasText: "Home" }).click();
+  await expect(page.locator(".tile.mantel")).toBeVisible();
+  const box = page.getByLabel("Note for Claude");
+  await box.scrollIntoViewIfNeeded();
+  await box.tap();
+  await box.fill("From my phone");
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==", "base64");
+  await page.locator(".hm-compose input[type=file]").setInputFiles({ name: "garden.png", mimeType: "image/png", buffer: png });
+  // The box and its buttons fit the screen, and Leave the note is big enough to tap.
+  const send = page.getByRole("button", { name: "Leave the note" });
+  const r = (await send.boundingBox())!;
+  expect(r.x + r.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  expect(r.height).toBeGreaterThanOrEqual(32);
+  await send.tap();
+  const note = page.locator(".hm-nt", { hasText: "From my phone" });
+  await expect(note.locator(".hm-pic img")).toBeVisible();
+  await expect(box).toHaveValue("");
+  await note.getByRole("button", { name: "More for this note" }).tap();
+  const sheet = page.getByRole("dialog", { name: "Your note" });
+  await expect(sheet).toBeVisible();
+  // The sheet ignores taps in its first 400 ms (the lift of the finger that opened it).
+  await page.waitForTimeout(450);
+  await sheet.getByRole("button", { name: "Pin to the wall" }).tap();
+  await expect(note.locator(".pin-rec")).toContainText("Pinned by you");
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+});

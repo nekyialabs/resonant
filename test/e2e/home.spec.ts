@@ -16,7 +16,8 @@ test("Home opens from the sidebar, and a note can be left and removed for good",
   await box.fill("Back in ten.");
   await page.getByRole("button", { name: "Leave the note" }).click();
   await expect(page.locator(".hm-nt", { hasText: "Back in ten." })).toBeVisible();
-  await page.locator(".hm-nt", { hasText: "Back in ten." }).getByRole("button", { name: "Remove this note for good" }).click();
+  await page.locator(".hm-nt", { hasText: "Back in ten." }).getByRole("button", { name: "More for this note" }).click();
+  await page.getByRole("menuitem", { name: "Remove for good" }).click();
   await expect(page.locator(".hm-nt", { hasText: "Back in ten." })).toHaveCount(0);
   await page.reload();
   await page.locator(".home-nav", { hasText: "Home" }).click();
@@ -37,8 +38,55 @@ test("an audio note is heard, and what was heard shows under it", async ({ page 
   await note.getByRole("button", { name: "Expand text" }).click();
   await expect(note.locator(".heard-words")).toContainText("0:00The tomatoes need water before the rain.");
   await expect(note.locator(".heard-words")).toContainText("0:08Can you check the beds?");
-  await note.getByRole("button", { name: "Remove this note for good" }).click();
+  await note.getByRole("button", { name: "More for this note" }).click();
+  await page.getByRole("menuitem", { name: "Remove for good" }).click();
   await expect(note).toHaveCount(0);
+});
+
+test("a note carries a picture, stays up when pinned, and says who took it down", async ({ page }) => {
+  await signIn(page);
+  await page.locator(".home-nav", { hasText: "Home" }).click();
+  // A 1×1 PNG.
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==", "base64");
+  await page.locator(".hm-compose input[type=file]").setInputFiles({ name: "sky.png", mimeType: "image/png", buffer: png });
+  await expect(page.locator(".hm-pending.pic")).toContainText("sky.png");
+  await page.getByLabel("Note for Claude").fill("The sky tonight");
+  await page.getByRole("button", { name: "Leave the note" }).click();
+  const note = page.locator(".hm-nt", { hasText: "The sky tonight" });
+  await expect(note.locator(".hm-pic img")).toBeVisible();
+  await note.getByRole("button", { name: "Open the picture, sky.png" }).click();
+  await expect(page.locator("dialog.fv img")).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await note.getByRole("button", { name: "More for this note" }).click();
+  await page.getByRole("menuitem", { name: "Pin to the wall" }).click();
+  await expect(note.locator(".pin-rec")).toContainText("Pinned by you");
+  // A pinned note can't be removed until it's taken down.
+  await note.getByRole("button", { name: "More for this note" }).click();
+  await expect(page.getByRole("menuitem", { name: "Remove for good" })).toHaveCount(0);
+  await page.getByRole("menuitem", { name: "Take it down" }).click();
+  await expect(note.locator(".m.rec")).toContainText("taken down by you");
+  await note.getByRole("button", { name: "More for this note" }).click();
+  await page.getByRole("menuitem", { name: "Remove for good" }).click();
+  await expect(note).toHaveCount(0);
+});
+
+test("your own orb sits beside Claude's, and only you set it", async ({ page }) => {
+  await signIn(page);
+  await page.locator(".home-nav", { hasText: "Home" }).click();
+  await page.getByRole("button", { name: "Set your orb and face" }).click();
+  const editor = page.getByRole("dialog", { name: "Your orb" });
+  await editor.getByRole("button", { name: "teal", exact: true }).click();
+  await editor.getByRole("button", { name: "halo" }).click();
+  await editor.getByPlaceholder(/kaomoji/).fill("(˶ᵔ ᵕ ᵔ˶)");
+  await editor.getByRole("button", { name: "Done" }).click();
+  await expect(editor).toHaveCount(0);
+  const mine = page.getByRole("button", { name: "you: your orb and face. Change them" });
+  await expect(mine.locator(".horb.c-teal.s-halo")).toBeVisible();
+  await expect(mine).toContainText("(˶ᵔ ᵕ ᵔ˶)");
+  await mine.click();
+  await page.getByRole("dialog", { name: "Your orb" }).getByRole("button", { name: "Clear" }).click();
+  await expect(page.getByRole("button", { name: "Set your orb and face" })).toBeVisible();
 });
 
 test("your card and a countdown are saved", async ({ page }) => {

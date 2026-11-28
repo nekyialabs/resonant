@@ -10,7 +10,10 @@ import {
   EARLIER_DAYS,
   HomeStore,
   Invalid,
+  isKept,
+  isPinned,
   MAX_FILE_BYTES,
+  MAX_PINNED,
   NOTES_PER_SIDE,
   NotFound,
   ORB_COLORS,
@@ -22,6 +25,7 @@ import {
   type By,
   type HomeState,
   type Note,
+  type Stamp,
 } from "./home.js";
 
 // The home tools Clod gives every session it runs, so Claude can keep the Home page the way
@@ -45,7 +49,18 @@ export interface HomeToolContext {
   cwd: string;
 }
 
-const ABOUT = `Home is a page in Clod for you and the person on this machine. They see it any time; it updates live. It has: your mantel (orb, face, note, the room you're in, and your mood and thoughts), their card (outfit, nails, hair, energy, room, note, selfie; the one part that's the same on every machine they run Clod on), notes between you two (at most ${NOTES_PER_SIDE} each way on the wall; a new one past that moves your oldest to "earlier notes", kept ${EARLIER_DAYS} days), countdowns, "made for you", "what we've been circling", and a Command page with cards you pin. Keep it true: change what's no longer so.`;
+const ABOUT = `Home is a page in Clod for you and the person on this machine. They see it any time; it updates live. It has: your mantel (orb, face, note, the room you're in, and your mood and thoughts), their own orb and face beside yours (theirs alone to set: you can see them, not change them), their card (outfit, nails, hair, energy, room, note, selfie; the one part that's the same on every machine they run Clod on), notes between you two (words, a picture, audio; at most ${NOTES_PER_SIDE} each way on the wall, plus up to ${MAX_PINNED} pinned notes that stay up; a new one past that moves your oldest unpinned note to "earlier notes", kept ${EARLIER_DAYS} days, except voice notes and notes kept for good, which stay), countdowns, "made for you", "what we've been circling", and a Command page with cards you pin. Keep it true: change what's no longer so.`;
+
+const PICTURE_TYPES: Record<string, string> = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".gif": "image/gif",
+  ".webp": "image/webp",
+  ".avif": "image/avif",
+  ".heic": "image/heic",
+  ".svg": "image/svg+xml",
+};
 
 const AUDIO_TYPES: Record<string, string> = {
   ".mp3": "audio/mpeg",
@@ -126,27 +141,41 @@ export function homeServer(ctx: HomeToolContext) {
 
       tool(
         "note",
-        `Notes between you and the person on Home. add: leave one (text, an audio file from this machine, or both). edit / remove: by id (you can edit only yours; remove works on any, for good). clear_mine: move all yours to "earlier". You can't hear audio, so Clod listens to every audio note: look shows what it heard (sounds, voices, instruments, when) and where the audio file is, so you can work with it using tools on this machine. Music also gets a picture of the sound (waveform, spectrogram, notes) you can Read. Their voice notes recorded in the browser also come with a transcript of the words.\n\n${ABOUT}`,
+        `Notes between you and the person on Home. add: leave one (text, a picture and/or an audio file from this machine). edit: change your own note's words (the old wording is kept with its time). remove: by id, for good (not a pinned note: take it down first; not one kept for good, and not their voice notes: those are theirs to remove). clear_mine: move all your unpinned notes to "earlier". pin: keep any note up on the wall (either of you can pin either side's; at most ${MAX_PINNED}); unpin: take it down (who and when are kept, and it rejoins its side, so if that side is full its oldest moves to earlier). keep: keep a note for good so it isn't deleted after ${EARLIER_DAYS} days in earlier notes (voice notes always stay); let_go: undo your keep. Every change records you and the time. You can't hear audio, so Clod listens to every audio note: look shows what it heard (sounds, voices, instruments, when) and where the audio file is, so you can work with it using tools on this machine. Music also gets a picture of the sound (waveform, spectrogram, notes) you can Read. A note's picture shows its file path in look, so you can Read it too.\n\n${ABOUT}`,
         {
-          action: z.enum(["add", "edit", "remove", "clear_mine"]),
-          id: z.string().optional().describe("For edit and remove. From look."),
+          action: z.enum(["add", "edit", "remove", "clear_mine", "pin", "unpin", "keep", "let_go"]),
+          id: z.string().optional().describe("For edit, remove, pin, unpin, keep and let_go. From look."),
           text: z.string().max(2000).optional(),
           audio_path: z.string().max(1000).optional().describe("For add: an audio file on this machine (mp3, m4a, wav, ogg, opus, webm, flac; up to 10 MB). Relative paths start at this session's folder."),
+          picture_path: z.string().max(1000).optional().describe("For add: a picture on this machine (png, jpg, gif, webp, avif, heic, svg; up to 10 MB). Relative paths start at this session's folder."),
         },
         async (a) =>
           answer(() => {
             const s = need();
             if (a.action === "clear_mine") return `Moved ${s.clearNotes("claude")} of your notes to "earlier".`;
             if (a.action === "remove") {
-              s.removeNote(must(a.id, "id"));
+              s.removeNote(must(a.id, "id"), by());
               return "Removed.";
             }
             if (a.action === "edit") {
               s.editNote(must(a.id, "id"), must(a.text, "text"), "claude");
-              return "Changed.";
+              return "Changed. The old wording is kept.";
             }
-            const audio = a.audio_path ? readAudio(s, a.audio_path, ctx.cwd) : null;
-            const n = s.addNote({ from: "claude", text: a.text, audio, sessionId: ctx.sessionId() });
+            if (a.action === "pin") {
+              s.pinNote(must(a.id, "id"), by());
+              return "Pinned. It stays on the wall until one of you takes it down.";
+            }
+            if (a.action === "unpin") {
+              s.unpinNote(must(a.id, "id"), by());
+              return "Taken down. The note keeps who pinned it and who took it down, and when.";
+            }
+            if (a.action === "keep" || a.action === "let_go") {
+              const n = s.keepNote(must(a.id, "id"), a.action === "keep", by());
+              return a.action === "keep" ? "Kept for good." : n.audio ? "Let go; it's a voice note, so it stays anyway." : `Let go: it goes ${EARLIER_DAYS} days after it leaves the wall.`;
+            }
+            const audio = a.audio_path ? readFile(s, a.audio_path, ctx.cwd, AUDIO_TYPES, "audio") : null;
+            const picture = a.picture_path ? readFile(s, a.picture_path, ctx.cwd, PICTURE_TYPES, "picture") : null;
+            const n = s.addNote({ from: "claude", text: a.text, audio, picture, sessionId: ctx.sessionId() });
             return `Left note ${n.id}.`;
           }),
       ),
@@ -282,10 +311,10 @@ async function answer(fn: () => string) {
   }
 }
 
-function readAudio(s: HomeStore, file: string, cwd: string) {
+function readFile(s: HomeStore, file: string, cwd: string, types: Record<string, string>, what: "audio" | "picture") {
   const p = path.resolve(cwd, file);
-  const mime = AUDIO_TYPES[path.extname(p).toLowerCase()];
-  if (!mime) throw new Invalid(`Only audio files: ${Object.keys(AUDIO_TYPES).join(" ")}.`);
+  const mime = types[path.extname(p).toLowerCase()];
+  if (!mime) throw new Invalid(`Only ${what === "audio" ? "audio files" : "pictures"}: ${Object.keys(types).join(" ")}.`);
   let st: fs.Stats;
   try {
     st = fs.statSync(p);
@@ -322,7 +351,8 @@ function cardText(h: HomeState): string {
   // The card is shared, so the last change may have come from another machine (and agent).
   const who = c.by?.kind === "you" ? "them" : c.agent && c.agent !== h.companion ? c.agent : "you";
   const where = c.machine ? ` on ${c.machine}` : "";
-  return `Their card, the same on all their machines${c.updatedAt ? ` (changed ${ago(c.updatedAt)} by ${who}${where})` : " (empty)"}: ${rows}; selfie: ${c.selfie ? "yes" : "none"}`;
+  const theirOrb = c.orb ? [c.orb.color, c.orb.shape, c.orb.intensity, c.orb.motion, c.orb.blend && `blend ${c.orb.blend}`].filter(Boolean).join(" ") : "none";
+  return `Their card, the same on all their machines${c.updatedAt ? ` (changed ${ago(c.updatedAt)} by ${who}${where})` : " (empty)"}: ${rows}; selfie: ${c.selfie ? "yes" : "none"}; their own orb (theirs alone to set): ${theirOrb}; their face: ${c.face ?? "none"}`;
 }
 
 export function describe(h: HomeState, fileAt: (fid: string) => string | null = () => null): string {
@@ -330,17 +360,40 @@ export function describe(h: HomeState, fileAt: (fid: string) => string | null = 
   lines.push(`Now: ${new Date().toString()}. You are shown as "${h.companion}".`);
   lines.push(`Mantel (changed ${ago(h.mantel.updatedAt) || "never"}): ${mantelLine(h.mantel)}`);
   lines.push(cardText(h));
-  lines.push(`Notes on the wall (${h.notes.length}; at most ${NOTES_PER_SIDE} each way):`);
-  for (const n of h.notes)
-    lines.push(
-      `- ${n.id} from ${n.from === "you" ? "them" : "you"}, ${ago(n.createdAt)}: ${n.text ? JSON.stringify(n.text) : ""}${n.audio ? ` [audio ${n.audio.name}]` : ""}${n.transcript ? ` transcript: ${JSON.stringify(n.transcript)}` : ""}${n.audio ? heardLine(n, fileAt(n.audio.id)) : ""}`,
-    );
-  if (h.earlier.length) lines.push(`Earlier notes: ${h.earlier.length} (kept ${EARLIER_DAYS} days).`);
+  const pinned = h.notes.filter(isPinned).length;
+  lines.push(`Notes on the wall (${h.notes.length}; at most ${NOTES_PER_SIDE} each way, plus ${pinned}/${MAX_PINNED} pinned):`);
+  for (const n of h.notes) lines.push(noteLine(n, fileAt));
+  if (h.earlier.length) {
+    const kept = h.earlier.filter(isKept);
+    lines.push(`Earlier notes: ${h.earlier.length} (${kept.length} kept for good, voices included; the rest go ${EARLIER_DAYS} days after leaving the wall). Kept ones, newest first:`);
+    for (const n of kept.slice(0, 10)) lines.push(noteLine(n, fileAt));
+  }
   lines.push(`Countdowns: ${h.countdowns.map((c) => `${c.id} ${c.label} ${c.date}`).join("; ") || "none"}`);
   lines.push(`Made for them: ${h.made.map((m) => `${m.id} ${JSON.stringify(m.title)} (${m.why})`).join("; ") || "none"}`);
   lines.push(`Circling: ${h.circling.map((c) => `${c.id} ${JSON.stringify(c.topic)} [${c.sessionIds.length} sessions]`).join("; ") || "none"}`);
   lines.push(`Command cards: ${h.pins.map((p) => `${p.id} ${p.kind} ${JSON.stringify(p.title)}${p.expiresAt ? ` until ${p.expiresAt}` : ""}`).join("; ") || "none"}`);
   return lines.join("\n");
+}
+
+const who = (b: By) => (b.kind === "you" ? "them" : "you");
+const stamp = (st: Stamp) => `${who(st.by)} ${ago(st.at)}`;
+
+/** One note for look: who, when, words, picture, audio, pins and keeps, with their actors. */
+function noteLine(n: Note, fileAt: (fid: string) => string | null): string {
+  const parts = [`- ${n.id} from ${n.from === "you" ? "them" : "you"}, ${ago(n.createdAt)}:`];
+  if (n.text) parts.push(JSON.stringify(n.text));
+  if (n.editedAt) parts.push(`(edited ${ago(n.editedAt)}${n.history?.length ? `; before: ${n.history.map((x) => JSON.stringify(x.text)).join(", ")}` : ""})`);
+  if (n.picture) {
+    const f = fileAt(n.picture.id);
+    parts.push(`[picture ${n.picture.name}${f ? `, file: ${f} (Read it to see it)` : ""}]`);
+  }
+  if (n.audio) parts.push(`[audio ${n.audio.name}]`);
+  const pin = n.pins?.at(-1);
+  if (pin && !pin.down) parts.push(`[pinned by ${stamp(pin.up)}]`);
+  else if (pin?.down) parts.push(`[was pinned by ${stamp(pin.up)}, taken down by ${stamp(pin.down)}]`);
+  if (n.kept) parts.push(`[kept for good by ${stamp(n.kept)}]`);
+  if (n.transcript) parts.push(`transcript: ${JSON.stringify(n.transcript)}`);
+  return parts.join(" ") + (n.audio ? heardLine(n, fileAt(n.audio.id)) : "");
 }
 
 /** What Clod heard in a note's audio, and where the file is, for look. */

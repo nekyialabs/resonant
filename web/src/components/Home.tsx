@@ -4,6 +4,8 @@ import {
   AlarmClock,
   AlertCircle,
   BookMarked,
+  BookmarkMinus,
+  BookmarkPlus,
   CalendarDays,
   Camera,
   Check,
@@ -13,14 +15,17 @@ import {
   Eye,
   Heart,
   House,
+  ImageIcon,
   KeyRound,
   Link2,
   MapPin,
   Mic,
+  MoreHorizontal,
   Paperclip,
   Pause,
   Pencil,
   Pin,
+  PinOff,
   Play,
   Plus,
   Repeat,
@@ -28,12 +33,13 @@ import {
   Server,
   ShieldAlert,
   Sparkles,
+  Trash2,
   X,
   MessageCircleQuestion,
 } from "lucide-react";
 import { subagentLabel } from "./Approval";
 import { apiFor, type MachineInfo, type ServerMessage, type SessionSummary, type Socket, type VersionInfo } from "../api";
-import { daysUntil, homeFor, isHeard, roomLabel, CARD_FIELDS, NOTES_PER_SIDE, type CardField, type CommandView as CommandData, type HomeApi, type HomeState, type Note } from "../home-api";
+import { daysUntil, homeFor, isHeard, isPinned, roomLabel, CARD_FIELDS, MAX_PINNED, NOTES_PER_SIDE, ORB_COLORS, ORB_INTENSITIES, ORB_MOTIONS, ORB_SHAPES, type By, type CardField, type CommandView as CommandData, type HomeApi, type HomeState, type Note } from "../home-api";
 import { routinesFor, type Routine } from "../routines-api";
 import { ago } from "../time";
 import { toolSummary } from "../transcript";
@@ -41,6 +47,9 @@ import { MenuButton } from "./MenuButton";
 import { FileIcon, FileViewer } from "./SentFile";
 import { kindOf, sentUrl, type SentRef } from "../sentFiles";
 import { toast } from "./ui/toast";
+import { ActionSheet, type SheetAction } from "./ui/ActionSheet";
+import { RowMenu } from "./ui/RowMenu";
+import { isPhone } from "../mobile";
 import { RecordingPill } from "./RecordingPill";
 import { canRecordVoice, clockOf, useVoiceRecorder } from "../voice";
 import "../home.css";
@@ -227,9 +236,12 @@ function HomeBento({ machine, machines, socket, sessions, command, onOpen, onPag
       <div className="tile mantel c4 r2 tl">
         {m.room && <div className="hm-room" style={{ backgroundImage: `url(/rooms/${m.room}.webp)` }} aria-hidden="true" />}
         <div className="inner">
-          <div className="hm-orbwrap">
-            <OrbView orb={m.orb} />
-            {m.face && <span className={`hm-kao ${m.orb?.color === "lavender" ? "lav" : ""}`}>{m.face}</span>}
+          <div className="hm-orbs">
+            <div className="hm-orbwrap">
+              <OrbView orb={m.orb} />
+              {m.face && <span className={`hm-kao ${m.orb?.color === "lavender" ? "lav" : ""}`}>{m.face}</span>}
+            </div>
+            <YourOrb home={home} act={act} homeApi={homeApi} />
           </div>
           <p className={`hm-note ${m.note ? "" : "quiet"}`}>{m.note ?? `${name} is here.`}</p>
           <span className="hm-pres">
@@ -320,16 +332,146 @@ const clock = (iso: string) => {
   const d = new Date(iso);
   const today = new Date();
   const t = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  return d.toDateString() === today.toDateString() ? t : `${d.toLocaleDateString([], { weekday: "short" })} ${t}`;
+  if (d.toDateString() === today.toDateString()) return t;
+  // Within the week a weekday says it; older than that needs the date (kept voices can be months old).
+  if (today.getTime() - d.getTime() < 6 * 86_400_000) return `${d.toLocaleDateString([], { weekday: "short" })} ${t}`;
+  return `${d.toLocaleDateString([], { day: "numeric", month: "short", year: d.getFullYear() === today.getFullYear() ? undefined : "numeric" })} ${t}`;
 };
 
-function OrbView({ orb }: { orb: HomeState["mantel"]["orb"] }) {
-  const o = orb ?? { color: "amber", shape: null, intensity: null, motion: null, blend: null };
+function OrbView({ orb, fallback = "amber", className = "" }: { orb: HomeState["mantel"]["orb"] | undefined; fallback?: string; className?: string }) {
+  const o = orb ?? { color: fallback, shape: null, intensity: null, motion: null, blend: null };
   return (
     <div
-      className={`horb c-${o.color} s-${o.shape ?? "sphere"} i-${o.intensity ?? "normal"} m-${o.motion ?? "slow-drift"} ${o.blend ? `blend b-${o.blend}` : ""}`}
+      className={`horb c-${o.color} s-${o.shape ?? "sphere"} i-${o.intensity ?? "normal"} m-${o.motion ?? "slow-drift"} ${o.blend ? `blend b-${o.blend}` : ""} ${className}`}
       aria-hidden="true"
     />
+  );
+}
+
+type OrbDraft = { color: string; shape: string | null; intensity: string | null; motion: string | null; blend: string | null };
+const words = (v: string) => v.replace(/-/g, " ");
+
+/**
+ * Your own orb and face, beside the agent's. Yours alone: only this page sets them (the agent
+ * can see them through its tools, not change them), and they travel with your card.
+ */
+function YourOrb({ home, homeApi, act }: { home: HomeState; homeApi: HomeApi; act: Act }) {
+  const [open, setOpen] = useState(false);
+  const { orb, face } = home.card;
+  const set = Boolean(orb || face);
+  return (
+    <>
+      <button className={`hm-yours ${set ? "" : "unset"}`} onClick={() => setOpen(true)} aria-label={set ? "you: your orb and face. Change them" : "Set your orb and face"} title={set ? "Your orb: only you set it" : "Your own orb, beside " + home.companion + "'s"}>
+        <span className="hm-orbwrap">
+          {orb ? <OrbView orb={orb} fallback="lavender" className="you" /> : <span className="horb-empty" aria-hidden="true" />}
+        </span>
+        {/* Your face sits under your orb, so it never runs into the agent's beside it. */}
+        {face && (
+          <span className="hm-yface" aria-hidden="true">
+            {face}
+          </span>
+        )}
+        <span className="hm-yl">{set ? "you" : "your orb"}</span>
+      </button>
+      {open && <OrbEditor home={home} onClose={() => setOpen(false)} onSave={(change) => act(() => homeApi.setYourOrb(change))} />}
+    </>
+  );
+}
+
+function Choice({ label, list, value, pick }: { label: string; list: readonly string[]; value: string | null; pick: (v: string) => void }) {
+  return (
+    <fieldset className="oe-row">
+      <legend>{label}</legend>
+      <div className="oe-chips">
+        {list.map((v) => (
+          <button key={v} type="button" className={`oe-chip ${value === v ? "on" : ""}`} aria-pressed={value === v} onClick={() => pick(v)}>
+            {words(v)}
+          </button>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+function OrbEditor({ home, onClose, onSave }: { home: HomeState; onClose: () => void; onSave: (change: { orb: OrbDraft | null; face: string | null }) => Promise<void> }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const [draft, setDraft] = useState<OrbDraft | null>(home.card.orb ?? null);
+  const [face, setFace] = useState(home.card.face ?? "");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    const d = ref.current;
+    d?.showModal();
+    return () => d?.close();
+  }, []);
+  const o: OrbDraft = draft ?? { color: "lavender", shape: null, intensity: null, motion: null, blend: null };
+  const put = (patch: Partial<OrbDraft>) => setDraft({ ...o, ...patch });
+  const save = (change: { orb: OrbDraft | null; face: string | null }) => {
+    setBusy(true);
+    void onSave(change)
+      .then(onClose)
+      .catch(() => setBusy(false));
+  };
+  return (
+    <dialog ref={ref} className="oe" aria-label="Your orb" onCancel={(e) => (e.preventDefault(), onClose())} onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <form
+        className="oe-card"
+        onSubmit={(e) => {
+          e.preventDefault();
+          save({ orb: draft, face: face.trim() || null });
+        }}
+      >
+        <div className="oe-head">
+          <span className="oe-t">Your orb</span>
+          <button type="button" className="btn icon xs muted" aria-label="Close" onClick={onClose}>
+            <X size={14} strokeWidth={1.75} aria-hidden="true" />
+          </button>
+        </div>
+        <p className="oe-sub">Yours alone to set. {home.companion} can see it, not change it.</p>
+        <div className="oe-preview">
+          <span className="hm-orbwrap">
+            <OrbView orb={o} fallback="lavender" className="you" />
+          </span>
+          {face.trim() && <span className="hm-yface">{face.trim()}</span>}
+        </div>
+        <fieldset className="oe-row">
+          <legend>Colour</legend>
+          <div className="oe-swatches">
+            {ORB_COLORS.map((c) => (
+              <button key={c} type="button" className={`oe-sw sw-${c} ${o.color === c ? "on" : ""}`} aria-label={words(c)} aria-pressed={o.color === c} title={words(c)} onClick={() => put({ color: c })} />
+            ))}
+          </div>
+        </fieldset>
+        <Choice label="Shape" list={ORB_SHAPES} value={o.shape ?? "sphere"} pick={(v) => put({ shape: v === "sphere" ? null : v })} />
+        <details className="oe-more">
+          <summary>Light and motion</summary>
+          <Choice label="Brightness" list={ORB_INTENSITIES} value={o.intensity ?? "normal"} pick={(v) => put({ intensity: v === "normal" ? null : v })} />
+          <Choice label="Motion" list={ORB_MOTIONS} value={o.motion ?? "slow-drift"} pick={(v) => put({ motion: v === "slow-drift" ? null : v })} />
+          <fieldset className="oe-row">
+            <legend>Second colour</legend>
+            <div className="oe-swatches">
+              <button type="button" className={`oe-sw none ${o.blend ? "" : "on"}`} aria-label="None" aria-pressed={!o.blend} title="None" onClick={() => put({ blend: null })} />
+              {ORB_COLORS.map((c) => (
+                <button key={c} type="button" className={`oe-sw sw-${c} ${o.blend === c ? "on" : ""}`} aria-label={`Blend ${words(c)}`} aria-pressed={o.blend === c} title={words(c)} onClick={() => put({ blend: c })} />
+              ))}
+            </div>
+          </fieldset>
+        </details>
+        <label className="oe-row oe-face">
+          <span className="oe-l">Face</span>
+          <input className="field sm" value={face} maxLength={24} placeholder="a kaomoji, like (˶ᵔ ᵕ ᵔ˶)" onChange={(e) => setFace(e.target.value)} />
+        </label>
+        <div className="oe-acts">
+          {(home.card.orb || home.card.face) && (
+            <button type="button" className="btn sm muted" disabled={busy} onClick={() => save({ orb: null, face: null })}>
+              Clear
+            </button>
+          )}
+          <button className="btn sm primary" disabled={busy}>
+            Done
+          </button>
+        </div>
+      </form>
+    </dialog>
   );
 }
 
@@ -535,56 +677,158 @@ function useBlobUrl(url: string | null) {
   return blob;
 }
 
+/** How many earlier notes show at first; the rest wait behind "Show more". */
+const EARLIER_SHOWN = 20;
+
 function Notes({ home, homeApi, act }: { home: HomeState; homeApi: HomeApi; act: Act }) {
   const [showEarlier, setShowEarlier] = useState(false);
-  const list = [...home.notes].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  const mine = home.notes.filter((n) => n.from === "you").length;
+  const [earlierAll, setEarlierAll] = useState(false);
+  const [viewing, setViewing] = useState<SentRef | null>(null);
+  // Pinned notes first, then the rest; newest first in each.
+  const list = [...home.notes].sort((a, b) => Number(isPinned(b)) - Number(isPinned(a)) || b.createdAt.localeCompare(a.createdAt));
+  const mine = home.notes.filter((n) => n.from === "you" && !isPinned(n)).length;
+  const pinned = home.notes.filter(isPinned).length;
+  const earlier = earlierAll ? home.earlier : home.earlier.slice(0, EARLIER_SHOWN);
+  const row = (n: Note, isEarlier = false) => (
+    <NoteRow
+      key={n.id}
+      note={n}
+      earlier={isEarlier}
+      name={home.companion}
+      homeApi={homeApi}
+      canPin={pinned < MAX_PINNED}
+      onView={setViewing}
+      onChange={(change) => void act(() => homeApi.setNote(n.id, change)).catch(() => {})}
+      onRemove={() => void act(() => homeApi.removeNote(n.id)).catch(() => {})}
+    />
+  );
   return (
     <div className="tile notes c4 r2 bl">
       <span className="eb">
         <Heart size={12} strokeWidth={1.75} aria-hidden="true" /> Notes between us
-        <span className="r" title={`${NOTES_PER_SIDE} each way stay on the wall; older ones move to earlier notes for 30 days`}>
+        <span className="r" title={`${NOTES_PER_SIDE} each way stay on the wall, plus pinned notes; older ones move to earlier notes`}>
           {mine}/{NOTES_PER_SIDE} yours
         </span>
       </span>
       <div className="hm-notes">
-        {list.length ? (
-          list.map((n) => <NoteRow key={n.id} note={n} name={home.companion} homeApi={homeApi} onRemove={() => void act(() => homeApi.removeNote(n.id))} />)
-        ) : (
-          <p className="hm-thoughts quiet pad">No notes yet. Leave {home.companion} one, a voice note, or an audio file.</p>
-        )}
+        {list.length ? list.map((n) => row(n)) : <p className="hm-thoughts quiet pad">No notes yet. Leave {home.companion} one: words, a picture, or your voice.</p>}
         {home.earlier.length > 0 && (
-          <button className="earlier-toggle" onClick={() => setShowEarlier((s) => !s)}>
+          <button className="earlier-toggle" aria-expanded={showEarlier} onClick={() => setShowEarlier((s) => !s)}>
             {showEarlier ? "Hide" : "Show"} earlier notes ({home.earlier.length})
           </button>
         )}
-        {showEarlier && home.earlier.map((n) => <NoteRow key={n.id} note={n} earlier name={home.companion} homeApi={homeApi} onRemove={() => void act(() => homeApi.removeNote(n.id))} />)}
+        {showEarlier && (
+          <>
+            <p className="hm-keepline">Voice notes and kept notes stay. The rest go 30 days after they leave the wall.</p>
+            {earlier.map((n) => row(n, true))}
+            {!earlierAll && home.earlier.length > EARLIER_SHOWN && (
+              <button className="earlier-toggle" onClick={() => setEarlierAll(true)}>
+                Show {home.earlier.length - EARLIER_SHOWN} more
+              </button>
+            )}
+          </>
+        )}
       </div>
       <Compose name={home.companion} homeApi={homeApi} act={act} full={mine >= NOTES_PER_SIDE} />
+      {viewing && <FileViewer files={[viewing]} base={homeApi.api} onClose={() => setViewing(null)} />}
     </div>
   );
 }
 
-function NoteRow({ note, name, homeApi, onRemove, earlier }: { note: Note; name: string; homeApi: HomeApi; onRemove: () => void; earlier?: boolean }) {
+/** "you" or the agent's name, for who did something. */
+const byName = (by: By, name: string) => (by.kind === "you" ? "you" : name);
+
+function NoteRow({
+  note,
+  name,
+  homeApi,
+  onRemove,
+  onChange,
+  onView,
+  canPin,
+  earlier,
+}: {
+  note: Note;
+  name: string;
+  homeApi: HomeApi;
+  onRemove: () => void;
+  onChange: (change: { pinned?: boolean; kept?: boolean }) => void;
+  onView: (file: SentRef) => void;
+  canPin: boolean;
+  earlier?: boolean;
+}) {
+  const [menu, setMenu] = useState<{ x: number; y: number } | "sheet" | null>(null);
+  const pinned = isPinned(note);
+  const lastPin = note.pins?.at(-1);
+  const voice = Boolean(note.audio);
+  const maybe: (SheetAction | null)[] = [
+    pinned
+      ? { label: "Take it down", Icon: PinOff, run: () => onChange({ pinned: false }) }
+      : canPin
+        ? { label: earlier ? "Pin it back on the wall" : "Pin to the wall", Icon: Pin, run: () => onChange({ pinned: true }) }
+        : null,
+    voice ? null : note.kept ? { label: "Let it go after 30 days", Icon: BookmarkMinus, run: () => onChange({ kept: false }) } : { label: "Keep for good", Icon: BookmarkPlus, run: () => onChange({ kept: true }) },
+    pinned ? null : { label: "Remove for good", Icon: Trash2, run: onRemove, danger: true },
+  ];
+  const actions = maybe.filter((a): a is SheetAction => a !== null);
+  const who = note.from === "you" ? "Your note" : `${name}'s note`;
   return (
-    <div className={`hm-nt ${note.from === "you" ? "you" : ""} ${earlier ? "earlier" : ""}`}>
-      <span className="bar" />
+    <div className={`hm-nt ${note.from === "you" ? "you" : ""} ${earlier ? "earlier" : ""} ${pinned ? "is-pinned" : ""}`}>
       <span className="t">
+        {note.picture && <NotePicture file={note.picture} homeApi={homeApi} onView={onView} />}
         {note.audio && <AudioChip url={homeApi.fileUrl(note.audio.id)} seed={note.id} />}
         {note.text && <span className="txt">{note.text}</span>}
         {/* The browser's own transcript, until Clod has written down the words itself. */}
         {note.transcript && !(isHeard(note.heard) && note.heard.words?.text) && <span className="cap">“{note.transcript}”</span>}
         {note.audio && <HeardLine heard={note.heard} />}
       </span>
-      <button className="btn icon xs muted x" aria-label="Remove this note for good" title="Remove for good" onClick={onRemove}>
-        <X size={13} strokeWidth={1.75} aria-hidden="true" />
+      <button
+        className="btn icon xs muted x"
+        aria-label={`More for this note`}
+        aria-haspopup="menu"
+        title="More"
+        onClick={(e) => {
+          if (isPhone()) return setMenu("sheet");
+          const r = e.currentTarget.getBoundingClientRect();
+          setMenu({ x: Math.max(8, r.right - 208), y: r.bottom + 4 });
+        }}
+      >
+        <MoreHorizontal size={14} strokeWidth={1.75} aria-hidden="true" />
       </button>
       <span className="m">
         <b>{note.from === "you" ? "You" : name}</b>
-        {note.audio && " · voice note"} · {clock(note.createdAt)}
-        {note.editedAt && " · edited"}
+        {note.audio ? " · voice note" : note.picture ? " · picture" : ""} · {clock(note.createdAt)}
+        {note.editedAt && (
+          <span title={note.history?.length ? `Before: ${note.history.map((h) => `“${h.text}” (${clock(h.at)})`).join(", ")}` : undefined}> · edited {clock(note.editedAt)}</span>
+        )}
       </span>
+      {(pinned || lastPin?.down || note.kept || (earlier && voice)) && (
+        <span className="m rec">
+          {pinned && lastPin ? (
+            <span className="pin-rec">
+              <Pin size={11} strokeWidth={2} aria-hidden="true" /> Pinned by {byName(lastPin.up.by, name)} · {clock(lastPin.up.at)}
+            </span>
+          ) : lastPin?.down ? (
+            <span>
+              Pinned by {byName(lastPin.up.by, name)} · {clock(lastPin.up.at)}, taken down by {byName(lastPin.down.by, name)} · {clock(lastPin.down.at)}
+            </span>
+          ) : null}
+          {note.kept ? <span>Kept for good by {byName(note.kept.by, name)} · {clock(note.kept.at)}</span> : earlier && voice ? <span>A voice: kept for good</span> : null}
+        </span>
+      )}
+      {menu === "sheet" && <ActionSheet title={who} subtitle={note.text ? note.text.slice(0, 80) : undefined} actions={actions} onClose={() => setMenu(null)} />}
+      {menu && menu !== "sheet" && <RowMenu title={`${who}, actions`} at={menu} actions={actions} onClose={() => setMenu(null)} />}
     </div>
+  );
+}
+
+/** A note's picture: a square you tap to see it whole. */
+function NotePicture({ file, homeApi, onView }: { file: NonNullable<Note["picture"]>; homeApi: HomeApi; onView: (file: SentRef) => void }) {
+  const src = useBlobUrl(homeApi.fileUrl(file.id));
+  return (
+    <button className="hm-pic" aria-label={`Open the picture, ${file.name}`} disabled={!src} onClick={() => src && onView({ ...file, src })}>
+      {src ? <img src={src} alt="" decoding="async" /> : <ImageIcon size={18} strokeWidth={1.5} aria-hidden="true" />}
+    </button>
   );
 }
 
@@ -687,6 +931,8 @@ function AudioChip({ url, seed }: { url: string; seed: string }) {
 function Compose({ name, homeApi, act, full }: { name: string; homeApi: HomeApi; act: Act; full: boolean }) {
   const [text, setText] = useState("");
   const [audio, setAudio] = useState<{ blob: Blob; name: string; seconds: number | null } | null>(null);
+  const [picture, setPicture] = useState<{ blob: Blob; name: string; url: string } | null>(null);
+  useEffect(() => () => void (picture && URL.revokeObjectURL(picture.url)), [picture]);
   const [busy, setBusy] = useState(false);
   const pick = useRef<HTMLInputElement>(null);
   // Send while recording: finish the recording, then leave the note with it.
@@ -720,13 +966,15 @@ function Compose({ name, homeApi, act, full }: { name: string; homeApi: HomeApi;
   }, [recording]);
 
   const send = async () => {
-    if (busy || (!text.trim() && !audio)) return;
+    if (busy || (!text.trim() && !audio && !picture)) return;
     setBusy(true);
     try {
       const up = audio ? await homeApi.upload(audio.blob, audio.name) : null;
-      await act(() => homeApi.addNote({ text: text.trim() || undefined, audioId: up?.file.id }));
+      const pic = picture ? await homeApi.upload(picture.blob, picture.name) : null;
+      await act(() => homeApi.addNote({ text: text.trim() || undefined, audioId: up?.file.id, pictureId: pic?.file.id }));
       setText("");
       setAudio(null);
+      setPicture(null);
     } catch (err) {
       toast({ text: err instanceof Error && err.message ? err.message : "Couldn't leave the note.", kind: "error" });
     } finally {
@@ -740,6 +988,15 @@ function Compose({ name, homeApi, act, full }: { name: string; homeApi: HomeApi;
   return (
     <div className="hm-compose-wrap">
       {full && <p className="hm-full">Your wall is full: a new note moves your oldest to earlier notes.</p>}
+      {picture && (
+        <div className="hm-pending pic">
+          <img src={picture.url} alt="" />
+          <span>{picture.name}</span>
+          <button className="btn icon xs muted" aria-label="Drop the picture" onClick={() => setPicture(null)}>
+            <X size={12} strokeWidth={1.75} aria-hidden="true" />
+          </button>
+        </div>
+      )}
       {audio && (
         <div className="hm-pending">
           <Mic size={13} strokeWidth={1.75} aria-hidden="true" />
@@ -766,16 +1023,19 @@ function Compose({ name, homeApi, act, full }: { name: string; homeApi: HomeApi;
         <input
           ref={pick}
           type="file"
-          accept="audio/*"
+          accept="image/*,audio/*"
           hidden
           onChange={(e) => {
             const file = e.target.files?.[0];
             e.target.value = "";
-            if (file) setAudio({ blob: file, name: file.name, seconds: null });
+            if (!file) return;
+            if (file.type.startsWith("image/")) setPicture({ blob: file, name: file.name, url: URL.createObjectURL(file) });
+            else if (file.type.startsWith("audio/")) setAudio({ blob: file, name: file.name, seconds: null });
+            else toast({ text: "Only a picture or an audio file can go on a note.", kind: "error" });
           }}
         />
         {!recording && (
-          <button type="button" className="btn icon sm muted" aria-label="Attach an audio file" title="Attach an audio file" onClick={() => pick.current?.click()}>
+          <button type="button" className="btn icon sm muted" aria-label="Attach a picture or audio" title="Attach a picture or audio" onClick={() => pick.current?.click()}>
             <Paperclip {...I} />
           </button>
         )}
@@ -799,7 +1059,7 @@ function Compose({ name, homeApi, act, full }: { name: string; homeApi: HomeApi;
             <SendHorizontal {...I} />
           </button>
         ) : (
-          <button className="btn icon sm muted" aria-label="Leave the note" title="Leave the note" disabled={busy || (!text.trim() && !audio)}>
+          <button className="btn icon sm muted" aria-label="Leave the note" title="Leave the note" disabled={busy || (!text.trim() && !audio && !picture)}>
             <SendHorizontal {...I} />
           </button>
         )}

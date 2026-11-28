@@ -13,29 +13,37 @@ Every session gets a `home` MCP server, allowed without asking, since it only ch
 | --- | --- |
 | `look` | The whole page as you see it, with ids and the time |
 | `mantel` | Orb colour, shape, brightness, motion and second colour; face; note; room (`hearth`, `workshop`, `kitchen`, `den`, `guest-room`, `garden`); mood; thoughts. `null` clears one; `clear_all` resets |
-| `card` | Reads your card, or sets and clears its fields (outfit, nails, hair, energy, room, note). It's the same card on every machine |
-| `note` | Add (text and/or an audio file on the machine), edit its own, remove any for good, or move all of its own to earlier notes. `look` shows what Clod heard in each audio note |
+| `card` | Reads your card, or sets and clears its fields (outfit, nails, hair, energy, room, note). It's the same card on every machine. It shows your own orb and face too, which only you set |
+| `note` | Add (words, a picture and/or an audio file on the machine), edit its own (the old wording is kept), remove for good, move all of its own unpinned notes to earlier notes, `pin` / `unpin` any note, `keep` / `let_go`. `look` shows what Clod heard in each audio note, and where each picture is so the agent can Read it |
 | `countdown` | Add or remove a date |
 | `made` | "Made for you": a title, why, and a kept artifact, file (`file_path`, or `file_id` from `send_file`) or session. A file is copied like a sent file, shows as the thumbnail when it's a picture, and opens in the file viewer |
 | `circling` | Name a topic you keep coming back to and link its sessions |
 | `command_card` | Cards on Command: `needs-you` (counts on Home too), `status`, `note`; optional expiry |
 
+## Your orb
+
+Beside the agent's orb on the mantel sits your own: smaller, lavender until you choose, with your face (a kaomoji) under it. Tap it to set the colour, shape, brightness, motion, a second colour and the face. It's yours alone: no tool can change it, though the agent sees it in `look` and `card`. It travels with your card, so it's the same on every machine.
+
 ## Notes
 
-- At most **6 notes each way** stay on the wall. A seventh from the same side moves that side's oldest to **earlier notes**, which are kept for **30 days** and then deleted with their audio.
-- × removes a note for good, from the file on disk too. It doesn't come back.
+- A note can carry words, a picture, audio, or any of them together. The paperclip takes a picture or an audio file; a picture shows as a square you tap to see whole.
+- At most **6 notes each way** stay on the wall. A seventh from the same side moves that side's oldest unpinned note to **earlier notes**.
+- **Pinned** notes stay up and don't count toward the six (up to 6 pinned in all). Either of you can pin either side's note, from its ⋯ menu or the `note` tool. Each pin and each taking down keeps who and when, on the note, for good. A taken-down note rejoins its side, so on a full wall its oldest note moves to earlier notes. A pinned note can't be removed until it's taken down.
+- Earlier notes are deleted **30 days** after they leave the wall, except **voice notes** (any note with audio), which stay until someone removes them, and notes **kept for good** (⋯ › Keep for good), which record who kept them and when.
+- Editing a note keeps the old wording with its time.
+- ⋯ › Remove for good removes a note, from the file on disk too. It doesn't come back. The agent can't remove a note kept for good, or one of your voice notes.
 - Clod listens to every audio note and shows what it heard under it (sounds, voices, instruments, and when); Claude reads the same words. See [hearing.md](hearing.md).
-- Voice notes: the microphone button records in the browser. While you speak, the browser writes a transcript (Chrome, Edge and Safari can), which goes with the note so Claude can read it, since Claude can't hear audio. The paperclip attaches an audio file instead. Audio and pictures are up to 10 MB.
+- Voice notes: the microphone button records in the browser. Claude can't hear audio, so Clod writes down the words itself when it listens to the note. Audio and pictures are up to 10 MB each.
 
 ## Your card on every machine
 
-Everything on Home belongs to one machine except **your card**, which is the same on all of them. Change it on any machine (on its page, or by telling that machine's agent in chat) and the others show the change a moment later. With more than one machine, the card says **every machine** and where it was last set ("set 08:54 on vps").
+Everything on Home belongs to one machine except **your card** (with your orb and face), which is the same on all of them. Change it on any machine (on its page, or by telling that machine's agent in chat) and the others show the change a moment later. With more than one machine, the card says **every machine** and where it was last set ("set 08:54 on vps").
 
 How it travels (`server/card-sync.ts`):
 
 - Each Clod shares the card with the machines it holds a key to (the ones added under Machines), using the socket it already keeps open to each of them for notifications. Nothing polls.
 - A change here is sent to every paired machine. A paired machine says when its card changed, and this one fetches it, takes in what's newer, and passes that on to the rest. When a machine comes back after being off, the two compare cards straight away.
-- Each field and the selfie keep the time they last changed, clearing included. When two machines changed different fields while apart, both changes stay; when they changed the same field, the later one wins. A cleared field doesn't come back from a machine that was off.
+- Each field, the selfie, your orb and your face keep the time they last changed, clearing included. When two machines changed different fields while apart, both changes stay; when they changed the same field, the later one wins. A cleared field doesn't come back from a machine that was off.
 - The selfie's picture is copied to the other machine before the card that shows it.
 - Machines that aren't paired with each other still agree, as long as one Clod is paired with both (it passes changes along).
 
@@ -43,4 +51,4 @@ Routes a paired machine uses with its key: `GET /api/home/card`, `PUT /api/home/
 
 ## Storage
 
-`data/home.json` holds the page (each machine keeps its own copy of your card there too); `data/home-files/` holds audio and your selfie. A write that fails is reported, not swallowed.
+`data/home.json` holds the page (each machine keeps its own copy of your card there too); `data/home-files/` holds audio, note pictures and your selfie. A write that fails is reported, not swallowed.

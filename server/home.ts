@@ -10,7 +10,7 @@ import { isHeard, type HearResult } from "./hearing.js";
 // things Claude made for you, the topics you keep coming back to, and the cards Claude pins
 // for the Command page. Ideas from Resonant's Home; the code is new.
 //
-// Everything lives in data/home.json, files (audio, selfie) in data/home-files/. Sessions on
+// Everything lives in data/home.json, files (audio, pictures, selfie) in data/home-files/. Sessions on
 // this machine change it through the home tools (home-tools.ts); the page through home-routes.ts.
 
 export const ORB_COLORS = ["amber", "lavender", "teal", "gold", "rose", "violet", "deep-red", "white", "black", "dim"] as const;
@@ -21,9 +21,14 @@ export const ROOMS = ["hearth", "workshop", "kitchen", "den", "guest-room", "gar
 export const CARD_FIELDS = ["outfit", "nails", "hair", "energy", "room", "note"] as const;
 export const PIN_KINDS = ["needs-you", "status", "note"] as const;
 
-/** Notes kept on the wall from each side. A new one past this moves the oldest to "earlier". */
+/** Notes kept on the wall from each side. A new one past this moves the oldest to "earlier". Pinned ones don't count. */
 export const NOTES_PER_SIDE = 6;
-/** Days an earlier note (and its audio) is kept before it is deleted. */
+/** Pinned notes on the wall, both sides together. */
+export const MAX_PINNED = 6;
+/**
+ * Days an earlier note is kept before it is deleted. Voice notes (any note with audio) and
+ * notes kept for good stay until someone removes them.
+ */
 export const EARLIER_DAYS = 30;
 export const MAX_COUNTDOWNS = 12;
 export const MAX_MADE = 8;
@@ -39,6 +44,12 @@ export type PinKind = (typeof PIN_KINDS)[number];
 
 /** Who changed something: Claude from a session, or you on the page. */
 export type By = { kind: "claude"; sessionId: string | null } | { kind: "you" };
+
+/** Who did something, and when. */
+export interface Stamp {
+  by: By;
+  at: string;
+}
 
 export interface Orb {
   color: OrbColor;
@@ -76,12 +87,26 @@ export interface Note {
   transcript: string | null;
   /** What Clod heard in the audio (sounds, voices, instruments), or why it couldn't listen. */
   heard?: HearResult | null;
+  /** A picture on the note. */
+  picture?: HomeFile | null;
   sessionId: string | null;
   createdAt: string;
   editedAt: string | null;
+  /** Earlier wordings, oldest first, each with when it was written. Editing never loses one. */
+  history?: { text: string; at: string }[];
+  /** Each time it was pinned, and taken down (who and when). The last one with no down is up now. */
+  pins?: { up: Stamp; down: Stamp | null }[];
+  /** Kept for good: not deleted after 30 days in earlier notes. letGo records who undid it. */
+  kept?: Stamp | null;
+  letGo?: Stamp | null;
   /** When it left the wall for "earlier notes". */
   retiredAt?: string;
 }
+
+/** Whether a note is pinned now. */
+export const isPinned = (n: Note): boolean => Boolean(n.pins?.length && !n.pins[n.pins.length - 1]!.down);
+/** Whether a note stays past 30 days in earlier notes: a voice is never let go by itself. */
+export const isKept = (n: Note): boolean => Boolean(n.audio || n.kept);
 
 export interface Countdown {
   id: string;
@@ -121,9 +146,9 @@ export interface Pin {
   expiresAt: string | null;
 }
 
-/** The parts of your card that change on their own: each field, and the selfie. */
-export type CardPart = CardField | "selfie";
-export const CARD_PARTS: readonly CardPart[] = [...CARD_FIELDS, "selfie"];
+/** The parts of your card that change on their own: each field, the selfie, your orb and face. */
+export type CardPart = CardField | "selfie" | "orb" | "face";
+export const CARD_PARTS: readonly CardPart[] = [...CARD_FIELDS, "selfie", "orb", "face"];
 
 /**
  * Your card, the same on every machine (card-sync.ts). Each part keeps when it last changed,
@@ -132,6 +157,9 @@ export const CARD_PARTS: readonly CardPart[] = [...CARD_FIELDS, "selfie"];
 export interface Card {
   fields: Partial<Record<CardField, string>>;
   selfie: HomeFile | null;
+  /** Your own orb and face beside the agent's. Only you set them (on the page). */
+  orb?: Orb | null;
+  face?: string | null;
   by: By | null;
   updatedAt: string | null;
   /** When each part last changed (set or cleared). Cards from before sharing have none. */
@@ -198,6 +226,18 @@ function isDate(s: string): boolean {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
 }
 
+/** An orb changed by a patch: what's given replaces, null clears, the rest stays. */
+export function orbFrom(prev: Orb | null | undefined, o: Partial<Orb>, color: OrbColor): Orb {
+  if (!o || typeof o !== "object") throw new Invalid("The orb must be an object.");
+  return {
+    color: o.color !== undefined ? oneOf(ORB_COLORS, o.color, "The orb colour") : (prev?.color ?? color),
+    shape: o.shape !== undefined ? (o.shape === null ? null : oneOf(ORB_SHAPES, o.shape, "The orb shape")) : (prev?.shape ?? null),
+    intensity: o.intensity !== undefined ? (o.intensity === null ? null : oneOf(ORB_INTENSITIES, o.intensity, "The orb brightness")) : (prev?.intensity ?? null),
+    motion: o.motion !== undefined ? (o.motion === null ? null : oneOf(ORB_MOTIONS, o.motion, "The orb motion")) : (prev?.motion ?? null),
+    blend: o.blend !== undefined ? (o.blend === null ? null : oneOf(ORB_COLORS, o.blend, "The second colour")) : (prev?.blend ?? null),
+  };
+}
+
 export interface MantelPatch {
   orb?: Partial<Orb> | null;
   face?: string | null;
@@ -257,18 +297,7 @@ export class HomeStore {
   setMantel(patch: MantelPatch, by: By): Mantel {
     const m = this.state.mantel;
     if (patch.orb !== undefined) {
-      if (patch.orb === null) m.orb = null;
-      else {
-        const prev = m.orb;
-        const o = patch.orb;
-        m.orb = {
-          color: o.color !== undefined ? oneOf(ORB_COLORS, o.color, "The orb colour") : (prev?.color ?? "amber"),
-          shape: o.shape !== undefined ? (o.shape === null ? null : oneOf(ORB_SHAPES, o.shape, "The orb shape")) : (prev?.shape ?? null),
-          intensity: o.intensity !== undefined ? (o.intensity === null ? null : oneOf(ORB_INTENSITIES, o.intensity, "The orb brightness")) : (prev?.intensity ?? null),
-          motion: o.motion !== undefined ? (o.motion === null ? null : oneOf(ORB_MOTIONS, o.motion, "The orb motion")) : (prev?.motion ?? null),
-          blend: o.blend !== undefined ? (o.blend === null ? null : oneOf(ORB_COLORS, o.blend, "The second colour")) : (prev?.blend ?? null),
-        };
-      }
+      m.orb = patch.orb === null ? null : orbFrom(m.orb, patch.orb, "amber");
     }
     if (patch.face !== undefined) m.face = patch.face === null ? null : text(patch.face, 24, "The face");
     if (patch.note !== undefined) m.note = patch.note === null ? null : text(patch.note, 400, "The note");
@@ -318,6 +347,29 @@ export class HomeStore {
     if (old && old.id !== file?.id) this.removeFile(old.id);
   }
 
+  /**
+   * Your own orb and face, beside the agent's. They're yours alone: only the page sets them
+   * (the agent's tools can read them, not change them). null clears; undefined leaves as is.
+   */
+  setYourOrb(patch: { orb?: Partial<Orb> | null; face?: string | null }, by: By): Card {
+    if (by.kind !== "you") throw new Invalid("Your orb and face are yours alone to set.");
+    const card = this.state.card;
+    const orb = patch.orb === undefined ? undefined : patch.orb === null ? null : orbFrom(card.orb, patch.orb, "lavender");
+    const face = patch.face === undefined ? undefined : patch.face === null || (typeof patch.face === "string" && !patch.face.trim()) ? null : text(patch.face, 24, "The face");
+    if (orb === undefined && face === undefined) throw new Invalid("Send an orb or a face.");
+    const t = this.touchCard(by);
+    if (orb !== undefined) {
+      card.orb = orb;
+      card.stamps!.orb = t;
+    }
+    if (face !== undefined) {
+      card.face = face;
+      card.stamps!.face = t;
+    }
+    this.commitCard();
+    return structuredClone(card);
+  }
+
   /** Mark the card changed here, now, by whom. Returns the time, for the parts' stamps. */
   private touchCard(by: By): string {
     const card = this.state.card;
@@ -361,27 +413,35 @@ export class HomeStore {
 
   // ── Notes between you ──
 
-  addNote(input: { from: "claude" | "you"; text?: string | null; audio?: HomeFile | null; transcript?: string | null; sessionId?: string | null }): Note {
+  addNote(input: { from: "claude" | "you"; text?: string | null; audio?: HomeFile | null; picture?: HomeFile | null; transcript?: string | null; sessionId?: string | null }): Note {
     const audio = input.audio ?? null;
+    const picture = input.picture ?? null;
+    if (audio && !audio.mime.startsWith("audio/")) throw new Invalid("Only audio can be a note's sound.");
+    if (picture && !picture.mime.startsWith("image/")) throw new Invalid("Only a picture can be a note's picture.");
     const body = input.text?.trim() ? text(input.text, 2000, "The note") : "";
-    if (!body && !audio) throw new Invalid("A note needs words or audio.");
+    if (!body && !audio && !picture) throw new Invalid("A note needs words, a picture or audio.");
     const note: Note = {
       id: id(),
       from: input.from,
       text: body,
       audio,
+      picture,
       transcript: input.transcript?.trim() ? text(input.transcript, 8000, "The transcript") : null,
       sessionId: input.sessionId ?? null,
       createdAt: now(),
       editedAt: null,
     };
     this.state.notes.push(note);
-    // Keep the wall small: past the limit, that side's oldest note moves to "earlier".
-    const mine = this.state.notes.filter((n) => n.from === note.from);
-    for (const old of mine.slice(0, Math.max(0, mine.length - NOTES_PER_SIDE))) this.retire(old.id);
+    this.trim(note.from);
     this.commit();
     if (audio) this.onAudioNote?.(structuredClone(note));
     return structuredClone(note);
+  }
+
+  /** Keep the wall small: past the limit, that side's oldest unpinned note moves to "earlier". */
+  private trim(from: "claude" | "you"): void {
+    const mine = this.state.notes.filter((n) => n.from === from && !isPinned(n));
+    for (const old of mine.slice(0, Math.max(0, mine.length - NOTES_PER_SIDE))) this.retire(old.id);
   }
 
   /** Called after a note with audio is added, to listen to it. */
@@ -401,29 +461,94 @@ export class HomeStore {
     return [...this.state.notes, ...this.state.earlier].filter((n) => n.audio && !isHeard(n.heard)).map((n) => structuredClone(n));
   }
 
+  /** Change a note's words. The old wording stays in its history, with when it was written. */
   editNote(noteId: string, body: string, from: "claude" | "you"): Note {
     const note = this.state.notes.find((n) => n.id === noteId);
     if (!note) throw new NotFound("That note");
     if (note.from !== from) throw new Invalid(from === "claude" ? "That note is the person's; only they can change it." : `That note is ${this.get().companion}'s.`);
-    note.text = text(body, 2000, "The note");
+    const next = text(body, 2000, "The note");
+    if (next === note.text) return structuredClone(note);
+    if (note.text) (note.history ??= []).push({ text: note.text, at: note.editedAt ?? note.createdAt });
+    note.text = next;
     note.editedAt = now();
     this.commit();
     return structuredClone(note);
   }
 
-  /** Take a note off the wall for good (the dismiss that sticks), wall or earlier. */
-  removeNote(noteId: string): void {
+  /**
+   * Take a note off the wall for good (the dismiss that sticks), wall or earlier. A pinned
+   * note is taken down first, so the record of who pinned it isn't lost without a trace.
+   * Claude can't remove a note kept for good, or one of the person's voice notes.
+   */
+  removeNote(noteId: string, by: By = { kind: "you" }): void {
+    const note = this.findNote(noteId);
+    if (isPinned(note)) throw new Invalid("That note is pinned. Take it down first.");
+    if (by.kind === "claude" && note.kept) throw new Invalid("That note is kept for good. Only the person can remove it.");
+    if (by.kind === "claude" && note.audio && note.from === "you") throw new Invalid("That's the person's voice. Only they can remove it.");
     const i = this.state.notes.findIndex((n) => n.id === noteId);
     const j = this.state.earlier.findIndex((n) => n.id === noteId);
-    const gone = i >= 0 ? this.state.notes.splice(i, 1)[0] : j >= 0 ? this.state.earlier.splice(j, 1)[0] : null;
-    if (!gone) throw new NotFound("That note");
+    const gone = i >= 0 ? this.state.notes.splice(i, 1)[0]! : this.state.earlier.splice(j, 1)[0]!;
     if (gone.audio) this.removeFile(gone.audio.id);
+    if (gone.picture) this.removeFile(gone.picture.id);
     this.commit();
   }
 
-  /** Clear one side's notes from the wall (they go to "earlier"). */
+  /** Pin a note so it stays on the wall, from either side. An earlier note comes back up. */
+  pinNote(noteId: string, by: By): Note {
+    const note = this.findNote(noteId);
+    if (isPinned(note)) return structuredClone(note);
+    if (this.state.notes.filter(isPinned).length >= MAX_PINNED) throw new Invalid(`There are already ${MAX_PINNED} pinned notes. Take one down first.`);
+    (note.pins ??= []).push({ up: { by, at: now() }, down: null });
+    const j = this.state.earlier.findIndex((n) => n.id === noteId);
+    if (j >= 0) {
+      const [back] = this.state.earlier.splice(j, 1);
+      delete back!.retiredAt;
+      this.state.notes.push(back!);
+      this.state.notes.sort((x, y) => x.createdAt.localeCompare(y.createdAt));
+    }
+    this.commit();
+    return structuredClone(note);
+  }
+
+  /**
+   * Take a pinned note down. Who and when stay on the note. It rejoins its side of the wall,
+   * so if that side is full, its oldest note moves to earlier notes (which may be this one).
+   */
+  unpinNote(noteId: string, by: By): Note {
+    const note = this.findNote(noteId);
+    if (!isPinned(note)) throw new Invalid("That note isn't pinned.");
+    note.pins!.at(-1)!.down = { by, at: now() };
+    this.trim(note.from);
+    this.commit();
+    return structuredClone(note);
+  }
+
+  /** Keep a note for good, or let it go after 30 days in earlier notes again. */
+  keepNote(noteId: string, keep: boolean, by: By): Note {
+    const note = this.findNote(noteId);
+    if (keep) {
+      if (!note.kept) {
+        note.kept = { by, at: now() };
+        note.letGo = null;
+      }
+    } else if (note.kept) {
+      if (by.kind === "claude" && note.kept.by.kind === "you") throw new Invalid("The person kept that note. Only they can let it go.");
+      note.kept = null;
+      note.letGo = { by, at: now() };
+    }
+    this.commit();
+    return structuredClone(note);
+  }
+
+  private findNote(noteId: string): Note {
+    const note = this.state.notes.find((n) => n.id === noteId) ?? this.state.earlier.find((n) => n.id === noteId);
+    if (!note) throw new NotFound("That note");
+    return note;
+  }
+
+  /** Clear one side's notes from the wall (they go to "earlier"). Pinned ones stay up. */
   clearNotes(from: "claude" | "you"): number {
-    const mine = this.state.notes.filter((n) => n.from === from);
+    const mine = this.state.notes.filter((n) => n.from === from && !isPinned(n));
     for (const n of mine) this.retire(n.id);
     this.commit();
     return mine.length;
@@ -433,7 +558,7 @@ export class HomeStore {
     const i = this.state.notes.findIndex((n) => n.id === noteId);
     if (i < 0) return;
     const [n] = this.state.notes.splice(i, 1);
-    this.state.earlier.unshift({ ...n, retiredAt: now() });
+    this.state.earlier.unshift({ ...n!, retiredAt: now() });
   }
 
   // ── Countdowns ──
@@ -530,7 +655,7 @@ export class HomeStore {
     this.commit();
   }
 
-  // ── Files (audio, selfie) ──
+  // ── Files (audio, pictures, selfie) ──
 
   saveFile(name: string, rawMime: string, data: Buffer): HomeFile {
     // "audio/webm;codecs=opus" (what a browser's recorder says) is kept as "audio/webm".
@@ -563,7 +688,7 @@ export class HomeStore {
 
   /** The file's details, if a note or the card still uses it. */
   fileInfo(fid: string): HomeFile | null {
-    const all = [...this.state.notes, ...this.state.earlier].map((n) => n.audio);
+    const all = [...this.state.notes, ...this.state.earlier].flatMap((n) => [n.audio, n.picture ?? null]);
     return [...all, this.state.card.selfie].find((f) => f?.id === fid) ?? null;
   }
 
@@ -575,7 +700,7 @@ export class HomeStore {
     }
   }
 
-  /** Drop expired cards and earlier notes past their 30 days. */
+  /** Drop expired cards, and earlier notes past their 30 days unless they're kept (voices always are). */
   private sweep(): void {
     const t = Date.now();
     let dirty = false;
@@ -586,8 +711,8 @@ export class HomeStore {
     }
     const keep: Note[] = [];
     for (const n of this.state.earlier) {
-      if (n.retiredAt && t - Date.parse(n.retiredAt) > EARLIER_DAYS * 86_400_000) {
-        if (n.audio) this.removeFile(n.audio.id);
+      if (n.retiredAt && !isKept(n) && t - Date.parse(n.retiredAt) > EARLIER_DAYS * 86_400_000) {
+        if (n.picture) this.removeFile(n.picture.id);
         dirty = true;
       } else keep.push(n);
     }
@@ -653,8 +778,13 @@ function stampOf(card: Card, part: CardPart): string {
   return card.stamps?.[part] ?? (partOf(card, part) ? (card.updatedAt ?? "") : "");
 }
 
-function partOf(card: Card, part: CardPart): string | HomeFile | null {
-  return part === "selfie" ? card.selfie : (card.fields[part] ?? null);
+type PartValue = string | HomeFile | Orb | null;
+
+function partOf(card: Card, part: CardPart): PartValue {
+  if (part === "selfie") return card.selfie;
+  if (part === "orb") return card.orb ?? null;
+  if (part === "face") return card.face ?? null;
+  return card.fields[part] ?? null;
 }
 
 /**
@@ -674,7 +804,11 @@ export function mergeCards(a: Card, b: Card): Card {
     const [stamp, value] = useB ? [sb, vb] : [sa, va];
     if (stamp) out.stamps![part] = stamp;
     if (part === "selfie") out.selfie = value ? structuredClone(value as HomeFile) : null;
-    else if (value) out.fields[part] = value as string;
+    else if (part === "orb") {
+      if (value) out.orb = structuredClone(value as Orb);
+    } else if (part === "face") {
+      if (value) out.face = value as string;
+    } else if (value) out.fields[part] = value as string;
   }
   const ta = a.updatedAt ?? "";
   const tb = b.updatedAt ?? "";
@@ -717,10 +851,23 @@ export function cleanCard(raw: unknown): Card {
       throw new Invalid("The selfie isn't a picture Clod keeps.");
     selfie = { id: f.id, name: short(f.name, 120) ?? "selfie", mime: f.mime.toLowerCase(), bytes: typeof f.bytes === "number" && f.bytes >= 0 ? f.bytes : 0 };
   }
+  // Your orb and face. One that doesn't check out is left off, not refused: the rest of the card still counts.
+  let orb: Orb | null = null;
+  if (c.orb && typeof c.orb === "object") {
+    try {
+      orb = orbFrom(null, c.orb as Partial<Orb>, "lavender");
+    } catch {
+      orb = null;
+    }
+  }
+  const face = short(c.face, 24);
   const b = c.by as { kind?: unknown; sessionId?: unknown } | null | undefined;
   const by: By | null =
     b?.kind === "you" ? { kind: "you" } : b?.kind === "claude" ? { kind: "claude", sessionId: typeof b.sessionId === "string" ? b.sessionId.slice(0, 64) : null } : null;
-  return { fields, selfie, by, updatedAt: iso(c.updatedAt), stamps, machine: short(c.machine, 80), agent: short(c.agent, 40) };
+  const out: Card = { fields, selfie, by, updatedAt: iso(c.updatedAt), stamps, machine: short(c.machine, 80), agent: short(c.agent, 40) };
+  if (orb) out.orb = orb;
+  if (face) out.face = face;
+  return out;
 }
 
 /** Whether two copies of your card say the same thing. */

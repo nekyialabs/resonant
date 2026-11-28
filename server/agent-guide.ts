@@ -49,8 +49,8 @@ export const GUIDES = {
     tools: {
       look: "Start here. The whole Home page as they see it, with ids and the time. Notes include what Clod heard in audio notes and where the files are.",
       mantel: "How you show up on Home: orb (colour, shape, intensity, motion), face, note, the room you're in, your mood and thoughts. Give only what changes.",
-      card: "The person's card: outfit, nails, hair, energy, room, note, selfie. Change it when they tell you something in chat. It's the same card on every machine they use.",
-      note: "Notes between you two, at most a few each way on the wall. Leave one (text, an audio file, or both), edit or remove yours.",
+      card: "The person's card: outfit, nails, hair, energy, room, note, selfie. Change it when they tell you something in chat. It's the same card on every machine they use. Their own orb and face show there too: theirs alone to set.",
+      note: "Notes between you two, at most a few each way on the wall. Leave one (words, a picture, an audio file), edit yours (old wording kept), pin any so it stays up or take it down, keep one for good. Voice notes are never let go by themselves.",
       countdown: "Countdowns to dates that matter to them.",
       made: '"Made for you": something you made for them and why, pointing at a kept artifact, a file (it opens from Home), or this session.',
       circling: '"What we\'ve been circling": topics you keep coming back to, linked to their sessions.',

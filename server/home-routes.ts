@@ -16,8 +16,10 @@ import type { HearingStatus } from "./hearing.js";
 //   GET    /api/home/card                 { card } your card, which is the same on every machine
 //   PUT    /api/home/card/shared          { card } another machine's copy, merged in (card-sync.ts)
 //   PUT    /api/home/card/files/:id       raw picture body: a shared selfie, kept under its id
-//   POST   /api/home/notes                { text, audioId?, transcript? }
-//   DELETE /api/home/notes/:id            for good, wall or earlier
+//   PATCH  /api/home/card/orb             { orb?, face? } your own orb and face (yours alone: no tool sets them)
+//   POST   /api/home/notes                { text?, audioId?, pictureId?, transcript? }
+//   PATCH  /api/home/notes/:id            { pinned?: boolean, kept?: boolean } pin or take down; keep for good or let go
+//   DELETE /api/home/notes/:id            for good, wall or earlier (a pinned note is taken down first)
 //   POST   /api/home/files                raw audio or picture body (?name=), up to 10 MB → { file }
 //   GET    /api/home/files/:id            the file
 //   POST   /api/home/countdowns           { label, date }; DELETE /api/home/countdowns/:id
@@ -99,12 +101,18 @@ export function registerHome(app: Express, store: HomeStore, deps: CommandDeps):
     res.json({ home: store.get() });
   }));
 
+  app.patch("/api/home/card/orb", requireAuth, handle((req, res) => {
+    const b = body(req);
+    store.setYourOrb({ orb: b.orb as never, face: b.face as never }, YOU);
+    res.json({ home: store.get() });
+  }));
+
   app.delete("/api/home/card/selfie", requireAuth, handle((_req, res) => {
     store.setSelfie(null, YOU);
     res.json({ home: store.get() });
   }));
 
-  // Audio for a note goes up first, then the note names it. Unused uploads are cleaned on start.
+  // Audio or a picture for a note goes up first, then the note names it. Unused uploads are cleaned on start.
   app.post("/api/home/files", requireAuth, raw, handle((req, res) => {
     const file = store.saveFile(String(req.query.name ?? "file"), String(req.headers["content-type"] ?? ""), req.body as Buffer);
     pendingFiles.set(file.id, file);
@@ -129,9 +137,24 @@ export function registerHome(app: Express, store: HomeStore, deps: CommandDeps):
     const audio = audioId ? (pendingFiles.get(audioId) ?? null) : null;
     if (audioId && !audio) throw new Invalid("That recording didn't upload. Try again.");
     if (audio && !audio.mime.startsWith("audio/")) throw new Invalid("Only audio can go on a note.");
-    const note = store.addNote({ from: "you", text: typeof b.text === "string" ? b.text : null, audio, transcript: typeof b.transcript === "string" ? b.transcript : null });
+    const pictureId = typeof b.pictureId === "string" ? b.pictureId : null;
+    const picture = pictureId ? (pendingFiles.get(pictureId) ?? null) : null;
+    if (pictureId && !picture) throw new Invalid("That picture didn't upload. Try again.");
+    if (picture && !picture.mime.startsWith("image/")) throw new Invalid("Only a picture can go on a note as one.");
+    const note = store.addNote({ from: "you", text: typeof b.text === "string" ? b.text : null, audio, picture, transcript: typeof b.transcript === "string" ? b.transcript : null });
     if (audioId) pendingFiles.delete(audioId);
+    if (pictureId) pendingFiles.delete(pictureId);
     res.status(201).json({ note, home: store.get() });
+  }));
+
+  app.patch("/api/home/notes/:id", requireAuth, handle((req, res) => {
+    const b = body(req);
+    const id = String(req.params.id);
+    if (typeof b.pinned !== "boolean" && typeof b.kept !== "boolean") throw new Invalid("Send pinned or kept.");
+    if (b.pinned === true) store.pinNote(id, YOU);
+    else if (b.pinned === false) store.unpinNote(id, YOU);
+    if (typeof b.kept === "boolean") store.keepNote(id, b.kept, YOU);
+    res.json({ home: store.get() });
   }));
 
   app.delete("/api/home/notes/:id", requireAuth, handle((req, res) => {

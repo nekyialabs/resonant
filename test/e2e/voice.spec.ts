@@ -95,7 +95,8 @@ test("a voice note recorded on Home is left and heard (the recorder's own type, 
   await page.getByRole("button", { name: "Leave the note", exact: true }).click();
   const note = page.locator(".hm-nt", { hasText: "Recorded on Home" });
   await expect(note.locator(".hm-heard")).toContainText("dog (bark)");
-  await note.getByRole("button", { name: "Remove this note for good" }).click();
+  await note.getByRole("button", { name: "More for this note" }).click();
+  await page.getByRole("menuitem", { name: "Remove for good" }).click();
 
   // Leave it straight from recording.
   await page.getByRole("button", { name: "Record a voice note" }).click();
