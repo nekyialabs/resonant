@@ -22,6 +22,7 @@ import { sameMcp, toMcpInfo } from "./mcp-info.js";
 import { agentName, claudeArtifacts, contextNote, keepSettings } from "./clod-settings.js";
 import { ARTIFACT_ENV, CLAUDE_ARTIFACT_TOOL, resultText, snapshot } from "./claude-artifacts.js";
 import { AgentTasks } from "./agent-tasks.js";
+import { askLive, type SideAsk } from "./aside.js";
 import type {
   AgentTypeInfo,
   Attachment,
@@ -669,6 +670,13 @@ export class Runner {
     if (!q.getTaskOutput) throw new Error("This Claude Code can't show a background task's output.");
     const r = await q.getTaskOutput(taskId);
     return { output: r?.output ?? "", truncated: Boolean(r?.truncated), totalBytes: r?.total_bytes ?? 0 };
+  }
+
+  /** "/btw": a side question answered from this conversation, in this process, without joining it. */
+  async aside(question: string): Promise<string> {
+    const q = this.q as unknown as { askSideQuestion?: SideAsk };
+    if (!q.askSideQuestion) throw new Error("This Claude Code can't answer side questions. Update it in Settings › Claude Code.");
+    return askLive(q.askSideQuestion.bind(this.q), question);
   }
 
   /** Stop one background task; the turn and the other tasks carry on. */

@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Bot, Brain, ChevronDown, Clock, Coins, ExternalLink, FileDiff, FileDown, FolderGit2, FolderTree, GitBranch, Layers, Palette, Puzzle, Server } from "lucide-react";
+import { Bot, Brain, ChevronDown, Clock, Coins, Gauge, ExternalLink, FileDiff, FileDown, FolderGit2, FolderTree, GitBranch, Layers, Palette, Puzzle, Server } from "lucide-react";
 import { api, type ContextInfo, type SessionUsage } from "../api";
 import { UsageBreakdown, dollars } from "./Usage";
 import { ContextBreakdown, ContextRow } from "./ContextGauge";
-import type { Item, ToolItem } from "../transcript";
+import { lastTurnSpeed, speedText, type Item, type ToolItem } from "../transcript";
 import { useWorkbench } from "../workbench";
 import { workbenchApi } from "../workbenchApi";
 import { useAgentName } from "../agent";
@@ -79,6 +79,7 @@ export function DetailsCard({ sessionId, cwd, branch, added, removed, files, ite
     ref.current?.querySelector<HTMLElement>("button")?.focus();
   }, []);
 
+  const speed = lastTurnSpeed(items);
   const agents = subagents(items);
   const agentCtx = useAgents();
   const views = new Map<string, AgentView>(agents.map((a) => [a.id, agentView(a, agentCtx?.byTool.get(a.id) ?? null, agentCtx?.busy ?? false)]));
@@ -167,6 +168,13 @@ export function DetailsCard({ sessionId, cwd, branch, added, removed, files, ite
             </div>
           )}
         </>
+      )}
+      {speed && (
+        <div className="d-row static d-speed" title={speed.tokens ? `${speed.tokens.toLocaleString("en-GB")} tokens written${speed.perSecond ? ", counted per second while the model was answering" : ""}` : undefined}>
+          <Gauge size={16} strokeWidth={1.75} aria-hidden="true" />
+          <span className="d-main">Last turn</span>
+          <span className="end">{speedText(speed)}</span>
+        </div>
       )}
       {(onJumpTime || onToggleThinking) && <hr />}
       {onJumpTime && (

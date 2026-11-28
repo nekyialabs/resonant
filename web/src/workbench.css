@@ -116,6 +116,8 @@ button.d-row:hover { background: var(--hover); }
 .d-row .end { flex: none; display: inline-flex; gap: 6px; align-items: center; color: var(--text-3); font: 11px var(--mono); }
 .d-row .end.d-path { max-width: 7rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
 .d-row .end-icon { flex: none; }
+.d-speed .d-main { flex: none; }
+.d-speed .end { flex: 1; min-width: 0; justify-content: flex-end; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; text-align: right; }
 .details hr { border: 0; border-top: 1px solid var(--line); margin: 6px 0; }
 .details .cap { display: flex; justify-content: space-between; padding: 4px 8px; font-size: 12px; color: var(--text-3); }
 .d-error { margin: 2px 8px 4px; font-size: 12px; color: var(--st-failed); }

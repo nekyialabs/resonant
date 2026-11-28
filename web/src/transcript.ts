@@ -39,7 +39,8 @@ export type Item =
   | { kind: "thinking"; key: string; text: string }
   | WakeItem
   | ToolItem
-  | { kind: "result"; key: string; ok: boolean; text: string; durationMs: number | null }
+  /** apiMs: the part of the turn spent waiting on the model; outTokens: what it wrote, all steps. */
+  | { kind: "result"; key: string; ok: boolean; text: string; durationMs: number | null; apiMs?: number; outTokens?: number }
   /** A dim line: a mod's log line (source = plugin) or a notice from Claude Code itself. */
   /** opens: a turn starts here without a prompt (Clod picked a turn up after a restart). */
   | { kind: "notice"; key: string; text: string; source?: string; warning?: boolean; opens?: boolean }
@@ -133,6 +134,7 @@ interface RawMessage {
   result?: string;
   errors?: string[];
   duration_ms?: number;
+  duration_api_ms?: number;
   total_cost_usd?: number;
   tool_use_result?: unknown;
 }
@@ -247,7 +249,16 @@ export class Transcript {
       if (!ok) parts.push(msg.errors?.join("; ") || msg.result || msg.subtype || "The turn ended with an error");
       if (msg.duration_ms) parts.push(formatDuration(msg.duration_ms));
       if (msg.total_cost_usd) parts.push(`$${msg.total_cost_usd.toFixed(2)}`);
-      this.items.push({ kind: "result", key: this.key(), ok, text: parts.join(" · "), durationMs: msg.duration_ms ?? null });
+      const out = (msg as { usage?: { output_tokens?: unknown } }).usage?.output_tokens;
+      this.items.push({
+        kind: "result",
+        key: this.key(),
+        ok,
+        text: parts.join(" · "),
+        durationMs: msg.duration_ms ?? null,
+        ...(msg.duration_api_ms ? { apiMs: msg.duration_api_ms } : {}),
+        ...(typeof out === "number" && out > 0 ? { outTokens: out } : {}),
+      });
       this.since.ended = true;
       return true;
     }
@@ -941,6 +952,27 @@ export function toolSummary(name: string, input: unknown, cwd?: string | null): 
 }
 
 export type ResultItem = Extract<Item, { kind: "result" }>;
+
+/** The last finished turn's time and writing speed, when this page saw it end. */
+export function lastTurnSpeed(items: readonly Item[]): { ms: number; tokens?: number; perSecond?: number } | null {
+  for (let i = items.length - 1; i >= 0; i--) {
+    const it = items[i];
+    if (it.kind !== "result") continue;
+    if (!it.durationMs) return null;
+    const writing = it.apiMs || it.durationMs;
+    const perSecond = it.outTokens && writing >= 1000 ? Math.round(it.outTokens / (writing / 1000)) : undefined;
+    return { ms: it.durationMs, ...(it.outTokens ? { tokens: it.outTokens } : {}), ...(perSecond ? { perSecond } : {}) };
+  }
+  return null;
+}
+
+/** "42s · 61 tokens a second": how long the last turn took and how fast it wrote. */
+export function speedText(s: { ms: number; tokens?: number; perSecond?: number }): string {
+  const parts = [formatDuration(s.ms)];
+  if (s.perSecond) parts.push(`${s.perSecond.toLocaleString("en-GB")} tokens a second`);
+  else if (s.tokens) parts.push(`${s.tokens.toLocaleString("en-GB")} tokens`);
+  return parts.join(" · ");
+}
 
 /**
  * How much of Claude's work the conversation shows, chosen per device (toolCalls.ts):

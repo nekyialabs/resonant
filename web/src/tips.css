@@ -1,0 +1,12 @@
+/* One paced tip (components/Tips.tsx), where toasts come up but a little apart from them:
+   a quiet note that waits to be closed. */
+.tip-card { position: fixed; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 60; width: min(22rem, calc(100vw - 32px)); display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: start; padding: 12px 8px 12px 14px; border-radius: var(--r-card); background: var(--surface); border: 1px solid var(--line-2); box-shadow: var(--shadow-drawer); animation: pop-in var(--t-2) var(--ease) both; }
+.tip-icon { color: var(--amber); margin-top: 2px; }
+.tip-body { display: grid; gap: 10px; min-width: 0; }
+.tip-text { margin: 0; font-size: var(--fs-13); line-height: 1.5; color: var(--text); }
+.tip-text kbd { font: 500 11px var(--mono); padding: 1px 5px; border-radius: var(--r-xs); border: 1px solid var(--line-2); background: var(--soft-fill); white-space: nowrap; }
+.tip-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.tip-x { margin-top: -4px; }
+/* On a phone the bottom belongs to the message box: the tip waits under the header instead. */
+@media (max-width: 760px) { .tip-card { left: 12px; right: 12px; width: auto; bottom: auto; top: calc(64px + env(safe-area-inset-top)); } }
+@media (prefers-reduced-motion: reduce) { .tip-card { animation: none; } }

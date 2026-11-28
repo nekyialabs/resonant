@@ -39,6 +39,8 @@
 //                          a checkpoint of the file first when file checkpointing is on, as Claude Code does,
 //                          so rewind_files can put it back
 //   anything else          replies "You said: <prompt>"
+// A side question (/btw, the side_question control request) is answered "By the way: <question>",
+// and isn't written to the transcript.
 // It writes the conversation to a transcript under CLAUDE_CONFIG_DIR, as Claude Code does,
 // keeping a prompt's own uuid when the page gave one, and starting a resumed session at
 // --resume-session-at (dropping the turn after it from the chain) when asked.
@@ -132,10 +134,13 @@ function toolResult(id, text, isError = false) {
   const uuid = record({ type: "user", message });
   out({ type: "user", message, parent_tool_use_id: null, session_id: sessionId, uuid });
 }
+/** When the turn now ending began, for the result's times (a "slow" turn takes seconds). */
+let turnStarted = Date.now();
 function result(text) {
+  const took = Math.max(5, Date.now() - turnStarted);
   out({
-    type: "result", subtype: "success", is_error: false, duration_ms: 5, duration_api_ms: 5, num_turns: 1, result: text,
-    session_id: sessionId, total_cost_usd: 0, usage: { input_tokens: 10, output_tokens: 5 }, modelUsage: {}, permission_denials: [], uuid: crypto.randomUUID(),
+    type: "result", subtype: "success", is_error: false, duration_ms: took, duration_api_ms: took, num_turns: 1, result: text,
+    session_id: sessionId, total_cost_usd: 0, usage: { input_tokens: 10, output_tokens: Math.max(5, Math.round(String(text ?? "").length / 4)) }, modelUsage: {}, permission_denials: [], uuid: crypto.randomUUID(),
   });
 }
 
@@ -933,6 +938,10 @@ rl.on("line", (line) => {
         reply(msg.request_id, { output, total_bytes: output.length, truncated: false });
         return;
       }
+      case "side_question":
+        // /btw: answered from the conversation, never written to the transcript. "unanswerable" gets no answer.
+        reply(msg.request_id, { response: /unanswerable/i.test(r.question || "") ? null : `By the way: ${r.question} (after ${turns} turn${turns === 1 ? "" : "s"})` });
+        return;
       case "stop_task":
         agentsRunning.get(r.task_id)?.();
         endBackground(r.task_id, "stopped");
@@ -957,6 +966,7 @@ rl.on("line", (line) => {
     }
   }
   if (msg.type === "user") {
+    if (msg.shouldQuery !== false) turnStarted = Date.now();
     if (msg.shouldQuery === false) {
       record({ type: "user", message: msg.message });
       return;

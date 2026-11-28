@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent } from "react";
 import { ArrowUp, AudioLines, CircleAlert, Clock3, CornerDownRight, Crosshair, FileText, LoaderCircle, Mic, Paperclip, Pause, Pencil, Play, Reply, Square, X } from "lucide-react";
 import type { ReplyRef } from "../transcript";
 import type { Attachment, Effort, PermissionMode, QueuedMessage, AgentTypeInfo, SessionSettings, SlashCommandInfo } from "../../../server/protocol";
@@ -62,6 +62,8 @@ interface Props {
   onUnqueue?: (id: string) => void;
   /** Returns false when the message couldn't go, so the box keeps it. */
   onSend: (req: SendRequest) => boolean;
+  /** "/btw <question>": a side question that stays out of the conversation. Offered only when set. */
+  onAside?: (question: string) => void;
   onStop?: () => void;
   /** Text to put back in the box (queued messages, after Stop), and files ("Edit from here"). */
   restore?: { text: string; at: number; files?: Attachment[] } | null;
@@ -93,6 +95,13 @@ const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 const TEXT_EXT = /\.(txt|md|markdown|json|jsonl|csv|tsv|ya?ml|toml|ini|cfg|conf|env\.example|xml|html?|css|scss|less|js|jsx|mjs|cjs|ts|tsx|py|rb|go|rs|java|kt|swift|c|h|cpp|hpp|cs|php|sh|bash|zsh|ps1|bat|sql|log|diff|patch|svg|vue|svelte|lua|r|dart|ex|exs|clj|gradle|properties)$/i;
 const LIMIT = { image: 5 * 1024 * 1024, pdf: 20 * 1024 * 1024, text: 512 * 1024, audio: 15 * 1024 * 1024 };
 const AUDIO_EXT = /\.(mp3|m4a|aac|wav|ogg|oga|opus|webm|flac|aiff?|wma|amr)$/i;
+
+/** Commands the page answers itself, added to the "/" menu beside the session's own. */
+const BTW: SlashCommandInfo = { name: "btw", description: "Ask a side question. It's answered here and stays out of the conversation.", argumentHint: "<question>" };
+function withClientCommands(commands: SlashCommandInfo[] | null, aside: boolean): SlashCommandInfo[] | null {
+  if (!commands || !aside) return commands;
+  return [BTW, ...commands.filter((c) => c.name !== "btw")];
+}
 
 const draftKeyOf = (key: string) => `clod.draft.${key}`;
 export function readDraft(key: string): string {
@@ -310,7 +319,8 @@ export function Composer(props: Props) {
     textarea.current?.focus();
   }, [props.replace?.at]);
 
-  const slash = useSlashMenu(text, commands);
+  const slashCommands = useMemo(() => withClientCommands(commands, Boolean(props.onAside)), [commands, props.onAside]);
+  const slash = useSlashMenu(text, slashCommands);
   const mention = useMentionMenu(text, caret, cwd, machine, props.agents);
   useEffect(() => {
     if (slash.open || mention.open) props.onWantCommands?.();
@@ -383,7 +393,18 @@ export function Composer(props: Props) {
   };
 
   /** /model and /effort change the pickers here, so the box and the session agree. */
-  const clientCommand = (line: string): boolean => {
+  const clientCommand = (line: string): boolean | "keep" => {
+    const btw = /^\/btw(?:\s+([\s\S]*))?$/i.exec(line);
+    if (btw && props.onAside) {
+      const question = (btw[1] ?? "").trim();
+      if (!question) {
+        setNote("Type a question after /btw. It's answered here and stays out of the conversation.");
+        return "keep";
+      }
+      props.onAside(question);
+      setNote("");
+      return true;
+    }
     const m = /^\/(model|effort)(?:\s+(\S+))?\s*$/i.exec(line);
     if (!m) return false;
     const [, cmd, arg] = m;
@@ -410,8 +431,10 @@ export function Composer(props: Props) {
   const canSend = connected && !blocked && !starting;
   const submit = (line: string = text, when?: "steer" | "queue") => {
     if (!line.trim() && !files.length) return;
-    if (!files.length && clientCommand(line.trim())) {
-      setText("");
+    const handled = files.length ? false : clientCommand(line.trim());
+    if (handled) {
+      if (handled !== "keep") setText("");
+      else textarea.current?.focus();
       return;
     }
     if (!canSend) return;

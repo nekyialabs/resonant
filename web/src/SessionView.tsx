@@ -26,6 +26,8 @@ import { FileLinksProvider } from "./components/FileLink";
 import { StatusLabel, stateOf } from "./components/Status";
 import { diffForTool } from "./components/DiffView";
 import { Composer, type SendRequest } from "./components/Composer";
+import { Asides, useAsides } from "./components/Aside";
+import { newestUuid, placeFor, savePlace } from "./places";
 import { ModStatusStrip, Toasts, toastFrom, useToasts } from "./components/Mods";
 import { ModDialogs, ModDock, ModPlacedRow, ModWidgets, useModLayout, useModPlaced, useModsOpen } from "./components/ModPlaces";
 import { placedShown } from "./components/modRoster";
@@ -89,7 +91,8 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
   const historyLimit = more?.sessionId === sessionId ? more.limit : undefined;
   const loadedTotal = useRef(0);
   // After "Show earlier": a message in view and how far down the view it was, to put back there.
-  const keepInView = useRef<{ uuid: string; top: number; ready?: boolean } | null>(null);
+  // restored: it's where you were last time (places.ts); when it isn't drawn, open at the bottom.
+  const keepInView = useRef<{ uuid: string; top: number; ready?: boolean; restored?: boolean } | null>(null);
   /** After earlier messages load: the message to keep where it was while those around it settle. */
   const holdInView = useRef<{ uuid: string; top: number; until: number } | null>(null);
   // The session whose history is on the page: reading it again keeps it showing until the new copy is in.
@@ -114,6 +117,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
   // Other apps running this session now, as the server last found them.
   const [elsewhere, setElsewhere] = useState<OutsideProcess[]>([]);
   const home = Boolean(summary?.home);
+  const asides = useAsides(socket, sessionId);
   const [settings, setSettings] = useSessionSettings(sessionId);
   // Reactions on this session's messages, by uuid; the message the next send replies to.
   const [reactions, setReactions] = useState<Record<string, MessageReactions>>({});
@@ -171,6 +175,9 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
   // A message to scroll to from the side panel (a pinned reply), alongside search hits.
   const [panelFocus, setPanelFocus] = useState<{ uuid: string; at: number } | null>(null);
   const activeFocus = !panelFocus ? (focus ?? null) : !focus || panelFocus.at > focus.at ? panelFocus : focus;
+  // A search hit or pin being opened wins over where you were last time.
+  const focusNow = useRef(activeFocus);
+  focusNow.current = activeFocus;
   const showEarlier = useCallback(
     (all = false) => {
       const el = scroller.current;
@@ -241,6 +248,14 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
         t.flushAgentBacks();
         transcript.current = t;
         shownFor.current = sessionId;
+        // Opening a session afresh: back where you were, unless something new came in since.
+        if (!same && !keepInView.current && !focusNow.current) {
+          const place = placeFor(sessionId, newestUuid(t.items));
+          if (place) {
+            keepInView.current = { uuid: place.uuid, top: place.top, restored: true };
+            stick.current = false;
+          }
+        }
         if (keepInView.current) keepInView.current.ready = true;
         loadedTotal.current = h.total;
         setOlderCount(h.total - h.messages.length);
@@ -441,6 +456,22 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
   // the tap itself).
   const focusComposer = () => scroller.current?.closest(".convo")?.querySelector<HTMLTextAreaElement>(".composer-wrap .composer textarea")?.focus({ preventScroll: true });
 
+  // Where you were, saved once scrolling stops (places.ts); at the bottom there's nothing to keep.
+  const placeTimer = useRef(0);
+  const notePlace = () => {
+    window.clearTimeout(placeTimer.current);
+    placeTimer.current = window.setTimeout(() => {
+      const el = scroller.current;
+      if (!el || !historyIn.current || shownFor.current !== sessionId || keepInView.current) return;
+      if (stick.current) return savePlace(sessionId, null);
+      const view = el.getBoundingClientRect();
+      const first = [...el.querySelectorAll<HTMLElement>("[data-uuid]")].find((m) => m.getBoundingClientRect().bottom > view.top + 8);
+      const last = newestUuid(transcript.current.items);
+      if (first?.dataset.uuid && last) savePlace(sessionId, { uuid: first.dataset.uuid, top: Math.round(first.getBoundingClientRect().top - view.top), last, at: Date.now() });
+    }, 500);
+  };
+  useEffect(() => () => window.clearTimeout(placeTimer.current), []);
+
   // Keep the view pinned to the bottom unless the reader scrolled up.
   const pinTo = (el: HTMLElement) => {
     el.scrollTop = el.scrollHeight;
@@ -460,6 +491,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
       // Messages just above it get their real height only once they're drawn, a frame later:
       // hold it in place a little longer (the size watcher below).
       if (m) holdInView.current = { uuid: keep.uuid, top: keep.top, until: Date.now() + 1000 };
+      else if (keep.restored) stick.current = true;
     }
     if (el && stick.current) pinTo(el);
   });
@@ -909,6 +941,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
             const pinned = stick.current && pinnedAt.current >= 0 && el.scrollTop >= pinnedAt.current - 2;
             stick.current = pinned || el.scrollHeight - el.scrollTop - el.clientHeight < 80;
             setAway(el.scrollHeight - el.scrollTop - el.clientHeight > 240);
+            notePlace();
           }}
         >
           <div className="column">
@@ -1042,6 +1075,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
             pending && <ApprovalBanner key={pending.requestId} request={pending} agent={agent} cwd={cwd} onAnswer={(allow, extras) => answer(pending.requestId, allow, undefined, extras)} />
           )}
 
+          <Asides list={asides.list} agent={agent} onRetry={asides.retry} onClose={asides.close} />
           <BackgroundStrip tasks={background} agents={agentTasks.tasks} onStopAgent={agentTasks.ctx.stop} transcript={t} cwd={cwd} />
           <Composer
             draftKey={sessionId}
@@ -1064,6 +1098,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
             openPicker={openPicker}
             onUnqueue={(id) => socket.send({ type: "unqueue", sessionId, id })}
             onSend={send}
+            onAside={home ? undefined : asides.ask}
             onStop={stop}
             restore={restore}
             replyTo={replyTo}

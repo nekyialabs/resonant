@@ -34,7 +34,10 @@ Claude can send you a real file from the computer with its `send_file` tool (`mc
 - **While Claude works**, Enter steers (your message goes in at Claude's next step) and `Ctrl Enter` (or the clock button next to Send, the way to do it on a phone) queues it for after the turn. Queued messages can be edited or taken back.
 - **Files**: attach them, paste images, or drag them in. `@` finds files in the session's folder.
 - **`/`** opens the session's commands: mod and plugin commands first, then skills and your own, then Claude Code's. For a session that isn't open yet, Clod starts Claude Code briefly in its folder (no prompt, nothing saved) to read the list, then keeps it for 10 minutes.
-- **Drafts** are kept per session until you send them.
+- **`/btw <question>`** asks a side question about the conversation, even while Claude works. The answer shows just above the message box with a Copy and a Close, and nothing is added to the conversation. In a session open here, Claude Code answers it in its own process; otherwise Clod asks a one-off copy of the conversation that is never saved.
+- **Drafts** are kept per session until you send them, and each session opens where you last left it (in this browser), unless something new came in since.
+- **Tips**: now and then (at most one a day, the first an hour after you first open Clod) a short tip about something Clod can do waits at the bottom right until you close it. **No more tips** turns them off on that device.
+- **Session details** shows how long the last turn took and how fast the model wrote, in tokens a second.
 - **New session** (`Ctrl Shift O`) asks for a folder: pick a recent one, search, paste a path, or browse. It shows the folder's git branch.
 
 ### Workbench side panel
@@ -222,6 +225,7 @@ server/
   sent-files.ts      files Claude sent: the copies in data/sent-files and /api/sent/:id
   reactions.ts       reactions to messages, both ways (data/reactions.json), and finding a prompt
   regenerate.ts      the last turn, for Regenerate
+  aside.ts           /btw: a side question answered from the conversation, never added to it
   rewind.ts          Edit from here: where a message sits, waiting rewinds, copies for Undo
   context.ts         how full a session's context window and what fills it (data/context.json), the agent's context line and tool answer
   chat-routes.ts     /api routes for reactions, the context gauge and keeping a reply
@@ -261,6 +265,8 @@ web/src/
   sessionActions.ts  palette actions the open session adds (pickers, Mods section)
   machines.ts        every machine's sessions, with offline machines' last list remembered
   shortcuts.ts       keyboard shortcuts
+  tips.ts            paced one-time tips (one a day at most), as an explicit state machine
+  places.ts          where you were in each session, so it opens there again
   pwa.ts             install, service worker and notifications on this device
 web/public/
   sw.js              service worker: file cache and notifications

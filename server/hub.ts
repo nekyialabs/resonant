@@ -11,6 +11,7 @@ import { needsTrust, untrustedMessage } from "./folder-trust.js";
 import { readAct, readAddress, readClientEvent } from "./surface.js";
 import { RunnerRegistry, sessionEnv, type Runner } from "./runner.js";
 import { isSessionId, sessionInfo, setArchived } from "./sessions.js";
+import { askSaved, cleanQuestion } from "./aside.js";
 import { agentName, clodDefaults, isNoResume, NO_RESUME_MESSAGE, voiceListening } from "./clod-settings.js";
 import { ChangedError, outsideProcesses, takeOver } from "./live-processes.js";
 import { observeForPush } from "./push.js";
@@ -651,6 +652,25 @@ export class Hub {
           this.send(socket, { ...answer, ...(await runner.taskOutput(taskId)) });
         } catch (err) {
           this.send(socket, { ...answer, output: "", truncated: false, totalBytes: 0, error: err instanceof Error ? err.message : String(err) });
+        }
+        return;
+      }
+      case "aside": {
+        const answer = { type: "aside" as const, sessionId: msg.sessionId, id: String(msg.id) };
+        try {
+          if (!isSessionId(msg.sessionId)) throw new Error("Unknown session");
+          const question = cleanQuestion(msg.question);
+          const runner = this.registry.get(msg.sessionId);
+          let text: string;
+          if (runner?.sessionId) text = await runner.aside(question);
+          else {
+            const info = await sessionInfo(msg.sessionId);
+            if (!info) throw new Error("That session can't be found.");
+            text = await askSaved(msg.sessionId, checkDir(info.cwd), question);
+          }
+          this.send(socket, { ...answer, answer: text });
+        } catch (err) {
+          this.send(socket, { ...answer, error: err instanceof Error ? err.message : String(err) });
         }
         return;
       }

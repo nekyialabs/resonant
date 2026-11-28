@@ -508,6 +508,8 @@ export type ClientMessage =
   | { type: "interrupt"; sessionId: string }
   /** The end of a background shell's or Monitor's output. Answered with "task_output". */
   | { type: "task_output"; sessionId: string; taskId: string }
+  /** "/btw": a side question about the conversation that never joins it. Answered with "aside". */
+  | { type: "aside"; sessionId: string; id: string; question: string }
   /** Stop one background task (the rest of the turn carries on). */
   | { type: "stop_task"; sessionId: string; taskId: string }
   /** Move a running command (or subagent) to the background, so the turn can go on. */
@@ -632,6 +634,8 @@ export type ServerMessage =
   | { type: "background"; sessionId: string; tasks: BackgroundTask[] }
   /** The end of a background task's output (at most the last 8 KB), or why it couldn't be read. */
   | { type: "task_output"; sessionId: string; taskId: string; output: string; truncated: boolean; totalBytes: number; error?: string }
+  /** The answer to a side question (/btw), or why there isn't one. Never part of the conversation. */
+  | { type: "aside"; sessionId: string; id: string; answer?: string; error?: string }
   /** The session's subagents changed: one started, made progress, or ended. */
   | { type: "agents"; sessionId: string; agents: AgentTask[] }
   /** The context window after a turn. */

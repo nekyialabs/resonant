@@ -1,0 +1,18 @@
+/* "/btw" side questions, just above the message box (components/Aside.tsx). A quiet panel,
+   set apart from the conversation by its fill, not by a coloured edge. */
+.asides { display: grid; gap: 6px; margin: 0 0 8px; }
+.aside-card { display: grid; gap: 6px; padding: 10px 12px 12px; border-radius: var(--r-card); background: var(--soft-fill); border: 1px solid var(--line); animation: pop-in var(--t-2) var(--ease) both; max-height: min(45vh, 420px); overflow-y: auto; }
+.aside-head { display: flex; align-items: center; gap: 8px; font-size: var(--fs-12); color: var(--text-2); }
+.aside-head > svg { flex: none; color: var(--lavender); }
+.aside-title { font-weight: 500; color: var(--text); }
+.aside-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); }
+.aside-acts { margin-left: auto; display: flex; gap: 2px; flex: none; }
+.aside-question { margin: 0; font-size: var(--fs-13); color: var(--text-2); overflow-wrap: anywhere; white-space: pre-wrap; }
+.aside-answer .a-prose { font-size: 14.5px; }
+.aside-answer .a-prose .md > :first-child { margin-top: 0; }
+.aside-answer .a-prose .md > :last-child { margin-bottom: 0; }
+.aside-waiting, .aside-error { margin: 0; font-size: var(--fs-13); color: var(--text-2); }
+.aside-error { color: var(--st-failed); display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.aside-error .btn { color: var(--text); }
+@media (prefers-reduced-motion: reduce) { .aside-card { animation: none; } }
+@media (max-width: 640px) { .aside-note { display: none; } }

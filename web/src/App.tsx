@@ -78,9 +78,10 @@ import { CommandPalette, ShortcutsDialog, type PaletteAction } from "./component
 import { SHORTCUTS, comboKeys, focusNextRegion, useShortcuts } from "./shortcuts";
 import { disablePush, enablePush, onOpenSession, promptInstall, setBadge, testPush, useInstallState, usePushState } from "./pwa";
 import { Offline } from "./components/Offline";
-import { AgentNameContext, agentNameOf } from "./agent";
+import { AgentNameContext, agentNameOf, agentNamesOf } from "./agent";
 import { ActionSheet, type SheetAction } from "./components/ui/ActionSheet";
 import { RowMenu } from "./components/ui/RowMenu";
+import { Tips } from "./components/Tips";
 import { TriesView, WorktreeRowTag } from "./components/Worktrees";
 import { openTries } from "./worktreeApi";
 import { isTouch, useDrawerSwipe, useInertBehind, useLongPress, watchKeyboard } from "./mobile";
@@ -1324,6 +1325,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
         />
       )}
       <TooltipLayer />
+      <Tips agent={agentNamesOf(m.machines)} quiet={settingsSection !== null || paletteOpen || helpOpen} />
       <Toaster />
     </div>
   );
