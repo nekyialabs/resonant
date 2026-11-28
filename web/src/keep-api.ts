@@ -5,6 +5,7 @@ import { createContext, useContext, useSyncExternalStore } from "react";
 import { LOCAL, apiBase, newId } from "./api";
 import { readCopy, saveCopy } from "./copies";
 import { queueKeep } from "./outbox";
+import { requestError } from "./httpError";
 
 export type By = { kind: "claude"; sessionId: string | null } | { kind: "you" };
 export type Side = "you" | "agent";
@@ -287,7 +288,7 @@ export interface KeepSettings {
 
 async function json<T>(res: Response): Promise<T> {
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw Object.assign(new Error((body as { error?: string }).error || `Request failed (${res.status})`), { status: res.status });
+  if (!res.ok) throw requestError(res.status, body);
   return body as T;
 }
 const enc = encodeURIComponent;

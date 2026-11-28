@@ -1,4 +1,5 @@
 import { browserSupportsWebAuthn, browserSupportsWebAuthnAutofill, startAuthentication, startRegistration, WebAuthnAbortService } from "@simplewebauthn/browser";
+import { requestError } from "./httpError";
 
 // Passkeys (Face ID, Touch ID, Windows Hello, a password manager) as another way to sign in.
 // The password keeps working on its own. Server side: server/passkeys.ts.
@@ -20,7 +21,7 @@ export const passkeysPossible = () => window.isSecureContext && location.hostnam
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, init);
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error((body as { error?: string }).error || `Request failed (${res.status})`);
+  if (!res.ok) throw requestError(res.status, body);
   return body as T;
 }
 const post = (body: unknown): RequestInit => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });

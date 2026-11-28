@@ -1,6 +1,7 @@
 import { createContext, useContext } from "react";
 import { apiBase, LOCAL } from "./api";
 import type { PermissionMode } from "../../server/protocol";
+import { requestError } from "./httpError";
 
 // Routines, timers and watchers: the page's side of server/routines-routes.ts.
 // The types mirror server/orchestrator.ts and server/conditions.ts.
@@ -71,7 +72,7 @@ export interface RoutineInput {
 
 async function json<T>(res: Response): Promise<T> {
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error((body as { error?: string }).error || `Request failed (${res.status})`);
+  if (!res.ok) throw requestError(res.status, body);
   return body as T;
 }
 

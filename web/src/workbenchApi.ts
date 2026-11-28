@@ -1,6 +1,7 @@
 // Calls behind the side panel (server/workbench.ts).
 
 import { sessionApiBase } from "./api";
+import { requestError, type RequestError } from "./httpError";
 
 export interface FileChange {
   path: string;
@@ -86,7 +87,7 @@ export function pinKey(p: NewPin | Pin): string {
 async function json<T>(res: Response): Promise<T> {
   const body = await res.json().catch(() => ({}));
   if (!res.ok) {
-    const err = new Error((body as { error?: string }).error || `Request failed (${res.status})`) as Error & { body?: unknown };
+    const err = requestError(res.status, body) as RequestError & { body?: unknown };
     err.body = body;
     throw err;
   }

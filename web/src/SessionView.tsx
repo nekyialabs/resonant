@@ -6,7 +6,7 @@ import { MODES } from "./components/ModePicker";
 import { SessionTitle } from "./components/SessionTitle";
 import { apiFor, newId, noteSessionMachine, type ContextInfo, type MessageReactions, type ServerMessage, type SessionSummary, type SessionUsage, Socket } from "./api";
 import type { BackgroundTask, ModStatus, OutsideProcess, PermissionMode, PermissionRequest, QueuedMessage, SessionStatus, SlashCommandInfo, AgentTypeInfo } from "../../server/protocol";
-import { ELSEWHERE_BLOCKED, ElsewhereBanner, HOME_BLOCKED, HomeSessionBanner } from "./components/Elsewhere";
+import { ELSEWHERE_BLOCKED, ElsewhereBanner, HOME_BLOCKED, HomeSessionBanner, MaybeElsewhereNotice } from "./components/Elsewhere";
 import { Transcript, type ReplyRef } from "./transcript";
 import { earlierDone, earlierStart, markPainted } from "./perfMarks";
 import { ChatActionsProvider, useSteadyChatActions, type ChatActions } from "./components/MessageActions";
@@ -56,7 +56,8 @@ import { FindRevealProvider, useFind } from "./components/FindBar";
 import { isMac } from "./shortcuts";
 import { sendDurable } from "./outbox";
 import { readSessionCopy, saveSessionCopy } from "./copies";
-import { CopyLine, Outgoing } from "./components/Outgoing";
+import { AwayLine, CopyLine, Outgoing } from "./components/Outgoing";
+import { isUnreachable } from "./httpError";
 
 interface Props {
   sessionId: string;
@@ -115,6 +116,10 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
   const backgroundApi = useMemo(() => ({ socket, sessionId }), [socket, sessionId]);
   const [permissions, setPermissions] = useState<PermissionRequest[]>([]);
   const [error, setError] = useState("");
+  // The machine didn't answer the last read (restarting, asleep, out of reach): said calmly, and
+  // read again on a timer until it's back. How many tries so far sets the wait before the next.
+  const [unanswered, setUnanswered] = useState(false);
+  const tries = useRef(0);
   const [queue, setQueue] = useState<QueuedMessage[]>([]);
   // The mode the running session reports; a closed one uses the last pick.
   const [liveMode, setLiveMode] = useState<PermissionMode | null>(null);
@@ -229,8 +234,16 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
     onRestore: setRestore,
   });
 
-  // Default to forking when the session looks like it's still open in a terminal.
-  useEffect(() => setFork(Boolean(summary?.maybeOpenElsewhere)), [summary?.maybeOpenElsewhere]);
+  // Something other than Clod changed it a few minutes ago: it may still be open in a terminal.
+  const maybeElsewhere = Boolean(summary?.maybeOpenElsewhere && !summary.live && !home);
+  // A copy is only offered while one of those notices shows, and never ticked by default:
+  // ticking it is a choice to start a new session. Once neither notice shows, it's off again,
+  // so a box that went away can't still send a copy.
+  const copyOffered = maybeElsewhere || (elsewhere.length > 0 && !summary?.live && !home);
+  useEffect(() => {
+    if (!copyOffered) setFork(false);
+  }, [copyOffered]);
+  useEffect(() => setFork(false), [sessionId]);
 
   // Taken off the home list while open here: look again for another app holding it.
   const wasHome = useRef(home);
@@ -242,6 +255,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
   // Saved history first, then live updates.
   useEffect(() => {
     let cancelled = false;
+    let retryTimer = 0;
     const same = shownFor.current === sessionId;
     const t = new Transcript();
     if (!same) {
@@ -289,6 +303,8 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
         historyIn.current = true;
         setLoading(false);
         setFromCopy(null);
+        setUnanswered(false);
+        tries.current = 0;
         rerender();
         socket.send({ type: "subscribe", sessionId });
         // A copy to read if the machine can't be reached next time.
@@ -296,8 +312,9 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
       })
       .catch(async (err) => {
         if (cancelled) return;
+        const down = isUnreachable(err);
         // The machine didn't answer: read this device's copy, if there is one, while it reconnects.
-        if (!same && (err instanceof TypeError || /\((502|504)\)$/.test(err.message) || !navigator.onLine)) {
+        if (!same && down) {
           const copy = await readSessionCopy(socket.machine, sessionId).catch(() => undefined);
           if (cancelled) return;
           if (copy) {
@@ -315,8 +332,20 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
             setError("");
             setLoading(false);
             rerender();
+            tryAgainSoon();
             return;
           }
+        }
+        if (down) {
+          // Not an error to show in red: the machine is coming back, and this tries again.
+          setUnanswered(true);
+          setLoading(false);
+          if (same) {
+            historyIn.current = true;
+            socket.send({ type: "subscribe", sessionId });
+          }
+          tryAgainSoon();
+          return;
         }
         setError(err.message);
         setLoading(false);
@@ -327,8 +356,14 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
           socket.send({ type: "subscribe", sessionId });
         }
       });
+    // Read again in a few seconds, waiting longer each time (up to half a minute).
+    function tryAgainSoon() {
+      const wait = Math.min(30_000, 3_000 * 2 ** tries.current++);
+      retryTimer = window.setTimeout(() => !cancelled && reload(), wait);
+    }
     return () => {
       cancelled = true;
+      window.clearTimeout(retryTimer);
       socket.send({ type: "unsubscribe", sessionId });
     };
     // draft is the same store for the life of this view.
@@ -339,7 +374,17 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
     setContext(null);
     setElsewhere([]);
     setBackground([]);
+    setUnanswered(false);
+    tries.current = 0;
   }, [sessionId]);
+  // The connection to the machine dropped (it restarted, or the network went): say so after a
+  // moment, so a blip doesn't flash a line.
+  const [lost, setLost] = useState(false);
+  useEffect(() => {
+    if (connected) return setLost(false);
+    const t = window.setTimeout(() => setLost(true), 3_000);
+    return () => window.clearTimeout(t);
+  }, [connected]);
 
   // Moments the speed bench times (perfMarks.ts).
   useEffect(() => {
@@ -727,7 +772,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
       type: "send",
       sessionId,
       text: req.text,
-      fork: fork && !summary?.live ? true : undefined,
+      fork: fork && copyOffered ? true : undefined,
       settings,
       attachments: req.attachments.length ? req.attachments : undefined,
       when: req.when,
@@ -1098,6 +1143,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
           {summary?.live && <ModDialogs layout={mods} />}
           {summary?.live && <ModWidgets layout={mods} />}
           {fromCopy !== null && <CopyLine at={fromCopy} connected={connected} />}
+          {fromCopy === null && (unanswered || lost) && <AwayLine who={machineName || "Clod"} />}
           {error && <p className="banner error">{error}</p>}
 
           {home && <HomeSessionBanner agent={agent} />}
@@ -1116,14 +1162,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
               connected={connected}
             />
           )}
-          {summary?.maybeOpenElsewhere && !summary.live && !home && !openElsewhere && (
-            <label className="banner warn">
-              <input type="checkbox" checked={fork} onChange={(e) => setFork(e.target.checked)} />
-              <span>
-                This changed a few minutes ago, so it may still be open in a terminal. Continue in a copy so the two don't overwrite each other.
-              </span>
-            </label>
-          )}
+          {maybeElsewhere && !openElsewhere && <MaybeElsewhereNotice copy={fork} onCopy={setFork} />}
 
           {rewinds.rewind && !pending && !asks[0] && (
             <RewindBand rewind={rewinds.rewind} onUndo={rewinds.undo} onOpen={(id) => onForked(id)} />
@@ -1173,7 +1212,16 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
             machine={socket.machine}
             cwd={cwd}
             label="Message"
-            placeholder={home ? "A home session: read only here" : summary?.live ? `Reply to ${agent}` : `Message ${agent} to carry on here`}
+            placeholder={
+              home
+                ? "A home session: read only here"
+                : summary?.live
+                  ? `Reply to ${agent}`
+                  : fork && copyOffered
+                    ? `Message ${agent} in a new copy of this session`
+                    : `Message ${agent} to carry on here`
+            }
+            sendLabel={fork && copyOffered ? "Send as a new copy" : undefined}
             blocked={home ? HOME_BLOCKED : openElsewhere && !fork ? ELSEWHERE_BLOCKED : null}
             connected={connected}
             sendsOffline

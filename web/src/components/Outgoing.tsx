@@ -172,3 +172,13 @@ export function CopyLine({ at, connected }: { at: number; connected: boolean }) 
     </p>
   );
 }
+
+/** The machine this session runs on isn't answering: most often it's restarting, and Clod keeps trying. */
+export function AwayLine({ who }: { who: string }) {
+  return (
+    <p className="copy-line" role="status">
+      <CloudOff size={13} strokeWidth={1.75} aria-hidden="true" />
+      <span>{who} isn't answering right now. It may be restarting. Reconnecting…</span>
+    </p>
+  );
+}

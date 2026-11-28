@@ -23,6 +23,7 @@ import { agentName, claudeArtifacts, contextNote, keepSettings } from "./clod-se
 import { ARTIFACT_ENV, CLAUDE_ARTIFACT_TOOL, resultText, snapshot } from "./claude-artifacts.js";
 import { AgentTasks } from "./agent-tasks.js";
 import { askLive, type SideAsk } from "./aside.js";
+import { ClosedHere } from "./closed-here.js";
 import type {
   AgentTypeInfo,
   Attachment,
@@ -937,14 +938,29 @@ export class Runner {
   }
 }
 
+/** How often an open session is noted as Clod's (see RunnerRegistry.noteOpen). */
+const OPEN_NOTE_MS = 15_000;
+
 /** Keeps track of the sessions loaded in this server. */
 export class RunnerRegistry {
   private readonly bySession = new Map<string, Runner>();
-  /** When each session was last closed here, so our own writes don't look like a terminal. */
-  readonly closedAt = new Map<string, number>();
+  /**
+   * When each session was last closed here, so our own writes don't look like a terminal.
+   * Kept on disk, so a restart doesn't forget them (closed-here.ts).
+   */
+  readonly closedAt: Map<string, number>;
 
-  constructor(private readonly events: RunnerEvents) {
+  constructor(private readonly events: RunnerEvents, closedAt: Map<string, number> = new ClosedHere()) {
+    this.closedAt = closedAt;
     setInterval(() => this.closeIdle(), 60_000).unref();
+    // While a session is open here, note it now and then: if Clod is stopped without the
+    // chance to close it (a crash, a kill), its last writes still count as Clod's.
+    setInterval(() => this.noteOpen(), OPEN_NOTE_MS).unref();
+  }
+
+  private noteOpen(): void {
+    const now = Date.now();
+    for (const runner of this.all()) if (runner.sessionId) this.closedAt.set(runner.sessionId, now);
   }
 
   get(sessionId: string): Runner | undefined {
@@ -983,6 +999,9 @@ export class RunnerRegistry {
   }
 
   closeAll(): void {
+    // Clod is stopping: these were Clod's to the end. Noted before the process may be gone.
+    this.noteOpen();
+    if (this.closedAt instanceof ClosedHere) this.closedAt.flush();
     for (const runner of this.all()) runner.close();
   }
 

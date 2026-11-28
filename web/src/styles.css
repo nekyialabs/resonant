@@ -486,6 +486,9 @@ img.folder-fav { border-radius: var(--r-xs); object-fit: contain; transition: fi
 .banner.error { background: var(--st-failed-wash); color: var(--st-failed); }
 .banner.warn { display: flex; gap: 10px; align-items: flex-start; background: var(--amber-wash); color: var(--text-2); border: 1px solid var(--amber-line); }
 .banner.warn input { margin-top: 3px; accent-color: var(--amber); }
+.maybe-elsewhere { cursor: pointer; line-height: 1.45; }
+.maybe-elsewhere strong { display: block; color: var(--text); font-weight: 500; }
+.maybe-elsewhere .sub { display: block; }
 /* Open in another app (Take over), and home sessions Clod shows but never opens */
 .elsewhere-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; background: var(--amber-wash); color: var(--text-2); border: 1px solid var(--amber-line); }
 .elsewhere-banner .what { display: flex; gap: 10px; align-items: flex-start; flex: 1 1 100%; line-height: 1.45; }

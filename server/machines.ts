@@ -119,6 +119,19 @@ function reason(err: unknown): string {
   return String(err);
 }
 
+/**
+ * The page's words for a machine that didn't answer a relayed request. Restarting (an update,
+ * a PM2 restart) is by far the most common reason, so that's what the page hears.
+ */
+export function unansweredText(name: string, err?: unknown): string {
+  if (err instanceof Error) {
+    if (err.name === "TimeoutError") return `${name} didn't answer in time. It may be busy or restarting.`;
+    const code = (err as { cause?: { code?: string } }).cause?.code;
+    if (code === "ENOTFOUND" || code === "EAI_AGAIN") return `Can't find ${name}. Is Tailscale on?`;
+  }
+  return `${name} isn't answering right now. It may be restarting.`;
+}
+
 /** Ask a paired machine whether it's up, and what it is. */
 export async function probe(machine: Pick<Machine, "id" | "name" | "url" | "key">): Promise<MachineInfo> {
   const base = { id: machine.id, name: machine.name, url: machine.url, local: false };
@@ -295,6 +308,13 @@ async function relay(req: Request, res: Response): Promise<void> {
     const headers: Record<string, string> = hasBody ? { "content-type": json ? "application/json" : reqType } : {};
     if (sent && typeof req.headers.range === "string") headers.range = req.headers.range;
     const upstream = await call(machine, pathname, { method: req.method, headers, body }, sent ? 10 * 60_000 : TIMEOUT_MS);
+    // Tailscale in front of that machine answers 502 (or 503/504) with a page of its own while
+    // Clod there is down: say that in words, instead of passing on a bare status.
+    if ([502, 503, 504].includes(upstream.status) && !/json/i.test(upstream.headers.get("content-type") ?? "")) {
+      await upstream.body?.cancel().catch(() => {});
+      res.status(upstream.status).json({ error: unansweredText(machine.name), unreachable: true });
+      return;
+    }
     res.status(upstream.status);
     const type = upstream.headers.get("content-type");
     if (type) res.type(type);
@@ -318,7 +338,8 @@ async function relay(req: Request, res: Response): Promise<void> {
     }
     res.send(Buffer.from(await upstream.arrayBuffer()));
   } catch (err) {
-    res.status(502).json({ error: `${machine.name}: ${reason(err)}` });
+    console.error(`[machine ${machine.name}] ${reason(err)}`);
+    res.status(502).json({ error: unansweredText(machine.name, err), unreachable: true });
   }
 }
 
@@ -351,33 +372,66 @@ export function bridgeSocket(wss: WebSocketServer, req: IncomingMessage, socket:
     socket.destroy();
     return;
   }
-  wss.handleUpgrade(req, socket, head, (page) => {
-    const target = machine.url.replace(/^http/, "ws") + remotePath;
-    const remote = new WebSocket(target, { headers: { authorization: `Bearer ${machine.key}` }, handshakeTimeout: 8000, maxPayload: 32 * 1024 * 1024 });
-    const pending: string[] = [];
-    page.on("message", (data) => {
-      const text = String(data);
-      if (remote.readyState === WebSocket.OPEN) remote.send(text);
-      else if (pending.length < 100) pending.push(text);
+  // Reach the machine first, and only then let the page's socket open. A page whose socket
+  // opens believes the machine is back and reads the conversation again; while the machine
+  // is still restarting, that read fails. Refused instead, the page keeps waiting and retries.
+  const target = machine.url.replace(/^http/, "ws") + remotePath;
+  const remote = new WebSocket(target, { headers: { authorization: `Bearer ${machine.key}` }, handshakeTimeout: 8000, maxPayload: 32 * 1024 * 1024 });
+  const early: string[] = [];
+  const keepEarly = (data: unknown) => void (early.length < 100 && early.push(String(data)));
+  let settled = false;
+  const giveUp = (err?: Error) => {
+    if (settled) return;
+    settled = true;
+    if (err) console.error(`[machine ${machine.name}] ${reason(err)}`);
+    remote.terminate();
+    if (!socket.destroyed) {
+      socket.write("HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n");
+      socket.destroy();
+    }
+  };
+  // The page gave up while this waited.
+  const pageGone = () => {
+    if (settled) return;
+    settled = true;
+    remote.terminate();
+  };
+  socket.on("error", pageGone);
+  socket.on("close", pageGone);
+  remote.on("message", keepEarly);
+  remote.once("error", giveUp);
+  remote.once("close", () => giveUp());
+  remote.once("open", () => {
+    if (settled) return;
+    settled = true;
+    socket.off("error", pageGone);
+    socket.off("close", pageGone);
+    remote.removeAllListeners("error");
+    remote.removeAllListeners("close");
+    wss.handleUpgrade(req, socket, head, (page) => {
+      remote.off("message", keepEarly);
+      for (const text of early.splice(0)) page.send(text);
+      page.on("message", (data) => {
+        if (remote.readyState === WebSocket.OPEN) remote.send(String(data));
+      });
+      remote.on("message", (data) => {
+        if (page.readyState === WebSocket.OPEN) page.send(String(data));
+      });
+      // Either side closing closes the other; the page reconnects with backoff.
+      const closeBoth = () => {
+        if (page.readyState === WebSocket.OPEN) page.close(1013, "Machine unreachable");
+        if (remote.readyState === WebSocket.OPEN || remote.readyState === WebSocket.CONNECTING) remote.terminate();
+      };
+      remote.on("close", closeBoth);
+      remote.on("error", (err) => {
+        console.error(`[machine ${machine.name}] ${reason(err)}`);
+        closeBoth();
+      });
+      page.on("close", () => remote.terminate());
+      page.on("error", () => remote.terminate());
+      // It went while the page's socket opened.
+      if (remote.readyState !== WebSocket.OPEN) closeBoth();
     });
-    remote.on("open", () => {
-      for (const text of pending.splice(0)) remote.send(text);
-    });
-    remote.on("message", (data) => {
-      if (page.readyState === WebSocket.OPEN) page.send(String(data));
-    });
-    // Either side closing closes the other; the page reconnects with backoff.
-    const closeBoth = () => {
-      if (page.readyState === WebSocket.OPEN) page.close(1013, "Machine unreachable");
-      if (remote.readyState === WebSocket.OPEN || remote.readyState === WebSocket.CONNECTING) remote.terminate();
-    };
-    remote.on("close", closeBoth);
-    remote.on("error", (err) => {
-      console.error(`[machine ${machine.name}] ${reason(err)}`);
-      closeBoth();
-    });
-    page.on("close", () => remote.terminate());
-    page.on("error", () => remote.terminate());
   });
 }
 

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { requestError } from "./httpError";
 
 // Installing Clod as an app, and push notifications for this device.
 // The service worker is web/public/sw.js; the server side is server/push.ts.
@@ -149,7 +150,7 @@ function keyBytes(base64: string) {
 async function post(path: string, body: unknown) {
   const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error((data as { error?: string }).error || `Request failed (${res.status})`);
+  if (!res.ok) throw requestError(res.status, data);
   return data;
 }
 
@@ -292,7 +293,7 @@ async function myEndpoint(): Promise<string> {
 
 async function devicesFrom(res: Response): Promise<PushDevice[]> {
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error((data as { error?: string }).error || `Request failed (${res.status})`);
+  if (!res.ok) throw requestError(res.status, data);
   return (data as { devices: PushDevice[] }).devices;
 }
 

@@ -201,6 +201,56 @@ test("updating Claude Code says no while a session works, and to unknown targets
   assert.match(((await res.json()) as { error: string }).error, /session is working/);
 });
 
+test("a machine that's restarting is said in words, and its socket waits until it's back", async () => {
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const file = path.join(process.env.DATA_DIR!, "machines.json");
+  const saved = fs.readFileSync(file, "utf8");
+  // Tailscale in front of a machine whose Clod is down answers 502 with a page of its own.
+  const proxy = http.createServer((_req, res) => res.writeHead(502, { "content-type": "text/html" }).end("<h1>502 Bad Gateway</h1>"));
+  proxy.on("upgrade", (_req, socket) => socket.end("HTTP/1.1 502 Bad Gateway\r\n\r\n"));
+  proxy.listen(0, "127.0.0.1");
+  await new Promise((resolve) => proxy.once("listening", resolve));
+  // And one with nothing listening at all.
+  const closed = http.createServer().listen(0, "127.0.0.1");
+  await new Promise((resolve) => closed.once("listening", resolve));
+  const closedPort = (closed.address() as AddressInfo).port;
+  await new Promise((resolve) => closed.close(resolve));
+  const list = JSON.parse(saved) as { machines: object[] };
+  const at = (port: number) => `http://127.0.0.1:${port}`;
+  list.machines.push(
+    { id: "restarting", name: "VPS", url: at((proxy.address() as AddressInfo).port), key: "clodk_x", addedAt: 0 },
+    { id: "gone", name: "Laptop", url: at(closedPort), key: "clodk_y", addedAt: 0 },
+  );
+  fs.writeFileSync(file, JSON.stringify(list));
+  try {
+    for (const [id, name] of [
+      ["restarting", "VPS"],
+      ["gone", "Laptop"],
+    ]) {
+      const res = await owner(`/api/m/${id}/sessions`);
+      assert.equal(res.status, 502);
+      const body = (await res.json()) as { error: string; unreachable?: boolean };
+      assert.equal(body.error, `${name} isn't answering right now. It may be restarting.`);
+      assert.equal(body.unreachable, true);
+      // The page's socket isn't opened while the machine can't be reached: it keeps retrying.
+      const status = await new Promise<number | string>((resolve) => {
+        const ws = new WebSocket(`${base.replace("http", "ws")}/ws?machine=${id}`, { headers: { cookie } });
+        ws.on("open", () => {
+          ws.close();
+          resolve("opened");
+        });
+        ws.on("unexpected-response", (_req, r) => resolve(r.statusCode ?? 0));
+        ws.on("error", () => resolve("error"));
+      });
+      assert.equal(status, 502);
+    }
+  } finally {
+    fs.writeFileSync(file, saved);
+    proxy.close();
+  }
+});
+
 test("forgetting a machine revokes its key there too", async () => {
   const res = await owner(`/api/machines/${machineId}`, { method: "DELETE" });
   assert.deepEqual(await res.json(), { ok: true, revoked: true });

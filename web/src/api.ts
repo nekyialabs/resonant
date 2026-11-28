@@ -21,6 +21,8 @@ export type { AvailablePlugin, DiagnosticsInfo, ElicitationAsk, ExtensionsInfo, 
 export type { AgentFacts, AgentTask, AgentTypeInfo } from "../../server/protocol";
 export type { Attachment, ContextInfo, MessageReactions, PermissionMode, PermissionRequest, QueuedMessage, ReplyTo } from "../../server/protocol";
 import type { AgentFacts, AgentTypeInfo, ContextInfo, MessageReactions } from "../../server/protocol";
+import { requestError } from "./httpError";
+export { isUnreachable } from "./httpError";
 
 export type { ClodSettings, ClaudeUpdateJob, ClientMessage, MachineInfo, ServerMessage, SessionSummary, VersionInfo };
 
@@ -29,7 +31,7 @@ export const LOCAL = "local";
 
 async function json<T>(res: Response): Promise<T> {
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error((body as { error?: string }).error || `Request failed (${res.status})`);
+  if (!res.ok) throw requestError(res.status, body);
   return body as T;
 }
 

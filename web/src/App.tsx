@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, apiFor, LOCAL, Socket, type ClientMessage, type SearchResult, type SessionSummary } from "./api";
+import { api, apiFor, isUnreachable, LOCAL, Socket, type ClientMessage, type SearchResult, type SessionSummary } from "./api";
 import {
   Archive,
   ArchiveRestore,
@@ -106,7 +106,7 @@ export function App() {
           setHasPasskey(Boolean(r.passkeys));
           setAuth(r.authenticated ? "in" : "out");
         },
-        (err: Error) => setAuth(err instanceof TypeError || /\((502|503|504)\)/.test(err.message) ? "offline" : "out"),
+        (err: Error) => setAuth(isUnreachable(err) ? "offline" : "out"),
       ),
     [],
   );
@@ -306,7 +306,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
   };
   const sessions = useMemo(() => (shownMachine === "all" ? m.sessions : m.sessions.filter((s) => s.machine === shownMachine)), [m.sessions, shownMachine]);
   const [actionError, setListError] = useState("");
-  const listError = actionError || Object.entries(m.errors).map(([id, e]) => (multi ? `${names.get(id) ?? id}: ${e}` : e))[0] || "";
+  const listError = actionError || Object.entries(m.errors).map(([id, e]) => { const n = names.get(id) ?? id; return multi && !e.startsWith(n) ? `${n}: ${e}` : e; })[0] || "";
   const [filter, setFilter] = useState("");
   const [selected, setSelected] = useState<string | null>(() => (location.hash === "#new" ? null : readHash().id));
   const [selectedMachine, setSelectedMachine] = useState(() => readHash().machine);

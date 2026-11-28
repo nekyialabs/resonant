@@ -2,6 +2,7 @@ import { useMemo, useSyncExternalStore } from "react";
 import { newId, type ClientMessage, type Socket } from "./api";
 import { idbAll, idbDelete, idbPut } from "./idb";
 import { forgetUpload, noteUpload, stillUploading } from "./upload";
+import { plainStatus } from "./httpError";
 
 // The outbox: a message you send is saved on this device until its machine says it has it
 // (server/once.ts), so a reload, a phone going to sleep or a connection that only looked open
@@ -312,7 +313,7 @@ export async function flushKeep(machine?: string): Promise<void> {
       emitKeep();
       if (!res.ok) {
         const body = (await res.json().catch(() => ({}))) as { error?: string };
-        onKeepRefused(body.error || `Request failed (${res.status})`);
+        onKeepRefused(body.error || plainStatus(res.status));
       }
     }
   } finally {

@@ -1,4 +1,5 @@
 import { apiBase, type ElicitationAsk, type McpServerInfo, type PermissionRequest } from "./api";
+import { requestError } from "./httpError";
 
 // Home and Command: the page's side of server/home-routes.ts. Types mirror server/home.ts.
 
@@ -142,7 +143,7 @@ export interface CommandView {
 
 async function json<T>(res: Response): Promise<T> {
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error((body as { error?: string }).error || `Request failed (${res.status})`);
+  if (!res.ok) throw requestError(res.status, body);
   return body as T;
 }
 

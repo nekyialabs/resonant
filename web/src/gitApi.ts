@@ -3,6 +3,7 @@
 
 import { sessionApiBase } from "./api";
 import type { FileChange } from "./workbenchApi";
+import { requestError } from "./httpError";
 
 export interface GitFile {
   path: string;
@@ -48,7 +49,7 @@ export type GitFileChange = FileChange & { status: GitFile["status"] };
 
 async function json<T>(res: Response): Promise<T> {
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error((body as { error?: string }).error || `Request failed (${res.status})`);
+  if (!res.ok) throw requestError(res.status, body);
   return body as T;
 }
 

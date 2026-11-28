@@ -4,7 +4,7 @@ import type { OutsideProcess } from "../../../server/protocol";
 
 // Sessions another app runs. Two Claude Code processes on one session each keep their own
 // context and both write to the same file, so the conversation splits in two. Clod won't open
-// a session while another app has it; the person can continue in a copy, or take it over,
+// a session while another app has it; the person can send as a new copy, or take it over,
 // which closes the other app's process only after they confirm.
 
 const when = (ms: number) => {
@@ -94,7 +94,7 @@ export function ElsewhereBanner({
         <span className="elsewhere-acts">
           <label className="elsewhere-fork">
             <input type="checkbox" checked={fork} onChange={(e) => onFork(e.target.checked)} />
-            <span>Continue in a copy instead</span>
+            <span>Send as a new copy instead</span>
           </label>
           <span className="acts">
             <button
@@ -137,4 +137,24 @@ export function HomeSessionBanner({ agent }: { agent: string }) {
 }
 
 export const HOME_BLOCKED = "Read only: a home session";
-export const ELSEWHERE_BLOCKED = "Open in another app. Take over, or continue in a copy.";
+export const ELSEWHERE_BLOCKED = "Open in another app. Take over, or send as a new copy.";
+
+/**
+ * Something other than Clod changed the session a few minutes ago (a terminal, most likely),
+ * and no app has it open by its id. Clod can't be sure it's closed there, so it offers a copy.
+ * Unticked by default: ticking starts a new session, which shouldn't happen by accident.
+ */
+export function MaybeElsewhereNotice({ copy, onCopy }: { copy: boolean; onCopy: (on: boolean) => void }) {
+  return (
+    <label className="banner warn maybe-elsewhere">
+      <input type="checkbox" checked={copy} onChange={(e) => onCopy(e.target.checked)} />
+      <span>
+        <strong>Send as a new copy of this session</strong>
+        <span className="sub">
+          This session was changed outside Clod a few minutes ago, maybe in a terminal. If it's still open there, a copy keeps the two
+          apart. Left unticked, your message goes into this session as usual.
+        </span>
+      </span>
+    </label>
+  );
+}

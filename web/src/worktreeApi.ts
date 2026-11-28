@@ -3,6 +3,7 @@
 
 import { apiBase, sessionApiBase } from "./api";
 import type { SessionStatus } from "../../server/protocol";
+import { requestError } from "./httpError";
 
 export interface TryInfo {
   group: string;
@@ -57,7 +58,7 @@ export interface Tries {
 
 async function json<T>(res: Response): Promise<T> {
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error((body as { error?: string }).error || `Request failed (${res.status})`);
+  if (!res.ok) throw requestError(res.status, body);
   return body as T;
 }
 
