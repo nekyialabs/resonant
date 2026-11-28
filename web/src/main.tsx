@@ -1,4 +1,4 @@
-import { StrictMode } from "react";
+import { StrictMode, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import "@fontsource-variable/inter";
@@ -21,14 +21,23 @@ import { registerServiceWorker } from "./pwa";
 import { Boundary } from "./components/ui/Boundary";
 import { installErrorReporting } from "./errors";
 import { capturePromptLink } from "./promptLink";
+import { markOnce, markPainted } from "./perfMarks";
 
+markOnce("clod:boot");
 installErrorReporting();
 // A prompt link (/new?prompt=…) is read before anything draws, and the address becomes #new.
 capturePromptLink();
 
+/** Marks the first frame with Clod in it, for the speed bench (perfMarks.ts). */
+function FirstFrame() {
+  useEffect(() => markPainted("clod:first-frame"), []);
+  return null;
+}
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <Boundary where="Clod" page>
+      <FirstFrame />
       <App />
     </Boundary>
   </StrictMode>,

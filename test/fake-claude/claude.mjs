@@ -20,6 +20,9 @@
 //   contains "slow"        takes FAKE_SLOW_MS (default 2 s) before it answers, as a long turn does
 //   contains "busy"        hears "overloaded" from the API twice (api_retry), then answers
 //   Clod's restart note    (a turn picked up after a restart) says it carries on
+//   "bench seed N"         writes N saved turns (a prompt, a command, an edit, two replies each), for the speed tests
+//   "stream long [chunks ms]"  streams a 9 KB reply in small pieces (streaming.spec.ts)
+//   "bench steps N [ms]"   a turn of N tool calls, one every ms (150 by default), then a reply (perf.spec.ts)
 //   "live work [slow]"     streams a thought, a Write, an Edit and a long Bash (with tool_progress)
 //                          as content-block deltas, the way Claude Code does with partial messages on
 //   "background demo"      starts a dev server and a Monitor in the background, whose output
@@ -487,6 +490,12 @@ async function turn(text, uuid, content = text, heard = null, keepLine = null) {
     result("Seeded.");
     return;
   }
+  // The speed bench (perf.spec.ts): a turn of N tool calls, one every `ms`, then a short reply.
+  const steps = /^bench steps (\d+)(?: (\d+))?$/i.exec(text.trim());
+  if (steps) {
+    await benchSteps(Number(steps[1]), Number(steps[2] || 150));
+    return;
+  }
   const livework = /^live work( slow)?$/i.exec(text.trim());
   if (livework) {
     await liveWork(livework[1] ? 4 : 1);
@@ -515,6 +524,21 @@ async function turn(text, uuid, content = text, heard = null, keepLine = null) {
   const answer = `You said: ${text}`;
   assistant([{ type: "text", text: answer }]);
   result(answer);
+}
+
+/** A working turn: `n` reads and commands, each with its result, one every `ms`, then a reply. */
+async function benchSteps(n, ms) {
+  for (let i = 1; i <= n; i++) {
+    const id = `toolu_step_${crypto.randomUUID().slice(0, 8)}`;
+    const read = i % 2 === 1;
+    assistant([{ type: "tool_use", id, name: read ? "Read" : "Bash", input: read ? { file_path: `${cwd}/src/bed-${i}.ts` } : { command: `npm test -- bed-${i}`, description: "Run the tests" } }]);
+    await sleep(ms / 2);
+    toolResult(id, read ? `export const bed${i} = { moisture: ${i} };` : `ok ${i} - bed\n# pass 1`);
+    await sleep(ms / 2);
+  }
+  const said = `Went through ${n} steps.`;
+  assistant([{ type: "text", text: said }]);
+  result(said);
 }
 
 /** A reply like a real one: headings, lists, prose and code blocks, about 9 KB. */

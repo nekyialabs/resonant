@@ -221,9 +221,11 @@ input[type="checkbox"]:not(.rt-switch input, .rt-days input, .switch input, [rol
    always drawn once before it can be skipped, so a reply that just finished never stands in at a
    guessed height. Not while one is pointed at or holds focus: its menus reach outside it. Only where
    the clip can be widened so the hover tools, a search hit's glow and the like still show;
-   elsewhere everything is drawn, as before. */
+   elsewhere everything is drawn, as before. Artifacts Claude showed and files it sent are skipped
+   the same way: an artifact is a whole page in a frame, the heaviest thing a conversation holds. */
 @supports (overflow-clip-margin: 1px) {
-  .column > :is(.u-msg, .a-msg, .work-group):nth-last-child(n + 8):not(:hover, :focus-within) { content-visibility: auto; contain-intrinsic-size: auto 120px; overflow-clip-margin: 24px; }
+  .column > :is(.u-msg, .a-msg, .work-group, .art-frame, .sent):nth-last-child(n + 8):not(:hover, :focus-within) { content-visibility: auto; contain-intrinsic-size: auto 120px; overflow-clip-margin: 24px; }
+  .column > :is(.art-frame, .sent):nth-last-child(n + 8):not(:hover, :focus-within) { contain-intrinsic-size: auto 320px; }
 }
 
 /* Sidebar (#17): rows ease in when a folder opens. */

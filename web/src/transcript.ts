@@ -139,6 +139,17 @@ interface RawMessage {
   tool_use_result?: unknown;
 }
 
+/**
+ * How many times an item was changed in place since it was made (a tool's result came in, a
+ * subagent added a step under it, a compaction finished). The timeline redraws a row only when
+ * its items are new or their count moved, so every change in place must go through `touch`.
+ */
+const revs = new WeakMap<object, number>();
+export const revOf = (item: object): number => revs.get(item) ?? 0;
+
+/** Kinds of item that are never changed once made. */
+const STEADY = new Set<Item["kind"]>(["user", "assistant", "thinking", "notice", "wake", "result"]);
+
 export class Transcript {
   items: Item[] = [];
   /** The newest TodoWrite call; older ones collapse to one line. */
@@ -162,9 +173,35 @@ export class Transcript {
    */
   private since: { tool: boolean; hidden: Hidden | null; ended: boolean } = { tool: false, hidden: null, ended: false };
 
+  /**
+   * After reading the conversation again (earlier messages shown, back from a reconnect): keep
+   * the objects the last read made for messages that haven't changed, so their rows aren't drawn
+   * again. Only messages that never change in place: tool calls, compactions and agent lines
+   * stay new, as the transcript keeps its own track of those.
+   */
+  keepUnchanged(from: Transcript): void {
+    const before = new Map<string, Item>();
+    for (const i of from.items) if (STEADY.has(i.kind)) before.set(i.key, i);
+    if (!before.size) return;
+    this.items = this.items.map((i) => {
+      const old = before.get(i.key);
+      return old && old.kind === i.kind && JSON.stringify(old) === JSON.stringify(i) ? old : i;
+    });
+  }
+
   /** A tool call by its id, wherever it is (main thread or a subagent). */
   tool(id: string): ToolItem | undefined {
     return this.tools.get(id);
+  }
+
+  /** The Agent call a subagent's tool call sits under, by tool id. */
+  private parentOf = new Map<string, ToolItem>();
+
+  /** An item changed in place: it, and every Agent call it sits under, count as changed. */
+  private touch(item: Item): void {
+    revs.set(item, revOf(item) + 1);
+    if (item.kind !== "tool") return;
+    for (let up = this.parentOf.get(item.id), n = 0; up && n < 50; up = this.parentOf.get(up.id), n++) revs.set(up, revOf(up) + 1);
   }
 
   /** Agents that reported back, waiting for their place in saved history (by time). */
@@ -179,7 +216,7 @@ export class Transcript {
     let changed = false;
     for (const f of list) {
       const tool = this.tools.get(f.toolUseId);
-      if (tool) (tool.facts = { ...tool.facts, ...f }), (changed = true);
+      if (tool) (tool.facts = { ...tool.facts, ...f }), this.touch(tool), (changed = true);
       else this.pendingFacts.set(f.toolUseId, f);
       if (f.backAt && f.status && !this.backed.has(f.toolUseId)) {
         const at = Date.parse(f.backAt);
@@ -204,10 +241,11 @@ export class Transcript {
     if (!tool || this.backed.has(toolId)) return false;
     this.backed.add(toolId);
     tool.facts = { ...tool.facts, toolUseId: toolId, background: true, status: tool.facts?.status ?? status };
+    this.touch(tool);
     // Between turns when Claude had finished: its last word was a reply or the turn's end.
     const last = this.items[this.items.length - 1];
     const boundary = !last || last.kind === "assistant" || last.kind === "result" || last.kind === "agent_back";
-    this.items.push({ kind: "agent_back", key: this.key(), toolId, tool, description: String(tool.input.description ?? "") || "Subagent", status, boundary, at });
+    this.items.push({ kind: "agent_back", key: `back:${toolId}`, toolId, tool, description: String(tool.input.description ?? "") || "Subagent", status, boundary, at });
     return true;
   }
 
@@ -237,7 +275,13 @@ export class Transcript {
     if (msg.uuid) this.seen.add(msg.uuid);
     const target = parent ? parent.children : this.items;
 
-    if (msg.type === "user") return this.addUser(msg, target, live, Boolean(parent));
+    if (parent) {
+      const changed = msg.type === "user" ? this.addUser(msg, target, live, true) : msg.type === "assistant" ? this.addAssistant(msg, target, live, parent) : false;
+      // A subagent's step: the Agent call's row shows it.
+      if (changed) this.touch(parent);
+      return changed;
+    }
+    if (msg.type === "user") return this.addUser(msg, target, live, false);
     if (msg.type === "assistant") return this.addAssistant(msg, target, live);
     if (msg.type === "system" && !parent) {
       const relabelled = this.notePlugins(msg);
@@ -252,7 +296,7 @@ export class Transcript {
       const out = (msg as { usage?: { output_tokens?: unknown } }).usage?.output_tokens;
       this.items.push({
         kind: "result",
-        key: this.key(),
+        key: this.key(msg.uuid, "r"),
         ok,
         text: parts.join(" · "),
         durationMs: msg.duration_ms ?? null,
@@ -269,7 +313,7 @@ export class Transcript {
   private addSystem(msg: RawMessage): boolean {
     if (msg.subtype === "status" || msg.subtype === "compact_boundary") return this.noteCompact(msg);
     if (msg.subtype === "ui_log" && typeof msg.text === "string" && msg.text.trim()) {
-      this.items.push({ kind: "notice", key: this.key(), text: msg.text, source: msg.plugin });
+      this.items.push({ kind: "notice", key: this.key(msg.uuid, "n"), text: msg.text, source: msg.plugin });
       return true;
     }
     // A settings hook that failed or pushed back, other than on a tool call (those show on the
@@ -278,12 +322,12 @@ export class Transcript {
       const said = (msg.stderr || msg.stdout || "").trim();
       const name = msg.hook_name || msg.hook_event || "A";
       const text = said ? `${name} hook: ${said}` : `${name} hook failed${msg.exit_code != null ? ` (exit ${msg.exit_code})` : ""}`;
-      this.items.push({ kind: "notice", key: this.key(), text: clipLine(text, 600), warning: true });
+      this.items.push({ kind: "notice", key: this.key(msg.uuid, "n"), text: clipLine(text, 600), warning: true });
       return true;
     }
     // "info" is transcript-mode detail in the terminal; the other levels are shown there too.
     if (msg.subtype === "informational" && typeof msg.content === "string" && msg.content.trim() && msg.level !== "info") {
-      this.items.push({ kind: "notice", key: this.key(), text: msg.content, warning: msg.level === "warning" });
+      this.items.push({ kind: "notice", key: this.key(msg.uuid, "n"), text: msg.content, warning: msg.level === "warning" });
       return true;
     }
     return false;
@@ -303,7 +347,7 @@ export class Transcript {
       const r = tool.result;
       if (!r?.isError || r.blocked) continue;
       const blocked = blockedBy(r.text, this.plugins);
-      if (blocked) (r.blocked = blocked), (changed = true);
+      if (blocked) (r.blocked = blocked), this.touch(tool), (changed = true);
     }
     return changed;
   }
@@ -313,24 +357,26 @@ export class Transcript {
     const open = [...this.items].reverse().find((i): i is CompactItem => i.kind === "compact" && Boolean(i.active));
     if (msg.subtype === "status") {
       if (msg.status === "compacting" && !open) {
-        this.items.push({ kind: "compact", key: this.key(), active: true, at: Date.now() });
+        this.items.push({ kind: "compact", key: this.key(msg.uuid, "c"), active: true, at: Date.now() });
         return true;
       }
       if (open && msg.status !== "compacting") {
         open.active = false;
         if (msg.compact_result === "failed") open.failed = msg.compact_error || "Compaction failed";
+        this.touch(open);
         return true;
       }
       return false;
     }
     const meta = msg.compact_metadata ?? {};
-    const item: CompactItem = open ?? { kind: "compact", key: this.key() };
+    const item: CompactItem = open ?? { kind: "compact", key: this.key(msg.uuid, "c") };
     item.active = false;
     item.before = meta.pre_tokens;
     item.after = meta.post_tokens;
     item.auto = meta.trigger === "auto";
     item.at ??= stamp(msg, true);
-    if (!open) this.items.push(item);
+    if (open) this.touch(open);
+    else this.items.push(item);
     return true;
   }
 
@@ -358,7 +404,7 @@ export class Transcript {
     const tool = typeof m?.tool_use_id === "string" ? this.tools.get(m.tool_use_id) : undefined;
     if (!tool || tool.result || typeof m.elapsed_time_seconds !== "number") return;
     const start = Date.now() - m.elapsed_time_seconds * 1000;
-    if (!tool.startedAt || Math.abs(tool.startedAt - start) > 1500) tool.startedAt = start;
+    if (!tool.startedAt || Math.abs(tool.startedAt - start) > 1500) (tool.startedAt = start), this.touch(tool);
   }
 
   /**
@@ -388,8 +434,20 @@ export class Transcript {
     return null;
   }
 
-  /** Every kept artifact's versions, by id, oldest first. Failed calls don't count. */
+  /**
+   * Every kept artifact's versions, by id, oldest first. Failed calls don't count. The same Map
+   * as last time while they're the same calls, so what's drawn from it (the side panel, every
+   * message's Pin and More buttons) isn't drawn again on each update.
+   */
   artifacts(): Map<string, ArtifactVersion[]> {
+    const out = this.findArtifacts();
+    const sig = [...out].map(([id, list]) => `${id}:${list.map((v) => v.toolId).join(",")}`).join("|");
+    if (this.lastArtifacts?.sig !== sig) this.lastArtifacts = { sig, map: out };
+    return this.lastArtifacts.map;
+  }
+  private lastArtifacts: { sig: string; map: Map<string, ArtifactVersion[]> } | null = null;
+
+  private findArtifacts(): Map<string, ArtifactVersion[]> {
     const out = new Map<string, ArtifactVersion[]>();
     const walk = (items: Item[]) => {
       for (const item of items) {
@@ -456,7 +514,7 @@ export class Transcript {
     // The summary Claude Code wrote when it compacted: a line, not a message from the person.
     if (!nested && (msg.isCompactSummary || (typeof content === "string" && COMPACT_SUMMARY.test(content)))) {
       if (live) return false; // the live boundary event drew it already
-      target.push({ kind: "compact", key: this.key(), at: stamp(msg, false) });
+      target.push({ kind: "compact", key: this.key(msg.uuid, "c"), at: stamp(msg, false) });
       return true;
     }
     // Live prompts arrive as our own echo; skip the SDK's replay of them. A replay with no
@@ -492,6 +550,7 @@ export class Transcript {
           if (shots.length) tool.result.images = shots;
           const blocked = isError ? blockedBy(text, this.plugins) : null;
           if (blocked) tool.result.blocked = blocked;
+          this.touch(tool);
           changed = true;
         }
       } else if (block.type === "text" && block.text) {
@@ -510,25 +569,25 @@ export class Transcript {
     return changed;
   }
 
-  private addAssistant(msg: RawMessage, target: Item[], live: boolean): boolean {
+  private addAssistant(msg: RawMessage, target: Item[], live: boolean, parent?: ToolItem): boolean {
     const content = msg.message?.content;
     // "<synthetic>" marks Claude Code's own stand-in replies (an error, an interrupt).
     const model = typeof msg.message?.model === "string" && !msg.message.model.startsWith("<") ? msg.message.model : undefined;
     if (model && target === this.items) this.latestModel = model;
     let changed = false;
     if (target === this.items) changed = this.noteReply(msg, live);
-    for (const block of Array.isArray(content) ? (content as Block[]) : []) {
+    (Array.isArray(content) ? (content as Block[]) : []).forEach((block, b) => {
       if (block.type === "text" && block.text?.trim()) {
         // The saved line's uuid, so a search hit can scroll to this reply.
-        target.push({ kind: "assistant", key: this.key(), text: block.text, uuid: msg.uuid, model, at: stamp(msg, live) });
+        target.push({ kind: "assistant", key: this.key(msg.uuid, `a${b}`), text: block.text, uuid: msg.uuid, model, at: stamp(msg, live) });
         changed = true;
       } else if (block.type === "thinking" && block.thinking?.trim()) {
-        target.push({ kind: "thinking", key: this.key(), text: block.thinking });
+        target.push({ kind: "thinking", key: this.key(msg.uuid, `a${b}`), text: block.thinking });
         changed = true;
       } else if (block.type === "tool_use" && block.id) {
         const tool: ToolItem = {
           kind: "tool",
-          key: this.key(),
+          key: this.tools.has(block.id) ? this.key() : `t:${block.id}`,
           id: block.id,
           name: block.name ?? "tool",
           input: (block.input ?? {}) as Record<string, unknown>,
@@ -539,11 +598,12 @@ export class Transcript {
         const facts = this.pendingFacts.get(block.id);
         if (facts) (tool.facts = facts), this.pendingFacts.delete(block.id);
         this.tools.set(block.id, tool);
+        if (parent) this.parentOf.set(tool.id, parent);
         if (tool.name === "TodoWrite" && target === this.items) this.latestTodoId = tool.id;
         target.push(tool);
         changed = true;
       }
-    }
+    });
     return changed;
   }
 
@@ -564,15 +624,15 @@ export class Transcript {
     if (routine) {
       const prompt = routine[3].trim();
       if (!uuid && target.slice(-8).some((i) => i.kind === "wake" && i.prompt === prompt)) return false;
-      for (const say of notes) if (say.trim()) target.push({ kind: "notice", key: this.key(), text: say });
-      target.push({ kind: "wake", key: this.key(), source: "routine", name: routine[1], why: routine[2], prompt, uuid, at });
+      notes.forEach((say, j) => say.trim() && target.push({ kind: "notice", key: this.key(uuid, `n${j}`), text: say }));
+      target.push({ kind: "wake", key: this.key(uuid, "w"), source: "routine", name: routine[1], why: routine[2], prompt, uuid, at });
       return true;
     }
     if (!trimmed && !attached) {
       // A prompt that is only Clod's note (a turn picked up after a restart): its line, no bubble.
       const said = notes.filter((n) => n.trim());
       if (!said.length) return false;
-      for (const say of said) target.push({ kind: "notice", key: this.key(), text: say, opens: true });
+      said.forEach((say, j) => target.push({ kind: "notice", key: this.key(uuid, `n${j}`), text: say, opens: true }));
       return true;
     }
     // Opening a session mid-turn: the saved history may already hold this prompt.
@@ -580,8 +640,8 @@ export class Transcript {
     if (!uuid && target.slice(-8).some((i) => i.kind === "user" && i.text === text && i.images.length === images.length)) return false;
     // Before the prompt, so they close the turn the person did them after.
     // A note with nothing to say (a reaction, which shows on its message) stays out of sight.
-    for (const say of notes) if (say.trim()) target.push({ kind: "notice", key: this.key(), text: say });
-    target.push({ kind: "user", key: this.key(), text, images, files: files.length ? files : undefined, heard: heard.length ? heard : undefined, uuid, at, replyTo });
+    notes.forEach((say, j) => say.trim() && target.push({ kind: "notice", key: this.key(uuid, `n${j}`), text: say }));
+    target.push({ kind: "user", key: this.key(uuid, "u"), text, images, files: files.length ? files : undefined, heard: heard.length ? heard : undefined, uuid, at, replyTo });
     return true;
   }
 
@@ -609,7 +669,7 @@ export class Transcript {
     this.lastReplyAt = at;
     this.since = { tool: false, hidden: null, ended: false };
     if (!fresh) return false;
-    this.items.push({ key: this.key(), ...wakeFrom(hidden), at: hidden?.at ?? stamp(msg, live) });
+    this.items.push({ key: this.key(msg.uuid, "w"), ...wakeFrom(hidden), at: hidden?.at ?? stamp(msg, live) });
     return true;
   }
 
@@ -623,9 +683,20 @@ export class Transcript {
     return true;
   }
 
-  private key() {
+  /**
+   * A row's key. From the message it came from where it has an id, so the same message gets the
+   * same key when the conversation is read again (earlier messages shown, a reconnect) and its
+   * row is kept rather than drawn from scratch. Otherwise a number, unique in this transcript.
+   */
+  private key(uuid?: string, part?: string) {
+    const k = uuid && part ? `${uuid}:${part}` : "";
+    if (k && !this.keys.has(k)) {
+      this.keys.add(k);
+      return k;
+    }
     return `i${this.n++}`;
   }
+  private keys = new Set<string>();
 }
 
 interface Hidden {

@@ -61,6 +61,7 @@ Clod never writes into `~/.claude` except through Claude Code itself. Its own st
 - `SessionView.tsx` is one open session: header, conversation, approvals, composer and side panel.
 - `components/` holds the larger parts (Composer, Timeline, ToolRow, SidePanel and its tabs, Home, Routines, Usage, CommandPalette). `components/ui/` holds small shared pieces (Tooltip, toast, Select, ActionSheet, RowMenu). `settings/` has one file per Settings section.
 - Styles are plain CSS files with design tokens (`--text-2`, `--st-approval` and so on) defined in `styles.css` for dark and light. `server/artifact-theme.ts` mirrors the tokens for pages drawn on the server.
+- The conversation (`components/Timeline.tsx`) is built from `transcript.ts`, which turns Claude Code's messages into items. Each row redraws only when its items are new or were changed in place (`revOf`), and rows off screen aren't drawn (`content-visibility` in `ui.css`), so a long conversation stays quick while Claude works at the end of it.
 - Phones get the same app. `mobile.ts`, `mobile.css` and `topbar.css` handle the narrow screen; any new header button must fit the phone rules described in those files.
 
 `App.tsx` and `SessionView.tsx` are large and many changes touch them. They are due to be split into smaller parts; until then, keep additions to them small and put new logic in its own file.
@@ -69,6 +70,7 @@ Clod never writes into `~/.claude` except through Claude Code itself. Its own st
 
 - `test/*.test.ts`: server tests with `node:test`, run on a made-up `~/.claude` and `data/` in a temp folder (`test/helpers.ts`).
 - `test/e2e/*.spec.ts`: page tests with Playwright against the built Clod (`test/e2e/serve.mjs`), on a desktop and a phone-sized screen. They include an accessibility scan with axe and a streaming speed budget.
+- `test/e2e/perf.spec.ts`: the speed bench, run by hand with `npm run perf` (`scripts/perf.mjs`). It times named moments as a session opens (`web/src/perfMarks.ts`), pressing "Show earlier", and the page's work during a working turn, at a small and a big conversation size, and compares two runs.
 - `test/fake-claude/claude.mjs`: a stand-in Claude Code that answers from a script, so no test needs a sign-in or spends anything.
 
 CI (`.github/workflows/ci.yml`) runs ESLint on the changed files, then the type check, server tests, build and page tests on Linux and Windows.

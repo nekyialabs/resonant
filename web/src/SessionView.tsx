@@ -8,7 +8,8 @@ import { apiFor, newId, noteSessionMachine, type ContextInfo, type MessageReacti
 import type { BackgroundTask, ModStatus, OutsideProcess, PermissionMode, PermissionRequest, QueuedMessage, SessionStatus, SlashCommandInfo, AgentTypeInfo } from "../../server/protocol";
 import { ELSEWHERE_BLOCKED, ElsewhereBanner, HOME_BLOCKED, HomeSessionBanner } from "./components/Elsewhere";
 import { Transcript, type ReplyRef } from "./transcript";
-import { ChatActionsProvider, type ChatActions } from "./components/MessageActions";
+import { earlierDone, earlierStart, markPainted } from "./perfMarks";
+import { ChatActionsProvider, useSteadyChatActions, type ChatActions } from "./components/MessageActions";
 import { SelectionReplyButton, useSelectionReply } from "./components/SelectionReply";
 import { ContextChip } from "./components/ContextGauge";
 import { JumpToTime } from "./components/JumpToTime";
@@ -196,6 +197,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
       const first = view && [...el!.querySelectorAll<HTMLElement>("[data-uuid]")].find((m) => m.getBoundingClientRect().bottom > view.top);
       keepInView.current = first && view ? { uuid: first.dataset.uuid!, top: first.getBoundingClientRect().top - view.top } : null;
       stick.current = false;
+      earlierStart();
       const shown = loadedTotal.current - olderCount;
       setMore({ sessionId, limit: all ? loadedTotal.current : shown + 300 });
     },
@@ -270,6 +272,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
         // Subagent work, from its own files: nests under the Agent call that started it.
         for (const m of h.subagents ?? []) t.add(m, false);
         t.flushAgentBacks();
+        if (same) t.keepUnchanged(transcript.current);
         transcript.current = t;
         shownFor.current = sessionId;
         // Opening a session afresh: back where you were, unless something new came in since.
@@ -338,6 +341,15 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
     setBackground([]);
   }, [sessionId]);
 
+  // Moments the speed bench times (perfMarks.ts).
+  useEffect(() => {
+    if (connected) markPainted("clod:ready");
+  }, [connected]);
+  useEffect(() => {
+    if (loading || !historyIn.current) return;
+    markPainted("clod:messages");
+    earlierDone();
+  }, [loading]);
   // The server forgets subscriptions when the socket drops, and what ran while it was down
   // (a routine at night, with the phone asleep) never came over it: after reconnecting, read
   // the conversation again, which subscribes again too.
@@ -383,6 +395,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
               else t.add(m, true);
             }
             rerender();
+            markPainted("clod:live");
             break;
           case "sdk": {
             // Before the saved history is in, a live message would land above the prompt it
@@ -759,7 +772,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
     setError("");
     socket.send({ type: "take_over", sessionId, pids, settings });
   };
-  const chat: ChatActions = {
+  const chat = useSteadyChatActions({
     reactions,
     react: (uuid, emoji, on, text) => {
       // Shown at once; the server's answer (and any other page's change) settles it.
@@ -788,7 +801,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
     regenerate: canRegenerate ? regenerate : undefined,
     editFrom: canRewind ? rewinds.open : undefined,
     forkAt: connected && !busy && !home ? rewinds.forkAt : undefined,
-  };
+  });
 
   // The new title shows at once; the list catches up when it refreshes.
   const [renamed, setRenamed] = useState<string | null>(null);

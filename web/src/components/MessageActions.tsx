@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowRight, BookmarkPlus, Check, CircleAlert, CornerUpLeft, Ellipsis, GitBranch, Link2, Minimize2, Pin, RefreshCw, Reply, SmilePlus } from "lucide-react";
 import { promptLink } from "../promptLink";
 import type { MessageReactions } from "../api";
@@ -35,6 +35,35 @@ export interface ChatActions {
 const Ctx = createContext<ChatActions | null>(null);
 export const ChatActionsProvider = ({ value, children }: { value: ChatActions; children: ReactNode }) => <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 export const useChatActions = () => useContext(Ctx);
+
+/**
+ * The same actions object from one update to the next, until the reactions or what's on offer
+ * change, so every message's buttons don't redraw each time anything in the session moves.
+ * Each action calls the newest version of itself.
+ */
+export function useSteadyChatActions(chat: ChatActions): ChatActions {
+  const latest = useRef(chat);
+  useLayoutEffect(() => {
+    latest.current = chat;
+  });
+  const { reactions } = chat;
+  const canRegenerate = Boolean(chat.regenerate);
+  const canEdit = Boolean(chat.editFrom);
+  const canFork = Boolean(chat.forkAt);
+  return useMemo(
+    () => ({
+      reactions,
+      react: (uuid, emoji, on, text) => latest.current.react(uuid, emoji, on, text),
+      reply: (ref) => latest.current.reply(ref),
+      jump: (uuid) => latest.current.jump(uuid),
+      keep: (uuid, text) => latest.current.keep(uuid, text),
+      regenerate: canRegenerate ? () => latest.current.regenerate?.() : undefined,
+      editFrom: canEdit ? (uuid, text) => latest.current.editFrom?.(uuid, text) : undefined,
+      forkAt: canFork ? (uuid) => latest.current.forkAt?.(uuid) : undefined,
+    }),
+    [reactions, canRegenerate, canEdit, canFork],
+  );
+}
 
 /** "14:02", or "Mon 24 Nov, 14:02" when it isn't today. */
 // Made once: toLocaleTimeString builds a new formatter on every call, and every message shows a time.

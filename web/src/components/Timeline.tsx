@@ -1,9 +1,9 @@
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { HeardWords } from "./HeardWords";
 import { AudioLines, Check, ChevronRight, Copy, Ear, FileDiff, FileText, Mic, Pin, ShieldAlert, Sparkles } from "lucide-react";
 import { subagentLabel } from "./Approval";
 import type { PermissionRequest } from "../../../server/protocol";
-import { SEND_FILE_TOOL, formatDuration, isArtifact, isClaudePage, modelName, toBlocks, toolSummary, type TimelineBlock as Block, type Item, type ToolItem } from "../transcript";
+import { SEND_FILE_TOOL, formatDuration, isArtifact, isClaudePage, modelName, revOf, toBlocks, toolSummary, type HeardFile, type TimelineBlock as Block, type Item, type ToolItem } from "../transcript";
 import { ArtifactBlock, ClaudePageBlock } from "./Artifacts";
 import { AttachedPictures, AudioPlayer, SentFileBlock, SentPictures } from "./SentFile";
 import { sessionApiBase } from "../api";
@@ -46,11 +46,24 @@ interface Props {
   onToBackground?: (toolUseId: string) => void;
 }
 
-/** The conversation: prompts, Claude's replies, and each turn's work folded into one line. */
-// Not memoised: the transcript updates items in place, so every render must look again.
+/**
+ * The conversation: prompts, Claude's replies, and each turn's work folded into one line.
+ *
+ * The blocks are worked out again on every update, but each row only redraws when its items
+ * are new or were changed in place (revOf), or what it's told changed. So a tool result in a
+ * long conversation redraws the turn it belongs to, not every message above it.
+ */
 export function Timeline({ items, busy, cwd, latestTodoId, permissions, onPermission, onOpenDiff, focusUuid, placed = [], currentModel, hideThinking, toolCalls, background, onToBackground }: Props) {
   const blocks = toBlocks(items, busy, { hideThinking, toolCalls });
-  const running = useMemo(() => ({ background: background ?? [], onToBackground }), [background, onToBackground]);
+  // The page passes new functions on each update; rows keep one that calls the newest.
+  const latest = useRef({ onOpenDiff, onToBackground });
+  useLayoutEffect(() => {
+    latest.current = { onOpenDiff, onToBackground };
+  });
+  const openDiff = useCallback(() => latest.current.onOpenDiff(), []);
+  const toBackground = useCallback((toolUseId: string) => latest.current.onToBackground?.(toolUseId), []);
+  const canToBackground = Boolean(onToBackground);
+  const running = useMemo(() => ({ background: background ?? [], onToBackground: canToBackground ? toBackground : undefined }), [background, canToBackground, toBackground]);
   const after = placedAfter(blocks, placed);
   // Regenerate is offered on the newest reply only, once its turn is over.
   let lastAnswer = -1;
@@ -69,7 +82,7 @@ export function Timeline({ items, busy, cwd, latestTodoId, permissions, onPermis
       ))}
       {blocks.map((b, i) => (
         <Fragment key={b.kind === "work" ? b.key : b.item.key}>
-          <BlockView block={b} cwd={cwd} latestTodoId={latestTodoId} onOpenDiff={onOpenDiff} focusUuid={focusUuid} currentModel={currentModel} last={i === lastAnswer && !busy} />
+          <BlockView block={b} rev={blockRev(b)} cwd={cwd} latestTodoId={latestTodoId} onOpenDiff={openDiff} focusUuid={focusUuid} currentModel={currentModel} last={i === lastAnswer && !busy} />
           {after.get(i)?.map((p) => <Fragment key={p.key}>{p.node}</Fragment>)}
         </Fragment>
       ))}
@@ -114,16 +127,37 @@ function placedAfter<T extends { anchor: string | null }>(blocks: Block[], place
   return out;
 }
 
-function BlockView({
-  block,
-  cwd,
-  latestTodoId,
-  onOpenDiff,
-  focusUuid,
-  currentModel,
-  last,
-}: {
+/** How many changes in place a block's items have had: it only grows, so a change shows as a new number. */
+function blockRev(b: Block): number {
+  let n = 0;
+  const add = (i: Item) => {
+    n += revOf(i);
+    if (i.kind === "agent_back") n += revOf(i.tool);
+  };
+  if (b.kind === "work") b.items.forEach(add);
+  else add(b.item);
+  if (b.kind === "item") b.pictures?.forEach(add);
+  if (b.kind !== "item" && b.result) add(b.result);
+  return n;
+}
+
+const sameList = (a: readonly Item[] = [], b: readonly Item[] = []) => a.length === b.length && a.every((x, i) => x === b[i]);
+/** The same edits, by key: an edit's file and change never move, and a failed one isn't listed. */
+const sameKeys = (a: readonly Item[], b: readonly Item[]) => a.length === b.length && a.every((x, i) => x.key === b[i].key);
+
+/** Whether two blocks hold the very same items (toBlocks makes new blocks each time, around the same items). */
+function sameBlock(a: Block, b: Block): boolean {
+  if (a === b) return true;
+  if (a.kind === "work" && b.kind === "work") return a.key === b.key && a.live === b.live && a.hidden === b.hidden && a.result === b.result && sameList(a.items, b.items);
+  if (a.kind === "answer" && b.kind === "answer") return a.item === b.item && a.result === b.result && sameKeys(a.edits, b.edits);
+  if (a.kind === "item" && b.kind === "item") return a.item === b.item && Boolean(a.pictures) === Boolean(b.pictures) && sameList(a.pictures, b.pictures);
+  return false;
+}
+
+type BlockProps = {
   block: Block;
+  /** blockRev(block), taken when the page drew: the items themselves change in place. */
+  rev: number;
   cwd: string | null;
   latestTodoId: string | null;
   onOpenDiff: () => void;
@@ -131,9 +165,9 @@ function BlockView({
   currentModel?: string | null;
   /** The newest reply: it can be regenerated. */
   last?: boolean;
-}) {
-  const agent = useAgentName();
-  const wb = useWorkbench();
+};
+
+const BlockView = memo(function BlockView({ block, cwd, latestTodoId, onOpenDiff, focusUuid, currentModel, last }: BlockProps) {
   if (block.kind === "work") return <WorkGroup block={block} cwd={cwd} latestTodoId={latestTodoId} focusUuid={focusUuid} />;
   if (block.kind === "answer") {
     return (
@@ -185,28 +219,7 @@ function BlockView({
               ))}
             </div>
           )}
-          {item.heard?.map((h, i) => (
-            <div key={i} className="msg-heard">
-              {h.saved ? (
-                // Play it back from the copy the machine kept.
-                <AudioPlayer
-                  className="mine"
-                  seconds={h.seconds}
-                  file={{ id: h.saved, name: h.voice ? "Voice message" : h.name, mime: "", bytes: 0 }}
-                  url={`${wb ? sessionApiBase(wb.sessionId) : "/api"}/chat-audio/${h.saved}`}
-                />
-              ) : (
-                <span className="msg-file">
-                  {h.voice ? <Mic size={13} strokeWidth={1.75} aria-hidden="true" /> : <AudioLines size={13} strokeWidth={1.75} aria-hidden="true" />}
-                  {h.voice ? "Voice message" : h.name}
-                </span>
-              )}
-              <span className={`msg-heard-what ${h.ok ? "" : "off"}`} title={`What Clod heard in it. ${agent} got this, not the audio.`}>
-                <Ear size={12} strokeWidth={1.75} aria-hidden="true" /> {h.ok ? h.summary : `Couldn't listen: ${h.summary}`}
-              </span>
-              {h.words && <HeardWords words={h.words} note={h.wordsNote} className="in-chat" />}
-            </div>
-          ))}
+          {item.heard?.map((h, i) => <HeardRow key={i} heard={h} />)}
           {item.text && <div className="u-bub">{item.text}</div>}
           <ReactionChips uuid={item.uuid} text={item.text} align="end" />
           {item.text && (
@@ -254,6 +267,34 @@ function BlockView({
     default:
       return null;
   }
+}, (a, b) => sameBlock(a.block, b.block) && a.rev === b.rev && a.cwd === b.cwd && a.latestTodoId === b.latestTodoId && a.onOpenDiff === b.onOpenDiff && a.focusUuid === b.focusUuid && a.currentModel === b.currentModel && a.last === b.last);
+
+/** An audio file sent in chat, with what Clod heard in it. */
+function HeardRow({ heard: h }: { heard: HeardFile }) {
+  const agent = useAgentName();
+  const wb = useWorkbench();
+  return (
+    <div className="msg-heard">
+      {h.saved ? (
+        // Play it back from the copy the machine kept.
+        <AudioPlayer
+          className="mine"
+          seconds={h.seconds}
+          file={{ id: h.saved, name: h.voice ? "Voice message" : h.name, mime: "", bytes: 0 }}
+          url={`${wb ? sessionApiBase(wb.sessionId) : "/api"}/chat-audio/${h.saved}`}
+        />
+      ) : (
+        <span className="msg-file">
+          {h.voice ? <Mic size={13} strokeWidth={1.75} aria-hidden="true" /> : <AudioLines size={13} strokeWidth={1.75} aria-hidden="true" />}
+          {h.voice ? "Voice message" : h.name}
+        </span>
+      )}
+      <span className={`msg-heard-what ${h.ok ? "" : "off"}`} title={`What Clod heard in it. ${agent} got this, not the audio.`}>
+        <Ear size={12} strokeWidth={1.75} aria-hidden="true" /> {h.ok ? h.summary : `Couldn't listen: ${h.summary}`}
+      </span>
+      {h.words && <HeardWords words={h.words} note={h.wordsNote} className="in-chat" />}
+    </div>
+  );
 }
 
 function WorkGroup({

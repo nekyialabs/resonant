@@ -55,7 +55,7 @@ The hearing and speech tests skip themselves unless their models are downloaded;
 
 **Phones.** Every feature works on a phone. A new button in the session header must fit the phone rules (on a narrow screen it moves into the details sheet rather than crowding the bar).
 
-**Speed.** Streaming must stay inside the budget in `test/e2e/streaming.spec.ts`. Don't make every message redraw when only the live reply changed.
+**Speed.** Streaming must stay inside the budget in `test/e2e/streaming.spec.ts`. Don't make every message redraw when only the live reply changed: each row in the conversation redraws only when its items are new or were changed in place, so a change to an item that's already shown goes through `Transcript.touch` in `web/src/transcript.ts`. For a change that could make the page slower, run the speed bench on main and on your branch and put both in the pull request: `npm run build`, then `npm run perf -- --label main` on main and `npm run perf -- --label mine --compare main` on your branch (more at the top of `scripts/perf.mjs`).
 
 **Small files.** A source file over 800 lines gets a warning, and one over 1,500 fails the check (`npm run sizes`, also part of `npm run lint`). The few files already past 1,500 are listed in `scripts/file-sizes.json` with the most lines each may have, and that list only shrinks: a listed file can't grow, and nothing new goes on it. When a file gets big, split it by what each part does, the way Keep is split by shelf (`server/keep-*.ts`, `web/src/components/Keep*.tsx`). `App.tsx`, `Home.tsx` and `SessionView.tsx` are already large: put new logic in its own file or hook and keep the change to them small.
 
