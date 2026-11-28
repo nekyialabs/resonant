@@ -23,6 +23,7 @@ import { MESSAGE_ID, absolutePaths, backupFiles, clearRewind, pendingRewind, res
 import type { Attachment, ClientMessage, ModNode, OutsideProcess, PermissionMode, RewindPreview, ServerMessage, SessionSettings } from "./protocol.js";
 import { createWorktree, newTryGroup, slugify } from "./worktrees.js";
 import { suggestName } from "./worktree-routes.js";
+import { once, onceId } from "./once.js";
 import type { RunLimits } from "./orchestrator.js";
 
 /** What became of one turn a restart cut off. */
@@ -163,7 +164,7 @@ export class Hub {
 
   attach(socket: WebSocket): void {
     this.sockets.add(socket);
-    this.send(socket, { type: "hello" });
+    this.send(socket, { type: "hello", outbox: 1 });
     socket.on("message", (raw) => {
       let msg: ClientMessage;
       try {
@@ -364,6 +365,53 @@ export class Hub {
     return results;
   }
 
+  /** A prompt for an existing session (a "send"). */
+  private async sendMessage(socket: WebSocket, msg: Extract<ClientMessage, { type: "send" }>): Promise<void> {
+    if (!isSessionId(msg.sessionId)) throw new Error("Unknown session");
+    if (isNoResume(msg.sessionId)) throw new Error(NO_RESUME_MESSAGE);
+    const attachments = await this.listen(cleanAttachments(msg.attachments));
+    const text = cleanText(msg.text, attachments.length > 0);
+    // Model and effort the page leaves out mean Clod's defaults (Settings › Defaults).
+    const { model, effort } = clodDefaults();
+    const settings = { model, effort, ...cleanSettings(msg.settings) };
+    const waiting = await pendingRewind(msg.sessionId);
+    if (waiting) return this.carryOnFrom(socket, waiting, text, settings, attachments, cleanReplyTo(msg.replyTo));
+    let runner = this.registry.get(msg.sessionId);
+    if (runner && msg.fork) throw new Error("This session is already open here, so there is nothing to fork from.");
+    // Full access needs Claude Code started in it: reopen an idle session that wasn't.
+    if (runner && settings.mode === "bypassPermissions" && !runner.canBypass && runner.status === "idle") {
+      runner.close();
+      await runner.closed;
+      runner = undefined;
+    }
+    if (!runner) {
+      const info = await sessionInfo(msg.sessionId);
+      if (!info) throw new Error("Session not found");
+      const cwd = checkDir(info.cwd);
+      // Another app runs it now: resuming would make two of it. A fork is a copy, so it's fine.
+      if (!msg.fork) {
+        const outside = await outsideProcesses(msg.sessionId);
+        if (outside.length) {
+          this.send(socket, { type: "elsewhere", sessionId: msg.sessionId, processes: outside, text });
+          return;
+        }
+      }
+      if (msg.fork) {
+        const forked = await forkSession(msg.sessionId, { dir: cwd });
+        runner = this.registry.create(cwd, forked.sessionId, settings);
+        this.subscribe(socket, forked.sessionId);
+        this.send(socket, { type: "session_started", sessionId: forked.sessionId, forkedFrom: msg.sessionId });
+      } else {
+        // Opened here while this looked (a second message, another page, a routine):
+        // use that one, since two Claude Codes on one session would split it.
+        runner = this.registry.get(msg.sessionId) ?? this.registry.create(cwd, msg.sessionId, settings);
+      }
+      this.broadcast({ type: "sessions_changed" });
+    }
+    await runner.send(text, settings, { attachments, when: msg.when, id: msg.id, replyTo: cleanReplyTo(msg.replyTo), person: true });
+    return;
+  }
+
   private async handle(socket: WebSocket, msg: ClientMessage): Promise<void> {
     switch (msg.type) {
       case "subscribe": {
@@ -445,48 +493,29 @@ export class Hub {
         this.subscriptions.get(msg.sessionId)?.delete(socket);
         return;
       case "send": {
-        if (!isSessionId(msg.sessionId)) throw new Error("Unknown session");
-        if (isNoResume(msg.sessionId)) throw new Error(NO_RESUME_MESSAGE);
-        const attachments = await this.listen(cleanAttachments(msg.attachments));
-        const text = cleanText(msg.text, attachments.length > 0);
-        // Model and effort the page leaves out mean Clod's defaults (Settings › Defaults).
-        const { model, effort } = clodDefaults();
-        const settings = { model, effort, ...cleanSettings(msg.settings) };
-        const waiting = await pendingRewind(msg.sessionId);
-        if (waiting) return this.carryOnFrom(socket, waiting, text, settings, attachments, cleanReplyTo(msg.replyTo));
-        let runner = this.registry.get(msg.sessionId);
-        if (runner && msg.fork) throw new Error("This session is already open here, so there is nothing to fork from.");
-        // Full access needs Claude Code started in it: reopen an idle session that wasn't.
-        if (runner && settings.mode === "bypassPermissions" && !runner.canBypass && runner.status === "idle") {
-          runner.close();
-          await runner.closed;
-          runner = undefined;
+        // A message the page may send again (its outbox): each cid is taken once, and answered.
+        const cid = onceId(msg.cid);
+        if (!cid) return this.sendMessage(socket, msg);
+        const seen = once.seen(cid);
+        if (seen) {
+          // Still going in on another socket (attachments being heard): its answer comes then,
+          // and the page asks again. A minute on, it was taken before a restart.
+          if (seen.status === undefined && Date.now() - seen.at < 60_000) return;
+          return this.send(socket, { type: "sent", cid, sessionId: msg.sessionId, again: true });
         }
-        if (!runner) {
-          const info = await sessionInfo(msg.sessionId);
-          if (!info) throw new Error("Session not found");
-          const cwd = checkDir(info.cwd);
-          // Another app runs it now: resuming would make two of it. A fork is a copy, so it's fine.
-          if (!msg.fork) {
-            const outside = await outsideProcesses(msg.sessionId);
-            if (outside.length) {
-              this.send(socket, { type: "elsewhere", sessionId: msg.sessionId, processes: outside, text });
-              return;
-            }
-          }
-          if (msg.fork) {
-            const forked = await forkSession(msg.sessionId, { dir: cwd });
-            runner = this.registry.create(cwd, forked.sessionId, settings);
-            this.subscribe(socket, forked.sessionId);
-            this.send(socket, { type: "session_started", sessionId: forked.sessionId, forkedFrom: msg.sessionId });
-          } else {
-            // Opened here while this looked (a second message, another page, a routine):
-            // use that one, since two Claude Codes on one session would split it.
-            runner = this.registry.get(msg.sessionId) ?? this.registry.create(cwd, msg.sessionId, settings);
-          }
-          this.broadcast({ type: "sessions_changed" });
+        once.take(cid);
+        try {
+          await this.sendMessage(socket, msg);
+        } catch (err) {
+          // Nothing was sent, so trying again may work: the page shows why under the message,
+          // with Try again (instead of the usual error line).
+          once.forget(cid);
+          const error = err instanceof Error ? err.message : String(err);
+          this.send(socket, { type: "sent", cid, sessionId: msg.sessionId, error });
+          return;
         }
-        await runner.send(text, settings, { attachments, when: msg.when, id: msg.id, replyTo: cleanReplyTo(msg.replyTo), person: true });
+        once.answered(cid, 200, { ok: true });
+        this.send(socket, { type: "sent", cid, sessionId: msg.sessionId });
         return;
       }
       case "regenerate": {

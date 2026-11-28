@@ -1,8 +1,10 @@
 // Keep: the page's side of server/keep-routes.ts. Types mirror server/keep.ts. Each machine keeps
 // its own Keep: keepFor(machine) reads and writes that machine's, here at /api/keep or through
 // the relay at /api/m/<id>/keep. The Keep page provides its machine's with KeepContext.
-import { createContext, useContext } from "react";
-import { LOCAL, apiBase } from "./api";
+import { createContext, useContext, useSyncExternalStore } from "react";
+import { LOCAL, apiBase, newId } from "./api";
+import { readCopy, saveCopy } from "./copies";
+import { queueKeep } from "./outbox";
 
 export type By = { kind: "claude"; sessionId: string | null } | { kind: "you" };
 export type Side = "you" | "agent";
@@ -285,18 +287,111 @@ export interface KeepSettings {
 
 async function json<T>(res: Response): Promise<T> {
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error((body as { error?: string }).error || `Request failed (${res.status})`);
+  if (!res.ok) throw Object.assign(new Error((body as { error?: string }).error || `Request failed (${res.status})`), { status: res.status });
   return body as T;
 }
 const enc = encodeURIComponent;
 
+/**
+ * A tap that couldn't reach its machine, saved on this device (outbox.ts). It goes, once, when
+ * the machine is back: the message says so, so the page can show it calmly instead of as an error.
+ */
+export class KeepQueued extends Error {
+  constructor(machineName?: string) {
+    super(`Saved on this device. It goes to ${machineName ? `${machineName}'s ` : ""}Keep when Clod is back.`);
+    this.name = "KeepQueued";
+  }
+}
+
+// Machines whose Keep takes each tap once (GET /settings says once: true). Only their taps are
+// tried again by themselves: an older Clod might log the same glass twice.
+const ONCE_KEY = (machine: string) => `clod.keep.once.${machine}`;
+function takesOnce(machine: string): boolean {
+  try {
+    return localStorage.getItem(ONCE_KEY(machine)) === "1";
+  } catch {
+    return false;
+  }
+}
+function noteTakesOnce(machine: string, yes: boolean) {
+  try {
+    if (yes) localStorage.setItem(ONCE_KEY(machine), "1");
+    else localStorage.removeItem(ONCE_KEY(machine));
+  } catch {
+    // private window: retries wait for this visit's first settings answer
+  }
+}
+
+/** No answer from the machine: the network, or the relay saying the machine didn't answer. */
+const unreachable = (err: unknown) => err instanceof TypeError || [502, 504].includes((err as { status?: number })?.status ?? 0);
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+// While a machine can't be reached, the page shows the last copy it read (copies.ts) and says
+// when that was; copyAt is that time, or null when what's shown is live.
+const copyAt = new Map<string, number>();
+const copyListeners = new Set<() => void>();
+const noteCopy = (machine: string, at: number | null) => {
+  if ((copyAt.get(machine) ?? null) === at) return;
+  if (at === null) copyAt.delete(machine);
+  else copyAt.set(machine, at);
+  copyListeners.forEach((l) => l());
+};
+/** When the Keep shown for this machine was read, if it's a saved copy (the machine can't be reached). */
+export function useKeepCopyAt(machine: string): number | null {
+  return useSyncExternalStore(
+    (l) => {
+      copyListeners.add(l);
+      return () => void copyListeners.delete(l);
+    },
+    () => copyAt.get(machine) ?? null,
+  );
+}
+
 /** One machine's Keep. */
-export function keepFor(machine: string) {
+export function keepFor(machine: string, machineName?: string) {
   const base = `${apiBase(machine)}/keep`;
-  const send = <T = unknown>(method: string, path: string, body?: unknown) =>
-    fetch(`${base}${path}`, { method, headers: body ? { "Content-Type": "application/json" } : undefined, body: body ? JSON.stringify(body) : undefined }).then(
-      (r) => json<T>(r),
-    );
+  const request = (method: string, url: string, body?: unknown) =>
+    fetch(url, { method, headers: body ? { "Content-Type": "application/json" } : undefined, body: body ? JSON.stringify(body) : undefined });
+  const send = async <T = unknown>(method: string, path: string, body?: unknown): Promise<T> => {
+    if (method === "GET") {
+      // Today's page (no ?day), the settings and the other shelves are copied for reading offline.
+      const copied = !path.includes("?") && path !== "/export";
+      try {
+        const out = await json<T>(await request(method, `${base}${path}`));
+        if (path === "/settings") noteTakesOnce(machine, Boolean((out as { once?: boolean }).once));
+        if (copied) {
+          void saveCopy(`keep:${machine}:${path}`, out);
+          noteCopy(machine, null);
+        }
+        return out;
+      } catch (err) {
+        if (!copied || !unreachable(err)) throw err;
+        const copy = await readCopy<T>(`keep:${machine}:${path}`);
+        if (!copy) throw err;
+        noteCopy(machine, copy.at);
+        return copy.value;
+      }
+    }
+    // A write: its own id, so sending it again can't do it twice.
+    const id = newId();
+    const url = `${base}${path}${path.includes("?") ? "&" : "?"}once=${id}`;
+    const retries = takesOnce(machine);
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await json<T>(await request(method, url, body));
+      } catch (err) {
+        if (!retries || !unreachable(err)) throw err;
+        if (attempt < 2) {
+          await wait(attempt ? 3000 : 1000);
+          continue;
+        }
+        await queueKeep({ id, machine, method, url, body, at: Date.now() });
+        throw new KeepQueued(machineName);
+      }
+    }
+  };
+  // An import is big and can't be taken twice the same way: it goes once, as typed.
+  const sendOnce = <T = unknown>(method: string, path: string, body?: unknown) => request(method, `${base}${path}`, body).then((r) => json<T>(r));
   return {
     settings: () => send<KeepSettings>("GET", "/settings"),
     setSettings: (patch: Partial<KeepSettings>) => send<KeepSettings>("PATCH", "/settings", patch),
@@ -343,7 +438,7 @@ export function keepFor(machine: string) {
     takeBackSticker: (id: string) => send("DELETE", `/stickers/${enc(id)}`),
     fillPage: (id: string, shape: number, colour: string | null) => send("PUT", `/pages/${enc(id)}/fill`, { shape, colour }),
     exportUrl: `${base}/export`,
-    importBundle: (bundle: unknown) => send<{ imported: { part: Part; added: number; kept: number; skipped: { list: string; id: string; why: string }[] }[] }>("POST", "/import", bundle),
+    importBundle: (bundle: unknown) => sendOnce<{ imported: { part: Part; added: number; kept: number; skipped: { list: string; id: string; why: string }[] }[] }>("POST", "/import", bundle),
   };
 }
 export type KeepApi = ReturnType<typeof keepFor>;

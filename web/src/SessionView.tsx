@@ -51,6 +51,9 @@ import { useAgentName } from "./agent";
 import { RewindBand, RewindDialog, useRewind, type Restore } from "./components/Rewind";
 import { AgentsProvider, PANEL_AGENT_EVENT, type AgentsContext } from "./agents";
 import { useAgentTasks } from "./useAgentTasks";
+import { sendDurable } from "./outbox";
+import { readSessionCopy, saveSessionCopy } from "./copies";
+import { CopyLine, Outgoing } from "./components/Outgoing";
 
 interface Props {
   sessionId: string;
@@ -126,6 +129,12 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
   const [hideThinking, setHideThinking] = useThinkingHidden(sessionId);
   // Bumped to read the history again (after Regenerate, the file has the new branch).
   const [reloadKey, reload] = useReducer((n: number) => n + 1, 0);
+  // The conversation shown is this device's copy (copies.ts) from then, since the machine can't be reached.
+  const [fromCopy, setFromCopy] = useState<number | null>(null);
+  const summaryRef = useRef(summary);
+  summaryRef.current = summary;
+  const agentRef = useRef(agent);
+  agentRef.current = agent;
   const historyIn = useRef(false);
   /** Regenerate is under way: when its turn ends (or fails), read the history again. */
   const regenerating = useRef(false);
@@ -261,11 +270,36 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
         setOlderCount(h.total - h.messages.length);
         historyIn.current = true;
         setLoading(false);
+        setFromCopy(null);
         rerender();
         socket.send({ type: "subscribe", sessionId });
+        // A copy to read if the machine can't be reached next time.
+        if (historyLimit === undefined) void saveSessionCopy(socket.machine, summaryRef.current, sessionId, h, agentRef.current);
       })
-      .catch((err) => {
+      .catch(async (err) => {
         if (cancelled) return;
+        // The machine didn't answer: read this device's copy, if there is one, while it reconnects.
+        if (!same && (err instanceof TypeError || /\((502|504)\)$/.test(err.message) || !navigator.onLine)) {
+          const copy = await readSessionCopy(socket.machine, sessionId).catch(() => undefined);
+          if (cancelled) return;
+          if (copy) {
+            const v = copy.value;
+            t.setAgentFacts((v.agents ?? []) as Parameters<Transcript["setAgentFacts"]>[0]);
+            for (const m of v.messages) t.add(m, false);
+            for (const m of v.subagents ?? []) t.add(m, false);
+            t.flushAgentBacks();
+            transcript.current = t;
+            shownFor.current = sessionId;
+            loadedTotal.current = v.total;
+            // Earlier messages need the machine: none are offered until it's back.
+            setOlderCount(0);
+            setFromCopy(copy.at);
+            setError("");
+            setLoading(false);
+            rerender();
+            return;
+          }
+        }
         setError(err.message);
         setLoading(false);
         keepInView.current = null;
@@ -615,9 +649,20 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
   }, []);
   const wasBusy = useRef(busy);
   useEffect(() => {
-    if (wasBusy.current && !busy) setAnnounce(`${agent} replied`);
+    if (wasBusy.current && !busy) {
+      setAnnounce(`${agent} replied`);
+      // The reply settled: refresh this device's copy (copies.ts), once per reply, never per word.
+      const timer = window.setTimeout(() => {
+        api
+          .history(sessionId, 200)
+          .then((h) => saveSessionCopy(socket.machine, summaryRef.current, sessionId, h, agentRef.current))
+          .catch(() => {});
+      }, 1500);
+      wasBusy.current = busy;
+      return () => window.clearTimeout(timer);
+    }
     wasBusy.current = busy;
-  }, [busy, setAnnounce, agent]);
+  }, [busy, setAnnounce, agent, api, sessionId, socket.machine]);
   const firstPermission = permissions[0];
   useEffect(() => {
     if (firstPermission) setAnnounce(firstPermission.questions?.length ? `${agent} asks: ${firstPermission.questions[0].question}` : `Needs approval: ${firstPermission.toolName}`);
@@ -638,17 +683,19 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
   };
 
   const send = (req: SendRequest) => {
-    if (!connected) return false;
     setError("");
     // Clod answers these itself: in a terminal they open Claude Code's own screens.
     const bare = req.attachments.length ? "" : req.text.trim();
     if (summary?.live && (bare === "/mcp" || bare === "/reload-plugins" || bare === "/reload-skills")) {
+      if (!connected) return false;
       if (bare === "/mcp") setDetails(true);
       else socket.send({ type: "reload_tools", sessionId });
       return true;
     }
     stick.current = true;
-    socket.send({
+    // Through the outbox: saved on this device until the machine says it has it, so a reload or
+    // a dropped connection can't lose it. Written offline, it goes when the machine is back.
+    sendDurable(socket.machine, {
       type: "send",
       sessionId,
       text: req.text,
@@ -979,6 +1026,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
             <StreamingReply draft={draft} busy={busy} waiting={permissions.length > 0} />
             <RetryLine socket={socket} sessionId={sessionId} />
             <RestartNote socket={socket} sessionId={sessionId} />
+            <Outgoing machine={socket.machine} sessionId={sessionId} connected={connected} onEdit={(text) => setRestore({ text, at: Date.now() })} />
             </Boundary>
           </div>
         </div>
@@ -1007,6 +1055,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
           {summary?.live && <ModBand />}
           {summary?.live && <ModDialogs layout={mods} />}
           {summary?.live && <ModWidgets layout={mods} />}
+          {fromCopy !== null && <CopyLine at={fromCopy} connected={connected} />}
           {error && <p className="banner error">{error}</p>}
 
           {home && <HomeSessionBanner agent={agent} />}
@@ -1085,6 +1134,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
             placeholder={home ? "A home session: read only here" : summary?.live ? `Reply to ${agent}` : `Message ${agent} to carry on here`}
             blocked={home ? HOME_BLOCKED : openElsewhere && !fork ? ELSEWHERE_BLOCKED : null}
             connected={connected}
+            sendsOffline
             working={busy}
             attached={Boolean(pending || asks[0] || rewinds.rewind)}
             commands={commands}

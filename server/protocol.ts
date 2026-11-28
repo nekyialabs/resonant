@@ -465,6 +465,11 @@ export type ClientMessage =
       when?: "steer" | "queue";
       id?: string;
       replyTo?: ReplyTo;
+      /**
+       * The page's own id for this message (once.ts). Sent again with the same cid when no
+       * "sent" came back, and taken only once. Answered with "sent".
+       */
+      cid?: string;
     }
   /**
    * Throw away Claude's last reply and run that prompt again: the session restarts at the
@@ -603,7 +608,10 @@ export type ClientMessage =
   | { type: "watch" };
 
 export type ServerMessage =
-  | { type: "hello" }
+  /** outbox: this machine answers a "send" with a cid with "sent", and takes each cid once. */
+  | { type: "hello"; outbox?: 1 }
+  /** A "send" with a cid arrived: taken (again: it came before), or turned down with error. */
+  | { type: "sent"; cid: string; sessionId: string; again?: true; error?: string }
   /** For a "watch" socket: what a notification from this machine would say. */
   | { type: "notice"; notice: Notice }
   /** A raw Claude Agent SDK message from a running session. */

@@ -1,12 +1,19 @@
 import { useEffect, useState } from "react";
-import { RotateCw, WifiOff } from "lucide-react";
+import { BookMarked, MessageSquare, RotateCw, WifiOff } from "lucide-react";
 import { isStandalone } from "../pwa";
+import { copyTime, listKeepCopies, listSessionCopies } from "../copies";
+import { folderName } from "../folders";
+import { OfflineReader, type Reading } from "./OfflineReader";
 import "../palette.css";
+import "../outbox.css";
 
 // Shown at start-up when the server can't be reached at all, instead of the sign-in page.
 // It tries again by itself every few seconds, and at once when the device is back online.
+// Meanwhile the conversations opened lately, and today's Keep, can be read from this device's
+// copies (copies.ts), and a message written there waits on the device until Clod is back.
 
 export function Offline({ onRetry }: { onRetry: () => Promise<unknown> }) {
+  const [reading, setReading] = useState<Reading | null>(null);
   const [trying, setTrying] = useState(false);
   const [tries, setTries] = useState(0);
 
@@ -37,6 +44,7 @@ export function Offline({ onRetry }: { onRetry: () => Promise<unknown> }) {
   }, [tries]);
 
   const deviceOffline = !navigator.onLine;
+  if (reading) return <OfflineReader reading={reading} onBack={() => setReading(null)} />;
   return (
     <main className="offline">
       <div className="offline-card">
@@ -63,7 +71,45 @@ export function Offline({ onRetry }: { onRetry: () => Promise<unknown> }) {
           <WifiOff size={13} strokeWidth={1.75} aria-hidden="true" />
           {trying ? "Trying again now…" : "Trying again every few seconds."}
         </p>
+        <WhileYouWait onOpen={setReading} />
       </div>
     </main>
+  );
+}
+
+/** What this device has copies of, to read while Clod can't be reached. */
+function WhileYouWait({ onOpen }: { onOpen: (r: Reading) => void }) {
+  const [list, setList] = useState<Reading[] | null>(null);
+  useEffect(() => {
+    let gone = false;
+    void Promise.all([listKeepCopies(), listSessionCopies()]).then(([keep, sessions]) => {
+      if (gone) return;
+      setList([
+        ...keep.map((k): Reading => ({ kind: "keep", machine: k.machine, at: k.at })),
+        ...sessions.slice(0, 8).map((x): Reading => ({ kind: "session", ...x })),
+      ]);
+    });
+    return () => void (gone = true);
+  }, []);
+  if (!list?.length) return null;
+  return (
+    <section className="offline-read" aria-labelledby="offline-read-h">
+      <h2 id="offline-read-h">While you wait</h2>
+      <p>Saved on this device the last time you looked. Anything you send from here waits until Clod is back.</p>
+      <ul>
+        {list.map((r) => (
+          <li key={r.kind === "keep" ? `keep:${r.machine}` : `${r.machine}/${r.sessionId}`}>
+            <button type="button" onClick={() => onOpen(r)}>
+              {r.kind === "keep" ? <BookMarked size={15} strokeWidth={1.75} aria-hidden="true" /> : <MessageSquare size={15} strokeWidth={1.75} aria-hidden="true" />}
+              <span className="or-what">
+                <span className="or-title">{r.kind === "keep" ? "Today in Keep" : r.title || "Untitled session"}</span>
+                {r.kind === "session" && r.cwd && <span className="or-where">{folderName(r.cwd)}</span>}
+              </span>
+              <span className="or-when">{copyTime(r.at)}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { BookOpen, ChevronDown, ChevronRight, Clapperboard, CookingPot, ExternalLink, Music, Sparkles, X, type LucideIcon } from "lucide-react";
 import { toast } from "./ui/toast";
-import { useKeep, type ShelfItem, type ShelfKind, type ShelfState } from "../keep-api";
+import { KeepQueued, useKeep, type ShelfItem, type ShelfKind, type ShelfState } from "../keep-api";
 import { I, PartError, Section, SheetView, Who, at, when, word, plural, type Act, type Socket } from "./keep-ui";
 
 // Keep › Shelf: things enjoyed together. Films and series and books move from want to, to on now,
@@ -50,6 +50,8 @@ function useShelf(socket: Socket) {
       fn()
         .then(() => refresh())
         .catch((err: Error) => {
+          // Saved on this device until the machine is back (outbox.ts): done, as far as you're concerned.
+          if (err instanceof KeepQueued) return void toast({ text: err.message, kind: "info" });
           toast({ text: err.message, kind: "error" });
           throw err;
         }),

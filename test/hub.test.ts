@@ -260,6 +260,33 @@ test("a session saved on disk is resumed by sending to it", async () => {
   assert.ok(hub.registry.get(SESSION_B), "the session stays open here between turns");
 });
 
+test("a message sent twice with the same cid is taken once, and both copies are answered", async () => {
+  const p = await page();
+  p.send({ type: "subscribe", sessionId: started });
+  await p.next((m) => m.type === "hello" && m.outbox === 1, "hello saying the outbox is understood");
+  p.mark();
+  const cid = "cid-once-0001";
+  p.send({ type: "send", sessionId: started, text: "only once please", cid });
+  const first = await p.next((m) => m.type === "sent" && m.cid === cid, "sent");
+  assert.equal(first.again, undefined);
+  await p.next(saysText("You said: only once please"), "the reply");
+  await p.next(isStatus("idle"), "idle");
+  // The answer got lost on the way: the page sends it again, on a new socket, with the same cid.
+  const q = await page();
+  q.send({ type: "subscribe", sessionId: started });
+  q.mark();
+  q.send({ type: "send", sessionId: started, text: "only once please", cid });
+  const again = await q.next((m) => m.type === "sent" && m.cid === cid, "sent again");
+  assert.equal(again.again, true);
+  await new Promise((r) => setTimeout(r, 400));
+  assert.ok(!q.seen.some(isStatus("running")), "no second turn started");
+  // A refusal says why, under the message, and the same cid may be tried again.
+  p.mark();
+  p.send({ type: "send", sessionId: "not-a-session", text: "hi", cid: "cid-once-0002" });
+  const refused = await p.next((m) => m.type === "sent" && m.cid === "cid-once-0002", "refused");
+  assert.match(String(refused.error), /Unknown session/);
+});
+
 test("bad messages get an error back, not a crash", async () => {
   const p = await page();
   p.send({ type: "no_such_thing" });

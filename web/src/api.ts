@@ -233,6 +233,7 @@ export class Socket {
   private stopped = false;
   connected = false;
   onConnectionChange: (connected: boolean) => void = () => {};
+  private states = new Set<(connected: boolean) => void>();
 
   connect(): void {
     const query = this.machine === LOCAL ? "" : `?machine=${encodeURIComponent(this.machine)}`;
@@ -243,6 +244,7 @@ export class Socket {
       this.retry = 0;
       this.connected = true;
       this.onConnectionChange(true);
+      for (const fn of this.states) fn(true);
       for (const msg of this.queue.splice(0)) ws.send(JSON.stringify(msg));
     };
     ws.onmessage = (event) => {
@@ -252,6 +254,7 @@ export class Socket {
     ws.onclose = () => {
       this.connected = false;
       this.onConnectionChange(false);
+      for (const fn of this.states) fn(false);
       if (this.stopped) return;
       const delay = Math.min(10_000, 500 * 2 ** this.retry++);
       setTimeout(() => this.connect(), delay);
@@ -271,6 +274,42 @@ export class Socket {
   on(listener: Listener): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
+  }
+
+  /** Told each time the socket opens or drops (beside onConnectionChange, which machines.ts owns). */
+  onState(fn: (connected: boolean) => void): () => void {
+    this.states.add(fn);
+    return () => this.states.delete(fn);
+  }
+
+  /** Send now if the socket is open; false (and nothing kept) if it isn't. For outbox.ts. */
+  transmit(msg: ClientMessage): boolean {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return false;
+    this.ws.send(JSON.stringify(msg));
+    return true;
+  }
+
+  /**
+   * Drop a socket that looks open but doesn't answer (a phone back from sleep can hold one),
+   * and connect again at once.
+   */
+  restart(): void {
+    const old = this.ws;
+    if (this.stopped || !old) return;
+    // A dead connection can take minutes to say it closed: let go of it now instead.
+    old.onopen = old.onmessage = old.onclose = null;
+    try {
+      old.close();
+    } catch {
+      // already gone
+    }
+    if (this.connected) {
+      this.connected = false;
+      this.onConnectionChange(false);
+      for (const fn of this.states) fn(false);
+    }
+    this.retry = 0;
+    this.connect();
   }
 }
 

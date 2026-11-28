@@ -3,6 +3,7 @@ import { toast } from "./ui/toast";
 import { KeepShelf } from "./KeepShelf";
 import { KeepStickers } from "./KeepStickers";
 import { Ledger } from "./KeepLedger";
+import { KeepOfflineLines } from "./KeepOffline";
 import type { Socket } from "./keep-ui";
 import { useKeep, keepFor, KeepContext } from "../keep-api";
 
@@ -22,9 +23,10 @@ import { useKeep, keepFor, KeepContext } from "../keep-api";
 
 /** One machine's Keep, read from that machine wherever this page is (its records stay there). */
 export function KeepView({ machine, socket, machineName, onSettings }: { machine: string; socket: Socket; machineName: string; onSettings: () => void }) {
-  const api = useMemo(() => keepFor(machine), [machine]);
+  const api = useMemo(() => keepFor(machine, machineName), [machine, machineName]);
   return (
     <KeepContext.Provider value={api}>
+      <KeepOfflineLines machine={machine} socket={socket} />
       <Shelves socket={socket} machineName={machineName} onSettings={onSettings} />
     </KeepContext.Provider>
   );

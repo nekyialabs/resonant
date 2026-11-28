@@ -3,6 +3,7 @@ import { requireAuth } from "./auth.js";
 import { agentName, keepSettings, setKeepSettings } from "./clod-settings.js";
 import { Invalid, NotFound, type By } from "./home.js";
 import { KeepStore, Unreadable } from "./keep.js";
+import { once, onceId } from "./once.js";
 
 // Keep, from the page. index.ts calls registerKeep before its /api 404 handler.
 //
@@ -31,6 +32,10 @@ import { KeepStore, Unreadable } from "./keep.js";
 //   PUT    /api/keep/weekly/question           { question }; PUT /api/keep/weekly/answer { text }
 //   GET    /api/keep/export                    everything, as one JSON file
 //   POST   /api/keep/import[?check=1]          an export; adds what isn't here, overwrites nothing (check: says what it would do)
+//
+// Any write may carry ?once=<id> (once.ts): the page's own id for that tap, so when it sends the
+// tap again because the answer got lost, the second copy gets the first one's answer and logs
+// nothing. GET /settings says once: true, so the page knows this machine does that.
 
 const YOU: By = { kind: "you" };
 
@@ -58,7 +63,32 @@ export function registerKeep(app: Express, store: KeepStore): void {
   const r = express.Router();
   r.use(requireAuth);
 
-  r.get("/settings", handle((_req, res) => res.json(keepSettings())));
+  // A tap sent again with the same id: answered as the first time, and nothing more is written.
+  r.use((req, res, next) => {
+    const wid = req.method === "GET" || req.method === "HEAD" ? null : onceId(req.query.once);
+    if (!wid) return next();
+    const seen = once.seen(wid);
+    if (seen) {
+      // Still being written (the store is synchronous, so only a crash leaves one like this).
+      if (seen.status === undefined) return res.json({ ok: true, again: true });
+      return res.status(seen.status).json(seen.answer);
+    }
+    once.take(wid);
+    const send = res.json.bind(res);
+    res.json = (answer: unknown) => {
+      // A refusal (400, 404) is kept too: the same tap would be refused the same way. A
+      // failure (500s) is forgotten, so the tap can be tried again.
+      if (res.statusCode < 500) once.answered(wid, res.statusCode, answer);
+      else once.forget(wid);
+      return send(answer);
+    };
+    res.on("finish", () => {
+      if (res.statusCode >= 500) once.forget(wid);
+    });
+    next();
+  });
+
+  r.get("/settings", handle((_req, res) => res.json({ ...keepSettings(), once: true })));
   r.patch("/settings", handle((req, res) => res.json(setKeepSettings(body(req)))));
 
   r.use(on);

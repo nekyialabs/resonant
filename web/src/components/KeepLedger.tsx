@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { toast } from "./ui/toast";
 import { I, PartError, Section, SheetView, dayName, daysBetween, plural, shift, weekdayName, word, type Act, type Socket } from "./keep-ui";
-import { hasCounts, useKeep, type CareKind, type LedgerResponse, type Part } from "../keep-api";
+import { KeepQueued, hasCounts, useKeep, type CareKind, type LedgerResponse, type Part } from "../keep-api";
 import { CARE, type Ctx, type RestKind } from "./keep-ledger-ui";
 import { Strip, Ribbon, OtherLine, CareSheet } from "./KeepToday";
 import { Open, Manage } from "./KeepOpen";
@@ -39,6 +39,8 @@ function useLedger(socket: Socket) {
       fn()
         .then(() => refresh())
         .catch((err: Error) => {
+          // Saved on this device until the machine is back (outbox.ts): done, as far as you're concerned.
+          if (err instanceof KeepQueued) return void toast({ text: err.message, kind: "info" });
           toast({ text: err.message, kind: "error" });
           throw err;
         }),

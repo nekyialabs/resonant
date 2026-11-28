@@ -39,6 +39,8 @@ interface Props {
   rows?: number;
   autoFocus?: boolean;
   connected: boolean;
+  /** While not connected, a message still sends: it waits on this device and goes when the machine is back (outbox.ts). */
+  sendsOffline?: boolean;
   /** Claude is working: Stop shows, and a message goes in at its next step or waits. */
   working?: boolean;
   /** Why sending can't happen now (no folder yet), or null. */
@@ -428,7 +430,8 @@ export function Composer(props: Props) {
     return true;
   };
 
-  const canSend = connected && !blocked && !starting;
+  const offlineOk = !connected && Boolean(props.sendsOffline);
+  const canSend = (connected || offlineOk) && !blocked && !starting;
   const submit = (line: string = text, when?: "steer" | "queue") => {
     if (!line.trim() && !files.length) return;
     const handled = files.length ? false : clientCommand(line.trim());
@@ -532,7 +535,9 @@ export function Composer(props: Props) {
       ? `${agent} is working. Send now, or tap the clock for after this turn.`
       : `${agent} is working. Enter sends now, ${isMac ? "⌘" : "Ctrl"}+Enter after this turn.`
     : props.placeholder;
-  const sendTitle = !connected
+  const sendTitle = offlineOk
+    ? "Send when Clod is back: it waits on this device"
+    : !connected
     ? "Connecting…"
     : blocked
       ? blocked
@@ -781,7 +786,7 @@ export function Composer(props: Props) {
             </button>
           ) : showSend && (
             <button className="btn send" aria-label={sendTitle} title={sendTitle} disabled={!canSend || !(text.trim() || files.length)}>
-              {!connected || starting ? (
+              {(!connected && !offlineOk) || starting ? (
                 <LoaderCircle className="spin" size={16} strokeWidth={2} aria-hidden="true" />
               ) : (
                 <ArrowUp size={16} strokeWidth={2} aria-hidden="true" />
