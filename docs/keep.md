@@ -49,7 +49,7 @@ Its own shelf too. **Stickers**: a star, heart, paw, moon, lion, kitten, leaf, s
 
 1. **Every record says who and when** (`by`: you, or the agent with its session; `at`).
 2. **Nothing is silently overwritten.** An edit keeps the old wording with its time (`was`); a removal is a mark (`removed`), not a delete.
-3. **Both have hands.** The page (`server/keep-routes.ts`) and the agent's tools (`server/keep-tools.ts`) call the same methods in `server/keep.ts`.
+3. **Both have hands.** The page (`server/keep-routes.ts`) and the agent's tools (`server/keep-tools.ts`) call the same methods on `KeepStore` (`server/keep.ts`). The store is split by shelf, one file per layer: `keep-base.ts` reads and writes the files, `keep-ledger-care.ts` and `keep-ledger.ts` are the Ledger, `keep-shelf.ts` the Shelf, `keep-stickers.ts` the Sticker book, and `keep.ts` adds export and import. The page is split the same way: `Keep.tsx` picks the shelf, `KeepLedger.tsx` (with `KeepToday`, `KeepOpen`, `KeepPages` and `KeepRest`), `KeepShelf.tsx` and `KeepStickers.tsx`.
 4. **A read that fails says so.** A file that can't be read is never taken as empty: that part shows the error and Try again, the agent's `ledger` says so, and nothing is written over it.
 5. **Export and import.** Settings › Keep downloads everything as one JSON file and reads one back. On the machine, `npm run keep -- export <folder>` writes one plain file per part plus a README, and `npm run keep -- import <folder>` reads them back. An import adds what isn't there and never overwrites a record that is.
 

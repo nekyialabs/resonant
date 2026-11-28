@@ -1,0 +1,7 @@
+{
+  "about": "Source files allowed over 1,500 lines, each with the most lines it may have. This list only shrinks: see scripts/file-sizes.mjs.",
+  "files": {
+    "web/src/App.tsx": 1514,
+    "web/src/components/Home.tsx": 1502
+  }
+}

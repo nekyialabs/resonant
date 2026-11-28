@@ -41,6 +41,13 @@ jobs:
         run: npm run lint:changed
         env:
           LINT_BASE: ${{ github.event_name == 'push' && github.event.before || '' }}
+      # Every source file: over 800 lines warns, over 1,500 fails unless on scripts/file-sizes.json
+      # (a list that only shrinks).
+      - name: File sizes
+        if: ${{ !cancelled() }}
+        run: npm run sizes
+        env:
+          LINT_BASE: ${{ github.event_name == 'push' && github.event.before || '' }}
 
   check:
     name: check (${{ matrix.os == 'windows-latest' && 'Windows' || 'Linux' }})

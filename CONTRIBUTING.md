@@ -28,6 +28,7 @@ Run what CI runs:
 
 ```sh
 npm run lint:changed   # ESLint (and a Prettier note) on the files you changed
+npm run sizes          # no source file too big
 npm run check          # type check, server and page
 npm test               # server tests
 npm run build
@@ -40,6 +41,7 @@ The hearing and speech tests skip themselves unless their models are downloaded;
 
 ## Lint and formatting
 
+- **File sizes** (`scripts/file-sizes.mjs`) warn at 800 lines and fail at 1,500. See "Small files" below.
 - **ESLint** (`eslint.config.js`) checks TypeScript and the React hooks rules. CI runs it on the files a pull request changes, so older code is held to it once someone edits it. Errors fail the check; warnings show on the pull request but don't block it. `npm run lint` checks everything.
 - **Prettier** (`.prettierrc.json`) is advisory for now: CI notes changed files it would format differently, and `npm run format:changed` tidies them. Please don't reformat files you aren't otherwise changing. The whole code base gets one formatting pass at a quiet moment, after which Prettier becomes a required check.
 
@@ -55,7 +57,30 @@ The hearing and speech tests skip themselves unless their models are downloaded;
 
 **Speed.** Streaming must stay inside the budget in `test/e2e/streaming.spec.ts`. Don't make every message redraw when only the live reply changed.
 
-**Small files.** `App.tsx` and `SessionView.tsx` are already large. Put new logic in its own file or hook and keep the change to those two small.
+**Small files.** A source file over 800 lines gets a warning, and one over 1,500 fails the check (`npm run sizes`, also part of `npm run lint`). The few files already past 1,500 are listed in `scripts/file-sizes.json` with the most lines each may have, and that list only shrinks: a listed file can't grow, and nothing new goes on it. When a file gets big, split it by what each part does, the way Keep is split by shelf (`server/keep-*.ts`, `web/src/components/Keep*.tsx`). `App.tsx`, `Home.tsx` and `SessionView.tsx` are already large: put new logic in its own file or hook and keep the change to them small.
+
+**One state machine for anything with phases.** Sending, reconnecting, a sheet opening, an import: anything that moves through steps has one type listing its states, and one function `step(state, event)` that returns the next state and what to do because of it (its effects). No piles of `loading`, `pending` and `dismissed` flags that can contradict each other. The function does no work itself: it doesn't fetch, write or set timers. The code around it carries out the effects and feeds the results back in as events. That keeps every transition in one place and easy to test with plain server-style tests, no browser needed.
+
+```ts
+type State = { kind: "idle" } | { kind: "saving"; id: string } | { kind: "failed"; id: string; why: string };
+type Event = { kind: "save"; id: string } | { kind: "saved" } | { kind: "error"; why: string } | { kind: "retry" };
+type Effect = { kind: "send"; id: string };
+
+export function step(s: State, e: Event): [State, Effect[]] {
+  switch (e.kind) {
+    case "save":
+      return s.kind === "saving" ? [s, []] : [{ kind: "saving", id: e.id }, [{ kind: "send", id: e.id }]];
+    case "saved":
+      return [{ kind: "idle" }, []];
+    case "error":
+      return s.kind === "saving" ? [{ kind: "failed", id: s.id, why: e.why }, []] : [s, []];
+    case "retry":
+      return s.kind === "failed" ? [{ kind: "saving", id: s.id }, [{ kind: "send", id: s.id }]] : [s, []];
+  }
+}
+```
+
+In a component, `useReducer` holds the state, and an effect carries out what `step` asked for. New code follows this rule; older code moves to it when it's next reworked.
 
 **Claude Code, not the API.** Clod drives Claude Code through the Claude Agent SDK and never calls the Claude API directly. Import SDK functions from `server/sdk.ts`, not from the package.
 
