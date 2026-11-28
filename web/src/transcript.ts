@@ -27,6 +27,8 @@ export interface ReplyRef {
   uuid: string;
   role: "user" | "assistant";
   text: string;
+  /** The words they selected in that message, not its start. */
+  part?: boolean;
 }
 
 /** `at`: when it was written, ms since 1970, when known. */
@@ -653,7 +655,9 @@ const unescape = (s: string) => s.replace(/&quot;/g, '"').replace(/&lt;/g, "<").
 export function splitReply(text: string): { replyTo?: ReplyRef; text: string } {
   const m = REPLY.exec(text);
   if (!m) return { text };
-  return { replyTo: { uuid: unescape(m[1]), role: m[2] === "their message" ? "user" : "assistant", text: unescape(m[3]) }, text: text.slice(m[0].length) };
+  const part = m[2].startsWith("part of ");
+  const replyTo: ReplyRef = { uuid: unescape(m[1]), role: m[2].endsWith("their message") ? "user" : "assistant", text: unescape(m[3]), ...(part ? { part } : {}) };
+  return { replyTo, text: text.slice(m[0].length) };
 }
 
 /** Clod's own artifact tool (server/artifacts.ts). */

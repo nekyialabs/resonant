@@ -107,6 +107,131 @@ test("on a phone, the session header keeps room for the title and the chips live
   await expect(sheet.getByText("API-equivalent estimate")).toBeVisible();
 });
 
+// Replying on a phone. The phone's own menu (Copy, Look Up, Share) comes up by the words you
+// select, so Clod's Reply for those words waits just above the message box instead.
+
+async function openTomatoBeds(page: import("@playwright/test").Page) {
+  await page.goto("/");
+  await page.getByPlaceholder("Password").fill(PASSWORD);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  const list = page.getByRole("navigation", { name: "Sessions" });
+  await page.getByRole("button", { name: "Sessions" }).first().click();
+  const more = list.getByRole("button", { name: /^Show \d+ more$/ });
+  while (await more.count()) await more.first().click();
+  await list.getByText("Plan the tomato beds").scrollIntoViewIfNeeded();
+  await list.getByText("Plan the tomato beds").click();
+}
+
+/** Select some words in a message, as a long press and a drag of the handles would. */
+async function selectWords(page: import("@playwright/test").Page, inText: string, words: string, where = ".a-prose") {
+  await page.evaluate(
+    ([inText, words, where]) => {
+      const body = [...document.querySelectorAll(where)].filter((e) => e.textContent?.includes(inText)).pop()!;
+      const walk = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+      for (let n = walk.nextNode() as Text | null; n; n = walk.nextNode() as Text | null) {
+        const i = n.data.indexOf(words);
+        if (i < 0) continue;
+        const r = document.createRange();
+        r.setStart(n, i);
+        r.setEnd(n, i + words.length);
+        document.getSelection()!.removeAllRanges();
+        document.getSelection()!.addRange(r);
+        return;
+      }
+      throw new Error(`"${words}" isn't in one piece of text`);
+    },
+    [inText, words, where],
+  );
+}
+
+test("on a phone, words selected in Claude's reply get a Reply, which quotes just those words", async ({ page }) => {
+  await openTomatoBeds(page);
+  await composer(page).fill("Pick a phrase from the middle of this");
+  await page.getByRole("button", { name: /^send/i }).first().click();
+  await expect(page.getByText("You said: Pick a phrase from the middle of this")).toBeVisible();
+
+  const reply = page.getByRole("button", { name: /^Reply to the words you selected in Claude/ });
+  await selectWords(page, "You said: Pick a phrase", "phrase from the middle");
+  await expect(reply).toBeVisible();
+  await expect(reply).toContainText("“phrase from the middle”");
+  // It sits above the message box, clear of the words (where the phone's own menu goes).
+  const pill = (await reply.boundingBox())!;
+  const box = (await page.locator(".composer-wrap .composer").boundingBox())!;
+  expect(pill.y + pill.height).toBeLessThanOrEqual(box.y);
+  // A thumb-sized target (its real size, not mid-way through it growing in).
+  expect(await reply.evaluate((el) => (el as HTMLElement).offsetHeight)).toBeGreaterThanOrEqual(40);
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+
+  // A tap on a phone clears the selection before it lands: the button must still take it.
+  await page.evaluate(() => document.getSelection()!.removeAllRanges());
+  await reply.tap();
+  const strip = page.locator(".reply-strip");
+  await expect(strip).toContainText("Replying to Claude");
+  await expect(strip).toContainText("“phrase from the middle”");
+  await expect(reply).toHaveCount(0);
+  // The keyboard comes up: the box has the caret straight away.
+  await expect(composer(page)).toBeFocused();
+
+  await composer(page).fill("Why that part?");
+  await page.getByRole("button", { name: /^send/i }).first().click();
+  await expect(strip).toHaveCount(0);
+  // Claude is told it's those words, and the page shows them above the message.
+  await expect(page.getByText('of="part of your message">phrase from the middle</clod-reply>', { exact: false })).toBeVisible();
+  const asked = page.locator(".u-msg").filter({ hasText: "Why that part?" });
+  await expect(asked.locator(".reply-quote")).toContainText("“phrase from the middle”");
+});
+
+test("on a phone, selecting words in your own message replies to yours, and going away takes the button", async ({ page }) => {
+  await openTomatoBeds(page);
+  await composer(page).fill("Some words of mine to quote");
+  await page.getByRole("button", { name: /^send/i }).first().click();
+  await expect(page.getByText("You said: Some words of mine to quote")).toBeVisible();
+  const reply = page.getByRole("button", { name: /^Reply to the words you selected in your message/ });
+  await selectWords(page, "Some words of mine to quote", "words of mine", ".u-bub");
+  await expect(reply).toBeVisible();
+  // Tapping away (the selection goes, and nothing presses the button): it goes too.
+  await page.evaluate(() => document.getSelection()!.removeAllRanges());
+  await expect(reply).toHaveCount(0);
+  // Words that run past one message aren't a reply to either.
+  await page.evaluate(() => {
+    const text = (el: Element) => document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode()!;
+    const bodies = [...document.querySelectorAll(".a-prose, .u-bub")].slice(-2);
+    const r = document.createRange();
+    r.setStart(text(bodies[0]), 0);
+    r.setEnd(text(bodies[1]), 3);
+    document.getSelection()!.removeAllRanges();
+    document.getSelection()!.addRange(r);
+  });
+  await page.waitForTimeout(400);
+  await expect(page.locator(".sel-reply")).toHaveCount(0);
+});
+
+test("on a phone, Reply on a message opens the keyboard, and the keyboard doesn't hide the message", async ({ page }) => {
+  await openTomatoBeds(page);
+  for (const n of ["first", "second"]) {
+    await composer(page).fill(`Keyboard check ${n}`);
+    await page.getByRole("button", { name: /^send/i }).first().click();
+    await expect(page.getByText(`You said: Keyboard check ${n}`)).toBeVisible();
+  }
+  const last = page.locator(".a-msg").filter({ hasText: "You said: Keyboard check second" });
+  // On a phone, Regenerate is in the ⋯ sheet, not the row.
+  await expect(last.getByRole("button", { name: "Regenerate" })).toBeHidden();
+  await last.getByRole("button", { name: "Reply" }).tap();
+  await expect(composer(page)).toBeFocused();
+  await expect(page.locator(".reply-strip")).toContainText("You said: Keyboard check second");
+  // The keyboard takes the bottom of the screen (Android shrinks the page; Clod does it for iOS).
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: size.width, height: size.height - 330 });
+  const view = page.locator(".convo .scroll");
+  await expect(async () => {
+    const m = (await last.boundingBox())!;
+    const v = (await view.boundingBox())!;
+    expect(m.y + m.height).toBeLessThanOrEqual(v.y + v.height + 1);
+    expect(m.y).toBeGreaterThanOrEqual(v.y - 1);
+  }).toPass();
+});
+
 test("on a phone, a note with a picture can be left on Home, and its ⋯ opens a sheet to pin it", async ({ page }) => {
   await page.goto("/");
   await page.getByPlaceholder("Password").fill(PASSWORD);

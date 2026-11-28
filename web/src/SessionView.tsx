@@ -9,6 +9,7 @@ import type { BackgroundTask, ModStatus, OutsideProcess, PermissionMode, Permiss
 import { ELSEWHERE_BLOCKED, ElsewhereBanner, HOME_BLOCKED, HomeSessionBanner } from "./components/Elsewhere";
 import { Transcript, type ReplyRef } from "./transcript";
 import { ChatActionsProvider, type ChatActions } from "./components/MessageActions";
+import { SelectionReplyButton, useSelectionReply } from "./components/SelectionReply";
 import { ContextChip } from "./components/ContextGauge";
 import { JumpToTime } from "./components/JumpToTime";
 import { Timeline } from "./components/Timeline";
@@ -124,6 +125,8 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
   const stick = useRef(true);
   // Where the view was last pinned to the bottom: scrolling there is the page's own doing, not the reader's.
   const pinnedAt = useRef(-1);
+  // Words selected in a message: a Reply button for just those words.
+  const selReply = useSelectionReply(scroller);
   // Scrolled up from the bottom: show the "Latest" pill (polish #16).
   const [away, setAway] = useState(false);
   // Mods: status lines, toasts, and the "/" command list (null until it arrives).
@@ -394,6 +397,29 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
     [socket, sessionId, onForked, toasts.push, draft, live],
   );
 
+  // Replying to a message further up: while the keyboard comes up (and the box grows its
+  // "Replying to" line), that message stays where you can see it.
+  const replyInView = useRef<{ uuid: string; until: number } | null>(null);
+  const keepReplyInView = () => {
+    const el = scroller.current;
+    const r = replyInView.current;
+    if (!el || !r) return;
+    if (Date.now() > r.until) {
+      replyInView.current = null;
+      return;
+    }
+    const m = el.querySelector<HTMLElement>(`[data-uuid="${CSS.escape(r.uuid)}"]`);
+    if (!m) return;
+    const box = el.getBoundingClientRect();
+    const at = m.getBoundingClientRect();
+    // Its end in view, but never its start pushed off the top.
+    const below = at.bottom - (box.bottom - 12);
+    if (below > 0) el.scrollTop += Math.min(below, Math.max(0, at.top - box.top - 12));
+  };
+  // Straight from the tap, so a phone opens its keyboard (iOS only does for a focus made in
+  // the tap itself).
+  const focusComposer = () => scroller.current?.closest(".convo")?.querySelector<HTMLTextAreaElement>(".composer-wrap .composer textarea")?.focus({ preventScroll: true });
+
   // Keep the view pinned to the bottom unless the reader scrolled up.
   const pinTo = (el: HTMLElement) => {
     el.scrollTop = el.scrollHeight;
@@ -419,10 +445,14 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
     const el = scroller.current;
     const column = el?.firstElementChild;
     if (!el || !column) return;
-    const keep = new ResizeObserver(() => {
+      const keep = new ResizeObserver(() => {
       if (stick.current) pinTo(el);
+      else keepReplyInView();
     });
     keep.observe(column);
+    // And when the view itself gets shorter: the phone's keyboard opening, or the box growing
+    // a "Replying to" line. Otherwise the newest message slides under the box.
+    keep.observe(el);
     return () => keep.disconnect();
   }, []);
 
@@ -620,7 +650,11 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
         .then((res) => setReactions((r) => ({ ...r, [uuid]: res.reactions })))
         .catch((err: Error) => setError(`Couldn't react: ${err.message}`));
     },
-    reply: setReplyTo,
+    reply: (ref) => {
+      setReplyTo(ref);
+      replyInView.current = { uuid: ref.uuid, until: Date.now() + 1500 };
+      focusComposer();
+    },
     jump: jumpTo,
     keep: (uuid, text) => {
       workbench
@@ -893,7 +927,9 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
         </div>
 
         <div className="composer-wrap">
-          {away && (
+          {selReply.picked ? (
+            <SelectionReplyButton picked={selReply.picked} pressing={selReply.pressing} agent={agent} onReply={chat.reply} onGone={selReply.clear} />
+          ) : away && (
             <button
               type="button"
               className="jump-latest"

@@ -81,6 +81,20 @@ test("a reply quotes its message for Claude, and the page reads the quote back",
   assert.match(String(withReply("more", { uuid: "u-1", role: "user", text: "x" })), /of="their message"/);
 });
 
+test("a reply to words picked from a message says it's part of it, both ways", () => {
+  const reply = cleanReplyTo({ uuid: "a-1", role: "assistant", text: "south\n facing", part: true })!;
+  assert.deepEqual(reply, { uuid: "a-1", role: "assistant", text: "south facing", part: true });
+  // Only a real true counts, and an empty quote isn't a part of anything.
+  assert.equal(cleanReplyTo({ uuid: "a-1", role: "assistant", text: "x", part: "yes" })!.part, undefined);
+  assert.equal(cleanReplyTo({ uuid: "a-1", role: "assistant", text: "  ", part: true })!.part, undefined);
+  const content = withReply("Why south?", reply);
+  assert.equal(content, '<clod-reply to="a-1" of="part of your message">south facing</clod-reply>\nWhy south?');
+  assert.deepEqual(splitReply(String(content)), { replyTo: { uuid: "a-1", role: "assistant", text: "south facing", part: true }, text: "Why south?" });
+  const own = String(withReply("more", { uuid: "u-1", role: "user", text: "x", part: true }));
+  assert.match(own, /of="part of their message"/);
+  assert.deepEqual(splitReply(own).replyTo, { uuid: "u-1", role: "user", text: "x", part: true });
+});
+
 test("the transcript: prompts carry their id and time, a reply its quote, compaction a line", () => {
   const t = new Transcript();
   t.add({ type: "user", uuid: "u1", timestamp: "2026-11-25T09:00:00Z", message: { role: "user", content: "Plan the beds" } }, false);

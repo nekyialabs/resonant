@@ -7,7 +7,7 @@
 .touch-only { display: none; }
 @media (pointer: coarse) {
   .touch-only { display: inline-flex; }
-  .desk-only { display: none; }
+  .desk-only, .react-wrap.desk-only { display: none; }
 }
 
 /* ---- Reactions ---- */
@@ -53,6 +53,29 @@
 .reply-strip.own > svg { color: var(--lavender); }
 .reply-strip .reply-who { flex: none; font-weight: 500; color: var(--text); }
 .reply-strip .reply-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Words picked from a message: up to two lines of them, in quotes. */
+.reply-quote.part .reply-text, .reply-strip.part .reply-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; }
+.reply-quote.part { align-items: flex-start; text-align: left; }
+.reply-quote.part svg { margin-top: 3px; }
+
+/* On a phone the strip is two lines: who, then what. One line left room for three words. */
+@media (max-width: 640px) {
+  .reply-strip { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 8px; row-gap: 1px; align-items: center; padding: 6px 2px 6px 10px; }
+  .reply-strip > svg { grid-row: 1; grid-column: 1; }
+  .reply-strip .reply-who { grid-row: 1; grid-column: 2; }
+  .reply-strip .reply-text { grid-row: 2; grid-column: 2; }
+  .reply-strip > .btn { grid-row: 1 / 3; grid-column: 3; }
+}
+
+/* Words selected in a message: Reply, just above the message box, where the phone's own
+   Copy menu never sits. Solid, so the buttons under it don't show through; it stands in for the "Latest" pill. */
+.sel-reply { position: absolute; left: 50%; bottom: calc(100% + 10px); z-index: 7; display: inline-flex; align-items: center; gap: 6px; max-width: calc(100% - 32px); height: 32px; padding: 0 14px 0 11px; border: 1px solid var(--line-2); border-radius: var(--r-pill); background: var(--surface); box-shadow: var(--sh-2); font: 500 13px var(--sans); color: var(--text); white-space: nowrap; cursor: pointer; transform: translateX(-50%); animation: jump-in var(--t-2) var(--spring); user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.sel-reply:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.sel-reply svg.lucide { flex: none; color: var(--amber-text); }
+.sel-reply-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 400; color: var(--text-2); }
+@media (pointer: coarse) { .sel-reply { height: 40px; font-size: 14px; padding: 0 16px 0 13px; } }
+@media (prefers-reduced-motion: reduce) { .sel-reply { animation: none; } }
 
 /* ---- Regenerate ---- */
 .regen-pop { position: absolute; bottom: calc(100% + 6px); left: -8px; z-index: 25; width: 18rem; max-width: calc(100vw - 32px); padding: 12px; display: grid; gap: 10px; border-radius: var(--r-card); background: var(--surface); border: 1px solid var(--line-2); box-shadow: var(--shadow-drawer); font-size: 13px; color: var(--text-2); animation: pop-in var(--t-2) var(--ease) both; }

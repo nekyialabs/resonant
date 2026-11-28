@@ -434,6 +434,8 @@ export interface ReplyTo {
   role: "user" | "assistant";
   /** A short excerpt, quoted to Claude and shown above the prompt. */
   text: string;
+  /** The text is the words they selected in that message, not its start. */
+  part?: boolean;
 }
 
 /** A process outside Clod running a session (the Desktop app's Claude Code, a terminal's). */

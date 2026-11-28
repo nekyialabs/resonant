@@ -625,10 +625,10 @@ export function Composer(props: Props) {
         </ul>
       )}
       {props.replyTo && (
-        <div className={`reply-strip ${props.replyTo.role === "user" ? "own" : ""}`}>
+        <div className={`reply-strip ${props.replyTo.role === "user" ? "own" : ""} ${props.replyTo.part ? "part" : ""}`}>
           <Reply size={14} strokeWidth={1.75} aria-hidden="true" />
           <span className="reply-who">{props.replyTo.role === "user" ? "Replying to yourself" : `Replying to ${agent}`}</span>
-          <span className="reply-text">{props.replyTo.text}</span>
+          <span className="reply-text">{props.replyTo.part ? `“${props.replyTo.text}”` : props.replyTo.text}</span>
           <button type="button" className="btn icon xs muted" aria-label="Don't reply to this message" title="Don't reply (Esc)" onClick={() => props.onClearReply?.()}>
             <X size={14} strokeWidth={1.75} aria-hidden="true" />
           </button>

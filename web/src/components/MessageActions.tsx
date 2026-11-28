@@ -280,10 +280,10 @@ export function ReplyQuote({ reply }: { reply: ReplyRef }) {
   const agent = useAgentName();
   const chat = useChatActions();
   return (
-    <button type="button" className={`reply-quote ${reply.role === "user" ? "own" : ""}`} onClick={() => chat?.jump(reply.uuid)} data-tip="Go to that message">
+    <button type="button" className={`reply-quote ${reply.role === "user" ? "own" : ""} ${reply.part ? "part" : ""}`} onClick={() => chat?.jump(reply.uuid)} data-tip="Go to that message">
       <CornerUpLeft size={12} strokeWidth={1.75} aria-hidden="true" />
       <span className="sr-only">{reply.role === "user" ? "Replying to your message: " : `Replying to ${agent}: `}</span>
-      <span className="reply-text">{reply.text}</span>
+      <span className="reply-text">{reply.part ? `“${reply.text}”` : reply.text}</span>
     </button>
   );
 }

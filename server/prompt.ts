@@ -103,20 +103,20 @@ export function cleanReplyTo(raw: unknown): ReplyTo | undefined {
   const r = raw as Partial<ReplyTo> | null | undefined;
   if (!r || typeof r.uuid !== "string" || !/^[\w-]{1,80}$/.test(r.uuid)) return undefined;
   const text = typeof r.text === "string" ? r.text.replace(/\s+/g, " ").trim().slice(0, 300) : "";
-  return { uuid: r.uuid, role: r.role === "user" ? "user" : "assistant", text };
+  return { uuid: r.uuid, role: r.role === "user" ? "user" : "assistant", text, ...(r.part === true && text ? { part: true } : {}) };
 }
 
 /**
  * Mark a prompt as a reply to an earlier message, the way a chat app quotes it. Claude reads
  * <clod-reply to="id" of="your message">quote</clod-reply> (or of="their message" for one of the
- * person's own); the page shows the quote above the person's message. A "/" command stays as
- * it is, since it must come first to run.
+ * person's own; "part of your message" when they selected those words in it); the page shows the
+ * quote above the person's message. A "/" command stays as it is, since it must come first to run.
  */
 export function withReply(content: string | ContentBlock[], reply: ReplyTo | undefined): string | ContentBlock[] {
   if (!reply) return content;
   const first = typeof content === "string" ? content : content[0]?.type === "text" ? content[0].text : "";
   if (first.trimStart().startsWith("/")) return content;
-  const of = reply.role === "user" ? "their message" : "your message";
+  const of = (reply.part ? "part of " : "") + (reply.role === "user" ? "their message" : "your message");
   const tag = `<clod-reply to="${esc(reply.uuid)}" of="${of}">${esc(reply.text)}</clod-reply>\n`;
   if (typeof content === "string") return tag + content;
   if (content[0]?.type === "text") return [{ type: "text", text: tag + content[0].text }, ...content.slice(1)];

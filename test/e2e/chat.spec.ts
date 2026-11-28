@@ -148,3 +148,32 @@ test("pictures you attach show as square thumbnails that open full size", async 
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
+
+test("select words in a reply with the mouse, and Reply quotes just those", async ({ page }) => {
+  await signIn(page);
+  await page.getByRole("button", { name: "New session" }).first().click();
+  const box = page.getByPlaceholder("Describe what you want Claude to do");
+  await box.fill("A first word");
+  await box.press("Enter");
+  await expect(page.getByText("You said: A first word")).toBeVisible();
+  await composer(page).fill("Words worth picking out");
+  await composer(page).press("Enter");
+  const prose = page.locator(".a-prose").filter({ hasText: "You said: Words worth picking out" });
+  const reply = page.getByRole("button", { name: /^Reply to the words you selected in Claude/ });
+  // Drag across the reply's text, as a mouse does. (Again if the page redrew the reply under it.)
+  await expect(async () => {
+    const at = (await prose.boundingBox())!;
+    await page.mouse.move(at.x + 2, at.y + at.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(at.x + at.width - 2, at.y + at.height / 2, { steps: 6 });
+    await page.mouse.up();
+    await expect(reply).toBeVisible({ timeout: 2000 });
+  }).toPass();
+  // The press doesn't clear the selection before the click.
+  await reply.click();
+  await expect(page.locator(".reply-strip")).toContainText("Replying to Claude");
+  await expect(page.locator(".reply-strip")).toContainText(/“.*picking out.*”/);
+  await expect(composer(page)).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".reply-strip")).toHaveCount(0);
+});
