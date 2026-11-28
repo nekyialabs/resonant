@@ -1,0 +1,29 @@
+/* Find in this conversation (components/FindBar.tsx): a small bar floating at the top right
+   of the conversation, like a browser's. Matches are marked with the CSS Custom Highlight
+   API, so the page's text is never wrapped or changed. */
+.find-bar { position: absolute; top: 60px; right: 16px; z-index: 14; width: min(23rem, calc(100% - 32px)); padding: 4px 4px 4px 10px; border-radius: var(--r-card); border: 1px solid var(--line-2); background: var(--surface); box-shadow: var(--shadow-drawer); animation: details-in 160ms var(--curve); }
+.find-bar:focus-within { border-color: color-mix(in srgb, var(--amber) 45%, var(--line-2)); }
+.find-row { display: flex; align-items: center; gap: 2px; }
+.find-ic { flex: none; color: var(--text-3); margin-right: 6px; }
+.find-input { flex: 1; min-width: 0; height: 30px; padding: 0; border: 0; background: none; font: 14px var(--sans); color: var(--text); outline: none; }
+.find-input:focus-visible { outline: none; }
+.find-input::placeholder { color: var(--text-3); }
+.find-input::-webkit-search-cancel-button { display: none; }
+.find-count { flex: none; padding: 0 6px; font: 12px var(--mono); color: var(--text-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.find-count.none { font-family: var(--sans); color: var(--text-2); }
+.find-count:empty { display: none; }
+.find-more { margin: 2px 4px 4px 27px; font-size: 12px; line-height: 1.5; color: var(--text-2); }
+.find-more .inline-btn { font-size: 12px; }
+
+/* Every match a soft amber; the one you're on, solid. */
+::highlight(clod-find) { background-color: color-mix(in srgb, var(--amber) 30%, transparent); color: inherit; }
+::highlight(clod-find-current) { background-color: var(--amber); color: var(--on-amber); }
+
+/* On a phone the header keeps its room: find opens from the details sheet, and the bar
+   spans the width under the header. */
+@media (max-width: 640px) {
+  .top-tools .find-toggle { display: none; }
+  .find-bar { top: 58px; left: 8px; right: 8px; width: auto; }
+  .find-input { font-size: 16px; } /* 16px, or iPhone zooms the page on focus */
+  .find-row .btn.icon.xs { width: 36px; height: 36px; }
+}

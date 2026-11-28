@@ -4,6 +4,7 @@ import { OPEN_AGENT_EVENT, agentView, clock, openAgent, openAgentInPanel, tokens
 import { modelName, type ToolItem } from "../transcript";
 import { Markdown } from "./Markdown";
 import { WorkList } from "./ToolRow";
+import { useFindReveal } from "./FindBar";
 import "../agents.css";
 
 /** An agent row asked to open before it was on screen (inside a folded turn): it opens on mount. */
@@ -79,12 +80,13 @@ export function AgentRow({ tool, cwd }: { tool: ToolItem; cwd: string | null }) 
     return () => window.removeEventListener(OPEN_AGENT_EVENT, on);
   }, [tool.id]);
 
+  useFindReveal(tool.key, "item", () => setOpen(true));
   useAgentSteps(tool, v, open);
   const time = agentTime(v, now);
   const out = agentOutcome(v, time);
 
   return (
-    <div ref={box} className={`w-item ag ${running ? "running" : ""} ${v.state === "failed" ? "fail" : ""}`} data-agent={tool.id}>
+    <div ref={box} className={`w-item ag ${running ? "running" : ""} ${v.state === "failed" ? "fail" : ""}`} data-agent={tool.id} data-find-key={tool.key}>
       <button className="w-row ag-row" aria-expanded={open} onClick={() => setOpen(!open)}>
         <Bot className={`w-icon ${running ? "amber" : ""}`} size={16} strokeWidth={1.75} aria-hidden="true" />
         <span className="lab">

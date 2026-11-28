@@ -288,6 +288,28 @@ test("on a phone, Claude's orb flows in its colours, beside yours, and fits the 
   expect((await page.request.patch("/api/home/card/orb", { data: { orb: null } })).ok()).toBe(true);
 });
 
+test("on a phone, find opens from the details sheet, spans the screen, and steps through matches", async ({ page }) => {
+  await openTomatoBeds(page);
+  await expect(page.getByText("Three beds, south facing.")).toBeVisible();
+  // The header keeps its room: no search button there.
+  await expect(page.locator(".topbar .find-toggle")).toBeHidden();
+  await page.getByRole("button", { name: /^Session details/ }).click();
+  await page.getByRole("dialog", { name: "Session details" }).getByRole("button", { name: "Find in this conversation" }).click();
+  const find = page.getByRole("searchbox", { name: "Find in this conversation" });
+  await expect(find).toBeFocused();
+  await find.fill("south");
+  await expect(page.locator(".find-count")).toHaveText(/^\d+ of \d+$/);
+  await expect.poll(() => page.evaluate(() => CSS.highlights.get("clod-find-current")?.size ?? 0)).toBe(1);
+  // The bar fits the screen, and nothing is wider than it.
+  const bar = await page.locator(".find-bar").boundingBox();
+  const width = page.viewportSize()!.width;
+  expect(bar!.x).toBeGreaterThanOrEqual(0);
+  expect(bar!.x + bar!.width).toBeLessThanOrEqual(width);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  await page.getByRole("button", { name: "Close find" }).click();
+  await expect(find).toHaveCount(0);
+});
+
 test("on a phone, Settings stacks each control under its words, and the machine picker sits under the title", async ({ page }) => {
   // Two machines, so "Each machine" sections show the machine picker.
   await page.route("**/api/machines", async (route) => {

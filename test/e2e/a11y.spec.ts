@@ -79,6 +79,13 @@ for (const theme of ["dark", "light"] as const) {
     await expect(page.getByText("Okay, I didn't run it.")).toBeVisible();
     await scan(page, "session", found);
 
+    // Find in this conversation, with a match marked.
+    await page.keyboard.press("Control+f");
+    await page.getByRole("searchbox", { name: "Find in this conversation" }).fill("didn't");
+    await expect(page.locator(".find-count")).toHaveText(/ of /);
+    await scan(page, "find in conversation", found);
+    await page.keyboard.press("Escape");
+
     // Every tab of the side panel.
     if (!phone) {
       const tabs = page.getByRole("toolbar", { name: "Side panel tabs" });

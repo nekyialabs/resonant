@@ -43,6 +43,8 @@ export const OTHER_KEYS: { keys: string[]; label: string }[] = [
   { keys: ["Enter"], label: "Send" },
   { keys: ["Shift", "Enter"], label: "New line" },
   { keys: ["/"], label: "Commands, at the start of a message" },
+  { keys: [isMac ? "⌘" : "Ctrl", "F"], label: "Find in this conversation (again for the browser's own find)" },
+  { keys: ["Enter"], label: "Next match, in the find bar (Shift+Enter: the one before)" },
   { keys: ["Esc"], label: "Close a menu or dialog" },
   { keys: ["↑", "↓"], label: "Move through the sessions in the sidebar" },
   { keys: ["Shift", "F10"], label: "Actions for a session in the sidebar (or right-click it)" },

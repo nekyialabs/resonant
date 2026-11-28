@@ -20,6 +20,7 @@ import { useWorkbench } from "../workbench";
 import { pinKey } from "../workbenchApi";
 import { useAgentName } from "../agent";
 import { EditFromHereButton, ForkHereButton } from "./Rewind";
+import { useFindReveal } from "./FindBar";
 
 interface Props {
   items: Item[];
@@ -136,7 +137,7 @@ function BlockView({
   if (block.kind === "work") return <WorkGroup block={block} cwd={cwd} latestTodoId={latestTodoId} focusUuid={focusUuid} />;
   if (block.kind === "answer") {
     return (
-      <div className="a-msg" data-uuid={block.item.uuid}>
+      <div className="a-msg" data-uuid={block.item.uuid} data-find-key={block.item.key}>
         {block.item.model && currentModel && block.item.model !== currentModel && (
           <span className="model-flag" title={`Written by ${block.item.model}. Newer replies use ${currentModel}.`}>
             <Sparkles size={11} strokeWidth={1.75} aria-hidden="true" />
@@ -171,7 +172,7 @@ function BlockView({
   switch (item.kind) {
     case "user":
       return (
-        <div className="u-msg" data-uuid={item.uuid}>
+        <div className="u-msg" data-uuid={item.uuid} data-find-key={item.key}>
           {item.replyTo && <ReplyQuote reply={item.replyTo} />}
           {item.images.length > 0 && <AttachedPictures images={item.images} />}
           {item.files && (
@@ -222,7 +223,11 @@ function BlockView({
         </div>
       );
     case "result":
-      return <p className="turn-failed">{item.text}</p>;
+      return (
+        <p className="turn-failed" data-find-key={item.key}>
+          {item.text}
+        </p>
+      );
     case "compact":
       return <CompactRow item={item} />;
     case "agent_back":
@@ -231,16 +236,18 @@ function BlockView({
       return <WakeLine item={item} />;
     case "notice":
       return item.source ? (
-        <p className="notice mod-log">
+        <p className="notice mod-log" data-find-key={item.key}>
           <span className="mod-name">{item.source}</span>
           {item.text}
         </p>
       ) : (
-        <p className={`notice${item.warning ? " warning" : ""}`}>{item.text}</p>
+        <p className={`notice${item.warning ? " warning" : ""}`} data-find-key={item.key}>
+          {item.text}
+        </p>
       );
     case "assistant":
       return (
-        <div className="a-prose" data-uuid={item.uuid}>
+        <div className="a-prose" data-uuid={item.uuid} data-find-key={item.key}>
           <Markdown text={item.text} />
         </div>
       );
@@ -275,6 +282,8 @@ function WorkGroup({
     window.addEventListener(OPEN_AGENT_EVENT, on);
     return () => window.removeEventListener(OPEN_AGENT_EVENT, on);
   }, [block.items]);
+  // Find in this conversation: the current match is in this turn's folded work.
+  useFindReveal(block.key, "group", () => setOpen(true));
   if (block.live) return <WorkList items={block.items} cwd={cwd} latestTodoId={latestTodoId} live />;
   const steps = block.items.filter((i) => i.kind === "tool").length;
   const label = block.result?.durationMs
@@ -283,7 +292,7 @@ function WorkGroup({
       ? `Worked · ${steps} ${steps === 1 ? "step" : "steps"}`
       : "Thought it over";
   return (
-    <div className="work-group">
+    <div className="work-group" data-find-group={block.key}>
       <button className="worked" aria-expanded={open} onClick={() => setOpen(!open)}>
         <ChevronRight size={14} strokeWidth={1.75} aria-hidden="true" />
         {label}

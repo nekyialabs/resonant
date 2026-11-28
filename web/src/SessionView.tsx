@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
-import { ArrowDown, Bot, Brain, ClipboardList, Clock, FileDiff, FileDown, Info, Palette, PanelRight, Puzzle, RefreshCw, Server, ShieldCheck, Sparkles } from "lucide-react";
+import { ArrowDown, Bot, Brain, ClipboardList, Clock, FileDiff, FileDown, Info, Palette, PanelRight, Puzzle, RefreshCw, Search, Server, ShieldCheck, Sparkles } from "lucide-react";
 import { toast } from "./components/ui/toast";
 import { useSessionActions } from "./sessionActions";
 import { MODES } from "./components/ModePicker";
@@ -51,6 +51,8 @@ import { useAgentName } from "./agent";
 import { RewindBand, RewindDialog, useRewind, type Restore } from "./components/Rewind";
 import { AgentsProvider, PANEL_AGENT_EVENT, type AgentsContext } from "./agents";
 import { useAgentTasks } from "./useAgentTasks";
+import { FindRevealProvider, useFind } from "./components/FindBar";
+import { isMac } from "./shortcuts";
 import { sendDurable } from "./outbox";
 import { readSessionCopy, saveSessionCopy } from "./copies";
 import { CopyLine, Outgoing } from "./components/Outgoing";
@@ -201,6 +203,19 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
   );
   // A search hit further back than what's loaded: load the rest and look again.
   const jump = useJumpTo(scroller, stick, activeFocus, loading, olderCount, () => showEarlier(true));
+  // Find in this conversation (Ctrl+F): over everything loaded, folded work included.
+  const find = useFind({
+    items: transcript.current.items,
+    version,
+    busy: status !== "idle",
+    hideThinking,
+    toolCalls,
+    cwd: summary?.cwd ?? null,
+    scroller,
+    stick,
+    olderCount,
+    onLoadEarlier: () => showEarlier(true),
+  });
   // "Edit from here": going back to before one of your messages (components/Rewind.tsx).
   const rewinds = useRewind({
     socket,
@@ -824,6 +839,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
       Icon: Brain,
       run: () => setHideThinking(!hideThinking),
     },
+    { id: "find", label: "Find in this conversation", keywords: "search text word ctrl f", Icon: Search, run: later(find.openBar) },
     { id: "jump-time", label: "Jump to a date or time", keywords: "clock when scroll history", Icon: Clock, run: later(() => setJumpRequest(Date.now())) },
     { id: "export-md", label: "Export this conversation as Markdown", keywords: "download save share md file", Icon: FileDown, run: () => exportAs("md") },
     { id: "export-html", label: "Export this conversation as a web page", keywords: "download save share html file", Icon: FileDown, run: () => exportAs("html") },
@@ -877,6 +893,15 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
           {usage && usage.messages > 0 && <UsageChip usage={usage} onOpenTotals={onOpenUsage} />}
           {summary?.live && <ToolsChip servers={mcp} onOpen={() => setDetails(!details)} />}
           <div className="top-tools">
+            <button
+              className="btn icon sm muted find-toggle"
+              aria-pressed={find.open}
+              aria-label="Find in this conversation"
+              data-tip={`Find in this conversation (${isMac ? "⌘" : "Ctrl+"}F)`}
+              onClick={find.open ? find.close : find.openBar}
+            >
+              <Search size={16} strokeWidth={1.75} aria-hidden="true" />
+            </button>
             <JumpToTime items={t.items} onJump={jumpTo} openRequest={jumpRequest} />
             <button
               className="btn icon sm muted thinking-toggle"
@@ -939,6 +964,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
           </div>
         </header>
         {git.host}
+        {find.bar}
         {details && (
           <DetailsCard
             sessionId={sessionId}
@@ -953,6 +979,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
             items={t.items}
             context={context}
             onJumpTime={() => setJumpRequest(Date.now())}
+            onFind={find.openBar}
             thinkingHidden={hideThinking}
             onToggleThinking={() => setHideThinking(!hideThinking)}
             usage={usage}
@@ -1002,6 +1029,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
               </button>
             )}
             {jump.missed && <p className="history-note">{jump.missed}</p>}
+            <FindRevealProvider value={find.reveal}>
             <Timeline
               hideThinking={hideThinking}
               toolCalls={toolCalls}
@@ -1022,6 +1050,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
                 node: <ModPlacedRow row={row} />,
               }))}
             />
+            </FindRevealProvider>
             <LiveWork live={live} cwd={cwd} hideThinking={hideThinking} quiet={toolCalls === "final"} />
             <StreamingReply draft={draft} busy={busy} waiting={permissions.length > 0} />
             <RetryLine socket={socket} sessionId={sessionId} />

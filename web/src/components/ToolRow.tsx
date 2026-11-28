@@ -13,6 +13,7 @@ import { ModToolSite } from "./modSites";
 import { useAgentName } from "../agent";
 import { AGENT_TOOLS } from "../agents";
 import { AgentRow } from "./AgentRow";
+import { useFindReveal } from "./FindBar";
 
 type Icon = ComponentType<LucideProps>;
 
@@ -135,16 +136,16 @@ export function WorkList({ items, cwd, latestTodoId, live }: { items: Item[]; cw
               );
             return <ToolRow key={item.key} tool={item} cwd={cwd} />;
           case "thinking":
-            return <ThoughtRow key={item.key} text={item.text} />;
+            return <ThoughtRow key={item.key} itemKey={item.key} text={item.text} />;
           case "assistant":
             return (
-              <div key={item.key} className={live ? "a-prose" : "w-prose"} data-uuid={item.uuid}>
+              <div key={item.key} className={live ? "a-prose" : "w-prose"} data-uuid={item.uuid} data-find-key={item.key}>
                 <Markdown text={item.text} />
               </div>
             );
           case "notice":
             return (
-              <p key={item.key} className="notice">
+              <p key={item.key} className="notice" data-find-key={item.key}>
                 {item.text}
               </p>
             );
@@ -172,13 +173,14 @@ function ToolRow({ tool, cwd }: { tool: ToolItem; cwd: string | null }) {
   const summary = tool.name === PREVIEW_TOOL ? previewSummary(tool.input) : toolSummary(tool.name, tool.input, cwd);
   const out = outcome(tool);
   const blocked = tool.result?.blocked;
+  useFindReveal(tool.key, "item", () => setOpen(true));
   return (
     <ModToolSite tool={tool}>
-      <div className={`w-item ${failed ? "fail" : ""}`}>
+      <div className={`w-item ${failed ? "fail" : ""}`} data-find-key={tool.key}>
         <button className="w-row" aria-expanded={open} onClick={() => setOpen(!open)}>
           <Icon className="w-icon" size={16} strokeWidth={1.75} aria-hidden="true" />
           <span className="lab">
-            <b className={running ? "shine" : undefined}>{verbFor(tool.name, running)}</b>
+            <b className={`w-verb${running ? " shine" : ""}`}>{verbFor(tool.name, running)}</b>
             {summary && <code>{summary}</code>}
             {/* Tools whose verb reads the same either way (Agent, MCP) still say they're running. */}
             {running && verbFor(tool.name, true) === verbFor(tool.name, false) && <span className="sr-only">, running</span>}
@@ -274,15 +276,16 @@ function DiffStat({ text }: { text: string }) {
   );
 }
 
-function ThoughtRow({ text }: { text: string }) {
+function ThoughtRow({ itemKey, text }: { itemKey: string; text: string }) {
   const [open, setOpen] = useState(false);
   const first = text.trim().split("\n").find((l) => l.trim()) ?? "";
+  useFindReveal(itemKey, "item", () => setOpen(true));
   return (
-    <div className="w-item">
+    <div className="w-item" data-find-key={itemKey}>
       <button className="w-row" aria-expanded={open} onClick={() => setOpen(!open)}>
         <Brain className="w-icon" size={16} strokeWidth={1.75} aria-hidden="true" />
         <span className="lab">
-          <b>Thought</b>
+          <b className="w-verb">Thought</b>
           <span className="w-preview">{first.replace(/[*_`#]/g, "")}</span>
         </span>
         <ChevronRight className="chev" size={14} strokeWidth={1.75} aria-hidden="true" />

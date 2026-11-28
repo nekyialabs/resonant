@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Bot, Brain, ChevronDown, Clock, Coins, Gauge, ExternalLink, FileDiff, FileDown, FolderGit2, FolderTree, GitBranch, Layers, Palette, Puzzle, Server } from "lucide-react";
+import { Bot, Brain, ChevronDown, Clock, Coins, Gauge, ExternalLink, FileDiff, FileDown, FolderGit2, FolderTree, GitBranch, Layers, Palette, Puzzle, Search, Server } from "lucide-react";
 import { api, type ContextInfo, type SessionUsage } from "../api";
 import { UsageBreakdown, dollars } from "./Usage";
 import { ContextBreakdown, ContextRow } from "./ContextGauge";
@@ -29,6 +29,8 @@ interface Props {
   /** How full the context window was after the last turn. */
   context?: ContextInfo | null;
   onJumpTime?: () => void;
+  /** Find in this conversation (the header's search button, here too for phones). */
+  onFind?: () => void;
   /** Thinking is hidden in this session (the header's switch, here too for phones). */
   thinkingHidden?: boolean;
   onToggleThinking?: () => void;
@@ -49,7 +51,7 @@ interface Props {
   onExport?: (format: "md" | "html") => void;
 }
 
-export function DetailsCard({ sessionId, cwd, branch, added, removed, files, items, onClose, tools, context, onJumpTime, thinkingHidden, onToggleThinking, onGit, gitNote, inWorktree, usage, onOpenUsage, mods, theme, onExport }: Props) {
+export function DetailsCard({ sessionId, cwd, branch, added, removed, files, items, onClose, tools, context, onJumpTime, onFind, thinkingHidden, onToggleThinking, onGit, gitNote, inWorktree, usage, onOpenUsage, mods, theme, onExport }: Props) {
   const agent = useAgentName();
   const wb = useWorkbench();
   const [host, setHost] = useState("");
@@ -176,7 +178,13 @@ export function DetailsCard({ sessionId, cwd, branch, added, removed, files, ite
           <span className="end">{speedText(speed)}</span>
         </div>
       )}
-      {(onJumpTime || onToggleThinking) && <hr />}
+      {(onFind || onJumpTime || onToggleThinking) && <hr />}
+      {onFind && (
+        <button className="d-row" onClick={() => (onClose(), onFind())}>
+          <Search size={16} strokeWidth={1.75} aria-hidden="true" />
+          <span className="d-main">Find in this conversation</span>
+        </button>
+      )}
       {onJumpTime && (
         <button className="d-row" onClick={() => (onClose(), onJumpTime())}>
           <Clock size={16} strokeWidth={1.75} aria-hidden="true" />

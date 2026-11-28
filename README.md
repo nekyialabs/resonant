@@ -106,6 +106,8 @@ The built-in **Update** is made to be safe for deploys and mods:
 
 `Ctrl K` (`⌘K` on a Mac) opens the command palette: sessions, new sessions in a folder, and every action, including the side panel's tabs, the model and permission-mode pickers, a direct switch to each mode, the Mods section, and renaming. `Ctrl /` lists all the shortcuts. New session is `Ctrl Shift O`, because browsers keep `Ctrl N` for themselves.
 
+`Ctrl F` (`⌘F`) finds words in the open conversation: everything loaded, including each turn's folded work and a row's folded output (a command's output, a file Claude read or edited, a thought). `Enter` and `Shift Enter` step through the matches, and the turn and row a match sits in unfold. Press `Ctrl F` again while the find bar has focus for the browser's own find. On a phone, find is in the session details sheet. If older messages aren't loaded yet, the bar offers to load them.
+
 ### On a phone
 
 Open Clod at its https address (Tailscale) and add it to the home screen; it then opens in its own window and keeps its files on the phone, so it starts fast. The session list is a drawer that follows your finger (pull from the left edge to open it), the page itself never scrolls, and the composer sits above the keyboard.
