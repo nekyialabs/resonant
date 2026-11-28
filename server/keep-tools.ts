@@ -3,7 +3,7 @@ import { createSdkMcpServer, tool } from "./sdk.js";
 import { serverInstructions } from "./agent-guide.js";
 import { agentName } from "./clod-settings.js";
 import { Invalid, NotFound, type By } from "./home.js";
-import { CARE_KINDS, FLOWS, PET_EVENTS, ROUTINE_KINDS, SHELF_KINDS, SHELF_STATES, STICKER_KINDS, KeepStore, Unreadable, type Answer, type Counts, type LedgerDay, type SealedAnswer, type ColouringPage, type ShelfItem, type Slip, type Sticker, type Want } from "./keep.js";
+import { CARE_KINDS, FLOWS, PET_EVENTS, ROUTINE_KINDS, SHELF_KINDS, SHELF_STATES, STICKER_KINDS, KeepStore, Unreadable, localParts, type Answer, type CareEntry, type RoutineMark, type RoutineStatus, type Counts, type LedgerDay, type SealedAnswer, type ColouringPage, type ShelfItem, type Slip, type Sticker, type Want } from "./keep.js";
 
 // The keep tools: the same actions the person has on the Keep page, so the agent can log a
 // glass of water, tick a door, write its own win, settle the tally or ask the weekly question.
@@ -57,36 +57,38 @@ export function keepServer(ctx: KeepToolContext) {
 
       tool(
         "care",
-        "Log care for the person (or remove an entry by id). Water counts glasses; sleep is hours; energy, wellbeing and mood are 1 to 5, and only log those when they've told you. time is when it happened, if not now.",
+        'Log care for the person, change an entry (edit: its value, note, label, day or time; when it was first logged stays, and the old version is kept), or remove one by id. Water counts glasses; sleep is hours; energy, wellbeing and mood are 1 to 5, and only log those when they\'ve told you. hygiene is teeth and the like. "other" is a kind of your own: give it a label ("Skincare"). time is when it happened, if not now.',
         {
-          action: z.enum(["log", "remove"]),
+          action: z.enum(["log", "edit", "remove"]),
           kind: z.enum(CARE_KINDS).optional(),
+          label: z.string().optional().describe('For kind "other": what it was, in a word or two.'),
           value: z.number().optional(),
           note: z.string().optional(),
           day,
           time: z.string().optional().describe("HH:MM it happened."),
-          id: z.string().optional().describe("For remove."),
+          id: z.string().optional().describe("For edit and remove."),
         },
         async (a) =>
           answer(() => {
             const s = need();
             if (a.action === "remove") return `Removed (kept as removed): ${line(s.removeCare(must(a.id, "id"), by()))}`;
-            return `Logged ${line(s.logCare({ kind: must(a.kind, "kind"), value: a.value, note: a.note, day: a.day, time: a.time }, by()))}`;
+            if (a.action === "edit") return `Changed (the old version is kept): ${line(s.editCare(must(a.id, "id"), strip({ value: a.value, note: a.note, label: a.label, day: a.day, time: a.time }), by()))}`;
+            return `Logged ${line(s.logCare({ kind: must(a.kind, "kind"), label: a.label, value: a.value, note: a.note, day: a.day, time: a.time }, by()))}`;
           }),
       ),
 
       tool(
         "routine",
-        "Routines: a label, a care kind, a time window and the days it's on. Their status (done at HH:MM, pending, missed) is worked out from the care log, never typed. tick logs the care that does it.",
+        'Routines: a label, a care kind (or "none" for a plain routine, like a chore, that\'s simply ticked), a time window and the days it\'s on. A plain routine may have no window (any time that day). Status is worked out from each routine\'s own window and link, never typed: done by care linked to it, or care of its kind, inside its window; one entry does one routine; care before the window never counts; a tick after it is done late. tick logs the care that does it (or ticks a plain one), and is refused before the window opens. untick takes the day\'s tick back. skip marks it skipped for the day, with an optional note on why; unskip takes that back.',
         {
-          action: z.enum(["add", "change", "retire", "tick"]),
+          action: z.enum(["add", "change", "retire", "tick", "untick", "skip", "unskip"]),
           id: z.string().optional(),
           label: z.string().optional(),
-          kind: z.enum(ROUTINE_KINDS).optional(),
-          from: z.string().optional().describe("HH:MM"),
-          to: z.string().optional().describe("HH:MM, the same day"),
+          kind: z.enum([...ROUTINE_KINDS, "none"]).optional().describe('"none" for a plain routine with no care.'),
+          from: z.string().optional().describe('HH:MM, or "" for none (plain routines only)'),
+          to: z.string().optional().describe('HH:MM, the same day, or "" for none'),
           days: z.array(z.number().int().min(0).max(6)).optional().describe("0 Sunday … 6 Saturday; every day if left out."),
-          note: z.string().optional(),
+          note: z.string().optional().describe("With tick: a note on the care. With skip: why."),
           value: z.number().optional(),
           day,
           time: z.string().optional(),
@@ -98,17 +100,26 @@ export function keepServer(ctx: KeepToolContext) {
             if (a.action === "add") return `Added routine ${routineLine(s.addRoutine(shape, by()))}`;
             if (a.action === "change") return `Changed (the old one is kept): ${routineLine(s.editRoutine(must(a.id, "id"), strip(shape), by()))}`;
             if (a.action === "retire") return `Retired ${routineLine(s.retireRoutine(must(a.id, "id"), by()))}`;
-            return `Ticked: ${line(s.tickRoutine(must(a.id, "id"), { day: a.day, time: a.time, note: a.note, value: a.value }, by()))}`;
+            if (a.action === "untick") return s.untickRoutine(must(a.id, "id"), by(), a.day) ? "Unticked (kept as taken back)." : "It wasn't ticked that day.";
+            if (a.action === "skip") return `Skipped for ${s.skipRoutine(must(a.id, "id"), true, { day: a.day, note: a.note }, by())!.day}.`;
+            if (a.action === "unskip") {
+              s.skipRoutine(must(a.id, "id"), false, { day: a.day }, by());
+              return "Not skipped now (the skip stays on record as taken back).";
+            }
+            const t = s.tickRoutine(must(a.id, "id"), { day: a.day, time: a.time, note: a.note, value: a.value }, by());
+            return `Ticked: ${"kind" in t ? line(t) : markLine(t)}`;
           }),
       ),
 
       tool(
         "door",
-        "The day's doors: a short list of daily rituals, each ticked with who and when. greeting sets the words that tick a door when their message opens with them (a few ways, separated by commas; empty turns it off). Only when they ask.",
+        "The day's doors: a short list of daily rituals, each ticked with who and when. A tick can carry one line of words (line), like what was chosen; ticking a ticked door with a new line changes it, and the old line is kept. time is when it was done, if not now. greeting sets the words that tick a door when their message opens with them (a few ways, separated by commas; empty turns it off). Only when they ask.",
         {
           action: z.enum(["add", "rename", "retire", "tick", "untick", "greeting"]),
           id: z.string().optional(),
           label: z.string().optional(),
+          line: z.string().optional().describe("With tick: one line of words to keep with it."),
+          time: z.string().optional().describe("With tick: HH:MM it was done."),
           greeting: z.string().optional().describe('For greeting: e.g. "good morning, morning love". Empty turns it off.'),
           day,
         },
@@ -122,8 +133,8 @@ export function keepServer(ctx: KeepToolContext) {
             }
             if (a.action === "rename") return `Renamed (the old name is kept): ${s.renameDoor(must(a.id, "id"), a.label, by()).label}`;
             if (a.action === "retire") return `Retired door ${s.retireDoor(must(a.id, "id"), by()).label}`;
-            const t = s.tickDoor(must(a.id, "id"), a.action === "tick", by(), a.day);
-            return t ? `Ticked at ${clock(t.at)}` : "Unticked (the tick is kept as taken back).";
+            const t = s.tickDoor(must(a.id, "id"), a.action === "tick", by(), a.day, a.action === "tick" ? { note: a.line, time: a.time } : {});
+            return t ? `Ticked at ${t.time ?? clock(t.at)}${t.note ? `: "${t.note}"` : ""}` : "Unticked (the tick is kept as taken back).";
           }),
       ),
 
@@ -162,9 +173,9 @@ export function keepServer(ctx: KeepToolContext) {
 
       tool(
         "cycle",
-        "The person's cycle: start or end a period, or log a day (flow, symptoms, mood and energy 1 to 5, a note). Only what they've told you.",
+        "The person's cycle: start a period (with a note on the start, if they gave one), end it, change the note on the latest start (note), or log a day (flow, symptoms, mood and energy 1 to 5, a note). Only what they've told you.",
         {
-          action: z.enum(["start", "end", "log"]),
+          action: z.enum(["start", "end", "note", "log"]),
           day,
           flow: z.enum(FLOWS).optional(),
           symptoms: z.array(z.string()).optional(),
@@ -175,7 +186,11 @@ export function keepServer(ctx: KeepToolContext) {
         async (a) =>
           answer(() => {
             const s = need();
-            if (a.action === "start") return `Started ${s.startPeriod(a.day, by()).start}`;
+            if (a.action === "start") return `Started ${s.startPeriod(a.day, by(), a.note).start}`;
+            if (a.action === "note") {
+              const p = s.notePeriod(a.note ?? null, by());
+              return p.note ? `Noted on the start of ${p.start}: "${p.note}"` : `No note on the start of ${p.start} now (the old one is kept).`;
+            }
             if (a.action === "end") return `Ended ${s.endPeriod(a.day, by()).end}`;
             const d = s.logCycleDay(strip({ day: a.day, flow: a.flow, symptoms: a.symptoms, mood: a.mood, energy: a.energy, note: a.note }), by());
             return `Logged ${d.day}`;
@@ -328,17 +343,39 @@ async function answer(fn: () => string) {
   }
 }
 
-const clock = (iso: string) => new Date(iso).toISOString().slice(11, 16) + " UTC";
+/** A time as this machine keeps it (HH:MM, its own time zone), like care entries. */
+const clock = (iso: string) => localParts(new Date(iso)).time;
 const who = (b: By) => (b.kind === "you" ? "them" : "you");
 
-function line(e: { id: string; kind: string; value: number | null; note: string | null; time: string; day: string; by: By }): string {
+function line(e: CareEntry): string {
   const v = e.value === null ? "" : e.kind === "water" ? ` ×${e.value}` : e.kind === "sleep" ? ` ${e.value}h` : ` ${e.value}/5`;
-  return `[${e.id}] ${e.day} ${e.time} ${e.kind}${v}${e.note ? ` "${e.note}"` : ""} (by ${who(e.by)})`;
+  const kind = e.kind === "other" ? `other: ${e.label ?? "?"}` : e.kind;
+  const edited = e.edited ? `, edited ${e.edited.at.slice(0, 10) === e.at.slice(0, 10) ? "" : `${localParts(new Date(e.edited.at)).day} `}${clock(e.edited.at)} by ${who(e.edited.by)}` : "";
+  return `[${e.id}] ${e.day} ${e.time} ${kind}${v}${e.note ? ` "${e.note}"` : ""} (by ${who(e.by)}${edited})`;
 }
 
-function routineLine(r: { id: string; label: string; kind: string; from: string; to: string; days: number[] }): string {
+function markLine(m: RoutineMark): string {
+  return `[${m.id}] ${m.day}${m.time ? ` ${m.time}` : ""} ${m.mark}${m.note ? ` "${m.note}"` : ""} (by ${who(m.by)})`;
+}
+
+function routineLine(r: { id: string; label: string; kind: string | null; from: string | null; to: string | null; days: number[] }): string {
   const d = r.days.length === 7 ? "every day" : r.days.map((x) => ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][x]).join(" ");
-  return `[${r.id}] ${r.label} (${r.kind}, ${r.from}–${r.to}, ${d})`;
+  return `[${r.id}] ${r.label} (${r.kind ?? "plain"}, ${r.from && r.to ? `${r.from}–${r.to}` : "any time"}, ${d})`;
+}
+
+function statusLine(s: RoutineStatus): string {
+  switch (s.state) {
+    case "done":
+      return `${s.late ? "done late" : "done"} at ${s.time} (by ${who(s.by)})${s.note ? `: "${s.note}"` : ""}`;
+    case "skipped":
+      return `skipped (by ${who(s.by)})${s.note ? `: "${s.note}"` : ""}`;
+    case "pending":
+      return s.until ? `pending until ${s.until}` : "open today";
+    case "later":
+      return `from ${s.from}`;
+    case "missed":
+      return "missed";
+  }
 }
 
 const sealed = (a: Answer | SealedAnswer | null): a is SealedAnswer => Boolean(a && "sealed" in a);
@@ -353,13 +390,24 @@ export function describe(d: LedgerDay, name: string): string {
       "",
       "Routines:",
       ...(d.routines.length
-        ? d.routines.map((r) => {
-            const st = r.status.state === "done" ? `done at ${r.status.time} (by ${who(r.status.by)})` : r.status.state === "pending" ? `pending until ${r.status.until}` : r.status.state === "later" ? `from ${r.status.from}` : "missed";
-            return `- ${routineLine(r)}: ${st}`;
-          })
+        ? d.routines.map((r) => `- ${routineLine(r)}: ${statusLine(r.status)}`)
         : ["- none set"]),
     );
-  if (d.doors) out.push("", "Doors:", ...(d.doors.length ? d.doors.map((x) => `- [${x.id}] ${x.label}: ${x.tick ? `ticked ${clock(x.tick.at)} by ${who(x.tick.by)}` : "not yet"}${x.greeting ? ` (ticks on their greeting: ${x.greeting})` : ""}`) : ["- none set"]));
+  if (d.doors) {
+    // Ticked ones by the time they were ticked, then the rest in their order.
+    const ticked = d.doors.filter((x) => x.tick).sort((a, b) => (a.tick!.time ?? "99").localeCompare(b.tick!.time ?? "99") || a.tick!.at.localeCompare(b.tick!.at));
+    const rest = d.doors.filter((x) => !x.tick);
+    out.push(
+      "",
+      "Doors:",
+      ...(d.doors.length
+        ? [
+            ...ticked.map((x) => `- [${x.id}] ${x.label}: ticked ${x.tick!.time ? `at ${x.tick!.time}` : "(time not kept)"} by ${who(x.tick!.by)}${x.tick!.note ? `: "${x.tick!.note}"` : ""}${x.greeting ? ` (ticks on their greeting: ${x.greeting})` : ""}`),
+            ...rest.map((x) => `- [${x.id}] ${x.label}: not yet${x.greeting ? ` (ticks on their greeting: ${x.greeting})` : ""}`),
+          ]
+        : ["- none set"]),
+    );
+  }
   if (d.pairs) {
     const w = (x: { text: string } | null) => (x ? `"${x.text}"` : "not written");
     out.push("", `Win: theirs ${w(d.pairs.win.you)}; yours ${w(d.pairs.win.agent)}`, `True thing: theirs ${w(d.pairs.true.you)}; yours ${w(d.pairs.true.agent)}`);
@@ -375,6 +423,7 @@ export function describe(d: LedgerDay, name: string): string {
   if (d.cycle) {
     const c = d.cycle;
     out.push("", `Cycle: ${c.current ? `day ${c.cycleDay}, period started ${c.current.start}${c.current.end ? `, ended ${c.current.end}` : ", not ended"}` : "no start logged"}`);
+    if (c.current?.note) out.push(`- on the start: "${c.current.note}"`);
     if (c.next) out.push(`- next start between ${c.next.from} and ${c.next.to} (around ${c.next.around}, from ${c.next.cycles} cycle${c.next.cycles === 1 ? "" : "s"})`);
     if (c.log) out.push(`- today: ${[c.log.flow && `flow ${c.log.flow}`, c.log.symptoms.length && c.log.symptoms.join(", "), c.log.mood && `mood ${c.log.mood}/5`, c.log.energy && `energy ${c.log.energy}/5`, c.log.note].filter(Boolean).join("; ")}`);
   }
@@ -440,8 +489,9 @@ export function describeCounts(c: Counts): string {
   return [
     `Last ${c.days} days (${c.from} to ${c.to}), counts only:`,
     `- water: ${k.water.total} glasses, on ${k.water.days} days`,
-    ...(["meal", "sleep", "shower", "movement", "medication"] as const).map((x) => `- ${x}: ${k[x].entries} logged, on ${k[x].days} days`),
-    `- routines: ${c.routines.done} done, ${c.routines.missed} missed`,
+    ...(["meal", "sleep", "shower", "hygiene", "movement", "medication"] as const).map((x) => `- ${x}: ${k[x].entries} logged, on ${k[x].days} days`),
+    ...c.custom.map((x) => `- ${x.label} (other): ${x.entries} logged, on ${x.days} days`),
+    `- routines: ${c.routines.done} done, ${c.routines.late} done late, ${c.routines.skipped} skipped, ${c.routines.missed} missed`,
     `- doors: ${c.doors.ticked} ticked`,
     ...(["energy", "wellbeing", "mood"] as const).map((x) => `- ${x} by day: ${c.scales[x].map((v) => v ?? "·").join(" ")}`),
   ].join("\n");

@@ -22,11 +22,13 @@ import { Invalid, NotFound, text, type By } from "./home.js";
 // Each part lives in its own file under data/keep/, on this machine only. Nothing here is synced
 // to another machine, and other machines can't read it (the routes are owner-only).
 
-export const CARE_KINDS = ["meal", "water", "sleep", "shower", "movement", "medication", "energy", "wellbeing", "mood"] as const;
+/** "hygiene" is teeth and the like. "other" is a kind of your own: each entry carries its own label. */
+export const CARE_KINDS = ["meal", "water", "sleep", "shower", "hygiene", "movement", "medication", "other", "energy", "wellbeing", "mood"] as const;
 /** Rated 1 to 5. */
 export const SCALE_KINDS = ["energy", "wellbeing", "mood"] as const;
-/** What a routine can be about: the care kinds that are things you do. */
-export const ROUTINE_KINDS = ["meal", "water", "sleep", "shower", "movement", "medication"] as const;
+/** What a routine can be about: the care kinds that are things you do. A routine with no kind is a plain one (a chore). */
+export const ROUTINE_KINDS = ["meal", "water", "sleep", "shower", "hygiene", "movement", "medication", "other"] as const;
+export const ROUTINE_MARKS = ["done", "skipped"] as const;
 export const FLOWS = ["none", "spotting", "light", "medium", "heavy"] as const;
 export const PET_EVENTS = ["vet", "weight", "grooming", "other"] as const;
 export const PARTS = ["care", "routines", "doors", "pairs", "tally", "rules", "cycle", "pets", "weekly", "today", "shelf", "stickers"] as const;
@@ -56,7 +58,15 @@ export interface Was<T = string> {
   at: string;
 }
 
-export interface CareEntry {
+/** What an edit to a care entry can change. The kind stays. */
+export interface CareShape {
+  day: string;
+  time: string;
+  value: number | null;
+  note: string | null;
+  label: string | null;
+}
+export interface CareEntry extends CareShape {
   id: string;
   /** YYYY-MM-DD, this machine's time zone. */
   day: string;
@@ -66,20 +76,27 @@ export interface CareEntry {
   /** Water: glasses (1 unless said). Sleep: hours, or null. Energy, wellbeing, mood: 1 to 5. */
   value: number | null;
   note: string | null;
+  /** A kind of your own ("other"): what it was, as you name it ("Skincare"). Null for the named kinds. Older records have none. */
+  label: string | null;
   /** The routine this ticked, if any. */
   routineId: string | null;
   by: By;
-  /** When it was logged. */
+  /** When it was first logged. An edit never changes this. */
   at: string;
+  /** The last edit: who and when. Older records have none. */
+  edited?: Stamp | null;
+  /** Earlier versions, each with who wrote it and when. */
+  was?: Was<CareShape>[];
   removed: Stamp | null;
 }
 
 export interface RoutineShape {
   label: string;
-  kind: RoutineKind;
-  /** HH:MM to HH:MM, the same day. */
-  from: string;
-  to: string;
+  /** The care it's about, or null for a plain routine (a chore) that's simply ticked. */
+  kind: RoutineKind | null;
+  /** HH:MM to HH:MM, the same day. A plain routine may have no window (both null): any time that day. */
+  from: string | null;
+  to: string | null;
   /** 0 Sunday … 6 Saturday. */
   days: number[];
 }
@@ -88,6 +105,22 @@ export interface Routine extends RoutineShape {
   created: Stamp;
   was: Was<RoutineShape>[];
   retired: Stamp | null;
+}
+/**
+ * A routine marked for a day: done (a plain routine's tick; a care routine is done by its care
+ * entry instead) or skipped, with an optional note. One live mark of each kind per routine per day.
+ */
+export interface RoutineMark {
+  id: string;
+  routineId: string;
+  day: string;
+  mark: (typeof ROUTINE_MARKS)[number];
+  /** HH:MM it was done (done marks), or null. */
+  time: string | null;
+  note: string | null;
+  by: By;
+  at: string;
+  removed: Stamp | null;
 }
 
 export interface Door {
@@ -109,6 +142,12 @@ export interface DoorTick {
   id: string;
   doorId: string;
   day: string;
+  /** HH:MM it was done, this machine's time. Older ticks have none (read it from at). */
+  time?: string | null;
+  /** One line of words with the tick ("the green dress"), or null. */
+  note?: string | null;
+  /** Earlier lines, with who changed them and when. */
+  was?: Was<string | null>[];
   by: By;
   at: string;
   removed: Stamp | null;
@@ -149,8 +188,10 @@ export interface Period {
   id: string;
   start: string;
   end: string | null;
+  /** A note on the start ("came early, cramps in the night"). Older records have none. */
+  note?: string | null;
   created: Stamp;
-  was: Was<{ start: string; end: string | null }>[];
+  was: Was<{ start: string; end: string | null; note?: string | null }>[];
   removed: Stamp | null;
 }
 export interface CycleDayShape {
@@ -293,7 +334,7 @@ export interface ColouringPage {
 
 interface Files {
   care: { entries: CareEntry[] };
-  routines: { routines: Routine[] };
+  routines: { routines: Routine[]; marks: RoutineMark[] };
   doors: { doors: Door[]; ticks: DoorTick[] };
   pairs: { words: DayWord[] };
   tally: { owed: Owed[] };
@@ -308,7 +349,7 @@ interface Files {
 
 const EMPTY: { [P in Part]: () => Files[P] } = {
   care: () => ({ entries: [] }),
-  routines: () => ({ routines: [] }),
+  routines: () => ({ routines: [], marks: [] }),
   doors: () => ({ doors: [], ticks: [] }),
   pairs: () => ({ words: [] }),
   tally: () => ({ owed: [] }),
@@ -495,6 +536,7 @@ const VALUED: readonly CareKind[] = [...SCALE_KINDS, "water", "sleep"];
 
 /** One-a-day records: a second one for the same key is left out of an import, and said so. */
 const ONE_A_DAY: Record<string, { key: (r: Rec) => string | null; what: (r: Rec) => string }> = {
+  "routines.marks": { key: (r) => (r.removed ? null : `${r.routineId} ${r.day}`), what: (r) => `a mark for that routine on ${r.day}` },
   "doors.ticks": { key: (r) => (r.removed ? null : `${r.doorId} ${r.day}`), what: (r) => `a tick for that door on ${r.day}` },
   "pairs.words": {
     key: (r) => `${r.day} ${r.kind} ${r.side}`,
@@ -540,7 +582,20 @@ export function greets(greeting: string, message: string): boolean {
 
 // ── Computed views ──
 
-export type RoutineStatus = { state: "done"; time: string; by: By; entryId: string } | { state: "pending"; until: string } | { state: "later"; from: string } | { state: "missed" };
+/**
+ * A routine's state for a day, from its own window and its own link:
+ * - done: care linked to it, or unlinked care of its kind, inside its window (one entry does one
+ *   routine); for a plain routine, its tick. A tick after the window is done with late: true. Care
+ *   before the window, or linked to another routine, never counts.
+ * - skipped: marked skipped for the day, with an optional note.
+ * - pending (window open; until is null with no window), later (not open yet), missed (closed).
+ */
+export type RoutineStatus =
+  | { state: "done"; time: string; by: By; late?: true; entryId?: string; markId?: string; note?: string | null }
+  | { state: "skipped"; by: By; at: string; note: string | null; markId: string }
+  | { state: "pending"; until: string | null }
+  | { state: "later"; from: string }
+  | { state: "missed" };
 
 export interface PartError {
   part: Part;
@@ -554,6 +609,7 @@ export interface LedgerDay {
   now: string;
   care: CareEntry[] | null;
   routines: (Routine & { status: RoutineStatus })[] | null;
+  /** In the order they're kept. tick.time is always filled in here (older ticks read it from at). */
   doors: (Door & { tick: DoorTick | null })[] | null;
   pairs: { win: { you: DayWord | null; agent: DayWord | null }; true: { you: DayWord | null; agent: DayWord | null } } | null;
   tally: { open: Owed[]; settled: Owed[] } | null;
@@ -618,7 +674,9 @@ export interface Counts {
   scales: Record<(typeof SCALE_KINDS)[number], (number | null)[]>;
   /** Each day in the range, oldest first, with which kinds were logged. */
   strip: { day: string; kinds: CareKind[] }[];
-  routines: { done: number; missed: number };
+  /** "other" care, by its own label. */
+  custom: { label: string; entries: number; days: number }[];
+  routines: { done: number; late: number; skipped: number; missed: number };
   doors: { ticked: number; of: number };
 }
 
@@ -770,18 +828,52 @@ export class KeepStore {
 
   // ── Care ──
 
-  logCare(input: { kind: unknown; value?: unknown; note?: unknown; day?: unknown; time?: unknown; routineId?: string | null }, by: By): CareEntry {
+  /** A kind of your own carries its own label; the named kinds don't. */
+  private careLabel(kind: CareKind, v: unknown): string | null {
+    if (kind !== "other") return null;
+    if (v === undefined || v === null || (typeof v === "string" && !v.trim())) throw new Invalid('Care of your own kind ("other") needs a label, like "Skincare".');
+    return text(v, 40, "The label").replace(/\s+/g, " ");
+  }
+
+  logCare(input: { kind: unknown; value?: unknown; note?: unknown; label?: unknown; day?: unknown; time?: unknown; routineId?: string | null }, by: By): CareEntry {
     const f = this.get("care");
     const kind = oneOf(CARE_KINDS, input.kind, "What was logged");
     const n = this.now();
     const value = careValue(kind, input.value);
+    const label = this.careLabel(kind, input.label);
     const day = input.day === undefined || input.day === null ? n.day : isDay(input.day, "The day");
     if (day > n.day) throw new Invalid("That day hasn't come yet.");
     const time = input.time === undefined || input.time === null ? (day === n.day ? n.time : "12:00") : isTime(input.time, "The time");
-    const entry: CareEntry = { id: newId(), day, time, kind, value, note: optText(input.note, 400, "The note"), routineId: input.routineId ?? null, by, at: n.iso, removed: null };
+    const entry: CareEntry = { id: newId(), day, time, kind, value, note: optText(input.note, 400, "The note"), label, routineId: input.routineId ?? null, by, at: n.iso, edited: null, was: [], removed: null };
     f.entries.push(entry);
     this.save("care");
     return entry;
+  }
+
+  /**
+   * Changes an entry's value, note, label, day or time. Its kind stays. When it was first logged
+   * (at) never changes; edited says who changed it last and when, and was keeps each older version.
+   */
+  editCare(id: string, input: { value?: unknown; note?: unknown; label?: unknown; day?: unknown; time?: unknown }, by: By): CareEntry {
+    const f = this.get("care");
+    const e = f.entries.find((x) => x.id === id && !x.removed);
+    if (!e) throw new NotFound("That entry");
+    const n = this.now();
+    const prev: CareShape = { day: e.day, time: e.time, value: e.value, note: e.note, label: e.label ?? null };
+    const next: CareShape = { ...prev };
+    if (input.value !== undefined) next.value = careValue(e.kind, input.value);
+    if (input.note !== undefined) next.note = optText(input.note, 400, "The note");
+    if (input.label !== undefined) next.label = this.careLabel(e.kind, input.label);
+    if (input.day !== undefined && input.day !== null) next.day = isDay(input.day, "The day");
+    if (input.time !== undefined && input.time !== null) next.time = isTime(input.time, "The time");
+    if (next.day > n.day) throw new Invalid("That day hasn't come yet.");
+    if (JSON.stringify(next) === JSON.stringify(prev)) return e;
+    const last = e.edited ?? { by: e.by, at: e.at };
+    e.was = [...(e.was ?? []), { value: prev, by: last.by, at: last.at }];
+    Object.assign(e, next);
+    e.edited = { by, at: n.iso };
+    this.save("care");
+    return e;
   }
 
   /** Marks it removed (who, when). It stays in the file. */
@@ -798,16 +890,19 @@ export class KeepStore {
 
   private routineShape(input: Partial<Record<keyof RoutineShape, unknown>>, prev?: RoutineShape): RoutineShape {
     const label = input.label !== undefined ? text(input.label, 80, "The routine's name") : prev?.label;
-    const kind = input.kind !== undefined ? oneOf(ROUTINE_KINDS, input.kind, "The care kind") : prev?.kind;
-    const from = input.from !== undefined ? isTime(input.from, "The start") : prev?.from;
-    const to = input.to !== undefined ? isTime(input.to, "The end") : prev?.to;
+    const none = (v: unknown) => v === null || v === "" || v === "none";
+    const kind = input.kind !== undefined ? (none(input.kind) ? null : oneOf(ROUTINE_KINDS, input.kind, "The care kind")) : (prev?.kind ?? null);
+    const from = input.from !== undefined ? (none(input.from) ? null : isTime(input.from, "The start")) : (prev?.from ?? null);
+    const to = input.to !== undefined ? (none(input.to) ? null : isTime(input.to, "The end")) : (prev?.to ?? null);
     let days = prev?.days ?? [0, 1, 2, 3, 4, 5, 6];
     if (input.days !== undefined) {
       if (!Array.isArray(input.days) || !input.days.length || input.days.some((d) => !Number.isInteger(d) || d < 0 || d > 6)) throw new Invalid("Days are 0 (Sunday) to 6 (Saturday), at least one.");
       days = [...new Set(input.days as number[])].sort();
     }
-    if (!label || !kind || !from || !to) throw new Invalid("A routine needs a name, a care kind, and a from and to time.");
-    if (from >= to) throw new Invalid("The window must end after it starts, on the same day.");
+    if (!label) throw new Invalid("A routine needs a name.");
+    if (kind && (!from || !to)) throw new Invalid("A routine about care needs a from and to time: it's done when that care is logged in its window.");
+    if (Boolean(from) !== Boolean(to)) throw new Invalid("Give both a from and a to time, or neither (any time that day).");
+    if (from && to && from >= to) throw new Invalid("The window must end after it starts, on the same day.");
     return { label, kind, from, to, days };
   }
 
@@ -841,22 +936,160 @@ export class KeepStore {
     return r;
   }
 
-  /** Done: logs its care kind, tied to the routine. */
-  tickRoutine(id: string, input: { day?: unknown; time?: unknown; note?: unknown; value?: unknown }, by: By): CareEntry {
+  private liveRoutine(id: string): Routine {
     const r = this.get("routines").routines.find((x) => x.id === id && !x.retired);
     if (!r) throw new NotFound("That routine");
-    return this.logCare({ kind: r.kind, value: input.value, note: input.note ?? null, day: input.day, time: input.time, routineId: r.id }, by);
+    return r;
   }
 
-  private statusOf(r: Routine, day: string, care: CareEntry[]): RoutineStatus {
+  private liveMark(routineId: string, day: string, mark: RoutineMark["mark"]): RoutineMark | undefined {
+    return this.get("routines").marks.find((m) => m.routineId === routineId && m.day === day && m.mark === mark && !m.removed);
+  }
+
+  /**
+   * Done. A care routine logs its care, tied to it; a plain routine gets a tick. Either way it has
+   * to be at or after the window opens: care before then isn't this routine (log it on its own).
+   * After the window closes it still counts, as done late. A skip for that day is taken back.
+   * Ticking something already done that day changes nothing. On a past day with no time given, the
+   * time is the window's start (or 12:00 with no window).
+   */
+  tickRoutine(id: string, input: { day?: unknown; time?: unknown; note?: unknown; value?: unknown }, by: By): CareEntry | RoutineMark {
+    const r = this.liveRoutine(id);
     const n = this.now();
-    const hit =
-      care.find((e) => e.routineId === r.id) ??
-      care.filter((e) => e.kind === r.kind && e.time >= r.from && e.time <= r.to).sort((a, b) => a.time.localeCompare(b.time))[0];
-    if (hit) return { state: "done", time: hit.time, by: hit.by, entryId: hit.id };
-    if (day < n.day || (day === n.day && n.time > r.to)) return { state: "missed" };
-    if (day === n.day && n.time >= r.from) return { state: "pending", until: r.to };
-    return { state: "later", from: r.from };
+    const day = input.day === undefined || input.day === null || input.day === "" ? n.day : isDay(input.day, "The day");
+    if (day > n.day) throw new Invalid("That day hasn't come yet.");
+    if (!r.days.includes(weekday(day))) throw new Invalid(`${r.label} isn't on that day.`);
+    const time = input.time === undefined || input.time === null || input.time === "" ? (day === n.day ? n.time : (r.from ?? "12:00")) : isTime(input.time, "The time");
+    if (r.from && time < r.from)
+      throw new Invalid(`${r.label} opens at ${r.from}, so ${time} is before it.${r.kind ? ` If it happened, log the ${r.kind === "other" ? "care" : r.kind} on its own.` : ""}`);
+    const st = this.statuses([r], day)[0]!;
+    if (st.state === "done") {
+      if (st.entryId) return this.get("care").entries.find((e) => e.id === st.entryId)!;
+      return this.get("routines").marks.find((m) => m.id === st.markId)!;
+    }
+    const skip = this.liveMark(r.id, day, "skipped");
+    if (skip) {
+      skip.removed = { by, at: n.iso };
+      this.save("routines");
+    }
+    if (r.kind) return this.logCare({ kind: r.kind, label: r.kind === "other" ? r.label : undefined, value: input.value, note: input.note ?? null, day, time, routineId: r.id }, by);
+    const m: RoutineMark = { id: newId(), routineId: r.id, day, mark: "done", time, note: optText(input.note, 200, "The note"), by, at: n.iso, removed: null };
+    this.get("routines").marks.push(m);
+    this.save("routines");
+    return m;
+  }
+
+  /** Takes back the day's tick: a plain routine's tick, or the care logged by ticking it. Kept as removed. */
+  untickRoutine(id: string, by: By, dayIn?: unknown): number {
+    const r = this.liveRoutine(id);
+    const n = this.now();
+    const day = dayIn === undefined || dayIn === null || dayIn === "" ? n.day : isDay(dayIn, "The day");
+    let count = 0;
+    if (r.kind) {
+      for (const e of this.get("care").entries.filter((x) => x.routineId === r.id && x.day === day && !x.removed)) {
+        e.removed = { by, at: n.iso };
+        count++;
+      }
+      if (count) this.save("care");
+    } else {
+      const m = this.liveMark(r.id, day, "done");
+      if (m) {
+        m.removed = { by, at: n.iso };
+        count = 1;
+        this.save("routines");
+      }
+    }
+    return count;
+  }
+
+  /**
+   * Skips a routine for a day (on=false takes the skip back, kept as removed), with an optional
+   * note on why. Something already done can't be skipped. Skipping again changes the note.
+   */
+  skipRoutine(id: string, on: boolean, input: { day?: unknown; note?: unknown }, by: By): RoutineMark | null {
+    const r = this.liveRoutine(id);
+    const n = this.now();
+    const day = input.day === undefined || input.day === null || input.day === "" ? n.day : isDay(input.day, "The day");
+    if (day > n.day) throw new Invalid("That day hasn't come yet.");
+    const live = this.liveMark(r.id, day, "skipped");
+    if (!on) {
+      if (!live) return null;
+      live.removed = { by, at: n.iso };
+      this.save("routines");
+      return null;
+    }
+    if (!r.days.includes(weekday(day))) throw new Invalid(`${r.label} isn't on that day.`);
+    if (this.statuses([r], day)[0]!.state === "done") throw new Invalid(`${r.label} is done already that day. Untick it first.`);
+    const note = optText(input.note, 200, "Why");
+    if (live) {
+      if (live.note === note || input.note === undefined) return live;
+      live.removed = { by, at: n.iso };
+    }
+    const m: RoutineMark = { id: newId(), routineId: r.id, day, mark: "skipped", time: null, note, by, at: n.iso, removed: null };
+    this.get("routines").marks.push(m);
+    this.save("routines");
+    return m;
+  }
+
+  /**
+   * The day's status for each of these routines, worked out together so that one care entry does
+   * one routine. Each routine looks at its own window and its own link only: care linked to it, or
+   * unlinked care of its kind (and, for "other", its label). Care linked to another routine, care
+   * before the window, and times that aren't HH:MM never count. The care log and marks are read
+   * here unless given.
+   */
+  private statuses(rs: Routine[], day: string, careIn?: CareEntry[]): RoutineStatus[] {
+    const n = this.now();
+    const care = (careIn ?? this.get("care").entries.filter((e) => e.day === day && !e.removed)).filter((e) => TIME.test(e.time));
+    const marks = this.get("routines").marks.filter((m) => m.day === day && !m.removed);
+    const used = new Set<string>();
+    const byTime = (a: CareEntry, b: CareEntry) => a.time.localeCompare(b.time) || a.at.localeCompare(b.at);
+    const out = new Map<string, RoutineStatus>();
+    const done = (r: Routine, time: string, by: By, ids: { entryId?: string; markId?: string }, note: string | null): RoutineStatus => ({
+      state: "done",
+      time,
+      by,
+      ...(r.to && time > r.to ? { late: true as const } : {}),
+      ...ids,
+      note,
+    });
+    // Linked care and plain ticks first: they belong to their routine.
+    for (const r of rs) {
+      if (r.kind) {
+        const linked = care.filter((e) => e.routineId === r.id && (!r.from || e.time >= r.from)).sort(byTime);
+        const hit = linked.find((e) => !r.to || e.time <= r.to) ?? linked[0];
+        if (hit) {
+          used.add(hit.id);
+          out.set(r.id, done(r, hit.time, hit.by, { entryId: hit.id }, hit.note));
+        }
+      } else {
+        const m = marks.find((x) => x.routineId === r.id && x.mark === "done");
+        if (m) out.set(r.id, done(r, m.time ?? "00:00", m.by, { markId: m.id }, m.note));
+      }
+    }
+    // Then unlinked care inside a window, earliest routine first, one entry each.
+    for (const r of [...rs].sort((a, b) => (a.from ?? "").localeCompare(b.from ?? ""))) {
+      if (out.has(r.id) || !r.kind) continue;
+      const hit = care
+        .filter((e) => !e.routineId && !used.has(e.id) && e.kind === r.kind && (r.kind !== "other" || (e.label ?? "").toLowerCase() === r.label.toLowerCase()) && e.time >= r.from! && e.time <= r.to!)
+        .sort(byTime)[0];
+      if (hit) {
+        used.add(hit.id);
+        out.set(r.id, done(r, hit.time, hit.by, { entryId: hit.id }, hit.note));
+      }
+    }
+    return rs.map((r) => {
+      const got = out.get(r.id);
+      if (got) return got;
+      const skip = marks.find((x) => x.routineId === r.id && x.mark === "skipped");
+      if (skip) return { state: "skipped", by: skip.by, at: skip.at, note: skip.note, markId: skip.id };
+      if (day < n.day) return { state: "missed" };
+      if (day > n.day) return r.from ? { state: "later", from: r.from } : { state: "pending", until: null };
+      if (!r.from || !r.to) return { state: "pending", until: null };
+      if (n.time > r.to) return { state: "missed" };
+      if (n.time >= r.from) return { state: "pending", until: r.to };
+      return { state: "later", from: r.from };
+    });
   }
 
   // ── Doors: the day's rituals ──
@@ -893,16 +1126,30 @@ export class KeepStore {
     return d;
   }
 
-  /** Ticks a door for the day, or (done=false) takes the tick back, which is kept as removed. */
-  tickDoor(id: string, done: boolean, by: By, dayIn?: unknown): DoorTick | null {
+  /**
+   * Ticks a door for the day, or (done=false) takes the tick back, which is kept as removed. A tick
+   * can carry one line of words (note), like what was chosen. Ticking a ticked door with a different
+   * line changes the line and keeps the old one. time is when it was done (HH:MM, this machine's
+   * time); now if left out, or 12:00 on a past day.
+   */
+  tickDoor(id: string, done: boolean, by: By, dayIn?: unknown, extra: { note?: unknown; time?: unknown } = {}): DoorTick | null {
     const f = this.get("doors");
     if (!f.doors.some((x) => x.id === id && !x.retired)) throw new NotFound("That door");
     const n = this.now();
-    const day = dayIn === undefined || dayIn === null ? n.day : isDay(dayIn, "The day");
+    const day = dayIn === undefined || dayIn === null || dayIn === "" ? n.day : isDay(dayIn, "The day");
+    if (day > n.day) throw new Invalid("That day hasn't come yet.");
     const live = f.ticks.find((t) => t.doorId === id && t.day === day && !t.removed);
     if (done) {
-      if (live) return live;
-      const t: DoorTick = { id: newId(), doorId: id, day, by, at: n.iso, removed: null };
+      const note = extra.note === undefined ? undefined : extra.note === null ? null : optText(typeof extra.note === "string" ? extra.note.replace(/\s+/g, " ") : extra.note, 200, "The line");
+      if (live) {
+        if (note === undefined || note === (live.note ?? null)) return this.withTime(live);
+        live.was = [...(live.was ?? []), { value: live.note ?? null, by, at: n.iso }];
+        live.note = note;
+        this.save("doors");
+        return this.withTime(live);
+      }
+      const time = extra.time === undefined || extra.time === null || extra.time === "" ? (day === n.day ? n.time : "12:00") : isTime(extra.time, "The time");
+      const t: DoorTick = { id: newId(), doorId: id, day, time, note: note ?? null, was: [], by, at: n.iso, removed: null };
       f.ticks.push(t);
       this.save("doors");
       return t;
@@ -911,6 +1158,13 @@ export class KeepStore {
     live.removed = { by, at: n.iso };
     this.save("doors");
     return null;
+  }
+
+  /** A tick with its local time filled in: older ticks only have at (UTC), so it's read from that. */
+  private withTime(t: DoorTick): DoorTick {
+    if (t.time) return t;
+    const p = localParts(new Date(t.at));
+    return { ...t, time: p.day === t.day ? p.time : null };
   }
 
   // ── A win and one true thing ──
@@ -1003,7 +1257,7 @@ export class KeepStore {
 
   // ── Cycle ──
 
-  startPeriod(dayIn: unknown, by: By): Period {
+  startPeriod(dayIn: unknown, by: By, noteIn?: unknown): Period {
     const f = this.get("cycle");
     const n = this.now();
     const start = dayIn === undefined || dayIn === null ? n.day : isDay(dayIn, "The start");
@@ -1011,7 +1265,7 @@ export class KeepStore {
     const open = f.periods.find((p) => !p.removed && !p.end);
     if (open) throw new Invalid(`A period that started ${open.start} hasn't ended yet. End it first.`);
     if (f.periods.some((p) => !p.removed && p.start === start)) throw new Invalid("One already starts that day.");
-    const p: Period = { id: newId(), start, end: null, created: { by, at: n.iso }, was: [], removed: null };
+    const p: Period = { id: newId(), start, end: null, note: optText(noteIn, 400, "The note"), created: { by, at: n.iso }, was: [], removed: null };
     f.periods.push(p);
     this.save("cycle");
     return p;
@@ -1024,8 +1278,22 @@ export class KeepStore {
     if (!p) throw new NotFound(id ? "That period" : "A period that hasn't ended");
     const end = dayIn === undefined || dayIn === null ? n.day : isDay(dayIn, "The end");
     if (end < p.start) throw new Invalid("It can't end before it starts.");
-    p.was.push({ value: { start: p.start, end: p.end }, by, at: n.iso });
+    p.was.push({ value: { start: p.start, end: p.end, note: p.note ?? null }, by, at: n.iso });
     p.end = end;
+    this.save("cycle");
+    return p;
+  }
+
+  /** The note on a period's start: the latest period unless an id is given. The old note is kept. */
+  notePeriod(noteIn: unknown, by: By, id?: string): Period {
+    const f = this.get("cycle");
+    const live = f.periods.filter((x) => !x.removed).sort((a, b) => a.start.localeCompare(b.start));
+    const p = id ? live.find((x) => x.id === id) : live.at(-1);
+    if (!p) throw new NotFound(id ? "That period" : "A period");
+    const note = optText(noteIn, 400, "The note");
+    if (note === (p.note ?? null)) return p;
+    p.was.push({ value: { start: p.start, end: p.end, note: p.note ?? null }, by, at: this.now().iso });
+    p.note = note;
     this.save("cycle");
     return p;
   }
@@ -1558,14 +1826,20 @@ export class KeepStore {
       const list = this.get("routines").routines.filter((r) => !r.retired && r.days.includes(weekday(day)) && r.created.at.slice(0, 10) <= day);
       // Status needs the care log; without it, say so rather than call everything missed.
       if (care === null) throw new Unreadable("care", "needed to work out which routines are done");
-      return list.sort((a, b) => a.from.localeCompare(b.from)).map((r) => ({ ...r, status: this.statusOf(r, day, care) }));
+      // Routines with a window by when it opens; plain ones with no window after them.
+      const sorted = list.sort((a, b) => (a.from ?? "99").localeCompare(b.from ?? "99") || a.created.at.localeCompare(b.created.at));
+      const st = this.statuses(sorted, day, care);
+      return sorted.map((r, i) => ({ ...r, status: st[i]! }));
     });
     const doors = part("doors", () => {
       const f = this.get("doors");
       return f.doors
         .filter((d) => !d.retired)
         .sort((a, b) => a.order - b.order)
-        .map((d) => ({ ...d, tick: f.ticks.find((t) => t.doorId === d.id && t.day === day && !t.removed) ?? null }));
+        .map((d) => {
+          const t = f.ticks.find((x) => x.doorId === d.id && x.day === day && !x.removed);
+          return { ...d, tick: t ? this.withTime(t) : null };
+        });
     });
     const pairs = part("pairs", () => {
       const w = this.get("pairs").words.filter((x) => x.day === day);
@@ -1605,16 +1879,22 @@ export class KeepStore {
         const es = care.filter((e) => e.kind === k && e.day === d).sort((a, b) => a.time.localeCompare(b.time));
         return es.at(-1)?.value ?? null;
       });
-    let done = 0;
-    let missed = 0;
+    const custom = new Map<string, { label: string; entries: number; days: Set<string> }>();
+    for (const e of care.filter((x) => x.kind === "other")) {
+      const label = e.label ?? "other";
+      const c = custom.get(label.toLowerCase()) ?? { label, entries: 0, days: new Set<string>() };
+      c.entries++;
+      c.days.add(e.day);
+      custom.set(label.toLowerCase(), c);
+    }
+    const rc = { done: 0, late: 0, skipped: 0, missed: 0 };
     const routines = this.get("routines").routines;
     for (const d of list) {
       const dayCare = care.filter((e) => e.day === d);
-      for (const r of routines) {
-        if (!r.days.includes(weekday(d)) || r.created.at.slice(0, 10) > d || (r.retired && r.retired.at.slice(0, 10) < d)) continue;
-        const s = this.statusOf(r, d, dayCare);
-        if (s.state === "done") done++;
-        else if (s.state === "missed") missed++;
+      const on = routines.filter((r) => r.days.includes(weekday(d)) && r.created.at.slice(0, 10) <= d && !(r.retired && r.retired.at.slice(0, 10) < d));
+      for (const s of this.statuses(on, d, dayCare)) {
+        if (s.state === "done") rc[s.late ? "late" : "done"]++;
+        else if (s.state === "skipped" || s.state === "missed") rc[s.state]++;
       }
     }
     const doors = this.get("doors");
@@ -1627,7 +1907,8 @@ export class KeepStore {
       care: out,
       scales,
       strip: list.map((d) => ({ day: d, kinds: [...new Set(care.filter((e) => e.day === d).map((e) => e.kind))] })),
-      routines: { done, missed },
+      custom: [...custom.values()].sort((a, b) => b.entries - a.entries).map((c) => ({ label: c.label, entries: c.entries, days: c.days.size })),
+      routines: rc,
       doors: { ticked, of: live * days },
     };
   }
@@ -1822,6 +2103,9 @@ export class KeepStore {
             time: isTime(r.time, "The time"),
             value: careValue(kind, r.value),
             note: optText(r.note, 400, "The note"),
+            label: this.careLabel(kind, r.label),
+            edited: optStamp(r.edited, "Its last edit") ?? null,
+            was: wasList(r.was, wasShape),
             routineId: r.routineId === undefined || r.routineId === null ? null : ref("routines", "routines", r.routineId, "The routine it ticked"),
             by: by(r),
             at: at(r),
@@ -1837,6 +2121,20 @@ export class KeepStore {
           was: wasList(r.was, wasShape),
           retired: optStamp(r.retired, "Its retirement") ?? null,
         }),
+        marks: (r) => {
+          const mark = oneOf(ROUTINE_MARKS, r.mark, "The mark");
+          return {
+            ...r,
+            routineId: ref("routines", "routines", r.routineId, "The routine it marks"),
+            day: past(r.day, "The day"),
+            mark,
+            time: r.time === undefined || r.time === null ? null : isTime(r.time, "The time"),
+            note: optText(r.note, 200, mark === "skipped" ? "Why" : "The note"),
+            by: by(r),
+            at: at(r),
+            removed: optStamp(r.removed, "Its removal") ?? null,
+          };
+        },
       },
       doors: {
         doors: (r) => ({
@@ -1851,6 +2149,12 @@ export class KeepStore {
           ...r,
           doorId: ref("doors", "doors", r.doorId, "The door it ticks"),
           day: isDay(r.day, "The day"),
+          time: r.time === undefined || r.time === null ? null : isTime(r.time, "The time"),
+          note: optText(r.note, 200, "The line"),
+          was: wasList(r.was, (x) => {
+            if (x !== null && typeof x !== "string") throw new Invalid("An older line must be text or null.");
+            return x;
+          }),
           by: by(r),
           at: at(r),
           removed: optStamp(r.removed, "Its removal") ?? null,
@@ -1903,6 +2207,7 @@ export class KeepStore {
             ...r,
             start,
             end,
+            note: optText(r.note, 400, "The note"),
             created: isStamp(r.created, "When it was written"),
             was: wasList(r.was, wasShape),
             removed: optStamp(r.removed, "Its removal") ?? null,

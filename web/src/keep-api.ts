@@ -16,13 +16,15 @@ export interface Was<T = string> {
   at: string;
 }
 
-export const CARE_KINDS = ["meal", "water", "sleep", "shower", "movement", "medication", "energy", "wellbeing", "mood"] as const;
-export const COUNT_KINDS = ["meal", "water", "sleep", "shower", "movement", "medication"] as const;
+export const CARE_KINDS = ["meal", "water", "sleep", "shower", "hygiene", "movement", "medication", "other", "energy", "wellbeing", "mood"] as const;
+/** The care ribbon: the named kinds that are things you do. "other" (a kind of your own, with a label) sits under it. */
+export const COUNT_KINDS = ["meal", "water", "sleep", "shower", "hygiene", "movement", "medication"] as const;
+export const ROUTINE_KINDS = [...COUNT_KINDS, "other"] as const;
 export const SCALE_KINDS = ["energy", "wellbeing", "mood"] as const;
 export const FLOWS = ["none", "spotting", "light", "medium", "heavy"] as const;
 export const PET_EVENTS = ["vet", "weight", "grooming", "other"] as const;
 export type CareKind = (typeof CARE_KINDS)[number];
-export type RoutineKind = (typeof COUNT_KINDS)[number];
+export type RoutineKind = (typeof ROUTINE_KINDS)[number];
 
 export interface CareEntry {
   id: string;
@@ -31,19 +33,30 @@ export interface CareEntry {
   kind: CareKind;
   value: number | null;
   note: string | null;
+  /** "other": its own label. */
+  label?: string | null;
   routineId: string | null;
   by: By;
+  /** When it was first logged. */
   at: string;
+  edited?: Stamp | null;
+  was?: Was<unknown>[];
 }
 
 export type RoutineStatus =
-  { state: "done"; time: string; by: By; entryId: string } | { state: "pending"; until: string } | { state: "later"; from: string } | { state: "missed" };
+  | { state: "done"; time: string; by: By; late?: true; entryId?: string; markId?: string; note?: string | null }
+  | { state: "skipped"; by: By; at: string; note: string | null; markId: string }
+  | { state: "pending"; until: string | null }
+  | { state: "later"; from: string }
+  | { state: "missed" };
 export interface Routine {
   id: string;
   label: string;
-  kind: RoutineKind;
-  from: string;
-  to: string;
+  /** null: a plain routine (a chore), simply ticked. */
+  kind: RoutineKind | null;
+  /** null for a plain routine with no window (any time that day). */
+  from: string | null;
+  to: string | null;
   days: number[];
   created: Stamp;
   was: Was<unknown>[];
@@ -54,7 +67,7 @@ export interface Door {
   label: string;
   created: Stamp;
   was: Was[];
-  tick: { id: string; by: By; at: string } | null;
+  tick: { id: string; by: By; at: string; time?: string | null; note?: string | null; was?: Was<string | null>[] } | null;
   /** Words that tick it when the person's message opens with them, a few separated by commas. Off unless set. */
   greeting?: string | null;
 }
@@ -86,6 +99,7 @@ export interface Period {
   id: string;
   start: string;
   end: string | null;
+  note?: string | null;
 }
 export interface CycleDay {
   id: string;
@@ -160,7 +174,8 @@ export interface Counts {
   care: Record<CareKind, { entries: number; days: number; total: number | null }>;
   scales: Record<(typeof SCALE_KINDS)[number], (number | null)[]>;
   strip: { day: string; kinds: CareKind[] }[];
-  routines: { done: number; missed: number };
+  custom: { label: string; entries: number; days: number }[];
+  routines: { done: number; late: number; skipped: number; missed: number };
   doors: { ticked: number; of: number };
 }
 export interface Slip {
@@ -287,14 +302,17 @@ export function keepFor(machine: string) {
     setSettings: (patch: Partial<KeepSettings>) => send<KeepSettings>("PATCH", "/settings", patch),
     ledger: (day?: string) => send<LedgerResponse>("GET", `/ledger${day ? `?day=${enc(day)}` : ""}`),
     reload: () => send("POST", "/reload"),
-    logCare: (b: { kind: CareKind; value?: number | null; note?: string; day?: string; time?: string }) => send("POST", "/care", b),
+    logCare: (b: { kind: CareKind; label?: string; value?: number | null; note?: string; day?: string; time?: string }) => send("POST", "/care", b),
+    editCare: (id: string, b: { value?: number | null; note?: string | null; label?: string; time?: string }) => send("PATCH", `/care/${enc(id)}`, b),
     removeCare: (id: string) => send("DELETE", `/care/${enc(id)}`),
-    addRoutine: (b: { label: string; kind: RoutineKind; from: string; to: string; days?: number[] }) => send("POST", "/routines", b),
+    addRoutine: (b: { label: string; kind: RoutineKind | null; from: string | null; to: string | null; days?: number[] }) => send("POST", "/routines", b),
     retireRoutine: (id: string) => send("DELETE", `/routines/${enc(id)}`),
-    tickRoutine: (id: string, day?: string) => send("POST", `/routines/${enc(id)}/tick`, { day }),
+    tickRoutine: (id: string, day?: string, note?: string) => send("POST", `/routines/${enc(id)}/tick`, { day, note }),
+    untickRoutine: (id: string, day?: string) => send("POST", `/routines/${enc(id)}/untick`, { day }),
+    skipRoutine: (id: string, on: boolean, day?: string, note?: string) => send("PUT", `/routines/${enc(id)}/skip`, { on, day, note }),
     addDoor: (label: string) => send("POST", "/doors", { label }),
     retireDoor: (id: string) => send("DELETE", `/doors/${enc(id)}`),
-    tickDoor: (id: string, done: boolean, day?: string) => send("PUT", `/doors/${enc(id)}/tick`, { done, day }),
+    tickDoor: (id: string, done: boolean, day?: string, note?: string | null) => send("PUT", `/doors/${enc(id)}/tick`, { done, day, note }),
     setDoorGreeting: (id: string, greeting: string) => send("PUT", `/doors/${enc(id)}/greeting`, { greeting }),
     writeWord: (kind: "win" | "true", text: string, day?: string) => send("PUT", "/words", { kind, text, day }),
     addOwed: (what: string, owes: Side) => send("POST", "/tally", { what, owes }),
@@ -302,12 +320,12 @@ export function keepFor(machine: string) {
     addRule: (text: string) => send("POST", "/rules", { text }),
     editRule: (id: string, text: string) => send("PATCH", `/rules/${enc(id)}`, { text }),
     retireRule: (id: string) => send("DELETE", `/rules/${enc(id)}`),
-    startPeriod: (day?: string) => send("POST", "/cycle/start", { day }),
+    startPeriod: (day?: string, note?: string) => send("POST", "/cycle/start", { day, note }),
+    notePeriod: (note: string | null) => send("PUT", "/cycle/note", { note }),
     endPeriod: (day?: string) => send("POST", "/cycle/end", { day }),
     logCycleDay: (b: Partial<Omit<CycleDay, "id" | "by" | "at">>) => send("PUT", "/cycle/day", b),
     addPet: (b: { name: string; kind?: string }) => send("POST", "/pets", b),
-    addPetEvent: (id: string, b: { kind: PetEvent["kind"]; day?: string; note?: string; weightKg?: number | null; due?: string }) =>
-      send("POST", `/pets/${enc(id)}/events`, b),
+    addPetEvent: (id: string, b: { kind: PetEvent["kind"]; day?: string; note?: string; weightKg?: number | null; due?: string }) => send("POST", `/pets/${enc(id)}/events`, b),
     ask: (question: string) => send("PUT", "/weekly/question", { question }),
     answer: (text: string) => send("PUT", "/weekly/answer", { text }),
     seeSlip: (id: string) => send("POST", `/slips/${enc(id)}/seen`),

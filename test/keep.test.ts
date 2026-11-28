@@ -63,7 +63,7 @@ test("routine status is worked out from the care log: done at, pending, later, m
   // A medication entry in the window counts, even without ticking the routine.
   s.logCare({ kind: "medication", time: "09:10" }, AGENT);
   d = s.day(undefined, "you");
-  assert.deepEqual(st("Morning tablets"), { state: "done", time: "09:10", by: AGENT, entryId: d.care![0]!.id });
+  assert.deepEqual(st("Morning tablets"), { state: "done", time: "09:10", by: AGENT, entryId: d.care![0]!.id, note: null });
   set("2026-11-27T19:30:00Z");
   d = s.day(undefined, "you");
   assert.equal(st("Walk").state, "missed");
@@ -77,6 +77,143 @@ test("routine status is worked out from the care log: done at, pending, later, m
   assert.equal(r.was[0]!.value.to, "10:00");
   const c = s.counts(7);
   assert.equal(c.routines.done >= 2, true);
+});
+
+test("a routine's status uses its own window and link: a lunch never does the second meal", () => {
+  const { s, set } = store("2026-11-20T09:00:00Z");
+  const lunch = s.addRoutine({ label: "Lunch", kind: "meal", from: "12:00", to: "16:00" }, YOU);
+  const second = s.addRoutine({ label: "Second meal", kind: "meal", from: "17:20", to: "21:00" }, YOU);
+  set("2026-11-27T15:17:00Z");
+  // Ticking the lunch routine at 15:17, then plain meals: none of it does the second meal.
+  s.tickRoutine(lunch.id, {}, YOU);
+  s.logCare({ kind: "meal", time: "15:30" }, YOU);
+  assert.throws(() => s.tickRoutine(second.id, {}, AGENT), /opens at 17:20/);
+  set("2026-11-27T17:00:00Z");
+  let d = s.day(undefined, "agent");
+  const st = (id: string) => d.routines!.find((r) => r.id === id)!.status;
+  assert.equal(st(lunch.id).state, "done");
+  assert.equal(st(second.id).state, "later");
+  // A meal linked to lunch inside the second window still isn't the second meal.
+  s.logCare({ kind: "meal", time: "17:30", routineId: lunch.id }, YOU);
+  set("2026-11-27T18:00:00Z");
+  d = s.day(undefined, "agent");
+  assert.equal(st(second.id).state, "pending");
+  // An unlinked meal in its window does it, and that one entry does only one routine.
+  const tea = s.logCare({ kind: "meal", time: "17:45" }, YOU);
+  d = s.day(undefined, "agent");
+  assert.deepEqual(st(second.id), { state: "done", time: "17:45", by: YOU, entryId: tea.id, note: null });
+  // Bad times (an import's full timestamp) never count.
+  const { s: s2, set: set2 } = store("2026-11-20T09:00:00Z");
+  const r2 = s2.addRoutine({ label: "Second meal", kind: "meal", from: "17:20", to: "21:00" }, YOU);
+  set2("2026-11-27T22:00:00Z");
+  s2.logCare({ kind: "meal", time: "15:17" }, YOU);
+  (s2 as unknown as { data: { care: { entries: { time: string }[] } } }).data.care.entries[0]!.time = "2026-11-27T15:17";
+  assert.equal(s2.day(undefined, "you").routines!.find((r) => r.id === r2.id)!.status.state, "missed");
+  // Ticked after the window: done late.
+  s2.tickRoutine(r2.id, {}, YOU);
+  const late = s2.day(undefined, "you").routines!.find((r) => r.id === r2.id)!.status;
+  assert.equal(late.state, "done");
+  assert.equal(late.state === "done" && late.late, true);
+  assert.equal(s2.counts(1).routines.late, 1);
+});
+
+test("plain routines (chores) are ticked, with or without a window, and any routine can be skipped", () => {
+  const { s, set, dir } = store("2026-11-27T09:00:00Z");
+  const hoover = s.addRoutine({ label: "Hoover the stairs", kind: null }, YOU);
+  assert.equal(hoover.from, null);
+  const bins = s.addRoutine({ label: "Bins out", kind: "none", from: "18:00", to: "22:00", days: [5] }, AGENT);
+  const walk = s.addRoutine({ label: "Walk", kind: "movement", from: "10:00", to: "12:00" }, YOU);
+  assert.throws(() => s.addRoutine({ label: "Meds", kind: "medication" }, YOU), /needs a from and to/);
+  assert.throws(() => s.addRoutine({ label: "Half", kind: null, from: "09:00" }, YOU), /both/);
+  let d = s.day(undefined, "you");
+  const st = (id: string) => d.routines!.find((r) => r.id === id)!.status;
+  assert.deepEqual(st(hoover.id), { state: "pending", until: null });
+  assert.equal(st(bins.id).state, "later");
+  // Windowless ones sort after the ones with a window.
+  assert.deepEqual(d.routines!.map((r) => r.label), ["Walk", "Bins out", "Hoover the stairs"]);
+  const m = s.tickRoutine(hoover.id, { note: "and the landing" }, YOU);
+  assert.ok(!("kind" in m));
+  assert.equal(s.tickRoutine(hoover.id, {}, YOU).id, m.id, "ticking twice changes nothing");
+  d = s.day(undefined, "you");
+  assert.equal(st(hoover.id).state, "done");
+  assert.equal(st(hoover.id).state === "done" && st(hoover.id).markId, m.id);
+  assert.equal(s.untickRoutine(hoover.id, AGENT), 1);
+  d = s.day(undefined, "you");
+  assert.equal(st(hoover.id).state, "pending");
+  // Skip, with why; ticking takes the skip back; done things can't be skipped.
+  s.skipRoutine(walk.id, true, { note: "Rain all morning" }, YOU);
+  d = s.day(undefined, "agent");
+  assert.equal(st(walk.id).state, "skipped");
+  assert.equal(st(walk.id).state === "skipped" && st(walk.id).note, "Rain all morning");
+  set("2026-11-27T13:00:00Z");
+  d = s.day(undefined, "agent");
+  assert.equal(st(walk.id).state, "skipped", "a skipped routine isn't missed");
+  assert.equal(s.counts(1).routines.skipped, 1);
+  s.skipRoutine(walk.id, false, {}, YOU);
+  d = s.day(undefined, "agent");
+  assert.equal(st(walk.id).state, "missed");
+  s.tickRoutine(walk.id, { time: "11:00" }, YOU);
+  assert.throws(() => s.skipRoutine(walk.id, true, {}, YOU), /done already/);
+  // Marks are kept in the routines file, taken-back ones too.
+  const file = JSON.parse(fs.readFileSync(path.join(dir, "keep", "routines.json"), "utf8"));
+  assert.equal(file.marks.length, 2);
+  assert.ok(file.marks.every((x: { removed: unknown }) => x.removed));
+});
+
+test("care: hygiene, kinds of your own with a label, and edits that keep when it was first logged", () => {
+  const { s, set } = store("2026-11-27T08:00:00Z");
+  const teeth = s.logCare({ kind: "hygiene", note: "Teeth" }, YOU);
+  assert.equal(teeth.label, null);
+  assert.throws(() => s.logCare({ kind: "other" }, YOU), /needs a label/);
+  const skin = s.logCare({ kind: "other", label: "Skincare", time: "07:45" }, AGENT);
+  assert.equal(skin.label, "Skincare");
+  set("2026-11-27T09:30:00Z");
+  const e = s.editCare(skin.id, { time: "07:30", note: "the new serum" }, YOU);
+  assert.equal(e.at, "2026-11-27T08:00:00.000Z", "first logged stays");
+  assert.deepEqual(e.edited, { by: YOU, at: "2026-11-27T09:30:00.000Z" });
+  assert.deepEqual(e.was, [{ value: { day: "2026-11-27", time: "07:45", value: null, note: null, label: "Skincare" }, by: AGENT, at: "2026-11-27T08:00:00.000Z" }]);
+  assert.equal(s.editCare(skin.id, { time: "07:30" }, YOU).was!.length, 1, "no change, nothing kept");
+  assert.throws(() => s.editCare(teeth.id, { day: "2026-12-01" }, YOU), /hasn't come/);
+  const c = s.counts(7);
+  assert.equal(c.care.hygiene.entries, 1);
+  assert.deepEqual(c.custom, [{ label: "Skincare", entries: 1, days: 1 }]);
+  // A routine about care of your own kind is done by care with its label.
+  const r = s.addRoutine({ label: "Skincare", kind: "other", from: "07:00", to: "09:00" }, YOU);
+  assert.equal(s.day(undefined, "you").routines!.find((x) => x.id === r.id)!.status.state, "done");
+  assert.match(describeDay(s.day(undefined, "agent"), "Sage"), /07:30 other: Skincare "the new serum" \(by you, edited 09:30 by them\)/);
+});
+
+test("a door tick carries one line of words, in this machine's time, and doors are told by time ticked", () => {
+  const { s, set } = store("2026-11-27T08:10:00Z");
+  const outfit = s.addDoor("Choose an outfit", YOU);
+  const curtains = s.addDoor("Curtains", YOU);
+  set("2026-11-27T08:40:00Z");
+  const t = s.tickDoor(outfit.id, true, YOU, undefined, { note: "The green dress" })!;
+  assert.equal(t.time, "08:40");
+  assert.equal(t.note, "The green dress");
+  s.tickDoor(curtains.id, true, AGENT, undefined, { time: "07:55" });
+  // A new line changes it and keeps the old one; no line leaves it as it is.
+  s.tickDoor(outfit.id, true, AGENT, undefined, { note: "The blue one after all" });
+  const again = s.tickDoor(outfit.id, true, YOU)!;
+  assert.equal(again.note, "The blue one after all");
+  assert.deepEqual(again.was, [{ value: "The green dress", by: AGENT, at: "2026-11-27T08:40:00.000Z" }]);
+  const text = describeDay(s.day(undefined, "agent"), "Sage");
+  assert.doesNotMatch(text, /UTC/);
+  assert.match(text, /Curtains: ticked at 07:55 by you\n- \[\w+\] Choose an outfit: ticked at 08:40 by them: "The blue one after all"/);
+  // Older ticks have no time: it's read from when they were written, in this machine's zone.
+  (s as unknown as { data: { doors: { ticks: { time?: string }[] } } }).data.doors.ticks.forEach((x) => delete x.time);
+  set("2026-06-01T12:00:00Z");
+  assert.equal(s.day("2026-11-27", "you").doors!.find((x) => x.id === outfit.id)!.tick!.time, "08:40");
+});
+
+test("a period's start can carry a note, and changing it keeps the old one", () => {
+  const { s, set } = store("2026-11-27T08:00:00Z");
+  const p = s.startPeriod(undefined, YOU, "Came early, cramps in the night");
+  assert.equal(p.note, "Came early, cramps in the night");
+  set("2026-11-27T09:00:00Z");
+  const q = s.notePeriod("Came two days early", AGENT);
+  assert.equal(q.was.at(-1)!.value.note, "Came early, cramps in the night");
+  assert.match(describeDay(s.day(undefined, "agent"), "Sage"), /on the start: "Came two days early"/);
 });
 
 test("nothing written is overwritten: edits keep the old wording with its time", () => {
@@ -271,6 +408,38 @@ test("export and import: plain files out, and back in without overwriting", () =
   );
   assert.equal(b.s.day(undefined, "you").care!.find((e) => e.id === own.id)!.note, "Mine");
   assert.throws(() => b.s.importBundle({ hello: 1 }), /isn't a Keep export/);
+});
+
+test("the new records come back in through an import: labels, edits, chores and skips, door lines, period notes", () => {
+  const a = store("2026-11-27T12:00:00Z");
+  const skin = a.s.logCare({ kind: "other", label: "Skincare", time: "08:00" }, YOU);
+  a.s.editCare(skin.id, { note: "new serum" }, AGENT);
+  const chore = a.s.addRoutine({ label: "Hoover", kind: null }, YOU);
+  a.s.tickRoutine(chore.id, {}, YOU);
+  const walk = a.s.addRoutine({ label: "Walk", kind: "movement", from: "13:00", to: "14:00" }, YOU);
+  a.s.skipRoutine(walk.id, true, { note: "Rain" }, YOU);
+  const door = a.s.addDoor("Outfit", YOU);
+  a.s.tickDoor(door.id, true, YOU, undefined, { note: "Green dress" });
+  a.s.startPeriod(undefined, YOU, "Early");
+  const b = store("2026-11-27T12:30:00Z");
+  b.s.importBundle(a.s.bundle());
+  const d = b.s.day(undefined, "agent");
+  assert.equal(d.care![0]!.label, "Skincare");
+  assert.equal(d.care![0]!.edited!.by.kind, "claude");
+  assert.equal(d.routines!.find((r) => r.id === chore.id)!.status.state, "done");
+  assert.equal(d.routines!.find((r) => r.id === walk.id)!.status.state, "skipped");
+  assert.equal(d.doors![0]!.tick!.note, "Green dress");
+  assert.equal(d.cycle!.current!.note, "Early");
+  // A second live mark for the same routine and day is left out.
+  const twice = a.s.bundle();
+  (twice.parts.routines as { marks: { id: string; routineId: string }[] }).marks.push({ ...(twice.parts.routines as { marks: { id: string; routineId: string }[] }).marks[0]!, id: "dupe0001" });
+  const c = store("2026-11-27T12:30:00Z");
+  const r = c.s.importBundle(twice).find((x) => x.part === "routines")!;
+  assert.equal(r.skipped.length, 1);
+  // "other" care needs its label.
+  const bad = a.s.bundle();
+  delete (bad.parts.care as { entries: { label?: string }[] }).entries[0]!.label;
+  assert.throws(() => store().s.importBundle(bad), /needs a label/);
 });
 
 test("an import from outside Clod isn't undone by the running Clod's next write", () => {
@@ -570,5 +739,24 @@ test("the routes: signed in here or through a paired Clod, off until turned on, 
   assert.match(look.content[0]!.text, /water ×1 \(by them\)/);
   assert.match(look.content[0]!.text, /water ×1 \(by you\)/);
   assert.match(look.content[0]!.text, /water: 2 glasses/);
+  // The new pieces, through the tools and the page's routes.
+  const tool = async (name: string, args: Record<string, unknown>) => {
+    const out = (await client.callTool({ name, arguments: args })) as { content: { text: string }[]; isError?: boolean };
+    assert.equal(out.isError, undefined, out.content[0]!.text);
+    return out.content[0]!.text;
+  };
+  const chore = /\[(\w+)\]/.exec(await tool("routine", { action: "add", label: "Water the plants", kind: "none" }))![1]!;
+  assert.match(await tool("routine", { action: "skip", id: chore, note: "Rained" }), /Skipped/);
+  assert.match(await tool("ledger", {}), /Water the plants \(plain, any time, every day\): skipped \(by you\): "Rained"/);
+  assert.match(await tool("routine", { action: "tick", id: chore }), /done/);
+  assert.match(await tool("care", { action: "log", kind: "other", label: "Nails" }), /other: Nails/);
+  const door = /\[(\w+)\]/.exec(await tool("door", { action: "add", label: "Outfit" }))![1]!;
+  assert.match(await tool("door", { action: "tick", id: door, line: "Jeans and the yellow jumper" }), /^Ticked at \d\d:\d\d: "Jeans and the yellow jumper"$/);
+  assert.equal((await call("PUT", `/api/keep/doors/${door}/tick`, { done: true, note: "The yellow jumper" })).status, 200);
+  assert.equal((await call("PUT", `/api/keep/routines/${chore}/skip`, { on: true })).status, 400, "done already");
+  assert.equal((await call("POST", `/api/keep/routines/${chore}/untick`, {})).status, 200);
+  const entry = s.day(undefined, "you").care!.find((e) => e.kind === "other")!;
+  assert.equal((await call("PATCH", `/api/keep/care/${entry.id}`, { note: "Painted" })).status, 200);
+  assert.equal(s.day(undefined, "you").care!.find((e) => e.id === entry.id)!.edited!.by.kind, "you");
   settings.setKeepSettings({ on: false });
 });

@@ -15,16 +15,17 @@ import { KeepStore, Unreadable } from "./keep.js";
 //   GET    /api/keep/settings                  { on, shelves, note }; PATCH to change
 //   GET    /api/keep/ledger?day=YYYY-MM-DD     the day, with 7 and 30 days of counts
 //   POST   /api/keep/reload                    read the files again (after "couldn't read")
-//   POST   /api/keep/care                      { kind, value?, note?, day?, time? }; DELETE /api/keep/care/:id
-//   POST   /api/keep/routines                  { label, kind, from, to, days }; PATCH/DELETE /api/keep/routines/:id
-//   POST   /api/keep/routines/:id/tick         { day?, time?, note?, value? }
+//   POST   /api/keep/care                      { kind, label?, value?, note?, day?, time? }; PATCH /api/keep/care/:id { value?, note?, label?, day?, time? }; DELETE /api/keep/care/:id
+//   POST   /api/keep/routines                  { label, kind|null, from|null, to|null, days }; PATCH/DELETE /api/keep/routines/:id
+//   POST   /api/keep/routines/:id/tick         { day?, time?, note?, value? }; POST /api/keep/routines/:id/untick { day? }
+//   PUT    /api/keep/routines/:id/skip         { on, day?, note? }
 //   POST   /api/keep/doors                     { label }; PATCH/DELETE /api/keep/doors/:id
-//   PUT    /api/keep/doors/:id/tick            { done, day? }
+//   PUT    /api/keep/doors/:id/tick            { done, day?, note?, time? }
 //   PUT    /api/keep/doors/:id/greeting        { greeting } words that tick it from a message; "" turns it off
 //   PUT    /api/keep/words                     { kind: win|true, text, day? } your own side
 //   POST   /api/keep/tally                     { what, owes }; POST /api/keep/tally/:id/settle { how }; DELETE /api/keep/tally/:id
 //   POST   /api/keep/rules                     { text }; PATCH/DELETE /api/keep/rules/:id
-//   POST   /api/keep/cycle/start | /end        { day? }; PUT /api/keep/cycle/day { day?, flow?, symptoms?, mood?, energy?, note? }
+//   POST   /api/keep/cycle/start | /end        { day?, note? (start) }; PUT /api/keep/cycle/note { note }; PUT /api/keep/cycle/day { day?, flow?, symptoms?, mood?, energy?, note? }
 //   POST   /api/keep/pets                      { name, kind?, born?, notes? }; PATCH /api/keep/pets/:id
 //   POST   /api/keep/pets/:id/events           { kind, day?, note?, weightKg?, due? }; DELETE /api/keep/pet-events/:id
 //   PUT    /api/keep/weekly/question           { question }; PUT /api/keep/weekly/answer { text }
@@ -77,18 +78,21 @@ export function registerKeep(app: Express, store: KeepStore): void {
   r.post("/reload", handle((_req, res) => res.json({ errors: store.reload() })));
 
   r.post("/care", handle((req, res) => res.json({ entry: store.logCare(body(req) as never, YOU) })));
+  r.patch("/care/:id", handle((req, res) => res.json({ entry: store.editCare(id(req), body(req), YOU) })));
   r.delete("/care/:id", handle((req, res) => res.json({ entry: store.removeCare(id(req), YOU) })));
 
   r.post("/routines", handle((req, res) => res.json({ routine: store.addRoutine(body(req), YOU) })));
   r.patch("/routines/:id", handle((req, res) => res.json({ routine: store.editRoutine(id(req), body(req), YOU) })));
   r.delete("/routines/:id", handle((req, res) => res.json({ routine: store.retireRoutine(id(req), YOU) })));
   r.post("/routines/:id/tick", handle((req, res) => res.json({ entry: store.tickRoutine(id(req), body(req), YOU) })));
+  r.post("/routines/:id/untick", handle((req, res) => res.json({ taken: store.untickRoutine(id(req), YOU, body(req).day) })));
+  r.put("/routines/:id/skip", handle((req, res) => res.json({ mark: store.skipRoutine(id(req), body(req).on !== false, body(req), YOU) })));
 
   r.post("/doors", handle((req, res) => res.json({ door: store.addDoor(body(req).label, YOU) })));
   r.patch("/doors/:id", handle((req, res) => res.json({ door: store.renameDoor(id(req), body(req).label, YOU) })));
   r.delete("/doors/:id", handle((req, res) => res.json({ door: store.retireDoor(id(req), YOU) })));
   r.put("/doors/:id/greeting", handle((req, res) => res.json({ door: store.setDoorGreeting(id(req), body(req).greeting, YOU) })));
-  r.put("/doors/:id/tick", handle((req, res) => res.json({ tick: store.tickDoor(id(req), body(req).done !== false, YOU, body(req).day) })));
+  r.put("/doors/:id/tick", handle((req, res) => res.json({ tick: store.tickDoor(id(req), body(req).done !== false, YOU, body(req).day, { note: body(req).note, time: body(req).time }) })));
 
   r.put("/words", handle((req, res) => res.json({ word: store.writeWord(body(req).kind, body(req).text, YOU, body(req).day) })));
 
@@ -100,7 +104,8 @@ export function registerKeep(app: Express, store: KeepStore): void {
   r.patch("/rules/:id", handle((req, res) => res.json({ rule: store.editRule(id(req), body(req).text, YOU) })));
   r.delete("/rules/:id", handle((req, res) => res.json({ rule: store.retireRule(id(req), YOU) })));
 
-  r.post("/cycle/start", handle((req, res) => res.json({ period: store.startPeriod(body(req).day, YOU) })));
+  r.post("/cycle/start", handle((req, res) => res.json({ period: store.startPeriod(body(req).day, YOU, body(req).note) })));
+  r.put("/cycle/note", handle((req, res) => res.json({ period: store.notePeriod(body(req).note ?? null, YOU) })));
   r.post("/cycle/end", handle((req, res) => res.json({ period: store.endPeriod(body(req).day, YOU) })));
   r.put("/cycle/day", handle((req, res) => res.json({ day: store.logCycleDay(body(req), YOU) })));
 

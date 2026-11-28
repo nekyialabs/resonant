@@ -4,7 +4,7 @@ A third page beside Home and Command, for the records the two of you keep togeth
 
 ## How the page reads
 
-The Ledger is laid out as a day, not a dashboard: **today first, then the rest**. From the top: the date (step back a day with ‹), a greeting and one or two plain sentences made from what's kept (slips waiting, what's still open, the water so far, a pet's next due date within a week; never a score), any slips the agent left (**While you slept** in the morning) and the agent's want for the day, one ribbon of the six care counts (tap one to see and log it, or **+ glass** for water), **Still open** (routines in their window and unticked doors, each with a round tick; what's done folds under one line), **How today is** (energy, wellbeing and mood; tap one to set it), the day's pages (your win and true thing on the left leaf, the agent's on the right), **This week** (the sealed question in one line), and **The rest of the Ledger**: tally, cycle, pet, rules and the 7- and 30-day counts, each one row that opens in a sheet. Desks get the same single column.
+The Ledger is laid out as a day, not a dashboard: **today first, then the rest**. From the top: the date (step back a day with ‹), a greeting and one or two plain sentences made from what's kept (slips waiting, what's still open, the water so far, a pet's next due date within a week; never a score), any slips the agent left (**While you slept** in the morning) and the agent's want for the day, one ribbon of the seven care counts (tap one to see and log it, or **+ glass** for water) with a quiet line under it for care of your own kind (**Other care**), **Still open** (routines and unticked doors, each with a round tick; tap a name to tick it with a note or a line, or to skip a routine for the day; what's done and skipped folds under one line, in the order it happened), **How today is** (energy, wellbeing and mood; tap one to set it), the day's pages (your win and true thing on the left leaf, the agent's on the right), **This week** (the sealed question in one line), and **The rest of the Ledger**: tally, cycle, pet, rules and the 7- and 30-day counts, each one row that opens in a sheet. Desks get the same single column.
 
 ## On or off, per machine; open from any of your Clods
 
@@ -16,13 +16,13 @@ Keep shows in the sidebar, the Home/Command switch and the palette when **any** 
 
 | Part | What it holds |
 | --- | --- |
-| Care | Meals, water (glasses), sleep (hours), shower, movement, medication; energy, wellbeing and mood as 1 to 5. Each entry: who, when it happened, when it was logged, an optional note |
-| Routines | A label, a care kind, a time window, which days. Status is worked out, never typed: **done at HH:MM** (a care entry of that kind in the window, or the routine ticked), pending, later, or missed |
-| The day's doors | A short list of daily rituals, each ticked with who and when |
+| Care | Meals, water (glasses), sleep (hours), shower, hygiene (teeth and the like), movement, medication, and **other**: a kind of your own, where each entry carries its own label ("Skincare"); energy, wellbeing and mood as 1 to 5. Each entry: who, when it happened, when it was first logged, an optional note. An edit keeps the older version and says who edited it and when, beside when it was first logged |
+| Routines | A label, a care kind (or none: a plain routine, like a chore, that's simply ticked), a time window (a plain routine may have none: any time that day), which days. Status is worked out, never typed, from each routine's **own window and own link**: **done at HH:MM** when care linked to it, or unlinked care of its kind, is logged inside its window (one entry does one routine; care linked to another routine, or before the window, never counts); a tick after the window is **done late**; **skipped** for the day, with an optional note on why; otherwise pending, later, or missed. Ticking before the window opens is refused |
+| The day's doors | A short list of daily rituals, each ticked with who and when (this machine's time, like care), and one optional line of words with the tick (what was chosen). Changing the line keeps the old one. The agent's view lists ticked doors by the time they were ticked |
 | A win and one true thing | One of each, a day, from each of you, shown as a facing pair on paper |
 | Tally | Things owed either way, and how each was settled |
 | Rules | Standing rules you both keep |
-| Cycle | Periods (start, end), a day's flow, symptoms, mood and energy; the next start from the gaps between starts |
+| Cycle | Periods (start with an optional note, end), a day's flow, symptoms, mood and energy; the next start from the gaps between starts |
 | Pet | A profile, events (vet, weight, grooming) and when the next is due |
 | Counts | The last 7 or 30 days: how many, on how many days. No scores |
 | Weekly question | Each writes an answer that stays sealed from the other until Sunday, then both open. Past weeks are kept |

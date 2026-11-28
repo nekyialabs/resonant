@@ -15,8 +15,10 @@ import {
   Pill,
   Scale,
   ScrollText,
+  Shapes,
   ShowerHead,
   Sparkle,
+  Toothbrush,
   Utensils,
   X,
   type LucideIcon,
@@ -30,6 +32,7 @@ import {
   COUNT_KINDS,
   FLOWS,
   PET_EVENTS,
+  ROUTINE_KINDS,
   SCALE_KINDS,
   hasCounts,
   isSealed,
@@ -46,6 +49,7 @@ import {
   type Part,
   type PetEvent,
   type PetView,
+  type Routine,
   type RoutineKind,
   type Slip,
   type Want,
@@ -62,8 +66,10 @@ const CARE: Record<CareKind, { label: string; short: string; Icon: LucideIcon }>
   water: { label: "Water", short: "water", Icon: Droplet },
   sleep: { label: "Sleep", short: "sleep", Icon: Moon },
   shower: { label: "Shower", short: "shower", Icon: ShowerHead },
+  hygiene: { label: "Hygiene", short: "hygiene", Icon: Toothbrush },
   movement: { label: "Movement", short: "moving", Icon: Footprints },
   medication: { label: "Medication", short: "meds", Icon: Pill },
+  other: { label: "Other care", short: "other", Icon: Shapes },
   energy: { label: "Energy", short: "energy", Icon: Sparkle },
   wellbeing: { label: "Wellbeing", short: "wellbeing", Icon: Sparkle },
   mood: { label: "Mood", short: "mood", Icon: Sparkle },
@@ -220,6 +226,8 @@ interface Ctx {
   isToday: boolean;
   /** The day to send with a write: nothing for today, the day itself when looking back. */
   dayArg: string | undefined;
+  /** Labels of your own care kinds ("other") from the last 30 days, for picking one again. */
+  labels: string[];
 }
 
 type RestKind = "tally" | "cycle" | "pet" | "rules" | "counts";
@@ -249,7 +257,8 @@ function Ledger({ socket, onSettings }: { socket: Socket; onSettings: () => void
     );
   const d = data.ledger;
   const isToday = d.day === d.today;
-  const ctx: Ctx = { d, name: data.agent, act, isToday, dayArg: isToday ? undefined : d.day };
+  const labels = [...new Set([...(d.care ?? []).filter((e) => e.kind === "other" && e.label).map((e) => e.label!), ...(hasCounts(data.month) ? (data.month.custom ?? []).map((c) => c.label) : [])])];
+  const ctx: Ctx = { d, name: data.agent, act, isToday, dayArg: isToday ? undefined : d.day, labels };
   const err = (p: Part) => d.errors.find((e) => e.part === p)?.error;
   const retry = () => void act(() => keepApi.reload());
   const hour = Number(d.now.slice(0, 2));
@@ -278,7 +287,14 @@ function Ledger({ socket, onSettings }: { socket: Socket; onSettings: () => void
 
       {err("today") ? <PartError text={err("today")!} onRetry={retry} /> : <Strip ctx={ctx} hour={hour} />}
 
-      {err("care") ? <PartError text={err("care")!} onRetry={retry} /> : <Ribbon ctx={ctx} onOpen={(k) => setSheet({ kind: "care", care: k })} />}
+      {err("care") ? (
+        <PartError text={err("care")!} onRetry={retry} />
+      ) : (
+        <>
+          <Ribbon ctx={ctx} onOpen={(k) => setSheet({ kind: "care", care: k })} />
+          <OtherLine ctx={ctx} onOpen={() => setSheet({ kind: "care", care: "other" })} />
+        </>
+      )}
 
       <Section label={isToday ? "Still open" : "That day"}>
         {err("routines") || err("doors") ? <PartError text={(err("routines") ?? err("doors"))!} onRetry={retry} /> : <Open ctx={ctx} onManage={() => setSheet({ kind: "manage" })} />}
@@ -535,25 +551,47 @@ function Ribbon({ ctx, onOpen }: { ctx: Ctx; onOpen: (k: CareKind) => void }) {
   );
 }
 
+/** Care of your own kinds, in one quiet line under the ribbon. */
+function OtherLine({ ctx, onOpen }: { ctx: Ctx; onOpen: () => void }) {
+  const es = ctx.d.care!.filter((e) => e.kind === "other");
+  const byLabel = new Map<string, number>();
+  for (const e of es) byLabel.set(e.label ?? "Other", (byLabel.get(e.label ?? "Other") ?? 0) + 1);
+  const said = [...byLabel].map(([l, n]) => (n > 1 ? `${l} ×${n}` : l)).join(", ");
+  return (
+    <button className="kp-other" onClick={onOpen} aria-label={es.length ? `Other care: ${said}. Open` : "Log other care"}>
+      <Shapes {...I} size={13} />
+      {es.length ? (
+        <span>
+          Other care: <b>{said}</b>
+        </span>
+      ) : (
+        <span>Other care</span>
+      )}
+    </button>
+  );
+}
+
 function CareSheet({ ctx, kind }: { ctx: Ctx; kind: CareKind }) {
   const keepApi = useKeep();
-  const { d, name, act, isToday, dayArg } = ctx;
+  const { d, name, act, isToday, dayArg, labels } = ctx;
   const entries = d.care!.filter((e) => e.kind === kind);
   const [note, setNote] = useState("");
   const [time, setTime] = useState(isToday ? nowHM() : "12:00");
   const [hours, setHours] = useState("");
-  const label = CARE[kind].label;
+  const [label, setLabel] = useState("");
+  const other = kind === "other";
   const log = () =>
-    act(() => keepApi.logCare({ kind, note: note.trim() || undefined, time, day: dayArg, value: kind === "sleep" && hours ? Number(hours) : undefined })).then(() => {
+    act(() => keepApi.logCare({ kind, label: other ? label : undefined, note: note.trim() || undefined, time, day: dayArg, value: kind === "sleep" && hours ? Number(hours) : undefined })).then(() => {
       setNote("");
       setHours("");
     });
   return (
     <div className="kp-stack">
+      {other && <p className="kp-quiet">Care that has no kind of its own here. Name it, and the name is kept with each entry.</p>}
       {entries.length ? (
         <ul className="kp-list">
           {entries.map((e) => (
-            <EntryRow key={e.id} e={e} name={name} label={label} act={act} />
+            <EntryRow key={e.id} e={e} name={name} label={CARE[kind].label} act={act} />
           ))}
         </ul>
       ) : (
@@ -566,12 +604,22 @@ function CareSheet({ ctx, kind }: { ctx: Ctx; kind: CareKind }) {
           void log();
         }}
       >
+        {other && (
+          <>
+            <input className="field kp-label-in" placeholder="What it was" aria-label="What it was (its own name)" list="kp-other-labels" value={label} onChange={(e) => setLabel(e.target.value)} maxLength={40} required />
+            <datalist id="kp-other-labels">
+              {labels.map((l) => (
+                <option key={l} value={l} />
+              ))}
+            </datalist>
+          </>
+        )}
         {kind === "sleep" && (
           <input className="field kp-num" type="number" inputMode="decimal" step="0.25" min="0" max="24" placeholder="Hours" aria-label="Hours slept" value={hours} onChange={(e) => setHours(e.target.value)} />
         )}
-        <input className="field" placeholder={kind === "meal" ? "What it was (optional)" : "A note (optional)"} aria-label={`${label} note`} value={note} onChange={(e) => setNote(e.target.value)} maxLength={400} />
+        <input className="field" placeholder={kind === "meal" ? "What it was (optional)" : "A note (optional)"} aria-label={`${CARE[kind].label} note`} value={note} onChange={(e) => setNote(e.target.value)} maxLength={400} />
         <input className="field kp-time" type="time" aria-label="When" value={time} onChange={(e) => setTime(e.target.value)} />
-        <button className="btn sm primary" type="submit">
+        <button className="btn sm primary" type="submit" disabled={other && !label.trim()}>
           Log
         </button>
       </form>
@@ -579,35 +627,75 @@ function CareSheet({ ctx, kind }: { ctx: Ctx; kind: CareKind }) {
   );
 }
 
+/** One care entry. Tap it to change the time or note; when it was first logged stays, and an edit says so. */
 function EntryRow({ e, name, label, act }: { e: CareEntry; name: string; label: string; act: Act }) {
   const keepApi = useKeep();
+  const [edit, setEdit] = useState<{ time: string; note: string } | null>(null);
+  const said = (
+    <>
+      {e.kind === "other" && e.label && <b className="kp-entry-k">{e.label}</b>}
+      {e.kind === "water" && (e.value ?? 1) > 1 && `${e.value} glasses `}
+      {e.kind === "sleep" && e.value !== null && `${e.value} h `}
+      {e.note ?? (e.kind === "water" ? "A glass" : e.kind === "other" || e.value ? "" : label)}
+    </>
+  );
   return (
     <li>
       <span className="kp-t">{hm(e.time)}</span>
-      <span className="kp-li-main">
-        <span>
-          {e.kind === "water" && (e.value ?? 1) > 1 && `${e.value} glasses `}
-          {e.kind === "sleep" && e.value !== null && `${e.value} h `}
-          {e.note ?? (e.kind === "water" ? "A glass" : !e.value ? label : "")}
-        </span>
-        <span className="kp-meta">
-          <Who by={e.by} name={name} />
-          {at(e.at) !== hm(e.time) && ` · written ${at(e.at)}`}
-        </span>
-      </span>
-      <button className="kp-x" aria-label="Take this entry back" title="Take back (it stays in the record)" onClick={() => void act(() => keepApi.removeCare(e.id))}>
-        <X {...I} />
-      </button>
+      {edit ? (
+        <form
+          className="kp-add"
+          onSubmit={(ev) => {
+            ev.preventDefault();
+            void act(() => keepApi.editCare(e.id, { time: edit.time, note: edit.note.trim() || null })).then(() => setEdit(null));
+          }}
+        >
+          <input className="field" autoFocus placeholder="A note" aria-label="Note" value={edit.note} onChange={(ev) => setEdit({ ...edit, note: ev.target.value })} maxLength={400} />
+          <input className="field kp-time" type="time" aria-label="When it happened" value={edit.time} onChange={(ev) => setEdit({ ...edit, time: ev.target.value })} />
+          <button className="btn sm ghost" type="button" onClick={() => setEdit(null)}>
+            Cancel
+          </button>
+          <button className="btn sm primary" type="submit">
+            Keep
+          </button>
+        </form>
+      ) : (
+        <button className="kp-li-main kp-li-btn" aria-label={`Change this entry`} onClick={() => setEdit({ time: e.time, note: e.note ?? "" })}>
+          <span>{said}</span>
+          <span className="kp-meta">
+            <Who by={e.by} name={name} />
+            {at(e.at) !== hm(e.time) && ` · written ${at(e.at)}`}
+            {e.edited && (
+              <>
+                {" "}
+                · edited {at(e.edited.at)} by <Who by={e.edited.by} name={name} />
+              </>
+            )}
+          </span>
+        </button>
+      )}
+      {!edit && (
+        <button className="kp-x" aria-label="Take this entry back" title="Take back (it stays in the record)" onClick={() => void act(() => keepApi.removeCare(e.id))}>
+          <X {...I} />
+        </button>
+      )}
     </li>
   );
 }
 
 // ───────────────────────── Still open, and what's done ─────────────────────────
 
+type RoutineRow = Routine & { status: Routine["status"] };
+
+/** When a routine's window is, in words: "08:00–10:00", or "any time" for a plain one with none. */
+const windowOf = (r: Routine) => (r.from && r.to ? `${hm(r.from)}–${hm(r.to)}` : "any time");
+
 function Open({ ctx, onManage }: { ctx: Ctx; onManage: () => void }) {
   const keepApi = useKeep();
   const { d, name, act, isToday, dayArg } = ctx;
   const [fold, setFold] = useState(false);
+  /** The open row whose name was tapped: it opens a line for words, and (for a routine) a skip. */
+  const [opened, setOpened] = useState<string | null>(null);
   const routines = d.routines!;
   const doors = d.doors!;
   if (!routines.length && !doors.length)
@@ -622,10 +710,12 @@ function Open({ ctx, onManage }: { ctx: Ctx; onManage: () => void }) {
   const openR = routines.filter((r) => r.status.state === "pending" || r.status.state === "later");
   const openD = doors.filter((x) => !x.tick);
   const missed = routines.filter((r) => r.status.state === "missed");
+  const skipped = routines.filter((r) => r.status.state === "skipped");
   // Done things, in the order they happened.
-  const doneRows = [
-    ...routines.flatMap((r) => (r.status.state === "done" ? [{ id: r.id, t: r.status.time, label: r.label, by: r.status.by, door: null as string | null }] : [])),
-    ...doors.flatMap((x) => (x.tick ? [{ id: x.id, t: localHM(x.tick.at), label: x.label, by: x.tick.by, door: x.id as string | null }] : [])),
+  type DoneRow = { key: string; t: string; label: string; by: Routine["created"]["by"]; note: string | null; late: boolean; door: string | null; routine: string | null };
+  const doneRows: DoneRow[] = [
+    ...routines.flatMap((r) => (r.status.state === "done" ? [{ key: r.id, t: r.status.time, label: r.label, by: r.status.by, note: r.status.note ?? null, late: Boolean(r.status.late), door: null, routine: r.id }] : [])),
+    ...doors.flatMap((x) => (x.tick ? [{ key: x.id, t: x.tick.time ?? localHM(x.tick.at), label: x.label, by: x.tick.by, note: x.tick.note ?? null, late: false, door: x.id, routine: null }] : [])),
   ].sort((a, b) => a.t.localeCompare(b.t));
   const done = doneRows.length;
   return (
@@ -633,16 +723,24 @@ function Open({ ctx, onManage }: { ctx: Ctx; onManage: () => void }) {
       {openR.length + openD.length > 0 ? (
         <ul className="kp-todo">
           {openR.map((r) => (
-            <li key={r.id}>
-              <button className={`kp-tick ${r.status.state === "pending" ? "now" : ""}`} role="checkbox" aria-checked={false} aria-label={`${r.label}, done`} onClick={() => void act(() => keepApi.tickRoutine(r.id, dayArg))} />
-              <span className="kp-todo-l">{r.label}</span>
-              <span className="kp-todo-r">{r.status.state === "pending" ? `until ${hm(r.to)}` : `from ${hm(r.from)}`}</span>
-            </li>
+            <OpenRoutine key={r.id} ctx={ctx} r={r} opened={opened === r.id} onOpen={() => setOpened(opened === r.id ? null : r.id)} />
           ))}
           {openD.map((x) => (
-            <li key={x.id}>
-              <button className="kp-tick" role="checkbox" aria-checked={false} aria-label={`${x.label}, done`} onClick={() => void act(() => keepApi.tickDoor(x.id, true, dayArg))} />
-              <span className="kp-todo-l">{x.label}</span>
+            <li key={x.id} className={opened === x.id ? "opened" : ""}>
+              <div className="kp-todo-row">
+                <button className="kp-tick" role="checkbox" aria-checked={false} aria-label={`${x.label}, done`} onClick={() => void act(() => keepApi.tickDoor(x.id, true, dayArg))} />
+                <button className="kp-todo-l kp-todo-name" aria-expanded={opened === x.id} onClick={() => setOpened(opened === x.id ? null : x.id)}>
+                  {x.label}
+                </button>
+              </div>
+              {opened === x.id && (
+                <LineForm
+                  placeholder="A line to keep with it (optional)"
+                  label={`A line for ${x.label}`}
+                  submit="Tick it"
+                  onSubmit={(line) => act(() => keepApi.tickDoor(x.id, true, dayArg, line || null)).then(() => setOpened(null))}
+                />
+              )}
             </li>
           ))}
         </ul>
@@ -655,40 +753,38 @@ function Open({ ctx, onManage }: { ctx: Ctx; onManage: () => void }) {
         </span>
         <span>
           {done ? `${word(done)} done${isToday ? " today" : ""}` : "Nothing done yet"}
+          {skipped.length > 0 && `, ${word(skipped.length, true)} skipped`}
           {missed.length > 0 && `, ${word(missed.length, true)} missed`}
         </span>
         <ChevronDown {...I} size={14} className={`kp-chev ${fold ? "up" : ""}`} />
       </button>
       {fold && (
         <div className="kp-folded">
-          {done + missed.length > 0 && (
+          {done + skipped.length + missed.length > 0 && (
             <ul className="kp-list">
               {doneRows.map((x) => (
-                <li key={x.id}>
-                  <span className="kp-t">{hm(x.t)}</span>
+                <DoneRowView key={x.key} ctx={ctx} x={x} />
+              ))}
+              {skipped.map((r) => (
+                <li key={r.id} className="kp-missed">
+                  <span className="kp-t">{r.from ? hm(r.from) : "all day"}</span>
                   <span className="kp-li-main">
-                    <span>{x.label}</span>
-                    <span className="kp-meta">
-                      <Who by={x.by} name={name} />
+                    <span>
+                      {r.label}, skipped{r.status.state === "skipped" && r.status.note && <span className="kp-said">: {r.status.note}</span>}
                     </span>
+                    <span className="kp-meta">{r.status.state === "skipped" && <Who by={r.status.by} name={name} />}</span>
                   </span>
-                  {x.door ? (
-                    <button className="kp-x" aria-label={`Untick ${x.label}`} title="Untick" onClick={() => void act(() => keepApi.tickDoor(x.door!, false, dayArg))}>
-                      <X {...I} />
-                    </button>
-                  ) : (
-                    <span />
-                  )}
+                  <button className="kp-x" aria-label={`Take back skipping ${r.label}`} title="Take the skip back" onClick={() => void act(() => keepApi.skipRoutine(r.id, false, dayArg))}>
+                    <X {...I} />
+                  </button>
                 </li>
               ))}
               {missed.map((r) => (
                 <li key={r.id} className="kp-missed">
-                  <span className="kp-t">{hm(r.from)}</span>
+                  <span className="kp-t">{r.from ? hm(r.from) : "all day"}</span>
                   <span className="kp-li-main">
                     <span>{r.label}, missed</span>
-                    <span className="kp-meta">
-                      {hm(r.from)}–{hm(r.to)}
-                    </span>
+                    <span className="kp-meta">{windowOf(r)}</span>
                   </span>
                   <span />
                 </li>
@@ -701,6 +797,127 @@ function Open({ ctx, onManage }: { ctx: Ctx; onManage: () => void }) {
         </div>
       )}
     </>
+  );
+}
+
+/** A routine still open: tick it, or tap its name to tick it with a note or skip it for the day. */
+function OpenRoutine({ ctx, r, opened, onOpen }: { ctx: Ctx; r: RoutineRow; opened: boolean; onOpen: () => void }) {
+  const keepApi = useKeep();
+  const { act, dayArg } = ctx;
+  const later = r.status.state === "later";
+  const [note, setNote] = useState("");
+  return (
+    <li className={opened ? "opened" : ""}>
+      <div className="kp-todo-row">
+        <button
+          className={`kp-tick ${r.status.state === "pending" && r.from ? "now" : ""}`}
+          role="checkbox"
+          aria-checked={false}
+          aria-label={later ? `${r.label} opens at ${hm(r.from!)}` : `${r.label}, done`}
+          disabled={later}
+          title={later ? `Opens at ${hm(r.from!)}` : undefined}
+          onClick={() => void act(() => keepApi.tickRoutine(r.id, dayArg))}
+        />
+        <button className="kp-todo-l kp-todo-name" aria-expanded={opened} onClick={onOpen}>
+          {r.label}
+        </button>
+        <span className="kp-todo-r">{r.status.state === "pending" ? (r.status.until ? `until ${hm(r.status.until)}` : "today") : `from ${hm(r.from!)}`}</span>
+      </div>
+      {opened && (
+        <form
+          className="kp-add kp-open-more"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void act(() => keepApi.tickRoutine(r.id, dayArg, note.trim() || undefined)).then(onOpen);
+          }}
+        >
+          <input className="field" autoFocus placeholder={later ? "Why it's skipped (optional)" : "A note, or why it's skipped (optional)"} aria-label={`A note for ${r.label}`} value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} />
+          <button className="btn sm ghost" type="button" onClick={() => void act(() => keepApi.skipRoutine(r.id, true, dayArg, note.trim() || undefined)).then(onOpen)}>
+            Skip {dayArg ? "that day" : "today"}
+          </button>
+          {!later && (
+            <button className="btn sm primary" type="submit">
+              Done
+            </button>
+          )}
+        </form>
+      )}
+    </li>
+  );
+}
+
+/** One line of words, for a door's tick. */
+function LineForm({ placeholder, label, submit, initial = "", onSubmit, onCancel }: { placeholder: string; label: string; submit: string; initial?: string; onSubmit: (line: string) => Promise<unknown>; onCancel?: () => void }) {
+  const [line, setLine] = useState(initial);
+  return (
+    <form
+      className="kp-add kp-open-more"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void onSubmit(line.trim());
+      }}
+    >
+      <input className="field" autoFocus placeholder={placeholder} aria-label={label} value={line} onChange={(e) => setLine(e.target.value)} maxLength={200} />
+      {onCancel && (
+        <button className="btn sm ghost" type="button" onClick={onCancel}>
+          Cancel
+        </button>
+      )}
+      <button className="btn sm primary" type="submit">
+        {submit}
+      </button>
+    </form>
+  );
+}
+
+/** Something done: when, what, who, the line or note with it. A door's line can be changed. */
+function DoneRowView({ ctx, x }: { ctx: Ctx; x: { t: string; label: string; by: Routine["created"]["by"]; note: string | null; late: boolean; door: string | null; routine: string | null } }) {
+  const keepApi = useKeep();
+  const { name, act, dayArg } = ctx;
+  const [editing, setEditing] = useState(false);
+  const main = (
+    <>
+      <span>
+        {x.label}
+        {x.note && <span className="kp-said">: {x.note}</span>}
+      </span>
+      <span className="kp-meta">
+        <Who by={x.by} name={name} />
+        {x.late && " · after its window"}
+        {x.door && !x.note && " · add a line"}
+      </span>
+    </>
+  );
+  return (
+    <li>
+      <span className="kp-t">{hm(x.t)}</span>
+      {editing && x.door ? (
+        <LineForm
+          placeholder="A line to keep with it"
+          label={`The line for ${x.label}`}
+          submit="Keep"
+          initial={x.note ?? ""}
+          onCancel={() => setEditing(false)}
+          onSubmit={(line) => act(() => keepApi.tickDoor(x.door!, true, dayArg, line || null)).then(() => setEditing(false))}
+        />
+      ) : x.door ? (
+        <button className="kp-li-main kp-li-btn" aria-label={`${x.label}${x.note ? `: ${x.note}` : ""}. ${x.note ? "Change the line" : "Add a line"}`} onClick={() => setEditing(true)}>
+          {main}
+        </button>
+      ) : (
+        <span className="kp-li-main">{main}</span>
+      )}
+      {!editing && (
+        <button
+          className="kp-x"
+          aria-label={`Untick ${x.label}`}
+          title="Untick (it stays in the record)"
+          onClick={() => void act(() => (x.door ? keepApi.tickDoor(x.door, false, dayArg) : keepApi.untickRoutine(x.routine!, dayArg)))}
+        >
+          <X {...I} />
+        </button>
+      )}
+    </li>
   );
 }
 
@@ -717,11 +934,11 @@ function Manage({ ctx }: { ctx: Ctx }) {
         <ul className="kp-list">
           {d.routines.map((r) => (
             <li key={r.id}>
-              <span className="kp-t">{hm(r.from)}</span>
+              <span className="kp-t">{r.from ? hm(r.from) : "all day"}</span>
               <span className="kp-li-main">
                 <span>{r.label}</span>
                 <span className="kp-meta">
-                  {CARE[r.kind].label} · until {hm(r.to)}
+                  {r.kind ? CARE[r.kind].label : "Plain"} · {r.to ? `until ${hm(r.to)}` : "any time"}
                   {r.days.length < 7 && ` · ${r.days.map((x) => DAYS[x]).join(" ")}`} · <Who by={r.created.by} name={name} />
                 </span>
               </span>
@@ -732,7 +949,9 @@ function Manage({ ctx }: { ctx: Ctx }) {
           ))}
         </ul>
       ) : (
-        <p className="kp-quiet">{d.routines ? "None on this day. A routine has a time window, and it's done when its care is logged in that window." : "Couldn't read the routines."}</p>
+        <p className="kp-quiet">
+          {d.routines ? "None on this day. A routine about care is done when its care is logged in its window. A plain one, like a chore, is simply ticked." : "Couldn't read the routines."}
+        </p>
       )}
       <RoutineForm act={act} />
       <h3 className="kp-sub">Doors</h3>
@@ -825,30 +1044,43 @@ function DoorGreeting({ door, act, name }: { door: Door; act: Act; name: string 
 function RoutineForm({ act }: { act: Act }) {
   const keepApi = useKeep();
   const [label, setLabel] = useState("");
-  const [kind, setKind] = useState<RoutineKind>("medication");
+  const [kind, setKind] = useState<RoutineKind | "">("medication");
+  const [anyTime, setAnyTime] = useState(false);
   const [from, setFrom] = useState("08:00");
   const [to, setTo] = useState("10:00");
   const [days, setDays] = useState([0, 1, 2, 3, 4, 5, 6]);
+  const plain = kind === "";
+  const noWindow = plain && anyTime;
   return (
     <form
       className="kp-form"
       onSubmit={(e) => {
         e.preventDefault();
-        void act(() => keepApi.addRoutine({ label, kind, from, to, days })).then(() => setLabel(""));
+        void act(() => keepApi.addRoutine({ label, kind: plain ? null : kind, from: noWindow ? null : from, to: noWindow ? null : to, days })).then(() => setLabel(""));
       }}
     >
-      <input className="field" placeholder="Morning tablets" aria-label="New routine" value={label} onChange={(e) => setLabel(e.target.value)} required maxLength={80} />
+      <input className="field" placeholder={plain ? "Hoover the stairs" : "Morning tablets"} aria-label="New routine" value={label} onChange={(e) => setLabel(e.target.value)} required maxLength={80} />
       <div className="kp-form-row">
-        <select className="field" aria-label="Care kind" value={kind} onChange={(e) => setKind(e.target.value as RoutineKind)}>
-          {COUNT_KINDS.map((k) => (
+        <select className="field" aria-label="What it's about" value={kind} onChange={(e) => setKind(e.target.value as RoutineKind | "")}>
+          {ROUTINE_KINDS.map((k) => (
             <option key={k} value={k}>
-              {CARE[k].label}
+              {k === "other" ? "Other care (its own name)" : CARE[k].label}
             </option>
           ))}
+          <option value="">Plain, like a chore</option>
         </select>
-        <input className="field kp-time" type="time" aria-label="From" value={from} onChange={(e) => setFrom(e.target.value)} />
-        <input className="field kp-time" type="time" aria-label="Until" value={to} onChange={(e) => setTo(e.target.value)} />
+        {!noWindow && (
+          <>
+            <input className="field kp-time" type="time" aria-label="From" value={from} onChange={(e) => setFrom(e.target.value)} />
+            <input className="field kp-time" type="time" aria-label="Until" value={to} onChange={(e) => setTo(e.target.value)} />
+          </>
+        )}
       </div>
+      {plain && (
+        <label className="kp-meta kp-check">
+          <input type="checkbox" checked={anyTime} onChange={(e) => setAnyTime(e.target.checked)} /> Any time of the day
+        </label>
+      )}
       <div className="kp-form-row">
         <span className="kp-daypick" role="group" aria-label="Days">
           {DAYS.map((x, i) => (
@@ -1275,6 +1507,9 @@ function Cycle({ ctx }: { ctx: Ctx }) {
   const open = c.current && !c.current.end;
   const [flow, setFlow] = useState<(typeof FLOWS)[number] | null>(l?.flow ?? null);
   const [symptoms, setSymptoms] = useState(l?.symptoms.join(", ") ?? "");
+  /** Writing a period's start, or the note on the latest start: the words so far. */
+  const [starting, setStarting] = useState<string | null>(null);
+  const [noting, setNoting] = useState<string | null>(null);
   return (
     <div className="kp-stack">
       {c.cycleDay ? (
@@ -1286,6 +1521,26 @@ function Cycle({ ctx }: { ctx: Ctx }) {
       ) : (
         <p className="kp-quiet">No start logged yet.</p>
       )}
+      {c.current &&
+        (noting !== null ? (
+          <LineForm
+            placeholder="A note on the start"
+            label="A note on the start"
+            submit="Keep"
+            initial={noting}
+            onCancel={() => setNoting(null)}
+            onSubmit={(note) => act(() => keepApi.notePeriod(note || null)).then(() => setNoting(null))}
+          />
+        ) : c.current.note ? (
+          <button className="kp-line kp-li-btn" aria-label={`On the start: ${c.current.note}. Change it`} onClick={() => setNoting(c.current!.note ?? "")}>
+            <span className="kp-meta">Started {dayName(c.current.start)}: </span>
+            {c.current.note}
+          </button>
+        ) : (
+          <button className="kp-link" onClick={() => setNoting("")}>
+            Add a note on the start
+          </button>
+        ))}
       {c.next ? (
         <p className="kp-line">
           Next start {c.next.from === c.next.to ? `around ${dayName(c.next.around)}` : `between ${dayName(c.next.from)} and ${dayName(c.next.to)}`}
@@ -1329,14 +1584,25 @@ function Cycle({ ctx }: { ctx: Ctx }) {
         </div>
         <input className="field" placeholder="Symptoms, with commas" aria-label="Symptoms" value={symptoms} onChange={(e) => setSymptoms(e.target.value)} />
         <div className="kp-form-row">
-          <button className="kp-link" type="button" onClick={() => void act(() => (open ? keepApi.endPeriod(dayArg) : keepApi.startPeriod(dayArg)))}>
-            {open ? `Period ended ${isToday ? "today" : "that day"}` : `Period started ${isToday ? "today" : "that day"}`}
-          </button>
+          {starting === null && (
+            <button className="kp-link" type="button" onClick={() => (open ? void act(() => keepApi.endPeriod(dayArg)) : setStarting(""))}>
+              {open ? `Period ended ${isToday ? "today" : "that day"}` : `Period started ${isToday ? "today" : "that day"}`}
+            </button>
+          )}
           <button className="btn sm primary kp-push" type="submit">
             Log
           </button>
         </div>
       </form>
+      {starting !== null && (
+        <LineForm
+          placeholder="A note on the start (optional)"
+          label="A note on the start"
+          submit={`Started ${isToday ? "today" : "that day"}`}
+          onCancel={() => setStarting(null)}
+          onSubmit={(note) => act(() => keepApi.startPeriod(dayArg, note || undefined)).then(() => setStarting(null))}
+        />
+      )}
     </div>
   );
 }
@@ -1541,6 +1807,15 @@ function CountsView({ c }: { c: Counts }) {
             </li>
           );
         })}
+        {(c.custom ?? []).map((x) => (
+          <li key={`other-${x.label}`}>
+            <span className="kp-c-l">
+              <Shapes {...I} size={13} /> {x.label}
+            </span>
+            <span className={`kp-strip n${c.days}`} aria-hidden="true" />
+            <span className="kp-c-v">{`${x.entries} logged, on ${x.days} of ${c.days} days`}</span>
+          </li>
+        ))}
         {SCALE_KINDS.map((k) => (
           <li key={k}>
             <span className="kp-c-l">{CARE[k].label}</span>
@@ -1554,7 +1829,7 @@ function CountsView({ c }: { c: Counts }) {
         ))}
       </ul>
       <p className="kp-line kp-meta">
-        Routines: {c.routines.done} done, {c.routines.missed} missed. Doors: {c.doors.ticked} ticked.
+        Routines: {c.routines.done} done{c.routines.late ? `, ${c.routines.late} late` : ""}{c.routines.skipped ? `, ${c.routines.skipped} skipped` : ""}, {c.routines.missed} missed. Doors: {c.doors.ticked} ticked.
       </p>
     </div>
   );
