@@ -56,6 +56,14 @@ export const VOICE_SOUNDS = new Set([
   "Fart",
 ]);
 export const LAUGHTER = new Set(["Laughter", "Giggle", "Snicker", "Belly laugh", "Chuckle, chortle"]);
+/**
+ * Laughter, pooled: the model splits a short laugh under talk across its kinds (giggle .28,
+ * laughter .18, snicker .09), each too low to name alone, though together they say "a laugh".
+ * Window by window, the kinds count as the chance that any of them is there, and the moment is
+ * named by the kind that scored highest. (Crying, whimper and moan aren't pooled: they say
+ * different things, and a yawn scores across all three.)
+ */
+const FAMILIES = [LAUGHTER];
 
 /** Names too broad to tell anyone anything, or that are the talk itself. */
 const SKIP = new Set([
@@ -129,26 +137,43 @@ export function findMoments(scores: Float32Array[], labels: Label[], timing: { w
   const runs: Run[] = [];
   // A sound heard again within a few seconds is the same one going on (rain, a kettle, music).
   const join = Math.max(2, Math.ceil(JOIN_SECONDS / timing.hop));
-  labels.forEach((l, i) => {
-    const room = l.kind === "sound" ? l.group !== "Channel, environment and background" : l.kind === "music" || l.kind === "instrument";
-    if (SKIP.has(l.name) || !room) return;
-    const from = VOICE_SOUNDS.has(l.name) ? "voice" : "room";
+  const families = FAMILIES.map((f) => labels.flatMap((l, i) => (f.has(l.name) ? [i] : [])));
+  const inFamily = new Set(families.flat());
+  const track = (i: number, from: Moment["from"], score: (row: Float32Array) => number, name: (a: number, b: number) => number) => {
     let open: Run | null = null;
+    const close = () => {
+      if (open && open.peak >= NAMED) runs.push({ ...open, label: name(open.a, open.b) });
+    };
     scores.forEach((row, w) => {
-      const v = row[i]!;
+      const v = score(row);
       if (v >= PRESENT) {
         // Join runs split by a single quiet window.
         if (open && w - open.b <= join) {
           open.b = w;
           if (v > open.peak) ((open.peak = v), (open.top = w));
         } else {
-          if (open && open.peak >= NAMED) runs.push(open);
+          close();
           open = { label: i, from, a: w, b: w, peak: v, top: w };
         }
       }
     });
-    if (open && (open as Run).peak >= NAMED) runs.push(open);
+    close();
+  };
+  labels.forEach((l, i) => {
+    const room = l.kind === "sound" ? l.group !== "Channel, environment and background" : l.kind === "music" || l.kind === "instrument";
+    if (SKIP.has(l.name) || !room || inFamily.has(i)) return;
+    track(i, VOICE_SOUNDS.has(l.name) ? "voice" : "room", (row) => row[i]!, () => i);
   });
+  // A family, pooled: 1 - (1 - a)(1 - b)..., named by the kind with the most score over the run.
+  for (const members of families) {
+    if (!members.length) continue;
+    const pooled = (row: Float32Array) => 1 - members.reduce((n, i) => n * (1 - row[i]!), 1);
+    const best = (a: number, b: number) => {
+      const total = (i: number) => scores.slice(a, b + 1).reduce((n, row) => n + row[i]!, 0);
+      return members.reduce((m, i) => (total(i) > total(m) ? i : m), members[0]!);
+    };
+    track(members[0]!, "voice", pooled, best);
+  }
   runs.sort((x, y) => y.peak - x.peak);
 
   // Strongest first: a run joins a moment on the same side that it overlaps and peaks with, as

@@ -12,6 +12,8 @@ const PRESENT = 0.2;
 const KIND_PRESENT = 0.3;
 /** Sound events need to be this strong at their peak to be named. */
 const EVENT_PEAK = 0.3;
+/** Instruments and styles are named only when music plays for at least this long, all told. */
+const MIN_MUSIC_SECONDS = 1.5;
 /** A heard sound with at most this many kinds under it (dog: bark, howl...) gathers them as details. */
 const FOLD_LIMIT = 10;
 
@@ -204,8 +206,10 @@ export function describe(scores: Float32Array[], duration: number, top = 8, labe
     rows.sort((a, b) => b.score - a.score || b.peak - a.peak);
     return mostSpecific(rows, index, labels).slice(0, top);
   };
-  const instruments = ranked(["instrument"], 0.15, musical);
-  const genres = ranked(["genre"], 0.2, musical).slice(0, 3);
+  // A blip of music under talk (one window a breath scored as music) names no instrument or style.
+  const someMusic = musical.filter(Boolean).length * timing.hop >= MIN_MUSIC_SECONDS;
+  const instruments = someMusic ? ranked(["instrument"], 0.15, musical) : [];
+  const genres = someMusic ? ranked(["genre"], 0.2, musical).slice(0, 3) : [];
   const voices = ranked(["speech", "singing"], KIND_PRESENT);
 
   let sounds: Sound[] = [];

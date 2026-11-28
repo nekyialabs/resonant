@@ -12,7 +12,7 @@ const { findMoments, sureness } = await import("../server/listen/moments.ts");
 const { describe } = await import("../server/listen/describe.ts");
 const { LABELS } = await import("../server/listen/labels.ts");
 const { measureVoice, countWords } = await import("../server/listen/voice.ts");
-const { labelMap, CedTagger } = await import("../server/listen/tagger.ts");
+const { labelMap, CedTagger, evenOut } = await import("../server/listen/tagger.ts");
 const { BuiltInSpeech, SPEECH_MODELS, recommendedSpeech } = await import("../server/listen/speech.ts");
 const { heardText, voiceText } = await import("../server/hearing.ts");
 const { SAMPLE_RATE } = await import("../server/listen/dsp.ts");
@@ -60,6 +60,34 @@ test("a clear sound is sure, a lone blip isn't, and the room is kept apart from 
   assert.equal(sureness(0.5, 0.45), "unsure", "a close second makes it unsure");
   assert.equal(sureness(0.52, 0, true), "unsure", "one window needs a clearer score");
   assert.equal(sureness(0.52, 0, false), "likely");
+});
+
+test("a short laugh in the middle of talk, split across giggle, laughter and snicker, is still a laugh", () => {
+  // As CED scored a giggle after "I tried" in a quiet phone note: no kind reaches .3 alone.
+  const rows = windows(17);
+  for (const r of rows) r[at("Speech")] = 0.9;
+  rows[11]![at("Giggle")] = 0.28;
+  rows[11]![at("Laughter")] = 0.18;
+  rows[11]![at("Snicker")] = 0.09;
+  rows[13]![at("Breathing")] = 0.23;
+  const m = findMoments(rows, LABELS, CED, 17);
+  assert.equal(m.length, 1, JSON.stringify(m));
+  assert.deepEqual([m[0]!.from, m[0]!.start, m[0]!.labels[0]!.label, m[0]!.labels[0]!.score, m[0]!.sure], ["voice", 11, "Giggle", 0.46, "unsure"]);
+  assert.equal(m[0]!.labels.length, 1, "the other kinds of laugh aren't offered as other sounds");
+  const v = { talking: 9, wordsPerMinute: 154, loudness: null, pauses: null, pitch: null };
+  assert.match(voiceText(v, m), /laughing at 0:11 \(unsure\)/);
+});
+
+test("a quiet recording is heard at the loudness the model learnt from, never clipped", () => {
+  const quiet = Float32Array.from({ length: SAMPLE_RATE }, (_, i) => 0.008 * Math.sin(i / 5));
+  const loud = evenOut(quiet);
+  const peak = (w: Float32Array) => w.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+  assert.ok(peak(loud) > 0.08 && peak(loud) <= 0.99, String(peak(loud)));
+  const already = Float32Array.from({ length: SAMPLE_RATE }, (_, i) => 0.5 * Math.sin(i / 5));
+  assert.equal(evenOut(already), already, "a loud one is left as it is");
+  const click = new Float32Array(SAMPLE_RATE);
+  click[100] = 0.9;
+  assert.ok(peak(evenOut(click)) < 0.995, "a click can't be pushed past full scale");
 });
 
 test("a sound that goes on is one moment, even when its name wavers", () => {
@@ -182,7 +210,7 @@ test("the agent reads the voice, the sounds from it and the room, each apart, an
   );
   assert.equal(
     lines[2],
-    "Sounds from the voice (scores are the sound model's, 0 to 1): 0:12 laughter (likely, .62); 0:28 wail, moan or gasp (unsure: .34, .29)",
+    "Sounds from the voice (scores are the sound model's, 0 to 1; the model has no name for a yawn, which comes out as a sigh, gasp or moan): 0:12 laughter (likely, .62); 0:28 wail, moan or gasp (unsure: .34, .29)",
   );
   assert.equal(lines[3], "Room, apart from the voice: 0:00–0:20 music (likely, .48); 0:33 cat (sure, .81). Space: inside, small room");
   assert.match(lines.at(-1)!, /^Words \(Parakeet TDT 0\.6B on this machine, en; may have mistakes\): hi$/);

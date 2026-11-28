@@ -21,6 +21,34 @@ export const SOUND_MODEL = {
 };
 export const TAG_WINDOW_SECONDS = 2;
 export const TAG_HOP_SECONDS = 1;
+/** The loudness the model hears a recording at (its loud parts), whatever the microphone gave. */
+const TARGET_DB = -20;
+const MAX_GAIN_DB = 30;
+
+/**
+ * The wave made as loud as the clips the model learnt from. A phone's microphone without the
+ * browser's automatic gain records far quieter (a phone's voice note can come in at about
+ * -42 dBFS), and quiet sounds score lower: a giggle under the talk goes unnamed. The loud parts (95th percentile of 50 ms stretches) go to TARGET_DB, with
+ * no peak pushed past full scale.
+ */
+export function evenOut(wave: Float32Array): Float32Array {
+  const frame = SAMPLE_RATE / 20;
+  const levels: number[] = [];
+  let peak = 0;
+  for (let i = 0; i + frame <= wave.length; i += frame) {
+    let sum = 0;
+    for (let j = i; j < i + frame; j++) {
+      sum += wave[j]! * wave[j]!;
+      peak = Math.max(peak, Math.abs(wave[j]!));
+    }
+    levels.push(sum / frame);
+  }
+  if (!levels.length || peak === 0) return wave;
+  levels.sort((a, b) => a - b);
+  const loud = 10 * Math.log10(Math.max(levels[Math.floor(levels.length * 0.95)]!, 1e-10));
+  const gain = Math.min(10 ** (Math.min(MAX_GAIN_DB, TARGET_DB - loud) / 20), 0.99 / peak);
+  return gain > 1.05 ? wave.map((v) => v * gain) : wave;
+}
 
 interface SherpaTagger {
   createStream(): { acceptWaveform(w: { samples: Float32Array; sampleRate: number }): void };
@@ -106,16 +134,15 @@ export class CedTagger {
   }
 
   /** Scores for each window (two seconds, a second apart), as rows of Clod's 521 labels. */
-  async scores(wave: Float32Array): Promise<Float32Array[]> {
-    if (wave.length < SAMPLE_RATE / 10) return [];
+  async scores(input: Float32Array): Promise<Float32Array[]> {
+    if (input.length < SAMPLE_RATE / 10) return [];
     const { net, map } = await this.load();
+    const wave = evenOut(input);
     const w = TAG_WINDOW_SECONDS * SAMPLE_RATE;
     const hop = TAG_HOP_SECONDS * SAMPLE_RATE;
+    // Window n starts at n hops; the last ones may run short of a full window, never under half.
     const starts: number[] = [];
-    for (let i = 0; i === 0 || i + w <= wave.length; i += hop) starts.push(i);
-    // A tail of more than half a second past the last full window gets one of its own.
-    const last = starts.at(-1)! + w;
-    if (wave.length - last > SAMPLE_RATE / 2) starts.push(Math.max(0, wave.length - w));
+    for (let i = 0; i === 0 || i + w / 2 <= wave.length; i += hop) starts.push(i);
     const rows: Float32Array[] = [];
     for (const [n, i] of starts.entries()) {
       const s = net.createStream();

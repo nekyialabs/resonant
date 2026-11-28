@@ -201,7 +201,8 @@ export function heardText(h: HearResult): string {
     const voice = h.moments.filter((m) => m.from === "voice");
     const room = h.moments.filter((m) => m.from === "room");
     const scores = "scores are the sound model's, 0 to 1";
-    if (voice.length) lines.push(`Sounds from the voice (${scores}): ${voice.map(momentLine).join("; ")}`);
+    // AudioSet has no yawn: one comes out as a sigh, gasp or moan, which Claude should know.
+    if (voice.length) lines.push(`Sounds from the voice (${scores}; the model has no name for a yawn, which comes out as a sigh, gasp or moan): ${voice.map(momentLine).join("; ")}`);
     const space = h.sounds.filter((s) => /^(Inside|Outside)/.test(s.label)).map((s) => s.label.toLowerCase());
     lines.push(
       `Room, apart from the voice: ${room.length ? `${room.map(momentLine).join("; ")}` : "nothing stood out"}${space.length ? `. Space: ${space.slice(0, 2).join(", ")}` : ""}${!voice.length && room.length ? ` (${scores})` : ""}`,
