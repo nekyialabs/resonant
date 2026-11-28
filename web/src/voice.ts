@@ -40,6 +40,27 @@ export const VOICE_BARS = 40;
  * The recording's loudness in VOICE_BARS bars, 0 to 1: the loudest moment in each slice, scaled
  * so the loudest bar is full height. Empty when there was no meter.
  */
+/**
+ * How full the meter is (0 to 1) for a stretch's loudness (its RMS, 0 to 1). The microphone isn't
+ * evened out by the browser's automatic gain any more (so Clod hears how loud the voice really
+ * is), and a phone held away gives a far quieter signal than a headset. So the meter evens itself
+ * out: it shows the last METER_RANGE_DB decibels under the loudest moment so far (which slowly
+ * eases back), and any microphone fills the bars. Measured in floats: bytes were too coarse.
+ */
+export const METER_RANGE_DB = 40;
+const METER_START_DB = -30;
+const METER_EASE_DB = 0.3;
+export interface Meter {
+  top: number;
+}
+export const newMeter = (): Meter => ({ top: METER_START_DB });
+export function meterLevel(rms: number, m: Meter): number {
+  const db = 20 * Math.log10(Math.max(rms, 1e-6));
+  m.top = Math.max(db, m.top - METER_EASE_DB, METER_START_DB - 15);
+  const x = Math.min(1, Math.max(0, (db - (m.top - METER_RANGE_DB)) / METER_RANGE_DB));
+  return x ** 1.3;
+}
+
 export function peaksOf(levels: number[], bars = VOICE_BARS): number[] {
   if (!levels.length) return [];
   const out: number[] = [];
@@ -186,19 +207,24 @@ export function useVoiceRecorder(opts: { onDone: (file: File, seconds: number, p
         const analyser = ctx.createAnalyser();
         analyser.fftSize = 512;
         ctx.createMediaStreamSource(stream).connect(analyser);
-        const buf = new Uint8Array(analyser.fftSize);
+        const floats = new Float32Array(analyser.fftSize);
+        const bytes = new Uint8Array(analyser.fftSize);
+        const meter = newMeter();
         l.ctx = ctx;
         let last = 0;
         const tick = (t: number) => {
           l.raf = requestAnimationFrame(tick);
           if (t - last < 66) return;
           last = t;
-          analyser.getByteTimeDomainData(buf);
           let sum = 0;
-          for (const v of buf) sum += (v - 128) * (v - 128);
-          const rms = Math.sqrt(sum / buf.length) / 128;
-          // Square root: quiet speech still moves the bars, and silence stays near rest.
-          const level = Math.min(1, Math.sqrt(rms) * 1.6);
+          if (analyser.getFloatTimeDomainData) {
+            analyser.getFloatTimeDomainData(floats);
+            for (const v of floats) sum += v * v;
+          } else {
+            analyser.getByteTimeDomainData(bytes);
+            for (const v of bytes) sum += ((v - 128) / 128) ** 2;
+          }
+          const level = meterLevel(Math.sqrt(sum / analyser.fftSize), meter);
           setLevel(level);
           if (l.media.state === "recording" && l.levels.length < VOICE_MAX_SECONDS * 16) l.levels.push(level);
         };
