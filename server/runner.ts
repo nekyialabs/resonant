@@ -262,6 +262,10 @@ export class Runner {
       (rows) => this.emit({ type: "mod_placed", sessionId: this.sessionId!, rows }),
     );
     void this.pump();
+    // Claude's thinking as words (a summary of it, as the terminal shows in verbose mode),
+    // not an empty block: under the SDK, Claude Code otherwise leaves it out. A Claude Code
+    // too old to know the request turns it down, and thinking shows as before.
+    this.q.setMaxThinkingTokens(null, "summarized").catch((err) => console.warn(`[session ${this.sessionId ?? "new"}] Couldn't ask for thinking summaries: ${errText(err)}`));
     // A resumed session starts from where its gauge last stood, so the first message can say so.
     if (resumeId && !rewind) storedContext(resumeId).then((c) => (this.context ??= c)).catch(() => {});
     this.q

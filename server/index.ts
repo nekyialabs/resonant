@@ -346,6 +346,26 @@ onSignOutEverywhere(() => {
   for (const ws of terminalSockets()) ws.close(4401, "Signed out");
 });
 
+// A device that slept or lost its network can leave a socket that looks open and isn't. A ping
+// every 30 s closes those that don't answer, here and through tailscale serve, and keeps quiet
+// sockets from being dropped along the way. Pages answer pings by themselves.
+const answered = new WeakMap<import("ws").WebSocket, boolean>();
+setInterval(() => {
+  for (const ws of wss.clients) {
+    if (!answered.has(ws)) ws.on("pong", () => answered.set(ws, true));
+    else if (!answered.get(ws)) {
+      ws.terminate();
+      continue;
+    }
+    answered.set(ws, false);
+    try {
+      ws.ping();
+    } catch {
+      // closing already
+    }
+  }
+}, 30_000).unref();
+
 server.on("upgrade", (req, socket, head) => {
   const url = new URL(req.url ?? "/", "http://localhost");
   const terminal = url.pathname === "/ws/terminal";

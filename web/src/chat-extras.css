@@ -186,3 +186,15 @@ button.ctx-line[aria-expanded="true"] .ctx-chev { transform: rotate(90deg); }
   .ctx-chip .ctx-bar { display: none; }
   .jump-wrap .jump-card { position: fixed; top: 64px; left: 16px; right: 16px; width: auto; max-width: none; }
 }
+
+/* Where a turn nobody typed here starts (WakeLine): a routine's run, a wake-up, a task's notice. */
+.wake { display: flex; flex-direction: column; align-items: center; gap: 6px; margin: 14px 0 6px; }
+.wake-line { margin: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; font-size: 12px; color: var(--text-2); }
+.wake-line svg { color: var(--amber-text); flex: none; }
+.wake-name { font-weight: 500; color: var(--text); }
+.wake-why { color: var(--text-3); }
+.wake-line .msg-time { padding: 0 2px; }
+.wake-toggle { display: inline-flex; align-items: center; gap: 2px; font-size: 12px; }
+.wake-toggle svg { color: inherit; transition: transform 150ms; }
+.wake-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
+.wake-prompt { align-self: stretch; max-height: 16rem; overflow: auto; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--bg-2); font-size: 13px; line-height: 1.5; color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; }

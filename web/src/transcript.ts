@@ -37,6 +37,7 @@ export type Item =
   /** `model`: the model that wrote it, as Claude Code saved it (claude-opus-5-5-…). */
   | { kind: "assistant"; key: string; text: string; uuid?: string; model?: string; at?: number }
   | { kind: "thinking"; key: string; text: string }
+  | WakeItem
   | ToolItem
   | { kind: "result"; key: string; ok: boolean; text: string; durationMs: number | null }
   /** A dim line: a mod's log line (source = plugin) or a notice from Claude Code itself. */
@@ -52,6 +53,27 @@ export type Item =
    * next is a turn of its own (one nobody typed), starting at this line.
    */
   | { kind: "agent_back"; key: string; toolId: string; tool: ToolItem; description: string; status: "completed" | "failed" | "stopped"; boundary: boolean; at?: number };
+
+/**
+ * A turn the person didn't type: one of Clod's routines, timers or watchers, a prompt Claude
+ * Code keeps out of the chat (a background task's notice, a slash command, its own scheduled
+ * wake-up), or a turn that started with no prompt to show at all. It opens a turn of its own,
+ * so what Claude did then isn't folded into the turn before it.
+ */
+export interface WakeItem {
+  kind: "wake";
+  key: string;
+  /** routine: Clod's own run. task: a background task's notice. command: a slash command. unseen: no prompt to show, or one Claude Code keeps to itself. */
+  source: "routine" | "task" | "command" | "unseen";
+  /** The routine's name, the task's summary, or the command. */
+  name?: string;
+  /** Why a routine ran: "scheduled run", "timer", "watcher: away 2h", "run by hand". */
+  why?: string;
+  /** The words Claude got, when there were any. */
+  prompt?: string;
+  uuid?: string;
+  at?: number;
+}
 
 export interface ToolResult {
   text: string;
@@ -94,7 +116,7 @@ interface RawMessage {
   compact_error?: string;
   compact_metadata?: { trigger?: string; pre_tokens?: number; post_tokens?: number };
   parent_tool_use_id?: string | null;
-  message?: { content?: unknown; model?: string };
+  message?: { content?: unknown; model?: string; id?: string };
   subtype?: string;
   plugin?: string;
   plugins?: { name?: unknown }[];
@@ -128,6 +150,15 @@ export class Transcript {
   private n = 0;
   /** Each main-thread message's last item: where a row a mod placed after that message goes. */
   readonly anchors = new Map<string, string>();
+  /** The id of Claude's newest main-thread message: a new one with no tool result since starts a new turn. */
+  private lastReplyId: string | null = null;
+  /** When Claude's newest main-thread message was written, ms since 1970, when known. */
+  private lastReplyAt: number | undefined;
+  /**
+   * What came in since Claude's newest message: a tool's result, a prompt the chat doesn't
+   * show, or the end of the turn (live only: saved history has no result lines).
+   */
+  private since: { tool: boolean; hidden: Hidden | null; ended: boolean } = { tool: false, hidden: null, ended: false };
 
   /** A tool call by its id, wherever it is (main thread or a subagent). */
   tool(id: string): ToolItem | undefined {
@@ -217,6 +248,7 @@ export class Transcript {
       if (msg.duration_ms) parts.push(formatDuration(msg.duration_ms));
       if (msg.total_cost_usd) parts.push(`$${msg.total_cost_usd.toFixed(2)}`);
       this.items.push({ kind: "result", key: this.key(), ok, text: parts.join(" · "), durationMs: msg.duration_ms ?? null });
+      this.since.ended = true;
       return true;
     }
     return false;
@@ -297,7 +329,7 @@ export class Transcript {
    */
   dropLastTurn(): boolean {
     let i = this.items.length - 1;
-    while (i >= 0 && this.items[i].kind !== "user") i--;
+    while (i >= 0 && this.items[i].kind !== "user" && this.items[i].kind !== "wake") i--;
     if (i < 0) return false;
     // Notes shown just before the prompt belong to it.
     while (i > 0 && this.items[i - 1].kind === "notice" && !(this.items[i - 1] as { source?: string }).source) i--;
@@ -416,11 +448,14 @@ export class Transcript {
       target.push({ kind: "compact", key: this.key(), at: stamp(msg, false) });
       return true;
     }
-    // Live prompts arrive as our own echo; skip the SDK's replay of them.
+    // Live prompts arrive as our own echo; skip the SDK's replay of them. A replay with no
+    // echo before it is a prompt this page didn't send (Claude Code's own wake-up, say): it
+    // can still open a turn (noteHidden), though it doesn't show as the person's message.
     const showPrompt = !live || msg.local;
     const at = stamp(msg, live);
     if (typeof content === "string") {
       if (showPrompt && !nested) return this.pushUser(target, content, [], msg.uuid, [], at);
+      if (!nested) this.noteHidden(content, msg.uuid, at);
       return false;
     }
     if (!Array.isArray(content)) return false;
@@ -431,6 +466,7 @@ export class Transcript {
     const heard: HeardFile[] = [];
     for (const block of content as Block[]) {
       if (block.type === "tool_result" && block.tool_use_id) {
+        if (!nested) this.since.tool = true;
         const tool = this.tools.get(block.tool_use_id);
         if (tool) {
           const text = flatten(block.content);
@@ -459,7 +495,7 @@ export class Transcript {
     }
     if (showPrompt && !nested && (texts.length || images.length || files.length || heard.length)) {
       changed = this.pushUser(target, texts.join("\n\n"), images, msg.uuid, files, at, heard) || changed;
-    }
+    } else if (!nested && texts.length) this.noteHidden(texts.join("\n\n"), msg.uuid, at);
     return changed;
   }
 
@@ -469,6 +505,7 @@ export class Transcript {
     const model = typeof msg.message?.model === "string" && !msg.message.model.startsWith("<") ? msg.message.model : undefined;
     if (model && target === this.items) this.latestModel = model;
     let changed = false;
+    if (target === this.items) changed = this.noteReply(msg, live);
     for (const block of Array.isArray(content) ? (content as Block[]) : []) {
       if (block.type === "text" && block.text?.trim()) {
         // The saved line's uuid, so a search hit can scroll to this reply.
@@ -507,7 +544,19 @@ export class Transcript {
     const trimmed = text.trim();
     // Claude Code stores some internal notes as user messages; hide them.
     const attached = images.length + files.length + heard.length;
-    if (!attached && /^<(command-|local-command|system-reminder|bash-|task-notification)/.test(trimmed)) return false;
+    if (!attached && /^<(command-|local-command|system-reminder|bash-|task-notification)/.test(trimmed)) {
+      if (target === this.items) this.noteHidden(trimmed, uuid, at);
+      return false;
+    }
+    // One of Clod's routines, timers or watchers (server/orchestrator.ts promptFor): a wake, not the person's message.
+    const routine = !attached && target === this.items ? ROUTINE.exec(trimmed) : null;
+    if (routine) {
+      const prompt = routine[3].trim();
+      if (!uuid && target.slice(-8).some((i) => i.kind === "wake" && i.prompt === prompt)) return false;
+      for (const say of notes) if (say.trim()) target.push({ kind: "notice", key: this.key(), text: say });
+      target.push({ kind: "wake", key: this.key(), source: "routine", name: routine[1], why: routine[2], prompt, uuid, at });
+      return true;
+    }
     if (!trimmed && !attached) {
       // A prompt that is only Clod's note (a turn picked up after a restart): its line, no bubble.
       const said = notes.filter((n) => n.trim());
@@ -525,9 +574,84 @@ export class Transcript {
     return true;
   }
 
+  /** A prompt the chat doesn't show as the person's: kept, in case it opens a turn. */
+  private noteHidden(text: string, uuid: string | undefined, at: number | undefined): void {
+    if (!this.since.hidden && text.trim()) this.since.hidden = { text: text.trim(), uuid, at };
+  }
+
+  /**
+   * Claude's next main-thread message. A new message with no tool result since the last one
+   * means Claude Code started a turn nobody typed here: a scheduled wake-up, a background
+   * task's notice, a prompt another app sent. When nothing shown opens that turn, a wake
+   * line does, so its work and reply don't fold into the turn before. Returns true if it added one.
+   */
+  private noteReply(msg: RawMessage, live: boolean): boolean {
+    const id = typeof msg.message?.id === "string" ? msg.message.id : null;
+    if (!id || id === this.lastReplyId) return false;
+    const at = stamp(msg, live);
+    // Without a prompt or the turn's end to go by, only a pause says it's a new turn: Claude Code
+    // also goes on without a tool result inside a turn (a long reply continued, a web search).
+    const paused = at !== undefined && this.lastReplyAt !== undefined && at - this.lastReplyAt >= NEW_TURN_GAP_MS;
+    const fresh = this.lastReplyId !== null && !this.since.tool && !this.turnOpen() && (this.since.ended || this.since.hidden !== null || paused);
+    const hidden = this.since.hidden;
+    this.lastReplyId = id;
+    this.lastReplyAt = at;
+    this.since = { tool: false, hidden: null, ended: false };
+    if (!fresh) return false;
+    this.items.push({ key: this.key(), ...wakeFrom(hidden), at: hidden?.at ?? stamp(msg, live) });
+    return true;
+  }
+
+  /** Whether the newest thing shown already starts a turn (or nothing is shown yet). */
+  private turnOpen(): boolean {
+    for (let i = this.items.length - 1; i >= 0; i--) {
+      const it = this.items[i];
+      if ((it.kind === "notice" && !it.opens) || it.kind === "result") continue;
+      return it.kind === "user" || it.kind === "wake" || it.kind === "notice" || it.kind === "compact" || (it.kind === "agent_back" && it.boundary);
+    }
+    return true;
+  }
+
   private key() {
     return `i${this.n++}`;
   }
+}
+
+interface Hidden {
+  text: string;
+  uuid?: string;
+  at?: number;
+}
+
+/** A reply this long after the last one, with nothing in between, starts a turn of its own. */
+const NEW_TURN_GAP_MS = 2 * 60_000;
+
+/** How Clod's routines open their prompts: [Clod · "name" · why], then a blank line. */
+const ROUTINE = /^\[Clod · "(.*)" · ([^\]\n]*)\]\s*\n([\s\S]*)$/;
+
+/** What a turn nobody typed here started from, as far as the prompt it got says. */
+function wakeFrom(hidden: Hidden | null): Omit<WakeItem, "key" | "at"> {
+  if (!hidden) return { kind: "wake", source: "unseen" };
+  const { text, uuid } = hidden;
+  const command = /<command-name>\s*([^<]*?)\s*<\/command-name>/.exec(text);
+  if (command) {
+    const args = /<command-args>([\s\S]*?)<\/command-args>/.exec(text)?.[1]?.trim();
+    const name = command[1].startsWith("/") ? command[1] : `/${command[1]}`;
+    return { kind: "wake", source: "command", name, prompt: args || undefined, uuid };
+  }
+  if (/^<task-notification/.test(text)) {
+    const summary = /<summary>([\s\S]*?)<\/summary>/.exec(text)?.[1]?.trim();
+    return { kind: "wake", source: "task", name: summary || undefined, prompt: stripTags(text), uuid };
+  }
+  return { kind: "wake", source: "unseen", prompt: stripTags(text) || undefined, uuid };
+}
+
+/** The words in a prompt Claude Code wrapped in its own tags. */
+function stripTags(text: string): string {
+  return text
+    .replace(/<\/?[a-z][\w-]*(?:\s[^>]*)?>/gi, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 }
 
 export type CompactItem = Extract<Item, { kind: "compact" }>;
@@ -843,15 +967,15 @@ export type TimelineBlock =
 
 /**
  * Splits the main thread into turns (a prompt and everything after it). In a finished turn,
- * the tools, thinking and in-between text before Claude's last reply fold into one "work"
- * group; the last reply stays on show. The turn still running stays open, in order.
+ * each reply stays on show, and the tools and thinking before it fold into a "work" group
+ * above it. The turn still running stays open, in order.
  */
 export function toBlocks(items: Item[], busy: boolean, opts: { hideThinking?: boolean; toolCalls?: ToolCalls } = {}): TimelineBlock[] {
   const toolCalls = opts.toolCalls ?? "all";
   const blocks: TimelineBlock[] = [];
   const segments: Item[][] = [[]];
   const opensTurn = (i: Item | undefined) =>
-    i?.kind === "user" || (i?.kind === "notice" && Boolean(i.opens)) || (i?.kind === "agent_back" && Boolean(i.boundary));
+    i?.kind === "user" || i?.kind === "wake" || (i?.kind === "notice" && Boolean(i.opens)) || (i?.kind === "agent_back" && Boolean(i.boundary));
   for (const item of items) {
     if (opensTurn(item)) {
       segments.push([item]);
@@ -874,33 +998,56 @@ export function toBlocks(items: Item[], busy: boolean, opts: { hideThinking?: bo
         !(i.kind === "tool" && i.name === REACT_TOOL) &&
         !(opts.hideThinking && i.kind === "thinking"),
     );
-    const last = body[body.length - 1];
-    const answer = !live && last?.kind === "assistant" ? last : null;
-    let work = answer ? body.slice(0, -1) : body;
-    // A finished turn's artifacts and sent files stay on show above the reply, not folded into the work.
-    const shown = live ? [] : work.filter(isShown);
-    if (shown.length) work = work.filter((i) => !isShown(i));
-    const key = work.length ? `w-${work[0].key}` : "";
-    let hidden = 0;
-    if (toolCalls === "failed") {
-      const kept = work.filter((i) => !quietStep(i));
-      hidden = work.filter((i) => i.kind === "tool").length - kept.filter((i) => i.kind === "tool").length;
-      work = kept;
-    } else if (toolCalls === "final") {
-      // Only what Claude is doing right now, while it works; nothing once it has answered.
-      const now = live ? [...work].reverse().find((i) => i.kind === "tool") : undefined;
-      work = now ? [now] : [];
+    // A finished turn shows each thing Claude said on its own, with the work before it folded
+    // above it: worked, a reply, worked again, the next reply. "Final reply only" keeps just the
+    // last reply. The turn still running stays open, in order.
+    const chunks: { work: Item[]; answer: Extract<Item, { kind: "assistant" }> | null }[] = [];
+    if (live) chunks.push({ work: body, answer: null });
+    else if (toolCalls === "final") {
+      const last = body[body.length - 1];
+      chunks.push(last?.kind === "assistant" ? { work: body.slice(0, -1), answer: last } : { work: body, answer: null });
+    } else {
+      let work: Item[] = [];
+      for (const i of body) {
+        if (i.kind === "assistant") {
+          chunks.push({ work, answer: i });
+          work = [];
+        } else work.push(i);
+      }
+      if (work.length || !chunks.length) chunks.push({ work, answer: null });
     }
-    if (work.length || (hidden && !live)) blocks.push({ kind: "work", key: key || `w-${segment[0]?.key ?? index}`, items: work, result, live, hidden: hidden || undefined });
-    for (const run of groupPictures(shown)) blocks.push(Array.isArray(run) ? { kind: "item", item: run[0], pictures: run } : { kind: "item", item: run });
-    if (answer) {
-      const edits: ToolItem[] = [];
-      const walk = (list: Item[]) => {
-        for (const i of list) if (i.kind === "tool") (EDIT_TOOLS.has(i.name) && !i.result?.isError && edits.push(i), walk(i.children));
-      };
-      walk(work);
-      blocks.push({ kind: "answer", item: answer, edits, result });
-    }
+    // With one stretch of work, it says how long the whole turn took; split up, each says its steps.
+    const timed = chunks.filter((c) => c.work.length).length <= 1;
+    chunks.forEach((chunk, c) => {
+      let work = chunk.work;
+      // A finished turn's artifacts and sent files stay on show above the reply, not folded into the work.
+      const shown = live ? [] : work.filter(isShown);
+      if (shown.length) work = work.filter((i) => !isShown(i));
+      const key = work.length ? `w-${work[0].key}` : "";
+      let hidden = 0;
+      if (toolCalls === "failed") {
+        const kept = work.filter((i) => !quietStep(i));
+        hidden = work.filter((i) => i.kind === "tool").length - kept.filter((i) => i.kind === "tool").length;
+        work = kept;
+      } else if (toolCalls === "final") {
+        // Only what Claude is doing right now, while it works; nothing once it has answered.
+        const now = live ? [...work].reverse().find((i) => i.kind === "tool") : undefined;
+        work = now ? [now] : [];
+      }
+      const lastChunk = c === chunks.length - 1;
+      if (work.length || (hidden && !live)) {
+        blocks.push({ kind: "work", key: key || `w-${chunk.answer?.key ?? segment[0]?.key ?? index}`, items: work, result: timed ? result : null, live, hidden: hidden || undefined });
+      }
+      for (const run of groupPictures(shown)) blocks.push(Array.isArray(run) ? { kind: "item", item: run[0], pictures: run } : { kind: "item", item: run });
+      if (chunk.answer) {
+        const edits: ToolItem[] = [];
+        const walk = (list: Item[]) => {
+          for (const i of list) if (i.kind === "tool") (EDIT_TOOLS.has(i.name) && !i.result?.isError && edits.push(i), walk(i.children));
+        };
+        walk(work);
+        blocks.push({ kind: "answer", item: chunk.answer, edits, result: lastChunk ? result : null });
+      }
+    });
     if (result && !result.ok) blocks.push({ kind: "item", item: result });
     for (const n of notices) blocks.push({ kind: "item", item: n });
   });

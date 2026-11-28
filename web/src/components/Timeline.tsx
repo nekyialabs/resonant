@@ -13,6 +13,7 @@ import { RunningContext, WorkList } from "./ToolRow";
 import type { ToolCalls } from "../transcript";
 import type { BackgroundTask } from "../../../server/protocol";
 import { AgentBackLine } from "./AgentRow";
+import { WakeLine } from "./WakeLine";
 import { OPEN_AGENT_EVENT } from "../agents";
 import { CompactRow, KeepReplyButton, MoreButton, MsgTime, PromptLinkButton, ReactButton, ReactionChips, RegenerateButton, ReplyButton, ReplyQuote } from "./MessageActions";
 import { useWorkbench } from "../workbench";
@@ -58,7 +59,7 @@ export function Timeline({ items, busy, cwd, latestTodoId, permissions, onPermis
       lastAnswer = i;
       break;
     }
-    if (b.kind === "item" && b.item.kind === "user") break;
+    if (b.kind === "item" && (b.item.kind === "user" || b.item.kind === "wake")) break;
   }
   return (
     <RunningContext.Provider value={running}>
@@ -226,6 +227,8 @@ function BlockView({
       return <CompactRow item={item} />;
     case "agent_back":
       return <AgentBackLine tool={item.tool} description={item.description} status={item.status} />;
+    case "wake":
+      return <WakeLine item={item} />;
     case "notice":
       return item.source ? (
         <p className="notice mod-log">

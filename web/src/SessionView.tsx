@@ -72,6 +72,9 @@ interface Props {
 
 export { folderName };
 
+/** Away from the page this long, and the conversation is read again on return. */
+const AWAY_RELOAD_MS = 60_000;
+
 export function SessionView({ sessionId, summary, socket, connected, onForked, panel, onPanel, onMenu, focus, onOpenUsage, machineName, renameRequest, onRenamed }: Props) {
   const agent = useAgentName();
   // Each machine answers for its own sessions; the socket says which one this is.
@@ -87,6 +90,8 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
   const loadedTotal = useRef(0);
   // After "Show earlier": a message in view and how far down the view it was, to put back there.
   const keepInView = useRef<{ uuid: string; top: number; ready?: boolean } | null>(null);
+  /** After earlier messages load: the message to keep where it was while those around it settle. */
+  const holdInView = useRef<{ uuid: string; top: number; until: number } | null>(null);
   // The session whose history is on the page: reading it again keeps it showing until the new copy is in.
   const shownFor = useRef<string | null>(null);
   const [status, setStatus] = useState<SessionStatus>(summary?.status ?? "idle");
@@ -269,12 +274,28 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
     setBackground([]);
   }, [sessionId]);
 
-  // The server forgets subscriptions when the socket drops, so ask again after reconnecting.
+  // The server forgets subscriptions when the socket drops, and what ran while it was down
+  // (a routine at night, with the phone asleep) never came over it: after reconnecting, read
+  // the conversation again, which subscribes again too.
   const wasConnected = useRef(connected);
   useEffect(() => {
-    if (connected && !wasConnected.current && !loading) socket.send({ type: "subscribe", sessionId });
+    if (connected && !wasConnected.current && !loading) reload();
     wasConnected.current = connected;
-  }, [connected, loading, sessionId, socket]);
+  }, [connected, loading]);
+  // A device that slept may come back on a socket that looks open but missed everything:
+  // back on the page after a minute or more away, read the conversation again too.
+  useEffect(() => {
+    let hiddenAt = 0;
+    const onVisible = () => {
+      if (document.visibilityState === "hidden") hiddenAt = Date.now();
+      else if (hiddenAt && Date.now() - hiddenAt > AWAY_RELOAD_MS) {
+        hiddenAt = 0;
+        reload();
+      } else hiddenAt = 0;
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, []);
 
   useEffect(
     () =>
@@ -436,6 +457,9 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
       window.setTimeout(() => column?.classList.remove("settling"), 600);
       const m = el.querySelector<HTMLElement>(`[data-uuid="${CSS.escape(keep.uuid)}"]`);
       if (m) el.scrollTop += m.getBoundingClientRect().top - el.getBoundingClientRect().top - keep.top;
+      // Messages just above it get their real height only once they're drawn, a frame later:
+      // hold it in place a little longer (the size watcher below).
+      if (m) holdInView.current = { uuid: keep.uuid, top: keep.top, until: Date.now() + 1000 };
     }
     if (el && stick.current) pinTo(el);
   });
@@ -446,8 +470,13 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
     const column = el?.firstElementChild;
     if (!el || !column) return;
       const keep = new ResizeObserver(() => {
+      const hold = holdInView.current;
+      if (hold && Date.now() > hold.until) holdInView.current = null;
       if (stick.current) pinTo(el);
-      else keepReplyInView();
+      else if (holdInView.current) {
+        const m = el.querySelector<HTMLElement>(`[data-uuid="${CSS.escape(hold!.uuid)}"]`);
+        if (m) el.scrollTop += m.getBoundingClientRect().top - el.getBoundingClientRect().top - hold!.top;
+      } else keepReplyInView();
     });
     keep.observe(column);
     // And when the view itself gets shorter: the phone's keyboard opening, or the box growing

@@ -1,4 +1,12 @@
-import { shortPath, toolSummary, type Item, type ToolItem } from "./transcript";
+import { shortPath, toolSummary, type Item, type ToolItem, type WakeItem } from "./transcript";
+
+/** What a wake line says: the routine's name, the task's summary, the command, or "Sage woke up". */
+export function wakeTitle(item: WakeItem, agent = "Claude"): string {
+  if (item.source === "routine") return [item.name || "A routine", item.why].filter(Boolean).join(" · ");
+  if (item.source === "task") return item.name || "A background task finished";
+  if (item.source === "command") return item.name || "A command";
+  return `${agent} woke up`;
+}
 
 // A conversation as one document, for keeping or passing on: your messages, the replies, and
 // one line per step Claude took (commands it ran, files it edited). Thinking stays out, and a
@@ -18,11 +26,13 @@ export interface ExportMeta {
 export type Part =
   | { kind: "you"; text: string; at?: number; files: string[]; pictures: string[] }
   | { kind: "reply"; text: string; at?: number }
+  /** A turn nobody typed here: a routine's run, a wake-up, a task's notice. */
+  | { kind: "wake"; title: string; text: string; at?: number }
   | { kind: "steps"; steps: { verb: string; what: string; failed: boolean }[] }
   | { kind: "failed"; text: string };
 
 /** The conversation in order, folded into what an export shows. */
-export function exportParts(items: Item[], meta: Pick<ExportMeta, "cwd" | "verb">): Part[] {
+export function exportParts(items: Item[], meta: Pick<ExportMeta, "cwd" | "verb"> & { agent?: string }): Part[] {
   const parts: Part[] = [];
   let steps: Extract<Part, { kind: "steps" }> | null = null;
   const step = (t: ToolItem) => {
@@ -38,6 +48,9 @@ export function exportParts(items: Item[], meta: Pick<ExportMeta, "cwd" | "verb"
       steps = null;
       if (!item.text.trim() && !item.files?.length && !item.images.length) continue;
       parts.push({ kind: "you", text: item.text, at: item.at, files: item.files ?? [], pictures: item.images });
+    } else if (item.kind === "wake") {
+      steps = null;
+      parts.push({ kind: "wake", title: wakeTitle(item, meta.agent), text: item.prompt ?? "", at: item.at });
     } else if (item.kind === "assistant") {
       steps = null;
       if (item.text.trim()) parts.push({ kind: "reply", text: item.text, at: item.at });
@@ -81,6 +94,9 @@ export function toMarkdown(items: Item[], meta: ExportMeta): string {
         ...(p.pictures.length ? [`${p.pictures.length} ${p.pictures.length === 1 ? "picture" : "pictures"}`] : []),
       ];
       if (extra.length) out.push(`*Attached: ${extra.join(", ")}*`, "");
+    } else if (p.kind === "wake") {
+      out.push(`### ${p.title}${p.at ? ` · ${stamp(p.at)}` : ""}`, "");
+      if (p.text.trim()) out.push(p.text.trim().split("\n").map((l) => `> ${l}`.trimEnd()).join("\n"), "");
     } else if (p.kind === "reply") {
       out.push(`### ${meta.agent}${p.at ? ` · ${stamp(p.at)}` : ""}`, "", p.text.trim(), "");
     } else if (p.kind === "steps") {

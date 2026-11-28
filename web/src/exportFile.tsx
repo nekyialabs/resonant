@@ -95,6 +95,8 @@ async function toHtml(t: Transcript, meta: ExportMeta): Promise<string> {
           p.text.trim() ? `<div class="bubble">${esc(p.text.trim())}</div>` : ""
         }${files ? `<ul class="files" aria-label="Files you sent">${files}</ul>` : ""}</section>`,
       );
+    } else if (p.kind === "wake") {
+      body.push(`<section class="wake"><p class="who">${esc(p.title)}${p.at ? ` · <time>${esc(stamp(p.at))}</time>` : ""}</p>${p.text.trim() ? `<div class="bubble">${esc(p.text.trim())}</div>` : ""}</section>`);
     } else if (p.kind === "reply") {
       body.push(
         `<section class="reply"><p class="who">${esc(meta.agent)}${p.at ? ` · <time>${esc(stamp(p.at))}</time>` : ""}</p><div class="md">${md(p.text)}</div></section>`,
@@ -154,6 +156,8 @@ section{margin:0 0 22px}
 .files{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
 .files li{font:12px var(--mono);color:var(--text-2);border:1px solid var(--line-2);border-radius:6px;padding:2px 8px}
 .reply .md{font:15.5px/1.7 var(--serif);word-break:break-word}
+.wake{text-align:center}
+.wake .bubble{max-width:none;text-align:left;background:var(--bg-2);border-color:var(--line);border-radius:10px;color:var(--text-2);font-size:14px}
 .steps{margin:0 0 18px;color:var(--text-3);font-size:13px}
 .steps summary{cursor:pointer;width:max-content}
 .steps ul{list-style:none;margin:6px 0 0;padding:0 0 0 12px}

@@ -14,7 +14,7 @@ interface Mark {
 /** Messages that can be scrolled to, with the time they were written, oldest first. */
 function marks(items: Item[]): Mark[] {
   const out: Mark[] = [];
-  for (const i of items) if ((i.kind === "user" || i.kind === "assistant") && i.uuid && i.at) out.push({ uuid: i.uuid, at: i.at });
+  for (const i of items) if ((i.kind === "user" || i.kind === "assistant" || i.kind === "wake") && i.uuid && i.at) out.push({ uuid: i.uuid, at: i.at });
   return out.sort((a, b) => a.at - b.at);
 }
 
