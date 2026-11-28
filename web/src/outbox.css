@@ -198,3 +198,14 @@
     opacity: 0.6;
   }
 }
+
+/* Pictures on their way: the same squares the conversation shows, a little faded until they land. */
+.u-msg.outgoing .pics {
+  opacity: 0.72;
+}
+.u-msg.outgoing.is-failed .pics {
+  opacity: 1;
+}
+.out-state > span {
+  font-variant-numeric: tabular-nums;
+}

@@ -5,6 +5,8 @@ import type { Attachment } from "../api";
 import { copyTime } from "../copies";
 import { clockOf, VOICE_BARS } from "../voice";
 import { useAgentName } from "../agent";
+import { useUploaded } from "../upload";
+import { AttachedPictures } from "./SentFile";
 import "../sent-files.css";
 import "../voice.css";
 import "../outbox.css";
@@ -12,17 +14,19 @@ import "../outbox.css";
 // Messages on their way (outbox.ts), under the conversation until their machine has them: then
 // the conversation shows them as usual. A quick send never shows here; one that waits says so.
 // A voice message always shows, straight away: it's heard on the machine before it goes in (that
-// can take a while), and a message that vanished meanwhile would read as lost.
+// can take a while), and a message that vanished meanwhile would read as lost. So do pictures:
+// they can take a while to go up a slow connection, and say how much has gone.
 
 /** A message younger than this, on a working connection, is just going: nothing to say yet. */
 const QUIET_MS = 1200;
 
 const voiceOf = (x: Item) => x.msg.attachments?.find((a) => a.voice);
+const hasPictures = (x: Item) => Boolean(x.msg.attachments?.some((a) => a.kind === "image"));
 
 export function Outgoing({ machine, sessionId, connected, onEdit }: { machine: string; sessionId: string; connected: boolean; onEdit: (text: string, files?: Attachment[]) => void }) {
   const items = useOutgoing(machine, sessionId);
   const [, tick] = useState(0);
-  const young = items.filter((x) => x.state !== "failed" && connected && !voiceOf(x) && Date.now() - x.at < QUIET_MS);
+  const young = items.filter((x) => x.state !== "failed" && connected && !voiceOf(x) && !hasPictures(x) && Date.now() - x.at < QUIET_MS);
   useEffect(() => {
     if (!young.length) return;
     const t = window.setTimeout(() => tick((n) => n + 1), QUIET_MS);
@@ -44,6 +48,8 @@ function OutgoingMessage({ item, connected, onEdit }: { item: Item; connected: b
   const failed = item.state === "failed";
   const voice = voiceOf(item);
   const files = item.msg.attachments ?? [];
+  const pictures = files.filter((a) => a.kind === "image").length;
+  const sent = useUploaded(item.cid, item.state === "sending" && connected);
   // Edit takes it out of the outbox and puts it back in the box: words and files, a voice message as one.
   const edit = () => {
     removeOutgoing(item.cid);
@@ -85,7 +91,7 @@ function OutgoingMessage({ item, connected, onEdit }: { item: Item; connected: b
         ) : (
           <>
             <LoaderCircle size={12} strokeWidth={1.75} aria-hidden="true" className="spin" />
-            <span>{voice ? "Sending voice message…" : "Sending…"}</span>
+            <span>{voice ? "Sending voice message…" : pictures ? picturesGoing(pictures, sent) : "Sending…"}</span>
           </>
         )}
       </p>
@@ -93,17 +99,35 @@ function OutgoingMessage({ item, connected, onEdit }: { item: Item; connected: b
   );
 }
 
-/** The files going with a message, other than a voice message (drawn on its own below). */
+/**
+ * "Sending the picture… 40%" while this device still holds some of it. Once it has all left
+ * here it may still be on its way (the connection keeps some), so no number then, just sending.
+ */
+function picturesGoing(n: number, sent: number | null): string {
+  const going = n === 1 ? "Sending the picture" : `Sending ${n} pictures`;
+  return sent !== null && sent < 1 ? `${going}… ${Math.floor(sent * 100)}%` : `${going}…`;
+}
+
+/**
+ * The files going with a message, other than a voice message (drawn on its own below).
+ * Pictures show as the conversation will show them, so nothing jumps when they land.
+ */
 export function OutgoingFiles({ files }: { files: Attachment[] }) {
-  const others = files.filter((a) => !a.voice);
-  if (!others.length) return null;
+  const pictures = useMemo(() => files.filter((a) => a.kind === "image").map((a) => `data:${a.mediaType};base64,${a.data}`), [files]);
+  const others = files.filter((a) => !a.voice && a.kind !== "image");
+  if (!others.length && !pictures.length) return null;
   return (
-    <div className="msg-files">
-      <span className="msg-file">
-        <Paperclip size={13} strokeWidth={1.75} aria-hidden="true" />
-        {others.length === 1 ? others[0]!.name : `${others.length} files`}
-      </span>
-    </div>
+    <>
+      {pictures.length > 0 && <AttachedPictures images={pictures} />}
+      {others.length > 0 && (
+        <div className="msg-files">
+          <span className="msg-file">
+            <Paperclip size={13} strokeWidth={1.75} aria-hidden="true" />
+            {others.length === 1 ? others[0]!.name : `${others.length} files`}
+          </span>
+        </div>
+      )}
+    </>
   );
 }
 

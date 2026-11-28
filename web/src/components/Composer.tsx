@@ -13,6 +13,7 @@ import { useAgentName } from "../agent";
 import type { ComposerItem } from "../workbench";
 import { isPasteAsText, PASTE_MAX_BYTES, pasteGoesAsFile, pastedName, pasteSize, byteLength } from "../pasteText";
 import { canRecordVoice, clockOf, useVoiceRecorder } from "../voice";
+import { isPicture, shrinkImage, sizeOf } from "../shrinkImage";
 import { RecordingPill } from "./RecordingPill";
 
 // The message box, shared by a session and the New session page: a draft kept per session,
@@ -92,12 +93,15 @@ interface Pending extends Attachment {
   pasted?: string;
   /** A voice message recorded here: its length in seconds, and a link to play it back. */
   recorded?: { seconds: number; url: string; peaks?: number[] };
+  /** Still being made ready (a big picture being made smaller): what to say meanwhile. */
+  busy?: string;
+  /** A picture that was made smaller: how big it was when picked. */
+  shrunkFrom?: number;
 }
 
 const MAX_FILES = 10;
-const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 const TEXT_EXT = /\.(txt|md|markdown|json|jsonl|csv|tsv|ya?ml|toml|ini|cfg|conf|env\.example|xml|html?|css|scss|less|js|jsx|mjs|cjs|ts|tsx|py|rb|go|rs|java|kt|swift|c|h|cpp|hpp|cs|php|sh|bash|zsh|ps1|bat|sql|log|diff|patch|svg|vue|svelte|lua|r|dart|ex|exs|clj|gradle|properties)$/i;
-const LIMIT = { image: 5 * 1024 * 1024, pdf: 20 * 1024 * 1024, text: 512 * 1024, audio: 15 * 1024 * 1024 };
+const LIMIT = { pdf: 20 * 1024 * 1024, text: 512 * 1024, audio: 15 * 1024 * 1024 };
 const AUDIO_EXT = /\.(mp3|m4a|aac|wav|ogg|oga|opus|webm|flac|aiff?|wma|amr)$/i;
 
 /** Commands the page answers itself, added to the "/" menu beside the session's own. */
@@ -126,7 +130,7 @@ function writeDraft(key: string, text: string) {
 
 const EFFORTS: Effort[] = ["low", "medium", "high", "xhigh", "max"];
 
-function readAs(file: File, how: "base64" | "text"): Promise<string> {
+function readAs(file: Blob, how: "base64" | "text"): Promise<string> {
   return new Promise((resolve, reject) => {
     const r = new FileReader();
     r.onerror = () => reject(r.error);
@@ -151,15 +155,30 @@ function fromBase64(data: string, type: string): Blob {
 async function toPending(file: File, agent: string): Promise<Pending> {
   const name = file.name || (file.type.startsWith("image/") ? "pasted image" : "file");
   const id = Math.random().toString(36).slice(2);
-  if (IMAGE_TYPES.includes(file.type)) {
-    if (file.size > LIMIT.image) throw new Error(`${name} is over 5 MB, the most ${agent} takes for an image.`);
-    return { id, kind: "image", name, mediaType: file.type, data: await readAs(file, "base64"), size: file.size, url: URL.createObjectURL(file) };
+  if (isPicture(file)) {
+    // Any size and most kinds: made small enough for Claude here, keeping what it can see.
+    let made;
+    try {
+      made = await shrinkImage(file);
+    } catch (err) {
+      throw new Error(`${name} ${err instanceof Error ? err.message : "can't be opened here"}.`, { cause: err });
+    }
+    return {
+      id,
+      kind: "image",
+      name: made.from ? made.name : name,
+      mediaType: made.type,
+      data: await readAs(made.blob, "base64"),
+      size: made.blob.size,
+      url: URL.createObjectURL(made.blob),
+      shrunkFrom: made.from?.bytes,
+    };
   }
   if (file.type === "application/pdf" || /\.pdf$/i.test(name)) {
     if (file.size > LIMIT.pdf) throw new Error(`${name} is over 20 MB.`);
     return { id, kind: "pdf", name, mediaType: "application/pdf", data: await readAs(file, "base64"), size: file.size };
   }
-  if (file.type.startsWith("image/")) throw new Error(`${name}: ${agent} reads PNG, JPEG, GIF and WebP images.`);
+  if (file.type.startsWith("image/")) throw new Error(`${name}: ${agent} can't read this kind of picture.`);
   // Claude can't hear: Clod listens on the machine and sends Claude what it heard.
   if (file.type.startsWith("audio/") || AUDIO_EXT.test(name)) {
     if (file.size > LIMIT.audio) throw new Error(`${name} is over 15 MB. Save it in the project and ask ${agent} to listen to it there.`);
@@ -345,13 +364,41 @@ export function Composer(props: Props) {
     setNote("");
     const room = MAX_FILES - files.length;
     if (room <= 0) return setNote(`Attach up to ${MAX_FILES} files at a time.`);
-    const results = await Promise.allSettled(list.slice(0, room).map((f) => toPending(f, agent)));
-    const ok = results.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
-    const bad = results.flatMap((r) => (r.status === "rejected" ? [r.reason instanceof Error ? r.reason.message : String(r.reason)] : []));
-    if (list.length > room) bad.push(`Attach up to ${MAX_FILES} files at a time.`);
-    setFiles((prev) => [...prev, ...ok]);
-    if (bad.length) setNote(bad.join(" "));
+    const taking = list.slice(0, room);
+    // A picture shows straight away, saying it's being made ready, and fills in when it is:
+    // a big photo can take a moment on a phone, and should never look like it didn't attach.
+    const slots = taking.map((f): Pending | null =>
+      isPicture(f) ? { id: newId(), kind: "image", name: f.name || "pasted image", mediaType: "", data: "", size: f.size, busy: "Getting it ready" } : null,
+    );
+    const early = slots.filter((x): x is Pending => x !== null);
+    if (early.length) setFiles((prev) => [...prev, ...early]);
     textarea.current?.focus();
+    const results = await Promise.allSettled(taking.map((f) => toPending(f, agent)));
+    const ok: Pending[] = [];
+    const bad: string[] = [];
+    const done = new Map<string, Pending | null>();
+    results.forEach((r, i) => {
+      const slot = slots[i];
+      if (r.status === "fulfilled") {
+        if (slot) done.set(slot.id, r.value);
+        else ok.push(r.value);
+      } else {
+        bad.push(r.reason instanceof Error ? r.reason.message : String(r.reason));
+        if (slot) done.set(slot.id, null);
+      }
+    });
+    if (list.length > room) bad.push(`Attach up to ${MAX_FILES} files at a time.`);
+    setFiles((prev) => {
+      const next = prev.flatMap((f) => {
+        if (!done.has(f.id)) return [f];
+        const made = done.get(f.id);
+        return made ? [{ ...made, id: f.id }] : [];
+      });
+      // Taken off while it was being made ready: let go of what it made.
+      for (const [id, made] of done) if (made && !prev.some((f) => f.id === id)) forget(made);
+      return [...next, ...ok];
+    });
+    if (bad.length) setNote(bad.join(" "));
   };
   const removeFile = (id: string) =>
     setFiles((list) =>
@@ -389,6 +436,17 @@ export function Composer(props: Props) {
   useEffect(() => {
     if (sendNow) submit();
   }, [sendNow]);
+  // Send pressed while a picture was being made ready: it goes once every picture is.
+  // What's in the box then is what goes, words added meanwhile too.
+  const [sendWhenReady, setSendWhenReady] = useState<{ when?: "steer" | "queue" } | null>(null);
+  const readying = files.some((f) => f.busy);
+  useEffect(() => {
+    if (!sendWhenReady || readying) return;
+    if (!files.length && !text.trim()) return setSendWhenReady(null);
+    submit(text, sendWhenReady.when);
+  }, [sendWhenReady, readying]);
+  // Another session's box: nothing carries over to send there.
+  useEffect(() => setSendWhenReady(null), [draftKey]);
   // Esc throws a recording away (as T3 Code's voice input does).
   useEffect(() => {
     if (!recording) return;
@@ -446,6 +504,12 @@ export function Composer(props: Props) {
   const canSend = (connected || offlineOk) && !blocked && !starting;
   const submit = (line: string = text, when?: "steer" | "queue") => {
     if (!line.trim() && !files.length) return;
+    // A picture still being made ready: Send now means send as soon as it is.
+    if (files.some((f) => f.busy)) {
+      if (canSend && line === text) setSendWhenReady({ when });
+      return;
+    }
+    setSendWhenReady(null);
     const handled = files.length ? false : clientCommand(line.trim());
     if (handled) {
       if (handled !== "keep") setText("");
@@ -548,7 +612,10 @@ export function Composer(props: Props) {
       ? `${agent} is working. Send now, or tap the clock for after this turn.`
       : `${agent} is working. Enter sends now, ${isMac ? "⌘" : "Ctrl"}+Enter after this turn.`
     : props.placeholder;
-  const sendTitle = offlineOk
+  const waitingToSend = Boolean(sendWhenReady && readying);
+  const sendTitle = waitingToSend
+    ? "Sends as soon as the picture is ready"
+    : offlineOk
     ? "Send when Clod is back: it waits on this device"
     : !connected
     ? "Connecting…"
@@ -626,7 +693,11 @@ export function Composer(props: Props) {
             f.recorded ? (
               <VoiceChip key={f.id} file={f as Pending & { recorded: { seconds: number; url: string } }} onRemove={() => removeFile(f.id)} />
             ) : (
-            <li key={f.id} className={`attachment ${f.context ? `context ${f.context.icon ?? ""}` : `${f.kind} ${f.pasted ? "pasted" : ""}`}`} title={f.context ? f.context.label : f.name}>
+            <li
+              key={f.id}
+              className={`attachment ${f.context ? `context ${f.context.icon ?? ""}` : `${f.kind} ${f.pasted ? "pasted" : ""} ${f.busy ? "busy" : ""}`}`}
+              title={f.context ? f.context.label : f.shrunkFrom ? `${f.name}, made smaller for ${agent}: ${sizeOf(f.shrunkFrom)} to ${sizeOf(f.size)}` : f.name}
+            >
               {f.context ? (
                 <>
                   {f.url ? (
@@ -649,6 +720,18 @@ export function Composer(props: Props) {
                     Paste as text
                   </button>
                 </>
+              ) : f.busy ? (
+                <>
+                  <span className="attachment-busy" aria-hidden="true">
+                    <LoaderCircle className="spin" size={16} strokeWidth={1.75} />
+                  </span>
+                  <span className="attachment-meta">
+                    <span className="attachment-name">{f.name}</span>
+                    <span className="attachment-size" role="status">
+                      {f.busy}… {sizeOf(f.size)}
+                    </span>
+                  </span>
+                </>
               ) : f.url ? (
                 <img src={f.url} alt="" />
               ) : f.kind === "audio" ? (
@@ -656,7 +739,7 @@ export function Composer(props: Props) {
               ) : (
                 <FileText size={16} strokeWidth={1.75} aria-hidden="true" />
               )}
-              {!f.url && !f.context && !f.pasted && <span className="attachment-name">{f.name}</span>}
+              {!f.url && !f.context && !f.pasted && !f.busy && <span className="attachment-name">{f.name}</span>}
               <button type="button" className="attachment-x" aria-label={`Remove ${f.context?.label ?? f.name}`} onClick={() => removeFile(f.id)}>
                 <X size={12} strokeWidth={2} aria-hidden="true" />
               </button>
@@ -724,7 +807,7 @@ export function Composer(props: Props) {
           type="file"
           multiple
           hidden
-          accept="image/png,image/jpeg,image/gif,image/webp,application/pdf,audio/*,text/*,.md,.json,.csv,.yaml,.yml,.toml,.ts,.tsx,.js,.jsx,.py,.sh,.ps1,.sql,.log,.xml,.html,.css"
+          accept="image/*,application/pdf,audio/*,text/*,.md,.json,.csv,.yaml,.yml,.toml,.ts,.tsx,.js,.jsx,.py,.sh,.ps1,.sql,.log,.xml,.html,.css"
           onChange={(e) => {
             void addFiles([...(e.target.files ?? [])]);
             e.target.value = "";
@@ -799,7 +882,7 @@ export function Composer(props: Props) {
             </button>
           ) : showSend && (
             <button className="btn send" aria-label={sendTitle} title={sendTitle} disabled={!canSend || !(text.trim() || files.length)}>
-              {(!connected && !offlineOk) || starting ? (
+              {(!connected && !offlineOk) || starting || waitingToSend ? (
                 <LoaderCircle className="spin" size={16} strokeWidth={2} aria-hidden="true" />
               ) : (
                 <ArrowUp size={16} strokeWidth={2} aria-hidden="true" />

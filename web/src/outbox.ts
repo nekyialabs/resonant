@@ -1,6 +1,7 @@
 import { useMemo, useSyncExternalStore } from "react";
 import { newId, type ClientMessage, type Socket } from "./api";
 import { idbAll, idbDelete, idbPut } from "./idb";
+import { forgetUpload, noteUpload, stillUploading } from "./upload";
 
 // The outbox: a message you send is saved on this device until its machine says it has it
 // (server/once.ts), so a reload, a phone going to sleep or a connection that only looked open
@@ -93,6 +94,7 @@ function dispatch(e: OutEvent): void {
   items = step(items, e);
   if (items === before) return;
   const now = new Map(items.map((x) => [x.cid, x]));
+  for (const x of before) if (x.state === "sending" && now.get(x.cid)?.state !== "sending") forgetUpload(x.cid);
   for (const x of before) if (!now.has(x.cid)) void idbDelete("outbox", KEY(x.cid));
   const was = new Map(before.map((x) => [x.cid, x]));
   for (const x of items) if (was.get(x.cid) !== x) void idbPut("outbox", KEY(x.cid), x);
@@ -139,7 +141,10 @@ function awaitAnswer(item: Outgoing, link: Link, ms: number): void {
     window.setTimeout(() => {
       timers.delete(item.cid);
       const now = items.find((x) => x.cid === item.cid);
-      if ((now?.state === "sending" || now?.state === "hearing") && links.get(item.machine) === link) link.socket.restart();
+      if ((now?.state !== "sending" && now?.state !== "hearing") || links.get(item.machine) !== link) return;
+      // Pictures still going up a slow connection: that's not silence, so wait on.
+      if (now.state === "sending" && stillUploading(item.cid)) return awaitAnswer(item, link, ms);
+      link.socket.restart();
     }, ms),
   );
 }
@@ -157,6 +162,7 @@ function transmit(item: Outgoing): void {
     return;
   }
   if (!link.socket.transmit(item.msg)) return;
+  noteUpload(item.cid, link.socket, item.msg);
   dispatch({ type: "sending", cid: item.cid });
   awaitAnswer(item, link, answerWithin(item.msg));
 }

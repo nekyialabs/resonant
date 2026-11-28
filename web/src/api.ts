@@ -282,6 +282,11 @@ export class Socket {
     return () => this.states.delete(fn);
   }
 
+  /** Bytes handed to the socket that haven't left this device yet (upload.ts). */
+  get buffered(): number {
+    return this.ws?.bufferedAmount ?? 0;
+  }
+
   /** Send now if the socket is open; false (and nothing kept) if it isn't. For outbox.ts. */
   transmit(msg: ClientMessage): boolean {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return false;
