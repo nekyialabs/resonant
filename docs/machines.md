@@ -31,8 +31,6 @@ cd ~/resonant
 bash scripts/install-linux.sh
 ```
 
-The repository is private, so cloning needs your GitHub sign-in on that machine, for example `gh auth login` first.
-
 The script:
 
 1. installs Node.js 22 if it's missing or too old,

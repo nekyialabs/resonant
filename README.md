@@ -196,7 +196,7 @@ It registers a scheduled task named "Resonant" that runs `scripts\clod-autostart
 
 ## Update Resonant
 
-Coming from Clod (Resonant 4's name before release)? Settings named `CLOD_…` in `.env` keep working, and so do old conversations. Once, switch PM2 to the new name: `pm2 delete clod`, then `pm2 start ecosystem.config.cjs` and `pm2 save`.
+Coming from Clod (Resonant 4's name before release)? Settings named `CLOD_…` in `.env` keep working, and so do old conversations. Once, switch PM2 to the new name: `pm2 delete clod`, then `pm2 start ecosystem.config.cjs` and `pm2 save`. A Clod install that pulls from the old private repository moves to this one once, too: `git remote set-url origin https://github.com/nekyialabs/resonant.git`, `git fetch origin`, then `git checkout -B main origin/main` and `git branch -u origin/main` (its history was cleaned, so a plain `git pull` can't follow it).
 
 Then, each time:
 
