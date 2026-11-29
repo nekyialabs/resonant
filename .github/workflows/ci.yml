@@ -1,36 +1,122 @@
+# Every pull request and every push to main: lint the changed files, then type check, server
+# tests, build, and the page tests in a real browser (including the accessibility scan and the
+# streaming speed budget). The page tests use a stand-in Claude Code (test/fake-claude), so no
+# sign-in or API key is needed here.
+#
+# The same steps run on Linux and on Windows: Resonant runs on Windows PCs and Linux servers,
+# and Windows-only slips (backslash paths, line endings, how programs start) only show there.
 name: CI
 
 on:
+  pull_request:
   push:
     branches: [main]
-  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
 
 jobs:
-  build:
-    name: build & test (${{ matrix.os }})
+  lint:
+    name: lint (changed files)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The whole history, so the script can find where the branch left main.
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      # ESLint and Prettier are plain JavaScript: no install scripts or optional native parts needed.
+      - run: npm ci --no-audit --no-fund --omit=optional --ignore-scripts
+      # ESLint errors fail; warnings and Prettier differences show as notes on the pull request.
+      - name: ESLint and Prettier on the changed files
+        run: npm run lint:changed
+        env:
+          LINT_BASE: ${{ github.event_name == 'push' && github.event.before || '' }}
+      # Every source file: over 800 lines warns, over 1,500 fails unless on scripts/file-sizes.json
+      # (a list that only shrinks).
+      - name: File sizes
+        if: ${{ !cancelled() }}
+        run: npm run sizes
+        env:
+          LINT_BASE: ${{ github.event_name == 'push' && github.event.before || '' }}
+
+  check:
+    name: check (${{ matrix.os == 'windows-latest' && 'Windows' || 'Linux' }})
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
-
-      # Node 22 sits inside the supported range (>=20 <25). Node 25+ is
-      # explicitly unsupported by the native database component.
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
+      - run: npm ci --no-audit --no-fund
+      # The same on both, so Linux alone checks types.
+      - name: Type check
+        if: runner.os == 'Linux'
+        run: npm run check
+      - name: Keep the sound model between runs
+        uses: actions/cache@v4
+        with:
+          path: .cache/sound-model
+          key: yamnet-13c3308955bb
+          enableCrossOsArchive: true
+      - name: Sound model for the hearing tests (YAMNet, checked)
+        run: |
+          mkdir -p .cache/sound-model
+          test -f .cache/sound-model/yamnet.h5 || curl -fsSL --retry 3 -o .cache/sound-model/yamnet.h5 https://storage.googleapis.com/audioset/yamnet.h5
+          echo "13c3308955bbfaef262f175ac9c40e47b134573a93984f009220dd7cc12a1744  .cache/sound-model/yamnet.h5" | sha256sum -c
+      - name: Keep the speech model between runs
+        uses: actions/cache@v4
+        with:
+          path: .cache/speech-model
+          key: whisper-tiny-c46116994e53-vad-9e2449e1
+      - name: Speech model for the speech tests (Whisper tiny and Silero VAD, checked)
+        run: |
+          mkdir -p .cache/speech-model
+          cd .cache/speech-model
+          if [ ! -f tiny-encoder.int8.onnx ]; then
+            curl -fsSL --retry 3 -o whisper.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-tiny.tar.bz2
+            echo "c46116994e539aa165266d96b325252728429c12535eb9d8b6a2b10f129e66b1  whisper.tar.bz2" | sha256sum -c
+            tar -xjf whisper.tar.bz2 --strip-components=1 sherpa-onnx-whisper-tiny/tiny-encoder.int8.onnx sherpa-onnx-whisper-tiny/tiny-decoder.int8.onnx sherpa-onnx-whisper-tiny/tiny-tokens.txt sherpa-onnx-whisper-tiny/test_wavs/0.wav
+            rm whisper.tar.bz2
+          fi
+          test -f silero_vad.onnx || curl -fsSL --retry 3 -o silero_vad.onnx https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx
+          echo "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6  silero_vad.onnx" | sha256sum -c
+      - name: Server tests
+        run: npm test
+        env:
+          RESONANT_SOUND_MODEL: ${{ github.workspace }}/.cache/sound-model/yamnet.h5
+          RESONANT_SPEECH_MODEL: ${{ github.workspace }}/.cache/speech-model
+          RESONANT_SPEECH_SAMPLE: ${{ github.workspace }}/.cache/speech-model/test_wavs/0.wav
       - name: Build
         run: npm run build
-
-      - name: Typecheck (all workspaces)
-        run: npm run check
-
-      - name: Test
-        run: npm test
+      - name: Install Chromium for the page tests
+        run: npx playwright install ${{ runner.os == 'Linux' && '--with-deps' || '' }} chromium
+      - name: Page tests
+        run: npm run test:e2e
+      - name: Keep the page test report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-${{ runner.os }}
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7

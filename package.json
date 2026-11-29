@@ -1,33 +1,89 @@
 {
   "name": "resonant",
-  "version": "3.0.0",
+  "version": "4.0.0",
   "private": true,
-  "description": "A local-first, self-hosted AI companion built on the Claude Agent SDK.",
-  "workspaces": [
-    "packages/shared",
-    "packages/backend",
-    "packages/frontend"
-  ],
-  "scripts": {
-    "dev": "npm run dev --workspace=packages/backend",
-    "build": "node scripts/build.mjs",
-    "build:stamp": "node scripts/write-build-id.mjs",
-    "start": "npm run start --workspace=packages/backend",
-    "check": "npm run check --workspaces --if-present",
-    "test": "vitest run"
-  },
-  "engines": {
-    "node": ">=20.0.0 <25.0.0"
-  },
+  "description": "A self-hosted home for you and Claude: an always-on web UI that drives Claude Code.",
   "license": "Apache-2.0",
-  "devDependencies": {
-    "vitest": "^3.0.0"
+  "type": "module",
+  "engines": {
+    "node": ">=20.12"
   },
-  "overrides": {
-    "undici": "^6.24.0",
-    "cookie": "^1.0.0",
-    "fast-uri": "^3.1.2",
-    "hono": "^4.12.18",
-    "ip-address": "^10.1.1"
+  "scripts": {
+    "build": "npm run build:server && npm run build:web",
+    "build:server": "tsc -p server/tsconfig.json",
+    "build:web": "vite build web",
+    "start": "node dist/server/index.js",
+    "pair": "node dist/server/pair.js",
+    "keep": "node dist/server/keep-cli.js",
+    "try-speech": "node dist/server/try-speech.js",
+    "dev": "tsx watch server/index.ts",
+    "dev:web": "vite web",
+    "check": "tsc -p server/tsconfig.json --noEmit && tsc -p web/tsconfig.json --noEmit",
+    "lint": "eslint . && node scripts/file-sizes.mjs",
+    "sizes": "node scripts/file-sizes.mjs",
+    "lint:changed": "node scripts/lint-changed.mjs",
+    "format:changed": "node scripts/lint-changed.mjs --write",
+    "pm2:start": "pm2 start ecosystem.config.cjs",
+    "pm2:restart": "pm2 restart resonant",
+    "pm2:logs": "pm2 logs resonant",
+    "test": "node --import tsx --test \"test/*.test.ts\"",
+    "test:e2e": "playwright test",
+    "perf": "node scripts/perf.mjs"
+  },
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "^0.3.332",
+    "@simplewebauthn/server": "~13.3.0",
+    "croner": "^9.1.0",
+    "express": "^5.3.0",
+    "jsfive": "0.4.2",
+    "playwright-core": "1.65.1",
+    "unbzip2-stream": "1.4.3",
+    "web-push": "^3.6.7",
+    "ws": "^8.23.0",
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@eslint/js": "^10.0.1",
+    "@fontsource-variable/inter": "^5.3.0",
+    "@fontsource-variable/jetbrains-mono": "^5.3.0",
+    "@fontsource/lora": "^5.3.0",
+    "@playwright/test": "1.65.1",
+    "@simplewebauthn/browser": "~13.3.0",
+    "@types/express": "^5.0.0",
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@types/web-push": "^3.6.4",
+    "@types/ws": "^8.5.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "@xterm/addon-fit": "0.11.0",
+    "@xterm/addon-web-links": "0.12.0",
+    "@xterm/xterm": "6.0.0",
+    "diff": "^8.0.4",
+    "dompurify": "^3.5.0",
+    "eslint": "^10.16.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.14.0",
+    "katex": "^0.19.1",
+    "lucide-react": "^1.81.0",
+    "pele": "^1.13.0",
+    "prettier": "^3.10.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-markdown": "^10.1.0",
+    "rehype-highlight": "^7.0.2",
+    "rehype-katex": "^7.0.1",
+    "remark-gfm": "^4.0.1",
+    "remark-math": "^6.0.0",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.0",
+    "typescript-eslint": "^8.74.0",
+    "vite": "^8.4.0"
+  },
+  "optionalDependencies": {
+    "ffmpeg-static": "5.3.0",
+    "node-pty": "1.2.0-beta.18",
+    "sherpa-onnx-node": "2.0.3"
   }
 }

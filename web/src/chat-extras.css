@@ -1,0 +1,200 @@
+/* The conversation's extras: reactions, reply-to, message times, Regenerate, the compaction
+   line, the context gauge, jump to a time, and the thinking switch. Hearth tokens only. */
+
+/* ---- Message row: time, phone-only and desk-only actions ---- */
+.msg-time { font: 11px var(--mono); color: var(--text-3); padding: 0 4px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.u-msg .msg-tools { flex-direction: row; }
+.touch-only { display: none; }
+@media (pointer: coarse) {
+  .touch-only { display: inline-flex; }
+  .desk-only, .react-wrap.desk-only { display: none; }
+}
+
+/* ---- Reactions ---- */
+.reacts { display: flex; flex-wrap: wrap; gap: 4px; margin-top: -2px; }
+.reacts.end { justify-content: flex-end; }
+.react-chip { display: inline-flex; align-items: center; justify-content: center; gap: 3px; min-width: 30px; height: 24px; padding: 0 7px; border-radius: var(--r-pill); border: 1px solid var(--line-2); background: var(--bg-2); font-size: 13px; line-height: 1; color: var(--text); animation: react-in var(--t-3) var(--spring) backwards; }
+.react-chip.claude { border-color: var(--amber-line); background: var(--amber-wash); cursor: default; }
+.react-chip.you { border-color: var(--lavender-line); background: var(--lavender-wash); cursor: pointer; font: inherit; font-size: 13px; }
+.react-chip.you:hover { background: var(--active); }
+.react-chip.you:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+@keyframes react-in { from { transform: scale(0.6); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .react-chip { animation: none; } }
+
+.react-wrap { position: relative; display: inline-flex; }
+.emoji-pop { position: absolute; bottom: calc(100% + 6px); z-index: 25; display: flex; gap: 2px; padding: 4px; border-radius: var(--r-pill); background: var(--surface); border: 1px solid var(--line-2); box-shadow: var(--shadow-drawer); animation: pop-in var(--t-2) var(--ease) both; }
+.emoji-pop.start { left: -4px; }
+.emoji-pop.end { right: -4px; }
+.emoji-pop button { width: 32px; height: 32px; border: 0; border-radius: var(--r-pill); background: none; font-size: 18px; line-height: 1; cursor: pointer; transition: transform var(--t-2) var(--spring), background var(--t-1) var(--ease); }
+.emoji-pop button:hover, .emoji-pop button:focus-visible { background: var(--hover); transform: scale(1.18); outline: none; }
+.emoji-pop button.on { background: var(--lavender-wash); box-shadow: inset 0 0 0 1px var(--lavender-line); }
+@keyframes pop-in { from { opacity: 0; transform: translateY(4px) scale(0.97); } }
+@media (pointer: coarse) { .emoji-pop button { width: 40px; height: 40px; font-size: 22px; } }
+/* On a phone the row of emoji is nearly as wide as the screen: it rises from the message's
+   edge, not from the button, so none of it falls off the side. */
+@media (max-width: 640px) {
+  .msg-tools { position: relative; }
+  .msg-tools .react-wrap { position: static; }
+  .emoji-pop.start { left: 0; }
+  .emoji-pop.end { right: 0; }
+  .emoji-pop { max-width: calc(100vw - 32px); overflow-x: auto; }
+}
+
+/* ---- Reply ---- */
+.reply-quote { display: flex; align-items: center; gap: 6px; max-width: 100%; min-width: 0; padding: 3px 10px 3px 8px; border: 0; border-radius: var(--r-sm); background: var(--hover); font: 12px var(--sans); color: var(--text-2); cursor: pointer; text-align: left; }
+.reply-quote:hover { color: var(--text); background: var(--active); }
+.reply-quote .reply-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Whose message it answers shows in the arrow's colour: amber for Claude, lavender for yours. */
+.reply-quote svg { flex: none; color: var(--amber); }
+.reply-quote.own svg { color: var(--lavender); }
+
+.reply-strip { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; padding: 4px 4px 4px 10px; border-radius: var(--r-control); background: var(--hover); font-size: 12.5px; color: var(--text-2); animation: pop-in var(--t-2) var(--ease) both; }
+.reply-strip > svg { flex: none; color: var(--amber); }
+.reply-strip.own > svg { color: var(--lavender); }
+.reply-strip .reply-who { flex: none; font-weight: 500; color: var(--text); }
+.reply-strip .reply-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Words picked from a message: up to two lines of them, in quotes. */
+.reply-quote.part .reply-text, .reply-strip.part .reply-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; }
+.reply-quote.part { align-items: flex-start; text-align: left; }
+.reply-quote.part svg { margin-top: 3px; }
+
+/* On a phone the strip is two lines: who, then what. One line left room for three words. */
+@media (max-width: 640px) {
+  .reply-strip { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 8px; row-gap: 1px; align-items: center; padding: 6px 2px 6px 10px; }
+  .reply-strip > svg { grid-row: 1; grid-column: 1; }
+  .reply-strip .reply-who { grid-row: 1; grid-column: 2; }
+  .reply-strip .reply-text { grid-row: 2; grid-column: 2; }
+  .reply-strip > .btn { grid-row: 1 / 3; grid-column: 3; }
+}
+
+/* Words selected in a message: Reply, just above the message box, where the phone's own
+   Copy menu never sits. Solid, so the buttons under it don't show through; it stands in for the "Latest" pill. */
+.sel-reply { position: absolute; left: 50%; bottom: calc(100% + 10px); z-index: 7; display: inline-flex; align-items: center; gap: 6px; max-width: calc(100% - 32px); height: 32px; padding: 0 14px 0 11px; border: 1px solid var(--line-2); border-radius: var(--r-pill); background: var(--surface); box-shadow: var(--sh-2); font: 500 13px var(--sans); color: var(--text); white-space: nowrap; cursor: pointer; transform: translateX(-50%); animation: jump-in var(--t-2) var(--spring); user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.sel-reply:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.sel-reply svg.lucide { flex: none; color: var(--amber-text); }
+.sel-reply-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 400; color: var(--text-2); }
+@media (pointer: coarse) { .sel-reply { height: 40px; font-size: 14px; padding: 0 16px 0 13px; } }
+@media (prefers-reduced-motion: reduce) { .sel-reply { animation: none; } }
+
+/* ---- Regenerate ---- */
+.regen-pop { position: absolute; bottom: calc(100% + 6px); left: -8px; z-index: 25; width: 18rem; max-width: calc(100vw - 32px); padding: 12px; display: grid; gap: 10px; border-radius: var(--r-card); background: var(--surface); border: 1px solid var(--line-2); box-shadow: var(--shadow-drawer); font-size: 13px; color: var(--text-2); animation: pop-in var(--t-2) var(--ease) both; }
+.regen-pop p { margin: 0; line-height: 1.45; }
+.regen-acts { display: flex; justify-content: flex-end; gap: 6px; }
+.regen-acts .btn svg { margin-right: 2px; }
+/* On a phone it rises as a card above the composer, not from a small button. */
+@media (pointer: coarse) {
+  .touch-only > .regen-pop { position: fixed; left: 16px; right: 16px; bottom: calc(env(safe-area-inset-bottom, 0px) + 96px); width: auto; max-width: none; }
+}
+
+/* ---- Compaction line (T3 Code's row, in Hearth) ---- */
+.compact-row { display: flex; align-items: center; gap: 12px; margin: 4px 0; font-size: 12px; color: var(--text-3); }
+.compact-line { flex: 1; height: 1px; background: var(--line-2); }
+.compact-label { display: inline-flex; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; }
+.compact-label > svg { flex: none; }
+.compact-tokens { display: inline-flex; align-items: center; gap: 3px; font: 11px var(--mono); color: var(--text-3); font-variant-numeric: tabular-nums; }
+.compact-row.failed { color: var(--st-failed); }
+.compact-row.failed .compact-line { background: var(--st-failed-wash); }
+@media (max-width: 640px) { .compact-label { white-space: normal; text-align: center; justify-content: center; flex-wrap: wrap; } }
+
+/* ---- Context gauge ---- */
+.ctx-bar { position: relative; display: inline-block; width: 26px; height: 3px; border-radius: var(--r-pill); background: var(--line-2); overflow: hidden; flex: none; }
+.ctx-bar > span { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: var(--text-3); transition: width var(--t-3) var(--ease); }
+.ctx-chip { gap: 6px; }
+.ctx-chip.warn { color: var(--st-approval); }
+.ctx-chip.warn .ctx-bar > span, .ctx-row.warn .ctx-bar > span { background: var(--st-approval); }
+.ctx-chip.full { color: var(--st-failed); }
+.ctx-chip.full .ctx-bar > span, .ctx-row.full .ctx-bar > span { background: var(--st-failed); }
+.ctx-row { display: grid; grid-template-columns: auto minmax(3rem, 1fr) auto; align-items: center; gap: 12px; font-size: 12px; }
+.ctx-row .ctx-label { color: var(--text-2); }
+.ctx-row .ctx-bar { width: auto; }
+.ctx-row .ctx-value { font: 12px var(--mono); color: var(--text-2); font-variant-numeric: tabular-nums; }
+.ctx-note { margin: 0; line-height: 1.5; color: var(--text-2); }
+.ctx-note.dim { color: var(--text-3); }
+.ctx-card .btn { justify-self: start; }
+.ctx-card .btn svg { margin-right: 4px; }
+.d-ctx { padding: 2px 6px 6px 32px; }
+.d-ctx-toggle { display: block; width: 100%; padding: 6px 6px; border: 0; border-radius: var(--r-control); background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.d-ctx-toggle:hover, .d-ctx-toggle[aria-expanded="true"] { background: var(--hover); }
+.d-ctx-break { padding: 0 6px 2px; }
+button.ctx-head { width: calc(100% + 12px); margin: 0 -6px; padding: 6px; border: 0; border-radius: var(--r-control); background: var(--hover); font: inherit; color: inherit; text-align: left; cursor: pointer; align-items: center; }
+button.ctx-head .ctx-chev.open { transform: rotate(90deg); flex: none; }
+
+/* ---- Context breakdown (like /context): a segmented bar and what fills it ----
+   Six hues for the parts, stepped for each theme and checked for colour-blind separation
+   (adjacent pairs, ΔE ≥ 8) and ≥ 3:1 against the card. Messages keep Claude's amber, memory
+   files the person's lavender. Unknown parts fold into Other, in grey. */
+.ctx-card { width: 20rem; }
+.ctx-break { --c1: #4f8ac6; --c2: #59b387; --c3: #b25d5f; --c4: #a98ed9; --c5: #00939a; --c6: #c39553; display: grid; gap: 8px; }
+:root[data-theme="light"] .ctx-break { --c1: #3c7ebe; --c2: #42a878; --c3: #b65a5c; --c4: #9e80d1; --c5: #008e96; --c6: #bd8630; }
+.ctx-head { display: flex; align-items: baseline; gap: 8px; font-size: 12px; }
+.ctx-head .ctx-label { color: var(--text-2); }
+.ctx-pct { font: 600 13px var(--sans); color: var(--text); font-variant-numeric: tabular-nums; }
+.ctx-break.warn .ctx-pct { color: var(--st-approval); }
+.ctx-break.full .ctx-pct { color: var(--st-failed); }
+.ctx-head .ctx-value { margin-left: auto; font: 12px var(--mono); color: var(--text-2); font-variant-numeric: tabular-nums; }
+.ctx-stack { position: relative; display: flex; gap: 2px; height: 8px; margin: 2px 0; }
+.ctx-seg { min-width: 2px; height: 100%; border-radius: 2px; transition: opacity var(--t-1) var(--ease); }
+.ctx-seg:first-child { border-radius: var(--r-pill) 2px 2px var(--r-pill); }
+.ctx-seg:last-of-type { border-radius: 2px var(--r-pill) var(--r-pill) 2px; }
+.ctx-seg.dim { opacity: 0.35; }
+.s-c1 { background: var(--c1); } .s-c2 { background: var(--c2); } .s-c3 { background: var(--c3); }
+.s-c4 { background: var(--c4); } .s-c5 { background: var(--c5); } .s-c6 { background: var(--c6); }
+.s-other { background: var(--text-3); }
+.s-buffer { background: repeating-linear-gradient(135deg, var(--line-2) 0 2px, transparent 2px 4px); box-shadow: inset 0 0 0 1px var(--line-2); }
+.s-free { background: var(--line); box-shadow: inset 0 0 0 1px var(--line-2); }
+.ctx-tick { position: absolute; top: -3px; bottom: -3px; width: 1.5px; margin-left: -0.75px; border-radius: 1px; background: var(--text); opacity: 0.75; pointer-events: none; }
+.ctx-sub { margin: 0; font-size: 12px; color: var(--text-3); }
+.ctx-sub b { font-weight: 500; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.ctx-legend, .ctx-items { list-style: none; margin: 0; padding: 0; }
+.ctx-legend { display: grid; gap: 1px; margin: 0 -6px; }
+.ctx-line { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto 2.6rem 13px; align-items: center; gap: 8px; width: 100%; min-height: 26px; padding: 0 6px; border: 0; border-radius: var(--r-sm); background: none; font: 12px var(--sans); color: var(--text-2); text-align: left; }
+button.ctx-line { cursor: pointer; }
+.ctx-legend > li.hot > .ctx-line, button.ctx-line:hover { background: var(--hover); color: var(--text); }
+.ctx-sw { width: 8px; height: 8px; border-radius: 2px; }
+.ctx-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ctx-tok { font: 11.5px var(--mono); color: var(--text-2); font-variant-numeric: tabular-nums; text-align: right; }
+.ctx-share { font: 11.5px var(--mono); color: var(--text-3); font-variant-numeric: tabular-nums; text-align: right; }
+.ctx-chev { color: var(--text-3); transition: transform var(--t-1) var(--ease); }
+button.ctx-line[aria-expanded="true"] .ctx-chev { transform: rotate(90deg); }
+.ctx-items { display: grid; gap: 0; margin: 0 0 4px 22px; padding: 2px 0 2px 10px; }
+.ctx-items > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; min-height: 22px; padding-right: calc(2.6rem + 13px + 22px - 6px); font-size: 12px; color: var(--text-3); }
+.ctx-items > li.ctx-items-head { grid-template-columns: 1fr; padding-right: 6px; font-size: 11.5px; }
+.ctx-items-head .ctx-name { white-space: normal; }
+
+/* ---- Jump to a time ---- */
+.jump-card { width: 19rem; }
+.jump-form { display: grid; gap: 6px; }
+.jump-label { color: var(--text-2); }
+.jump-row { display: flex; gap: 6px; }
+.jump-row .field { flex: 1; min-width: 0; height: 32px; padding: 0 8px; font: 13px var(--sans); color-scheme: light dark; }
+.jump-days { display: flex; flex-wrap: wrap; gap: 6px; }
+.jump-days .chip { font-family: var(--sans); }
+
+/* ---- Thinking switch ---- */
+.thinking-toggle svg.off { opacity: 0.45; }
+.thinking-toggle[aria-pressed="false"] { color: var(--text-3); }
+.thinking-toggle[aria-pressed="false"]::after { content: ""; position: absolute; width: 18px; height: 1.5px; background: currentColor; transform: rotate(-45deg); border-radius: 1px; }
+.thinking-toggle { position: relative; }
+
+/* On a phone the header keeps its room: jump and thinking live in the details card. */
+@media (max-width: 640px) {
+  .thinking-toggle, .jump-wrap > .btn { display: none; }
+  /* The gauge shows itself on a phone only when the window is nearly full, as a number;
+     the details card always has the full row. */
+  .ctx-chip:not(.warn):not(.full) { display: none; }
+  .ctx-chip .ctx-bar { display: none; }
+  .jump-wrap .jump-card { position: fixed; top: 64px; left: 16px; right: 16px; width: auto; max-width: none; }
+}
+
+/* Where a turn nobody typed here starts (WakeLine): a routine's run, a wake-up, a task's notice. */
+.wake { display: flex; flex-direction: column; align-items: center; gap: 6px; margin: 14px 0 6px; }
+.wake-line { margin: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; font-size: 12px; color: var(--text-2); }
+.wake-line svg { color: var(--amber-text); flex: none; }
+.wake-name { font-weight: 500; color: var(--text); }
+.wake-why { color: var(--text-3); }
+.wake-line .msg-time { padding: 0 2px; }
+.wake-toggle { display: inline-flex; align-items: center; gap: 2px; font-size: 12px; }
+.wake-toggle svg { color: inherit; transition: transform 150ms; }
+.wake-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
+.wake-prompt { align-self: stretch; max-height: 16rem; overflow: auto; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--bg-2); font-size: 13px; line-height: 1.5; color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; }

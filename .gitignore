@@ -1,52 +1,9 @@
 node_modules/
 dist/
-build/
-.svelte-kit/
-*.js.map
-*.tsbuildinfo
-
-# ── Local secrets & runtime state (never commit) ──────────────────────────────
-.env
-.dev.vars
-*.dev.vars
 data/
-data/.google-key
-data/.internal-token
-.google-key
-.internal-token
-.tv-token
-logs/
-*.db
-*.db-wal
-*.db-shm
-*.db*
-ecosystem.config.cjs
-scripts/launch.ps1
-.resonant-thread
-
-# ── Local config & identity (anchored to root so example copies survive) ──────
-/resonant.yaml
-/resonant.yml
-/config/resonant.yaml
-/CLAUDE.md
-/.mcp.json
-
-# ── Real wake prompts stay local; keep the generic example ────────────────────
-prompts/*
-!prompts/wake.md
-
-package-lock.json
-.DS_Store
-Thumbs.db
-screenshots/
-!docs/screenshots/
-tmp/
-
-# ── Template files that MUST stay committable ─────────────────────────────────
-!resonant.example.yaml
-!.env.example
-!examples/
-
-# Room pictures are your own (see packages/frontend/public/rooms/README.md)
-packages/frontend/public/rooms/*
-!packages/frontend/public/rooms/README.md
+.env
+*.log
+test-results/
+playwright-report/
+.cache/
+perf-results/

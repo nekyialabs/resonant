@@ -1,0 +1,21 @@
+name: An idea
+description: Something Resonant could do, or do better.
+labels: ["idea"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you're trying to do
+      description: The moment this would help, in your own words.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help
+      description: How you picture it working. A sketch or a screenshot from another app is welcome.
+  - type: textarea
+    id: phone
+    attributes:
+      label: On a phone
+      description: Anything different when you're on your phone?

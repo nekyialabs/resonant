@@ -1,0 +1,131 @@
+/* Mobile pass: phones and touch screens (iOS Safari, Android Chrome, the installed app).
+   Loaded last, so these win over the desktop rules they adjust. */
+
+/* ── The page never scrolls ─────────────────────────────────────────────
+   Only the sidebar list, the conversation and the panels scroll, and each stops at its
+   own ends. Before, a drag that reached the end of one of them moved the whole page (the
+   iOS rubber band), which then swallowed the next drag: the "stuck" scrolling between the
+   sidebar and the chat. */
+html, body { overflow: hidden; overscroll-behavior: none; }
+html { height: var(--app-h, 100%); }
+.scroll, .sessions, .panel-body, .st-scroll, .hero, .mod-dock-body, .cp-list, .art-full-body, .rt-form { overscroll-behavior: contain; }
+/* Long code lines and tables scroll sideways inside their box without dragging the page. */
+.md pre, .md table, .diff, .w-cmd, .w-out-text { overscroll-behavior-x: contain; }
+
+/* While the keyboard is up (iOS): the app fits above it, and the home indicator's gap goes. */
+:root.kb-open body { padding-bottom: 0; }
+/* Whenever Resonant sizes the app itself (the keyboard, or iOS reporting a short screen),
+   the full-screen layers follow the same height. */
+:root.app-h .sidebar,
+:root.app-h .cp-backdrop,
+:root.app-h .as-backdrop,
+:root.app-h .scrim,
+:root.app-h .shell.with-panel .panel-col { bottom: auto; height: var(--app-h); }
+:root.kb-open .sidebar, :root.kb-open .shell.with-panel .panel-col { padding-bottom: 0; }
+
+/* No grey flash on tap, and no double-tap zoom wait. */
+button, a, label, summary, [role="button"], input, select, textarea { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+
+/* ── The phone drawer ───────────────────────────────────────────────── */
+@media (max-width: 760px) {
+  /* Clear of the status bar and the Dynamic Island. (This rule was in palette.css, which
+     loads before styles.css, so the sidebar's own padding quietly replaced it.) */
+  .sidebar { padding-top: calc(12px + env(safe-area-inset-top)); padding-bottom: calc(8px + env(safe-area-inset-bottom)); padding-left: calc(8px + env(safe-area-inset-left)); }
+  /* The home indicator's gap is enough room under the composer on an iPhone; 10px elsewhere. */
+  .composer-wrap { padding-bottom: max(4px, calc(10px - env(safe-area-inset-bottom))); }
+  /* Sideways drags belong to the drawer (mobile.ts), up and down to its list. */
+  .sidebar { touch-action: pan-y; will-change: transform; }
+  .scrim { touch-action: none; }
+  /* The fade under the heading costs iOS a repaint on every scrolled frame. */
+  .scroll { -webkit-mask-image: none; mask-image: none; }
+  /* The side panel takes the whole screen: nothing half-visible to scroll behind it. */
+  :root .shell.with-panel .panel-col { width: 100%; box-shadow: none; border-left: 0; }
+  .panel { border-left: 0; }
+  /* Home: buttons instead of keyboard shortcuts. */
+  .home-wide, .home-keys { display: none !important; }
+}
+.home-phone, .home-acts { display: none; }
+@media (max-width: 760px) {
+  .home-phone { display: block; }
+  .home-acts { display: flex; justify-content: center; gap: 8px; margin-top: 18px; }
+  .home-acts .btn { height: 44px; padding: 0 16px; font-size: 14px; }
+}
+@media (pointer: coarse) { .home-keys { display: none !important; } }
+
+/* ── Session rows on touch ──────────────────────────────────────────────
+   No hover on a phone: the pin and settle buttons moved to a sheet, opened by holding a
+   row or tapping its ⋯ button. Rows are at least 48px tall. */
+.row-more { display: none; }
+@media (pointer: coarse) {
+  .row { min-height: 48px; justify-content: center; padding-right: 46px; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+  .row-wrap.in-folder .row { padding: 8px 46px 8px 28px; }
+  .row-acts { display: none; }
+  .row-more { position: absolute; top: 50%; right: 2px; display: grid; place-items: center; width: 40px; height: 40px; margin-top: -20px; padding: 0; border: 0; border-radius: var(--r-control); background: none; color: var(--text-3); }
+  .row-more:active { background: var(--active); color: var(--text); }
+  /* A tap leaves :hover stuck on iOS; don't let it hide the time or the folder count. */
+  .row-wrap:hover .time, .row-wrap.in-folder:hover .l3 .time, .folder-head:hover .folder-count, .folder-head:hover .folder-busy { opacity: 1; }
+  .row:hover { background: transparent; }
+  .row.active, .row.active:hover { background: var(--active); }
+  .row:active { background: var(--hover); }
+  .folder-toggle { height: 44px; padding-right: 48px; }
+  .folder-toggle:hover { background: transparent; }
+  .folder-toggle:active { background: var(--hover); }
+  .folder-new { right: 2px; width: 40px; height: 40px; opacity: 1; }
+  .folder-more { height: 36px; padding: 0 10px; }
+  .sb-group.fold { min-height: 44px; }
+  .sb-search { height: 40px; }
+  .sb-foot .host { height: 44px; }
+  .brand { height: 44px; }
+}
+
+/* ── Tap targets ────────────────────────────────────────────────────── */
+@media (pointer: coarse) {
+  .btn.sm:not(.icon), .btn.xs:not(.icon) { min-height: 36px; }
+  .approval-banner .btn, .plan-banner .btn { min-height: 40px; }
+  .code-copy { height: 32px; padding: 0 10px; }
+  .picker-row { padding-top: 10px; padding-bottom: 10px; }
+  .picker-pop .seg label { height: 36px; }
+  .seg span { height: 36px; padding: 0 14px; }
+  .seg button { height: 34px; padding: 0 12px; }
+  .switch span[aria-hidden] { width: 46px; height: 28px; }
+  .switch span[aria-hidden]::after { width: 22px; height: 22px; }
+  .switch input:checked + span::after { transform: translateX(18px); }
+  .st-row-ctl .field, .st-row > .field, .st-form .field, .mv-rename .field, .st-minutes .field { height: 44px; }
+  .inline-btn { min-height: 32px; }
+  .cp-row { min-height: 48px; }
+  .jump-latest { height: 36px; }
+  /* iOS zooms into any field under 16px when you tap it, and doesn't zoom back. */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), textarea, select, .field { font-size: 16px !important; }
+}
+
+/* ── Command palette, dialogs ───────────────────────────────────────── */
+@media (max-width: 760px) {
+  .cp { max-height: min(34rem, calc(var(--app-h, 100dvh) - 24px - env(safe-area-inset-top))); }
+}
+
+/* ── Action sheet (a row's actions) ─────────────────────────────────── */
+.as-backdrop { position: fixed; inset: 0; z-index: 65; display: flex; flex-direction: column; justify-content: flex-end; padding: 8px 8px calc(8px + env(safe-area-inset-bottom)); background: rgba(8, 7, 6, 0.45); animation: cp-fade 150ms var(--curve); touch-action: none; }
+:root[data-theme="light"] .as-backdrop { background: rgba(43, 36, 28, 0.32); }
+.as-sheet { display: grid; gap: 8px; width: min(100%, 28rem); margin: 0 auto; animation: sheet-up 0.32s cubic-bezier(0.32, 0.72, 0, 1); }
+.as-group, .as-cancel { overflow: hidden; border: 1px solid var(--line-2); border-radius: 14px; background: color-mix(in srgb, var(--surface) 97%, transparent); backdrop-filter: blur(20px) saturate(1.1); box-shadow: var(--sh-3); }
+.as-head { padding: 12px 16px 10px; text-align: center; border-bottom: 1px solid var(--line); }
+.as-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 500; color: var(--text-2); }
+.as-sub { margin-top: 1px; font-size: 12px; color: var(--text-3); }
+.as-act { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 54px; padding: 0 18px; border: 0; background: transparent; font-size: 16px; color: var(--text); text-align: left; }
+.as-act + .as-act { border-top: 1px solid var(--line); }
+.as-act svg.lucide { color: var(--text-2); }
+.as-act.danger, .as-act.danger svg.lucide { color: var(--st-failed); }
+.as-cancel { min-height: 54px; font-size: 16px; font-weight: 600; color: var(--amber-text); }
+.as-act:active, .as-cancel:active { background: var(--active); }
+.as-act:focus-visible, .as-cancel:focus-visible { outline-offset: -3px; }
+@media (prefers-reduced-transparency: reduce) { .as-group, .as-cancel { background: var(--surface); backdrop-filter: none; } }
+
+/* Settings on a phone lives at the end of settings/settings.css: Settings loads on demand, so
+   its stylesheet comes after this one and its base rules would beat phone rules kept here. */
+@media (prefers-reduced-motion: reduce) { .as-sheet { animation: none; } }
+
+/* A crowded phone header (status, cost, tools) never squeezes the title to nothing: it keeps
+   a few letters and a tappable width (24px or more, for Rename). */
+@media (max-width: 640px) {
+  .topbar .heading { min-width: 4.5rem; }
+}

@@ -1,0 +1,213 @@
+/* Claude's work as it happens: the block being written, clocks on running steps, and what
+   runs in the background (LiveWork.tsx, ToolRow.tsx, BackgroundStrip.tsx). */
+
+/* The thought or tool call still arriving: a row like the finished ones, not a button. */
+.w-row.static {
+  cursor: default;
+}
+.w-row.static:hover {
+  background: transparent;
+}
+.w-thought.live {
+  max-height: 7.2em;
+  overflow: hidden;
+  color: var(--text-3);
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 1.6em);
+  mask-image: linear-gradient(to bottom, transparent, #000 1.6em);
+}
+.live-text {
+  max-height: 14rem;
+}
+.live-diff {
+  max-height: 18rem;
+  overflow: auto;
+}
+
+/* How long a step ran, or has been running. */
+.w-time {
+  flex: none;
+  font-size: 12px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.w-time.live {
+  color: var(--amber-text);
+}
+.w-out.bg {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--amber-text);
+}
+.w-actions {
+  margin: 0 0 4px 30px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+.w-hidden {
+  margin: 2px 0 0 30px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.bg-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--st-working);
+  box-shadow: 0 0 0 3px var(--amber-wash);
+  animation: pulse 1.8s ease-in-out infinite;
+}
+
+/* Running in the background: above the message box, in the same look as the agents strip. */
+.bg-strip {
+  max-width: var(--column);
+  margin: 0 auto 8px;
+  border: 1px solid var(--amber-line);
+  border-radius: var(--r-control);
+  background: var(--amber-wash);
+  padding: 1px 0;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+.bg-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 0 4px 0 12px;
+}
+.bg-icon {
+  flex: none;
+  color: var(--text-3);
+}
+.bg-what {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.bg-kind {
+  flex: none;
+  color: var(--text);
+  font-weight: 500;
+}
+.bg-names,
+.bg-desc,
+.bg-code {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bg-names {
+  color: var(--text-3);
+}
+.bg-code,
+.bg-names {
+  font: 12px var(--mono);
+}
+.bg-code {
+  color: var(--text-2);
+}
+.bg-desc {
+  color: var(--text-2);
+}
+.bg-what .ag-chip {
+  flex: none;
+}
+.bg-clock {
+  flex: none;
+  font-size: 12px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.bg-act {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--amber-text);
+  font-size: 12px;
+}
+.bg-act:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.bg-act[aria-expanded="true"] {
+  background: var(--hover);
+  color: var(--text);
+}
+.bg-act.stop {
+  color: var(--text-2);
+}
+.bg-act.stop:hover {
+  color: var(--st-failed);
+}
+.bg-act:disabled {
+  opacity: 0.6;
+}
+.bg-chev {
+  transition: transform 200ms var(--curve);
+}
+.bg-act[aria-expanded="true"] .bg-chev {
+  transform: rotate(180deg);
+}
+.bg-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.bg-row {
+  border-top: 1px solid var(--amber-line);
+}
+.bg-output {
+  margin: 2px 8px 8px;
+  max-height: 14rem;
+  background: var(--input);
+}
+.bg-cut {
+  color: var(--text-3);
+}
+
+@media (max-width: 640px) {
+  .bg-strip {
+    margin-bottom: 6px;
+  }
+  .bg-line {
+    padding-left: 10px;
+    gap: 6px;
+  }
+  .bg-names {
+    display: none;
+  }
+  .bg-act {
+    height: 32px;
+    padding: 0 7px;
+  }
+  .bg-act svg {
+    display: none;
+  }
+  /* Three longer choices: two short centred lines each rather than ragged wrapping. */
+  .st-row-ctl > .seg.seg-wrap span {
+    height: auto;
+    min-height: 44px;
+    padding: 4px 8px;
+    line-height: 1.25;
+    text-align: center;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bg-dot {
+    animation: none;
+  }
+}

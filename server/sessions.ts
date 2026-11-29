@@ -1,0 +1,188 @@
+import {
+  archiveSession,
+  getSessionInfo,
+  getSessionMessages,
+  getSubagentMessages,
+  listSessions,
+  listSubagents,
+  renameSession,
+  unarchiveSession,
+} from "./sdk.js";
+import type { SessionMessage } from "@anthropic-ai/claude-agent-sdk";
+import fs from "node:fs";
+import { config } from "./config.js";
+import { listTranscripts } from "./transcripts.js";
+import { pins } from "./pins.js";
+import { isNoResume } from "./clod-settings.js";
+import { worktreeTag } from "./worktrees.js";
+import type { RunnerRegistry } from "./runner.js";
+import type { SessionSummary } from "./protocol.js";
+
+// Claude Code keeps every session as a JSONL transcript under ~/.claude/projects.
+// The Agent SDK reads those files for us; this module shapes them for the page.
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const isSessionId = (value: unknown): value is string => typeof value === "string" && UUID.test(value);
+
+export async function listAllSessions(registry: RunnerRegistry): Promise<SessionSummary[]> {
+  const infos = await listSessions({ limit: 500, includeProgrammatic: true });
+  const liveCutoff = Date.now() - config.liveWindowMinutes * 60_000;
+  const pinned = pins();
+  return infos
+    .map((info) => {
+      const runner = registry.get(info.sessionId);
+      const closedHere = registry.closedAt.get(info.sessionId) ?? 0;
+      return {
+        sessionId: info.sessionId,
+        title: info.customTitle || info.summary || info.firstPrompt || "Untitled session",
+        cwd: info.cwd ?? null,
+        gitBranch: info.gitBranch ?? null,
+        lastModified: info.lastModified,
+        createdAt: info.createdAt ?? null,
+        live: Boolean(runner),
+        status: runner?.status ?? null,
+        maybeOpenElsewhere: !runner && info.lastModified > liveCutoff && info.lastModified > closedHere + 5_000,
+        archived: Boolean(info.archived),
+        ...(isNoResume(info.sessionId) ? { home: true } : {}),
+        pinnedAt: pinned[info.sessionId] ?? null,
+        ...worktreeField(info.cwd ?? runner?.cwd),
+      };
+    })
+    .sort((a, b) => b.lastModified - a.lastModified);
+}
+
+function worktreeField(cwd: string | null | undefined) {
+  const worktree = worktreeTag(cwd);
+  return worktree ? { worktree } : {};
+}
+
+export async function sessionInfo(sessionId: string) {
+  return getSessionInfo(sessionId);
+}
+
+/**
+ * The last `limit` user/assistant messages of a session, oldest first, plus the messages
+ * of the subagents those messages started. Claude Code keeps each subagent in its own
+ * file, so the main history alone shows Agent calls with nothing under them.
+ */
+export async function sessionHistory(sessionId: string, cwd: string | undefined, limit = 300) {
+  const all = await getSessionMessages(sessionId, { dir: cwd });
+  const messages = all.slice(-limit);
+  const subagents = await subagentHistory(sessionId, cwd, messages).catch(() => []);
+  return { total: all.length, messages, subagents };
+}
+
+/**
+ * One subagent's messages, read from its own file, each with parent_tool_use_id naming the
+ * Agent call that started it. For an agent still working in the background: its steps so far.
+ */
+export async function agentSteps(sessionId: string, cwd: string | undefined, agentId: string, toolUseId: string): Promise<SessionMessage[]> {
+  const list = await getSubagentMessages(sessionId, agentId, { dir: cwd });
+  return list.slice(-MAX_SUBAGENT_MESSAGES).map((m) => (m.parent_tool_use_id ? m : { ...m, parent_tool_use_id: toolUseId }));
+}
+
+const AGENT_TOOLS = new Set(["Agent", "Task"]);
+/** Enough for a long session with many agents, without sending megabytes on open. */
+const MAX_SUBAGENT_MESSAGES = 4000;
+
+/**
+ * Subagent messages whose Agent call is in `main` (or in another subagent shown here),
+ * each with parent_tool_use_id naming that call, ordered so a parent comes before the
+ * agents it started.
+ */
+export async function subagentHistory(sessionId: string, cwd: string | undefined, main: SessionMessage[]): Promise<SessionMessage[]> {
+  const ids = await listSubagents(sessionId, { dir: cwd });
+  if (!ids.length) return [];
+  const lists = await Promise.all(ids.map((id) => getSubagentMessages(sessionId, id, { dir: cwd }).catch(() => [] as SessionMessage[])));
+
+  // Agent calls by id, and by prompt: transcripts written before Claude Code saved which
+  // call started each subagent can only be matched on the prompt it was given.
+  const known = new Set<string>();
+  const byPrompt = new Map<string, string>();
+  const noteCalls = (list: SessionMessage[]) => {
+    for (const call of agentCalls(list)) {
+      known.add(call.id);
+      if (call.prompt && !byPrompt.has(call.prompt)) byPrompt.set(call.prompt, call.id);
+    }
+  };
+  noteCalls(main);
+
+  const pending = lists
+    .filter((list) => list.length > 0)
+    .map((list) => ({ list, parent: list.find((m) => m.parent_tool_use_id)?.parent_tool_use_id ?? null }));
+  const out: SessionMessage[] = [];
+  // Place agents whose parent call is already known; repeat for agents they started.
+  let placed = true;
+  while (placed && pending.length) {
+    placed = false;
+    for (let i = 0; i < pending.length; i++) {
+      const p = pending[i];
+      const parent = p.parent ?? byPrompt.get(firstPrompt(p.list)) ?? null;
+      if (!parent || !known.has(parent)) continue;
+      pending.splice(i--, 1);
+      placed = true;
+      if (out.length + p.list.length > MAX_SUBAGENT_MESSAGES) continue;
+      for (const m of p.list) out.push(m.parent_tool_use_id ? m : { ...m, parent_tool_use_id: parent });
+      noteCalls(p.list);
+    }
+  }
+  return out;
+}
+
+function agentCalls(list: SessionMessage[]): { id: string; prompt: string }[] {
+  const out: { id: string; prompt: string }[] = [];
+  for (const m of list) {
+    if (m.type !== "assistant") continue;
+    const content = (m.message as { content?: unknown })?.content;
+    if (!Array.isArray(content)) continue;
+    for (const block of content as { type?: string; id?: string; name?: string; input?: { prompt?: unknown } }[]) {
+      if (block?.type === "tool_use" && block.id && AGENT_TOOLS.has(block.name ?? "")) {
+        out.push({ id: block.id, prompt: typeof block.input?.prompt === "string" ? block.input.prompt.trim() : "" });
+      }
+    }
+  }
+  return out;
+}
+
+/** The text of a subagent's first message: the prompt its Agent call gave it. */
+function firstPrompt(list: SessionMessage[]): string {
+  const first = list.find((m) => m.type === "user");
+  const content = (first?.message as { content?: unknown })?.content;
+  if (typeof content === "string") return content.trim();
+  if (Array.isArray(content)) {
+    return (content as { type?: string; text?: string }[])
+      .filter((b) => b?.type === "text" && typeof b.text === "string")
+      .map((b) => b.text)
+      .join("\n")
+      .trim();
+  }
+  return "";
+}
+
+/** Settle (archive) or unsettle a session. Claude Code's own /resume list follows this too. */
+export async function setArchived(sessionId: string, archived: boolean) {
+  const info = await getSessionInfo(sessionId);
+  if (!info) throw new Error("Session not found");
+  if (archived) await archiveSession(sessionId, { dir: info.cwd });
+  else await unarchiveSession(sessionId, { dir: info.cwd });
+}
+
+/** Longest title kept; Claude Code's own titles are much shorter. */
+export const MAX_TITLE = 200;
+
+/**
+ * Give a session its own title, as /rename does in the terminal. Claude Code keeps the last
+ * custom title it finds in the transcript, so the terminal sees the new name too.
+ */
+export async function setTitle(sessionId: string, title: string) {
+  const clean = title.replace(/\s+/g, " ").trim().slice(0, MAX_TITLE);
+  if (!clean) throw new Error("A title can't be empty");
+  const info = await getSessionInfo(sessionId);
+  if (!info) throw new Error("Session not found");
+  // Renaming appends a line to the transcript. Put its modified time back, so a rename
+  // doesn't move the session to the top or make it look open in a terminal.
+  const file = (await listTranscripts()).find((t) => t.sessionId === sessionId);
+  await renameSession(sessionId, clean, { dir: info.cwd });
+  if (file) await fs.promises.utimes(file.file, new Date(), new Date(file.mtimeMs)).catch(() => {});
+  return clean;
+}
