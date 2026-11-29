@@ -163,11 +163,12 @@ export function CommandPalette(props: Props) {
     list.current?.querySelector(`#${CSS.escape(optionId(current))}`)?.scrollIntoView({ block: "nearest" });
   });
 
-  // Put focus back where it was when the palette closes.
+  // Put focus back where it was when the palette closes, unless what it ran has moved it
+  // since (Find focuses its own box).
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null;
     input.current?.focus();
-    return () => before?.focus?.();
+    return () => restoreFocus(before);
   }, []);
 
   let n = -1;
@@ -269,6 +270,13 @@ export function Keys({ keys }: { keys: string[] }) {
 }
 
 /** A floating dialog near the top of the page, closed by Escape or a click outside. */
+/** Focus what had it before a dialog opened, if focus left with the dialog and nothing else took it. */
+function restoreFocus(before: HTMLElement | null) {
+  const now = document.activeElement;
+  if (now && now !== document.body && now.isConnected && !now.closest(".cp-backdrop")) return;
+  before?.focus?.();
+}
+
 function Dialog({ label, onClose, children, className = "" }: { label: string; onClose: () => void; children: ReactNode; className?: string }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -296,7 +304,7 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null;
     close.current?.focus();
-    return () => before?.focus?.();
+    return () => restoreFocus(before);
   }, []);
   return (
     <Dialog label="Keyboard shortcuts" onClose={onClose} className="cp-help">
