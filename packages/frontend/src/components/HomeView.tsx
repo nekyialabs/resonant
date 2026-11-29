@@ -250,7 +250,8 @@ function formatTimeAgo(iso: string): string {
 // ─── Room scene — sanctuary (SANCTUARY.md) ─────────────────────────────────────
 // A dim room-image behind the mantelpiece orb, masked into the obsidian.
 // Room comes from companion.room on the mantelpiece payload; absent room = no
-// layer at all. Renders /rooms/<room>.webp when the user's render exists; until
+// layer at all. Renders /rooms/<room>.webp when the user put one in public/rooms/ (none
+// ship with Resonant: see public/rooms/README.md); until
 // then (or on load failure) a per-room tinted gradient stands in — never a
 // broken-image flash. Crossfades 2.4s on the hearth curve (the orb's weather
 // idiom); the global prefers-reduced-motion kill in index.css makes the swap
