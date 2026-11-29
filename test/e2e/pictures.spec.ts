@@ -1,4 +1,5 @@
 import { deflateSync } from "node:zlib";
+import { fileURLToPath } from "node:url";
 import { test, expect, type Page } from "@playwright/test";
 import { signIn } from "./helpers";
 
@@ -102,7 +103,7 @@ test("a small picture Claude reads goes as it is", async ({ page }) => {
   await signIn(page);
   await page.getByRole("button", { name: "New session" }).first().click();
   const box = page.getByPlaceholder("Describe what you want Claude to do");
-  await page.locator(".bar input[type=file]").setInputFiles(new URL("./fixtures/garden.jpg", import.meta.url).pathname);
+  await page.locator(".bar input[type=file]").setInputFiles(fileURLToPath(new URL("./fixtures/garden.jpg", import.meta.url)));
   await expect(page.locator(".attachment.image img")).toHaveCount(1);
   await expect(page.locator(".attachment.image")).toHaveAttribute("title", "garden.jpg");
   await box.fill("As it is?");
