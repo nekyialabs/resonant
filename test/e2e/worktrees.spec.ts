@@ -46,11 +46,11 @@ test("New worktree: a session on its own branch, named by Claude, grouped under 
   expect(fs.existsSync(path.join(wt, "src", "basket.ts"))).toBe(true);
   // The row sits in seed-shop's folder and names the worktree instead of a branch.
   const nav = page.getByRole("navigation", { name: "Sessions" });
-  await expect(nav.locator(".wt-tag[title=\"In a worktree: clod/plant-labels\"]")).toBeVisible();
+  await expect(nav.locator(".wt-tag[title=\"In a worktree: resonant/plant-labels\"]")).toBeVisible();
 
   // The chip is the worktree's branch; the card says where it came from.
   await page.getByRole("button", { name: /^Git: clod\/plant-labels/ }).click();
-  const card = page.getByRole("dialog", { name: "clod/plant-labels" });
+  const card = page.getByRole("dialog", { name: "resonant/plant-labels" });
   await expect(card.getByText(/Worktree of seed-shop/)).toBeVisible();
   await expect(card.getByText("no changes yet")).toBeVisible();
   await expect(card.getByRole("button", { name: /Merge into/ })).toBeDisabled();
@@ -82,8 +82,8 @@ test("Try 2 ways: two sessions from one message, side by side, then keep one", a
   await expect(page.getByRole("heading", { name: "2 tries" })).toBeVisible();
   const one = page.getByRole("article", { name: "Try 1" });
   const two = page.getByRole("article", { name: "Try 2" });
-  await expect(one.getByText("clod/labels-1")).toBeVisible();
-  await expect(two.getByText("clod/labels-2")).toBeVisible();
+  await expect(one.getByText("resonant/labels-1")).toBeVisible();
+  await expect(two.getByText("resonant/labels-2")).toBeVisible();
   await expect(one.locator(".wt-files").getByText("src/labels.ts", { exact: true })).toBeVisible();
   await expect(one.getByText(/each label has the plant's name/)).toBeVisible();
   await expect(two.getByText(/today's date after it/)).toBeVisible();

@@ -62,7 +62,7 @@ function Shelves({ socket, machineName, onSettings }: { socket: Socket; machineN
       <div className="kp">
         <h1 className="kp-greet">Keep on {machineName}.</h1>
         <p className="kp-plain">
-          {machineName}'s Keep couldn't be opened: {state.error} If {machineName} runs an older Clod, it needs updating before its Keep can be opened from here.
+          {machineName}'s Keep couldn't be opened: {state.error} If {machineName} runs an older Resonant, it needs updating before its Keep can be opened from here.
         </p>
       </div>
     );

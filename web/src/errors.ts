@@ -31,7 +31,7 @@ function safeText(v: unknown): string {
   }
 }
 
-// Noise browsers raise that isn't Clod's to fix.
+// Noise browsers raise that isn't Resonant's to fix.
 const IGNORE = /ResizeObserver loop|Script error\.?$|^Load failed$|NetworkError|Failed to fetch|AbortError|The user aborted/i;
 
 /** Errors nothing caught, and promises that failed with nobody listening. */
@@ -39,7 +39,7 @@ export function installErrorReporting(): void {
   window.addEventListener("error", (e) => {
     const message = e.error instanceof Error ? e.error.message : e.message;
     if (!message || IGNORE.test(message)) return;
-    // Only Clod's own code: an extension's script has a different address.
+    // Only Resonant's own code: an extension's script has a different address.
     if (e.filename && !e.filename.startsWith(location.origin)) return;
     reportError("the page", e.error ?? message);
   });

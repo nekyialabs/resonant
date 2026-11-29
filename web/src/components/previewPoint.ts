@@ -3,7 +3,7 @@ import { LOCAL, apiBase } from "../api";
 import type { ComposerItem } from "../workbench";
 
 // Pointing at a page in Preview, for Claude: what the page reports when an element is picked
-// (server/preview.ts adds the picker to every page), a picture of it from Clod's headless
+// (server/preview.ts adds the picker to every page), a picture of it from Resonant's headless
 // browser (POST /api/preview/shot), and how each becomes something in the message box.
 
 /** The page's size, scroll and colour scheme, as it reports them. */
@@ -56,7 +56,7 @@ const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…`
 export function elementText(p: Picked, where: string): string {
   const r = p.rect;
   const lines = [
-    "An element I picked in Clod's Preview tab.",
+    "An element I picked in Resonant's Preview tab.",
     `page: ${where}${p.title ? ` ("${clip(p.title, 80)}")` : ""}`,
     `selector: ${p.selector}`,
     ...(p.component ? [`component: ${p.component}`] : []),
@@ -86,7 +86,7 @@ export function markupItem(jpegDataUrl: string, where: string): ComposerItem {
   return {
     attachment: { kind: "image", name: "Marked-up page.jpg", mediaType: "image/jpeg", data },
     extra: [
-      textDoc(`Mark-up of ${clip(where, 80)}`, `A picture of ${where} from Clod's Preview tab, with my marks on it (boxes, arrows and lines in orange-red).`),
+      textDoc(`Mark-up of ${clip(where, 80)}`, `A picture of ${where} from Resonant's Preview tab, with my marks on it (boxes, arrows and lines in orange-red).`),
     ],
     label: path === "/" ? "Marked-up page" : `Marked-up ${clip(path, 24)}`,
     thumb: jpegDataUrl,
@@ -98,7 +98,7 @@ export function errorsItem(errors: string[], where: string): ComposerItem {
   return {
     attachment: textDoc(
       `${n} ${n === 1 ? "error" : "errors"} in the preview of ${clip(where, 80)}`,
-      [`Errors the page at ${where} reported in Clod's Preview tab:`, ...errors.map((e) => `- ${e}`)].join("\n"),
+      [`Errors the page at ${where} reported in Resonant's Preview tab:`, ...errors.map((e) => `- ${e}`)].join("\n"),
     ),
     label: `${n} page ${n === 1 ? "error" : "errors"}`,
     icon: "error",

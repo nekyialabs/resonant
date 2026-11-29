@@ -22,7 +22,7 @@ function withFake<T>(fn: () => Promise<T>): Promise<T> {
   });
 }
 
-test("hear-music's answer becomes what Clod keeps, and words Claude reads", () => {
+test("hear-music's answer becomes what Resonant keeps, and words Claude reads", () => {
   const h = fromListen({
     summary: "0:49 of audio: mostly music (97%). Instruments: glockenspiel and piano. G minor, about 152 bpm.",
     duration: 49.2,
@@ -38,10 +38,10 @@ test("hear-music's answer becomes what Clod keeps, and words Claude reads", () =
   assert.deepEqual(h.instruments, ["Glockenspiel", "Piano"]);
   assert.deepEqual(h.sounds[0], { label: "Dog", details: ["Bark"], at: [6.2, 20] });
   const words = heardText(h);
-  assert.match(words, /^What Clod heard .*: 0:49 of audio/);
+  assert.match(words, /^What Resonant heard .*: 0:49 of audio/);
   assert.match(words, /Sounds: Dog \(Bark\) at 0:06, 0:20/);
   assert.match(words, /Instruments \(a first guess\): Glockenspiel, Piano/);
-  assert.equal(heardText({ error: "hear-music isn't installed on this machine.", heardAt: "" }), "Clod couldn't listen to it: hear-music isn't installed on this machine.");
+  assert.equal(heardText({ error: "hear-music isn't installed on this machine.", heardAt: "" }), "Resonant couldn't listen to it: hear-music isn't installed on this machine.");
   assert.throws(() => fromListen({ nope: true }), /doesn't understand/);
 });
 
@@ -80,7 +80,7 @@ test("a hear-music command (HEAR_MUSIC) listens one file at a time, and says pla
   assert.match((await old.status()).reason!, /too old/);
 });
 
-test("audio sent in chat is saved on the machine and reaches Claude as what Clod heard", async () => {
+test("audio sent in chat is saved on the machine and reaches Claude as what Resonant heard", async () => {
   const files = cleanAttachments([
     { kind: "audio", name: "garden.m4a", mediaType: "audio/mp4", data: wav },
     { kind: "text", name: "notes.txt", mediaType: "text/plain", data: "beds" },
@@ -92,7 +92,7 @@ test("audio sent in chat is saved on the machine and reaches Claude as what Clod
   assert.equal(out[0]!.kind, "text");
   assert.equal(out[0]!.name, "garden.m4a · heard");
   assert.match(out[0]!.data, /Audio file "garden.m4a" \(0:12\), sent by the person\. Saved on this machine at .*\.m4a\./);
-  assert.match(out[0]!.data, /What Clod heard .*mostly speech/);
+  assert.match(out[0]!.data, /What Resonant heard .*mostly speech/);
   assert.match(out[0]!.data, /Sounds: Dog \(Bark\) at 0:06; Rain at 0:00/);
   assert.equal(out[1]!.name, "notes.txt");
   const saved = fs.readdirSync(dir);
@@ -171,7 +171,7 @@ test("voice messages get just the words unless full listening is on; attached fi
   assert.equal(listened, 0, "no sound model for just the words");
   assert.equal(quick.length, 1);
   assert.match(quick[0]!.data, /^A voice message \(0:02\), recorded by the person/);
-  assert.match(quick[0]!.data, /^What Clod heard \(Whisper test writes down the words\): Words only\. Full listening is off/m);
+  assert.match(quick[0]!.data, /^What Resonant heard \(Whisper test writes down the words\): Words only\. Full listening is off/m);
   assert.match(quick[0]!.data, /Words \(Whisper test on this machine, en; may have mistakes\): Water the beds$/);
   const { heardFile } = await import("../web/src/transcript.ts");
   const read = heardFile({ type: "document", title: quick[0]!.name, source: { type: "text", data: quick[0]!.data } });
@@ -272,7 +272,7 @@ test("look shows where a Home note's audio is, and its picture, so Claude can wo
   const note = store.addNote({ from: "you", text: "listen", audio: file });
   const at = (fid: string) => store.filePath(fid);
   // A plain substring check: a Windows path's backslashes would be read as escapes in a RegExp.
-  assert.ok(describe(store.get(), at).includes(`file: ${store.filePath(file.id)} heard: (Clod is still listening)`));
+  assert.ok(describe(store.get(), at).includes(`file: ${store.filePath(file.id)} heard: (Resonant is still listening)`));
   const heard = await withFake(() => new Hearing().hearWithPicture(store.filePath(file.id)!));
   assert.ok(isHeard(heard) && heard.picture === `${store.filePath(file.id)}.picture.png`);
   store.setHeard(note.id, heard);
@@ -329,7 +329,7 @@ test("talk is written down for Claude, with when each part starts; sounds withou
   const talk = await hearing.hear("/x/talk.wav");
   assert.ok(isHeard(talk) && talk.words?.segments.length === 2);
   const text = heardText(talk);
-  assert.match(text, /^What Clod heard \(a sound model names the sounds, and Whisper test writes down the words\): heard talk.wav/);
+  assert.match(text, /^What Resonant heard \(a sound model names the sounds, and Whisper test writes down the words\): heard talk.wav/);
   assert.match(text, /\nWords \(Whisper test on this machine, en; may have mistakes\):\n0:00 Water the tomatoes\.\n1:05 Then check the beds\.$/);
 
   const rain = await hearing.hear("/x/rain.wav");
@@ -348,25 +348,25 @@ test("talk is written down for Claude, with when each part starts; sounds withou
     ],
     wordsNote: "Whisper test, en; may have mistakes",
   });
-  assert.deepEqual(heardWords("What Clod heard (x): y\nWords (Whisper base on this machine; may have mistakes): Hello there."), {
+  assert.deepEqual(heardWords("What Resonant heard (x): y\nWords (Whisper base on this machine; may have mistakes): Hello there."), {
     words: [{ at: null, text: "Hello there." }],
     wordsNote: "Whisper base; may have mistakes",
   });
-  assert.deepEqual(heardWords("What Clod heard (a sound model; it names sounds): rain"), {});
+  assert.deepEqual(heardWords("What Resonant heard (a sound model; it names sounds): rain"), {});
 });
 
 test("when the words can't be written down, the sounds still come through, with why", async () => {
-  const missing = new Hearing(namedEars, fakeSpeech({ fail: "Clod couldn't get its speech model (HTTP 404)." }));
+  const missing = new Hearing(namedEars, fakeSpeech({ fail: "Resonant couldn't get its speech model (HTTP 404)." }));
   const a = await missing.hear("/x/talk.wav");
   assert.ok(isHeard(a) && a.summary === "heard talk.wav" && !a.words);
-  assert.match(heardText(a), /\nWords: Clod couldn't write down what was said: Clod couldn't get its speech model \(HTTP 404\)\.$/);
-  assert.deepEqual(heardWords(heardText(a)), { words: [], wordsNote: "Couldn't write down the words: Clod couldn't get its speech model (HTTP 404)." });
+  assert.match(heardText(a), /\nWords: Resonant couldn't write down what was said: Resonant couldn't get its speech model \(HTTP 404\)\.$/);
+  assert.deepEqual(heardWords(heardText(a)), { words: [], wordsNote: "Couldn't write down the words: Resonant couldn't get its speech model (HTTP 404)." });
 
   const broken = await new Hearing(namedEars, fakeSpeech({ broken: true })).hear("/x/talk.wav");
   assert.ok(isHeard(broken) && broken.wordsError === "the recognizer fell over");
 });
 
-test("words a hear-music listen wrote down itself are kept, and Clod doesn't write them again", async () => {
+test("words a hear-music listen wrote down itself are kept, and Resonant doesn't write them again", async () => {
   const speech = fakeSpeech();
   const hearing = new Hearing(hearMusicEars(`${process.execPath} ${FAKE}`), speech);
   const heard = await hearing.hear(path.join(tmp, "garden.wav"));

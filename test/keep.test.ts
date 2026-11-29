@@ -5,7 +5,7 @@ import path from "node:path";
 import type { AddressInfo } from "node:net";
 import { tmp } from "./helpers.ts";
 
-process.env.CLOD_TIMEZONE = "Europe/London";
+process.env.RESONANT_TIMEZONE = "Europe/London";
 const express = (await import("express")).default;
 const auth = await import("../server/auth.ts");
 const settings = await import("../server/clod-settings.ts");
@@ -442,7 +442,7 @@ test("the new records come back in through an import: labels, edits, chores and 
   assert.throws(() => store().s.importBundle(bad), /needs a label/);
 });
 
-test("an import from outside Clod isn't undone by the running Clod's next write", () => {
+test("an import from outside Resonant isn't undone by the running Resonant's next write", () => {
   const running = store();
   running.s.logCare({ kind: "water" }, YOU);
   running.s.writeWord("win", "Walked to the shop", YOU);
@@ -452,7 +452,7 @@ test("an import from outside Clod isn't undone by the running Clod's next write"
   src.s.logCare({ kind: "meal", note: "Old ledger soup" }, YOU);
   src.s.addRule("Old rule", AGENT);
   cli.importBundle(src.s.bundle());
-  // The running Clod sees it at once, and its next writes keep it.
+  // The running Resonant sees it at once, and its next writes keep it.
   assert.ok(running.s.day("2026-11-20", "you").care!.some((e) => e.note === "Old ledger soup"));
   running.s.logCare({ kind: "meal", note: "Lunch" }, YOU);
   running.s.addRule("New rule", YOU);
@@ -478,7 +478,7 @@ test("a write never lands over a file something else changed in the moment betwe
   care.entries.push({ id: "mine" });
   fs.writeFileSync(`${f}.x`, JSON.stringify(outside));
   fs.renameSync(`${f}.x`, f);
-  assert.throws(() => (s as unknown as { save: (p: string) => void }).save("care"), /changed outside Clod just now/);
+  assert.throws(() => (s as unknown as { save: (p: string) => void }).save("care"), /changed outside Resonant just now/);
   const ids = JSON.parse(fs.readFileSync(f, "utf8")).entries.map((e: { id: string }) => e.id);
   assert.equal(ids.length, 2);
   assert.ok(ids.includes("outside1"));
@@ -487,7 +487,7 @@ test("a write never lands over a file something else changed in the moment betwe
   assert.equal(JSON.parse(fs.readFileSync(f, "utf8")).entries.length, 3);
 });
 
-test("a part whose file goes missing while Clod runs is unreadable, not empty", () => {
+test("a part whose file goes missing while Resonant runs is unreadable, not empty", () => {
   const { s, dir } = store();
   s.logCare({ kind: "water" }, YOU);
   fs.renameSync(path.join(dir, "keep", "care.json"), path.join(dir, "keep", "care.moved"));
@@ -687,7 +687,7 @@ test("cycle: day of the cycle and the next start from the gaps between starts", 
   assert.equal(c.periodDays, 5);
 });
 
-test("the routes: signed in here or through a paired Clod, off until turned on, and the same actions as the tools", async () => {
+test("the routes: signed in here or through a paired Resonant, off until turned on, and the same actions as the tools", async () => {
   const { s } = store();
   const app = express();
   app.use(express.json());

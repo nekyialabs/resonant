@@ -9,7 +9,7 @@ import { tmp } from "./helpers.ts";
 // "/btw": a side question answered from the conversation, never added to it. In a session open
 // here, the live Claude Code answers it (side_question); in one that isn't, a one-off unsaved
 // fork does. Either way the transcript is left as it was.
-process.env.CLOD_CLAUDE_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), "fake-claude", "claude.mjs");
+process.env.RESONANT_CLAUDE_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), "fake-claude", "claude.mjs");
 
 const { WebSocketServer, WebSocket } = await import("ws");
 const { Hub } = await import("../server/hub.ts");

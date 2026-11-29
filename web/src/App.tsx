@@ -175,7 +175,7 @@ function Login({ onDone, passkey }: { onDone: () => void; passkey: boolean }) {
         }}
       >
         <span className="orb big live login-orb" aria-hidden="true" />
-        <h1>Clod</h1>
+        <h1>Resonant</h1>
         <p className="login-sub">Welcome back.</p>
         <label className="login-field">
           <span className="sr-only">Password</span>
@@ -464,7 +464,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
     open(id);
   };
 
-  // A tapped notification, while Clod is already open, shows its session.
+  // A tapped notification, while Resonant is already open, shows its session.
   useEffect(() => onOpenSession((id, machine) => open(id, null, machine)));
   // A worktree list asks to open one of its sessions.
   useEffect(() => {
@@ -712,7 +712,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
       .setPinned(s.sessionId, !s.pinnedAt)
       .then(() => refresh(s.machine))
       .catch((err) => setListError(err.message));
-  // A home session runs in another app: Clod shows it but never opens it (Settings › General).
+  // A home session runs in another app: Resonant shows it but never opens it (Settings › General).
   const markHome = (s: Row) =>
     apiFor(s.machine)
       .setHomeSession(s.sessionId, !s.home)
@@ -860,7 +860,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
       ? [
           {
             id: "home-session",
-            label: current.home ? "Let Clod open this session" : "Make this a home session",
+            label: current.home ? "Let Resonant open this session" : "Make this a home session",
             keywords: "home session desktop another app read only never open",
             Icon: House,
             run: () => void markHome(current),
@@ -919,7 +919,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           { id: "push-off", label: "Turn off notifications", keywords: "alerts push", Icon: BellOff, run: () => void disablePush().catch(() => {}) },
         ]
       : []),
-    ...(install === "ready" ? [{ id: "install", label: "Install Clod as an app", keywords: "pwa home screen", Icon: Download, run: () => void promptInstall() }] : []),
+    ...(install === "ready" ? [{ id: "install", label: "Install Resonant as an app", keywords: "pwa home screen", Icon: Download, run: () => void promptInstall() }] : []),
     { id: "keys", label: "Keyboard shortcuts", Icon: Keyboard, keys: keys("help"), run: () => setHelpOpen(true) },
     { id: "logout", label: "Sign out", Icon: LogOut, run: signOut },
   ];
@@ -929,7 +929,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
     const states = m.sessions.map((s) => stateOf(s.status, false)).filter(Boolean) as State[];
     const top = (["approval", "working"] as State[]).find((st) => states.includes(st));
     const n = top ? states.filter((st) => st === top).length : 0;
-    document.title = top ? `${n > 1 ? `${n} · ` : ""}${STATE_LABEL[top]} · Clod` : "Clod";
+    document.title = top ? `${n > 1 ? `${n} · ` : ""}${STATE_LABEL[top]} · Resonant` : "Resonant";
     setBadge(states.filter((st) => st === "approval").length);
   }, [m.sessions]);
   const showPanel = Boolean(panel && selected && !newOpen && !usageOpen && !routinesOpen && !homePage);
@@ -947,7 +947,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
     ...(row.cwd ? [{ label: `New session in ${folderName(row.worktree?.main ?? row.cwd)}`, Icon: FolderPlus, run: () => startNew(row.worktree?.main ?? row.cwd, row.machine) }] : []),
     ...(row.offline || (row.live && !row.home)
       ? []
-      : [{ label: row.home ? "Let Clod open it" : "Make it a home session", Icon: House, run: () => void markHome(row) }]),
+      : [{ label: row.home ? "Let Resonant open it" : "Make it a home session", Icon: House, run: () => void markHome(row) }]),
   ];
 
   return (
@@ -955,7 +955,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
       <aside className="sidebar" ref={sidebarRef}>
         <div className="brand">
           <span className={`orb ${anyLive ? "live" : ""}`} aria-hidden="true" />
-          <span className="brand-name">Clod</span>
+          <span className="brand-name">Resonant</span>
           <button
             className="btn icon sm muted brand-new"
             aria-label="New session"
@@ -1216,7 +1216,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
             <div>
               <Server size={28} strokeWidth={1.5} aria-hidden="true" />
               <h1>{names.get(selectedMachine) ?? "That machine"} isn't reachable</h1>
-              <p>{m.machines.find((x) => x.id === selectedMachine)?.error ?? "It may be switched off, or no longer paired."} Clod keeps trying.</p>
+              <p>{m.machines.find((x) => x.id === selectedMachine)?.error ?? "It may be switched off, or no longer paired."} Resonant keeps trying.</p>
             </div>
           </div>
         </main>
@@ -1432,7 +1432,7 @@ function SessionRow({
               )
             )}
             {s.home && (
-              <span className="home-tag" title="Runs in another app. Clod shows it but won't open it.">
+              <span className="home-tag" title="Runs in another app. Resonant shows it but won't open it.">
                 <House size={11} strokeWidth={1.75} aria-hidden="true" />
                 home session
               </span>
@@ -1477,7 +1477,7 @@ function SessionRow({
               )
             )}
             {s.home ? (
-              <span className="elsewhere home-tag" title="Runs in another app. Clod shows it but won't open it.">
+              <span className="elsewhere home-tag" title="Runs in another app. Resonant shows it but won't open it.">
                 <House size={11} strokeWidth={1.75} aria-hidden="true" />
                 home session
               </span>

@@ -11,6 +11,14 @@ export const ROOT = fs.existsSync(path.join(here, "..", "package.json"))
 const envFile = path.join(ROOT, ".env");
 if (fs.existsSync(envFile)) process.loadEnvFile(envFile);
 
+// Before v4, Resonant was called Clod and its settings were CLOD_*. A CLOD_ setting still works
+// wherever the RESONANT_ one isn't set, from .env or the shell.
+for (const [key, value] of Object.entries(process.env)) {
+  if (!key.startsWith("CLOD_") || value === undefined) continue;
+  const now = `RESONANT_${key.slice("CLOD_".length)}`;
+  if (process.env[now] === undefined) process.env[now] = value;
+}
+
 function num(value: string | undefined, fallback: number): number {
   const n = Number(value);
   return Number.isFinite(n) && n > 0 ? n : fallback;
@@ -29,30 +37,30 @@ export const config = {
   idleCloseMinutes: num(process.env.IDLE_CLOSE_MINUTES, 30),
   sessionDays: 7,
   // Extra plugin or mod folders for every session (Claude Code's installed ones load anyway).
-  pluginDirs: (process.env.CLOD_PLUGIN_DIRS || "")
+  pluginDirs: (process.env.RESONANT_PLUGIN_DIRS || "")
     .split(path.delimiter)
     .map((d) => d.trim())
     .filter(Boolean)
     .map((d) => path.resolve(d)),
   // Draw mods' panes in the side panel. This uses an internal part of the Agent SDK (Claude
-  // Code's remote-surface protocol), so it can be switched off: CLOD_MOD_PANES=off.
-  modPanes: !/^(0|off|false|no)$/i.test(process.env.CLOD_MOD_PANES?.trim() ?? ""),
+  // Code's remote-surface protocol), so it can be switched off: RESONANT_MOD_PANES=off.
+  modPanes: !/^(0|off|false|no)$/i.test(process.env.RESONANT_MOD_PANES?.trim() ?? ""),
   // The Preview tab's own address: a second port that serves dev servers and session folders,
-  // kept apart from Clod's so a previewed page can't reach Clod's page. See server/preview.ts.
+  // kept apart from Resonant's so a previewed page can't reach Resonant's page. See server/preview.ts.
   preview: {
-    enabled: !/^(0|off|false|no)$/i.test(process.env.CLOD_PREVIEW?.trim() ?? ""),
-    port: num(process.env.CLOD_PREVIEW_PORT, 3198),
+    enabled: !/^(0|off|false|no)$/i.test(process.env.RESONANT_PREVIEW?.trim() ?? ""),
+    port: num(process.env.RESONANT_PREVIEW_PORT, 3198),
     // The https port tailscale serve gives the preview port.
-    httpsPort: num(process.env.CLOD_PREVIEW_HTTPS_PORT, 8443),
+    httpsPort: num(process.env.RESONANT_PREVIEW_HTTPS_PORT, 8443),
     // Optional: the preview address in full, when it isn't this host on one of those ports.
-    publicUrl: (process.env.CLOD_PREVIEW_URL || "").trim().replace(/\/+$/, ""),
+    publicUrl: (process.env.RESONANT_PREVIEW_URL || "").trim().replace(/\/+$/, ""),
     // Hosts besides this computer that Preview may show, like a LAN address.
-    hosts: (process.env.CLOD_PREVIEW_HOSTS || "")
+    hosts: (process.env.RESONANT_PREVIEW_HOSTS || "")
       .split(/[,\s]+/)
       .map((h) => h.trim().toLowerCase())
       .filter(Boolean),
     // Ports Preview may show: "1024-65535" by default, or a list like "3000-3999,5173,8080".
-    ports: process.env.CLOD_PREVIEW_PORTS || "1024-65535",
+    ports: process.env.RESONANT_PREVIEW_PORTS || "1024-65535",
   },
 };
 

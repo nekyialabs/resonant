@@ -22,14 +22,14 @@ import type { ClaudeUpdateJob, VersionInfo } from "./protocol.js";
 
 // What this machine runs, and updating Claude Code from the page.
 //
-//   GET  /api/versions                 Clod's version, the Claude Code Clod runs, the terminal's
+//   GET  /api/versions                 Resonant's version, the Claude Code Resonant runs, the terminal's
 //                                      `claude`, the newest of each, and any update in progress
 //   POST /api/versions/update {target} "cli": run `claude update`. "builtin": install the newest
-//                                      Agent SDK beside Clod, check it, and restart Clod on it.
+//                                      Agent SDK beside Resonant, check it, and restart Resonant on it.
 //                                      {force: true} installs it even if mod panes would break.
 //                                      "repo": go back to the SDK the repository names.
 //
-// Clod runs Claude Code through the Agent SDK, which carries its own copy ("built in"). Your
+// Resonant runs Claude Code through the Agent SDK, which carries its own copy ("built in"). Your
 // terminal and tmux use the `claude` command, which updates on its own schedule. They're
 // separate, so the page shows both.
 //
@@ -37,7 +37,7 @@ import type { ClaudeUpdateJob, VersionInfo } from "./protocol.js";
 
 const isWin = process.platform === "win32";
 
-/** The git commit Clod was built from: machines on the same commit run the same Clod. */
+/** The git commit Resonant was built from: machines on the same commit run the same Resonant. */
 function gitCommit(): string | null {
   try {
     return execFileSync("git", ["rev-parse", "--short", "HEAD"], { cwd: ROOT, encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"] }).trim() || null;
@@ -46,7 +46,7 @@ function gitCommit(): string | null {
   }
 }
 const COMMIT = gitCommit();
-const CLOD_VERSION = (JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")) as { version: string }).version;
+const RESONANT_VERSION = (JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")) as { version: string }).version;
 
 function sdkPackage(): { version: string; claudeCodeVersion?: string } {
   return packageVersion(sdkInUse.dir) ?? { version: "unknown" };
@@ -119,16 +119,16 @@ function run(target: ClaudeUpdateJob["target"], command: string, args: string[],
 /** Restart under PM2 so the new SDK loads, or say to restart by hand. */
 function restartOrSay(current: ClaudeUpdateJob, restart: boolean, done: string): void {
   if (restart) {
-    current.output += "\nRestarting Clod…";
+    current.output += "\nRestarting Resonant…";
     current.state = "done";
     // PM2 starts it again within a few seconds; the page reconnects by itself.
     setTimeout(() => process.exit(0), 1500).unref();
   } else {
-    current.output += `\n${done} Restart Clod to use it.`;
+    current.output += `\n${done} Restart Resonant to use it.`;
   }
 }
 
-/** A child Node process loads the new SDK and finds the functions Clod calls. */
+/** A child Node process loads the new SDK and finds the functions Resonant calls. */
 function checkLoads(pkgDir: string): Promise<void> {
   const main = (packageVersion(pkgDir) as { main?: string } | null)?.main || "sdk.mjs";
   const url = pathToFileURL(path.join(pkgDir, main)).href;
@@ -136,7 +136,7 @@ function checkLoads(pkgDir: string): Promise<void> {
   const script = `const m = await import(${JSON.stringify(url)}); const gone = ${JSON.stringify(names)}.filter((n) => typeof m[n] !== "function"); if (gone.length) { console.error("Missing: " + gone.join(", ")); process.exit(1); }`;
   return new Promise((resolve, reject) => {
     execFile(process.execPath, ["--input-type=module", "-e", script], { timeout: 60_000, windowsHide: true }, (err, _out, stderr) =>
-      err ? reject(new Error(`The new SDK doesn't load in Clod: ${stderr.trim() || err.message}`)) : resolve(),
+      err ? reject(new Error(`The new SDK doesn't load in Resonant: ${stderr.trim() || err.message}`)) : resolve(),
     );
   });
 }
@@ -160,7 +160,7 @@ export function registerVersions(app: Express, opts: { busy: () => boolean; name
       const sdk = sdkPackage();
       const info: VersionInfo = {
         name: opts.name(),
-        clod: { version: CLOD_VERSION, commit: COMMIT },
+        clod: { version: RESONANT_VERSION, commit: COMMIT },
         builtin: {
           version: sdk.claudeCodeVersion ?? null,
           sdk: sdk.version,
@@ -171,7 +171,7 @@ export function registerVersions(app: Express, opts: { busy: () => boolean; name
           note: readState().note,
         },
         cli: { version: cli, latest: newest.cli },
-        // PM2 sets pm_id; without it, nothing would start Clod again after an update.
+        // PM2 sets pm_id; without it, nothing would start Resonant again after an update.
         canRestart: process.env.pm_id !== undefined,
         busy: opts.busy(),
         job,
@@ -200,7 +200,7 @@ export function registerVersions(app: Express, opts: { busy: () => boolean; name
     const restart = process.env.pm_id !== undefined;
     if (target === "builtin") {
       if (opts.busy()) {
-        res.status(409).json({ error: "A session is working. Updating restarts Clod, so wait until it finishes." });
+        res.status(409).json({ error: "A session is working. Updating restarts Resonant, so wait until it finishes." });
         return;
       }
       const newest = (await latestVersions()).sdk;
@@ -210,11 +210,11 @@ export function registerVersions(app: Express, opts: { busy: () => boolean; name
       }
       // It becomes a folder name and an npm argument (through a shell on Windows): only a plain version.
       if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?$/.test(newest)) {
-        res.status(502).json({ error: `The npm registry named a version Clod won't use (${newest.slice(0, 40)}).` });
+        res.status(502).json({ error: `The npm registry named a version Resonant won't use (${newest.slice(0, 40)}).` });
         return;
       }
       if (compareVersions(newest, sdkPackage().version) <= 0) {
-        res.status(409).json({ error: "Clod already runs the newest Claude Code." });
+        res.status(409).json({ error: "Resonant already runs the newest Claude Code." });
         return;
       }
       const force = req.body?.force === true;
@@ -252,7 +252,7 @@ export function registerVersions(app: Express, opts: { busy: () => boolean; name
         ["install", `${SDK}@${version}`, "--no-audit", "--no-fund", "--no-package-lock"],
         () =>
           install().catch((err) => {
-            // Nothing half-installed stays behind; Clod keeps what it runs.
+            // Nothing half-installed stays behind; Resonant keeps what it runs.
             fs.rm(dir, { recursive: true, force: true }, () => {});
             throw err;
           }),
@@ -264,11 +264,11 @@ export function registerVersions(app: Express, opts: { busy: () => boolean; name
     if (target === "repo") {
       const state = readState();
       if (!state.active && sdkInUse.source === "repo") {
-        res.status(409).json({ error: "Clod already runs the repository's version." });
+        res.status(409).json({ error: "Resonant already runs the repository's version." });
         return;
       }
       if (opts.busy()) {
-        res.status(409).json({ error: "A session is working. Going back restarts Clod, so wait until it finishes." });
+        res.status(409).json({ error: "A session is working. Going back restarts Resonant, so wait until it finishes." });
         return;
       }
       writeState({ active: null, starts: 0, healthy: false, note: null });
@@ -285,5 +285,5 @@ export function registerVersions(app: Express, opts: { busy: () => boolean; name
 export const clodCommit = () => COMMIT;
 export { config };
 
-/** Clod's own version and commit, and the Agent SDK it runs Claude Code through (Diagnostics). */
-export const runningVersions = () => ({ clod: { version: CLOD_VERSION, commit: COMMIT }, sdk: sdkPackage() });
+/** Resonant's own version and commit, and the Agent SDK it runs Claude Code through (Diagnostics). */
+export const runningVersions = () => ({ clod: { version: RESONANT_VERSION, commit: COMMIT }, sdk: sdkPackage() });

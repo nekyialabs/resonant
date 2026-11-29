@@ -6,7 +6,7 @@ const { isUnreachable, plainStatus, requestError } = await import("../web/src/ht
 test("a machine that's down is said in words, never as a bare status", () => {
   for (const status of [502, 503, 504]) {
     const err = requestError(status, {});
-    assert.equal(err.message, "Clod isn't answering right now. It may be restarting.");
+    assert.equal(err.message, "Resonant isn't answering right now. It may be restarting.");
     assert.equal(err.status, status);
     assert.equal(isUnreachable(err), true);
   }

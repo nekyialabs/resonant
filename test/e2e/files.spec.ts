@@ -52,7 +52,7 @@ test("Claude sends a picture, a PDF and a song; the picture opens full screen an
 
   await composer(page).fill("Please send me the file song.mp3");
   await composer(page).press("Enter");
-  // Clod's own player: a play button, the length, and a waveform to seek on.
+  // Resonant's own player: a play button, the length, and a waveform to seek on.
   const player = page.locator(".sent-audio");
   await expect(player.getByRole("button", { name: "Play song.mp3" })).toBeVisible();
   await expect(player.locator(".d")).toHaveText("0:04");

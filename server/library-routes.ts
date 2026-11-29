@@ -70,7 +70,7 @@ export function registerLibrary(app: Express): void {
       await queueNote(
         id,
         `Told ${agentName()} you kept "${last.title}"`,
-        `The person kept "${last.title}", which you showed, so it's now a kept artifact (id ${artifact.id}, v${last.n}) beside the chat in Clod. To make a new version, call the artifact tool with mode "keep" and id "${artifact.id}".`,
+        `The person kept "${last.title}", which you showed, so it's now a kept artifact (id ${artifact.id}, v${last.n}) beside the chat in Resonant. To make a new version, call the artifact tool with mode "keep" and id "${artifact.id}".`,
         `artifact:${artifact.id}`,
       );
       res.json({ artifact });
@@ -107,7 +107,7 @@ export function registerLibrary(app: Express): void {
       await queueNote(
         id,
         `Told ${agentName()} you kept ${last.title}`,
-        `The person kept ${file} as an artifact in Clod (id ${artifact.id}, v${last.n}), so it opens beside the chat with versions. It's a copy: later changes to the file don't update it. To publish a new version, call the artifact tool with mode "keep" and id "${artifact.id}".`,
+        `The person kept ${file} as an artifact in Resonant (id ${artifact.id}, v${last.n}), so it opens beside the chat with versions. It's a copy: later changes to the file don't update it. To publish a new version, call the artifact tool with mode "keep" and id "${artifact.id}".`,
         `artifact:${artifact.id}`,
       );
       res.json({ artifact });
@@ -154,7 +154,7 @@ export function registerLibrary(app: Express): void {
       await queueNote(
         ref.sessionId,
         `Told ${agentName()} you edited "${last.title}" (v${last.n})`,
-        `The person edited your kept artifact "${last.title}" (id ${artifact.id}) in Clod and saved it as v${last.n}, now the latest version. Build on this version if you make another one. ${body}`,
+        `The person edited your kept artifact "${last.title}" (id ${artifact.id}) in Resonant and saved it as v${last.n}, now the latest version. Build on this version if you make another one. ${body}`,
         `artifact:${artifact.id}`,
       );
       res.json({ artifact });

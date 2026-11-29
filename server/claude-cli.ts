@@ -7,18 +7,18 @@ import { sessionEnv } from "./runner.js";
 import { findClaudeBinary } from "./claude-code.js";
 import { sdkInUse } from "./sdk.js";
 
-// Claude Code's own command line, for the jobs it does better than Clod could by hand:
+// Claude Code's own command line, for the jobs it does better than Resonant could by hand:
 // `claude mcp add-json/remove` and `claude plugin install/enable/...` write Claude Code's
 // config files with its own locking and checks.
 //
-// Clod uses the copy built into the Agent SDK (the same Claude Code its sessions run), not
+// Resonant uses the copy built into the Agent SDK (the same Claude Code its sessions run), not
 // the terminal's `claude`, so the two never disagree about the file format.
 
 const require = createRequire(import.meta.url);
 
 /** The Claude Code binary the Agent SDK ships for this computer, found the way the SDK finds it. */
 export function claudeBinary(): string {
-  // The SDK Clod runs now, which may be an update from Settings › Claude Code.
+  // The SDK Resonant runs now, which may be an update from Settings › Claude Code.
   const inUse = findClaudeBinary(sdkInUse.dir);
   if (inUse && !inUse.endsWith(".js")) return inUse;
   const exe = process.platform === "win32" ? ".exe" : "";
@@ -37,7 +37,7 @@ export function claudeBinary(): string {
       // not installed for this platform
     }
   }
-  throw new Error("Couldn't find the Claude Code that comes with the Agent SDK. Run npm install in Clod's folder.");
+  throw new Error("Couldn't find the Claude Code that comes with the Agent SDK. Run npm install in Resonant's folder.");
 }
 
 export interface CliResult {

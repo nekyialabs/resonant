@@ -6,7 +6,7 @@ import { KeepStore } from "./keep.js";
 // npm run keep -- check <folder>    what an import would do, without writing anything
 // npm run keep -- import <folder>   reads them back: adds what isn't here, overwrites nothing
 //
-// Run it on the machine whose Keep it is, from Clod's folder. Clod can keep running meanwhile:
+// Run it on the machine whose Keep it is, from Resonant's folder. Resonant can keep running meanwhile:
 // it reads a part of Keep again whenever its file has changed on disk, so its next write builds
 // on what came in rather than putting its older copy back, and the page shows the import the
 // next time it reads.

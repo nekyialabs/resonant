@@ -82,7 +82,7 @@ export function codeSpan(text: string): string {
 export function toMarkdown(items: Item[], meta: ExportMeta): string {
   const parts = exportParts(items, meta);
   const out: string[] = [`# ${meta.title.replace(/\n/g, " ")}`, ""];
-  const about = [`Exported from Clod on ${stamp(meta.at ?? new Date())}`];
+  const about = [`Exported from Resonant on ${stamp(meta.at ?? new Date())}`];
   if (meta.cwd) about.push(`folder ${codeSpan(meta.cwd)}`);
   out.push(about.join(" · "), "", "---", "");
   for (const p of parts) {

@@ -27,7 +27,7 @@ export function KeepOfflineLines({ machine, socket: given }: { machine: string; 
         <p className="copy-line">
           <Clock size={13} strokeWidth={1.75} aria-hidden="true" />
           <span>
-            {waiting === 1 ? "1 tap is" : `${waiting} taps are`} saved on this device, and go{waiting === 1 ? "es" : ""} to Keep when Clod is back.
+            {waiting === 1 ? "1 tap is" : `${waiting} taps are`} saved on this device, and go{waiting === 1 ? "es" : ""} to Keep when Resonant is back.
           </span>
         </p>
       )}

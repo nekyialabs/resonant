@@ -9,8 +9,8 @@ import { tmp } from "./helpers.ts";
 // The Keep line the agent reads with each of the person's messages, and a door ticked by the
 // person's greeting. The live part runs end to end over a WebSocket with the stand-in Claude Code
 // (test/fake-claude/claude.mjs), as in chat.test.ts.
-process.env.CLOD_TIMEZONE = "Europe/London";
-process.env.CLOD_CLAUDE_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), "fake-claude", "claude.mjs");
+process.env.RESONANT_TIMEZONE = "Europe/London";
+process.env.RESONANT_CLAUDE_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), "fake-claude", "claude.mjs");
 
 const { WebSocketServer, WebSocket } = await import("ws");
 const { Hub } = await import("../server/hub.ts");
@@ -108,8 +108,8 @@ test("the Keep line says doors, routines, what's owed and who has written, in on
   set("2026-11-28T09:05:00Z");
   const line = keepLine(s.day(undefined, "agent"), ["Morning"]);
   assert.equal(line.split("\n").length, 1);
-  assert.match(line, /^<clod-keep day="2026-11-28" now="09:05">/);
-  assert.ok(line.endsWith("</clod-keep>"));
+  assert.match(line, /^<resonant-keep day="2026-11-28" now="09:05">/);
+  assert.ok(line.endsWith("</resonant-keep>"));
   assert.match(line, /Their greeting just ticked Morning\./);
   assert.match(line, /Doors: ticked Morning 08:12 \(them\); still open Evening &lt;wind down&gt;\./);
   assert.match(line, /Routines: later Second meal \(from 17:20\); done Breakfast 08:12; missed Tablets\./);
@@ -119,7 +119,7 @@ test("the Keep line says doors, routines, what's owed and who has written, in on
   const empty = store().s;
   assert.equal(
     keepLine(empty.day(undefined, "agent")),
-    '<clod-keep day="2026-11-28" now="09:00">Owed: nothing open. Win: neither written yet. True thing: neither written yet.</clod-keep>',
+    '<resonant-keep day="2026-11-28" now="09:00">Owed: nothing open. Win: neither written yet. True thing: neither written yet.</resonant-keep>',
   );
 });
 
@@ -132,7 +132,7 @@ test("a part that can't be read says so in the line", () => {
 });
 
 test("the line goes as a block of its own ahead of the words, and a / command keeps it before", () => {
-  const note = '<clod-keep day="2026-11-28" now="09:00">Owed: nothing open.</clod-keep>';
+  const note = '<resonant-keep day="2026-11-28" now="09:00">Owed: nothing open.</resonant-keep>';
   assert.deepEqual(withNoteBlock("", { before: null, content: "hi" }), { before: null, content: "hi" });
   assert.deepEqual(withNoteBlock(note, { before: null, content: "hi" }), {
     before: null,
@@ -145,17 +145,17 @@ test("the line goes as a block of its own ahead of the words, and a / command ke
   assert.equal((withPic.content as { type: string }[])[0].type, "text");
   assert.equal((withPic.content as { type: string }[])[1].type, "image");
   // A command must stay first: the note joins the message just before it.
-  const cmd = withNoteBlock(note, withNotes('<clod-note say="">x</clod-note>\n\n', "/compact"));
+  const cmd = withNoteBlock(note, withNotes('<resonant-note say="">x</resonant-note>\n\n', "/compact"));
   assert.equal(cmd.content, "/compact");
-  assert.equal(cmd.before, `${note}\n\n<clod-note say="">x</clod-note>`);
+  assert.equal(cmd.before, `${note}\n\n<resonant-note say="">x</resonant-note>`);
 });
 
 test("the person never sees the line: page and server both take it out", () => {
-  const raw = `<clod-keep day="2026-11-28" now="09:00">Doors: none ticked yet.</clod-keep>\n\n<clod-context percent="60">Your context window is 60% full.</clod-context>\n\nGood morning`;
+  const raw = `<resonant-keep day="2026-11-28" now="09:00">Doors: none ticked yet.</resonant-keep>\n\n<resonant-context percent="60">Your context window is 60% full.</resonant-context>\n\nGood morning`;
   assert.equal(splitNotes(raw).text, "Good morning");
   assert.equal(
     promptText([
-      { type: "text", text: '<clod-keep day="2026-11-28" now="09:00">x</clod-keep>' },
+      { type: "text", text: '<resonant-keep day="2026-11-28" now="09:00">x</resonant-keep>' },
       { type: "text", text: "Good morning" },
     ]),
     "Good morning",
@@ -164,9 +164,9 @@ test("the person never sees the line: page and server both take it out", () => {
 
 test("the agent is told about the line only when it comes", () => {
   const base = { machine: "pc", agentName: "Wren", otherMachines: [], dataDir: "/d" };
-  assert.match(orientation({ ...base, keep: ["ledger"], keepNote: true }), /<clod-keep day="\.\.\." now="\.\.\.">: where today stands in Keep's Ledger/);
-  assert.doesNotMatch(orientation({ ...base, keep: ["ledger"], keepNote: false }), /clod-keep/);
-  assert.doesNotMatch(orientation({ ...base, keep: ["shelf"], keepNote: true }), /clod-keep/);
+  assert.match(orientation({ ...base, keep: ["ledger"], keepNote: true }), /<resonant-keep day="\.\.\." now="\.\.\.">: where today stands in Keep's Ledger/);
+  assert.doesNotMatch(orientation({ ...base, keep: ["ledger"], keepNote: false }), /resonant-keep/);
+  assert.doesNotMatch(orientation({ ...base, keep: ["shelf"], keepNote: true }), /resonant-keep/);
 });
 
 test("the line is on with Keep and the Ledger, and can be turned off on its own", () => {
@@ -253,7 +253,7 @@ test("the greeting ticks the door, the agent reads the line, and the person's wo
     // Saved with the line as its own block, ahead of the words.
     const first = (await getSessionMessages(id, { dir: work })).find((m) => m.type === "user");
     const blocks = (first?.message as { content: { type: string; text: string }[] }).content;
-    assert.match(blocks[0].text, /^<clod-keep [^>]*>Their greeting just ticked Morning\. Doors: ticked Morning \d\d:\d\d \(them\); still open Evening\./);
+    assert.match(blocks[0].text, /^<resonant-keep [^>]*>Their greeting just ticked Morning\. Doors: ticked Morning \d\d:\d\d \(them\); still open Evening\./);
     assert.equal(blocks[1].text, "Good morning love");
     // The session is named by the person's words, not the note.
     const info = (await listSessions({ dir: work })).find((x) => x.sessionId === id);

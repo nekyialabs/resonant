@@ -120,7 +120,7 @@ interface Link {
   socket: Socket;
   /** The machine said hello on this connection. */
   ready: boolean;
-  /** ...and that it answers cids (an older Clod doesn't: a message goes once, as before). */
+  /** ...and that it answers cids (an older Resonant doesn't: a message goes once, as before). */
   durable: boolean;
 }
 const links = new Map<string, Link>();

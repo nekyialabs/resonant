@@ -10,9 +10,9 @@ import { listSessions } from "./sdk.js";
 // A folder can bring its own Claude Code setup: hooks and MCP servers in .claude/settings.json,
 // .claude/settings.local.json or .mcp.json. Those start programs on this computer the moment a
 // session opens there, before anyone reads a word. A terminal asks "Do you trust the files in
-// this folder?" first; Clod asks too, the first time a session starts in such a folder.
+// this folder?" first; Resonant asks too, the first time a session starts in such a folder.
 //
-// The answer is kept in Clod's own data (data/trusted-folders.json), never under ~/.claude.
+// The answer is kept in Resonant's own data (data/trusted-folders.json), never under ~/.claude.
 // A folder counts as trusted when it, or a folder it is inside, was trusted here, or when the
 // Claude Code terminal already trusted it (read from ~/.claude.json, never written).
 // The first time this runs, every folder that already has sessions is trusted, so the folders

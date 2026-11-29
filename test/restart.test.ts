@@ -6,9 +6,9 @@ import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import { tmp } from "./helpers.ts";
 
-// Crash and restart safety: turns running when Clod stops are written down, and the next Clod
+// Crash and restart safety: turns running when Resonant stops are written down, and the next Resonant
 // picks them up (or says it couldn't), with the stand-in Claude Code doing the work.
-process.env.CLOD_CLAUDE_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), "fake-claude", "claude.mjs");
+process.env.RESONANT_CLAUDE_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), "fake-claude", "claude.mjs");
 process.env.FAKE_SLOW_MS = "1500";
 
 const { WebSocketServer, WebSocket } = await import("ws");
@@ -37,7 +37,7 @@ after(() => {
 
 type Msg = { type: string; [key: string]: unknown };
 
-/** A Clod: a hub with its own store of running turns, and a way to open pages on it. */
+/** A Resonant: a hub with its own store of running turns, and a way to open pages on it. */
 async function clod() {
   const hub = new Hub(new TurnStore(turnsFile));
   hubs.push(hub);
@@ -110,7 +110,7 @@ test("a running turn is written down, and a stop on purpose keeps it for the nex
     ["and then this"],
   );
 
-  // A deploy restarts Clod: closing the session on the way out doesn't count as the turn ending.
+  // A deploy restarts Resonant: closing the session on the way out doesn't count as the turn ending.
   a.hub.shutdown();
   await new Promise((r) => setTimeout(r, 300));
   assert.deepEqual(
@@ -119,7 +119,7 @@ test("a running turn is written down, and a stop on purpose keeps it for the nex
   );
 });
 
-test("the next Clod picks the turn up again, with a note, and puts the queued message back", async () => {
+test("the next Resonant picks the turn up again, with a note, and puts the queued message back", async () => {
   const b = await clod();
   const saved = b.hub.turns.take();
   assert.ok(saved);
@@ -143,7 +143,7 @@ test("the next Clod picks the turn up again, with a note, and puts the queued me
   );
 });
 
-test("a turn Clod can't pick up says why, on the page and to Claude", async () => {
+test("a turn Resonant can't pick up says why, on the page and to Claude", async () => {
   settings.updateSettings({ noResume: [second] });
   const c = await clod();
   const now = Date.now();
@@ -157,7 +157,7 @@ test("a turn Clod can't pick up says why, on the page and to Claude", async () =
   assert.match(String(note.reason), /home session/);
   const notes = await pendingNotes(second);
   assert.equal(notes.length, 1);
-  assert.match(notes[0].say, /restart of Clod stopped the turn/);
+  assert.match(notes[0].say, /restart of Resonant stopped the turn/);
   settings.updateSettings({ noResume: [] });
 
   // Gone too long, switched off, or another app has it: stopped, and nothing starts.
@@ -227,7 +227,7 @@ test("on the page, a turn picked up after a restart starts with its line, not a 
   assert.deepEqual(shown, [
     "user:Plan the beds",
     "answer:Starting on the first bed.",
-    "notice:Clod restarted while Wren was working, so Wren picked the turn up again.",
+    "notice:Resonant restarted while Wren was working, so Wren picked the turn up again.",
     "answer:Carrying on: all three are dug.",
   ]);
 });

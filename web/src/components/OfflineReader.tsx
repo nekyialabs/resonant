@@ -19,7 +19,7 @@ export type Reading =
 export function OfflineReader({ reading, onBack }: { reading: Reading; onBack: () => void }) {
   const [socket] = useState(() => new Socket(reading.machine));
   const [connected, setConnected] = useState(false);
-  // When Clod answers again, the app opens where you were reading.
+  // When Resonant answers again, the app opens where you were reading.
   useEffect(() => {
     if (reading.kind === "session") writeHash(reading.machine, reading.sessionId);
   }, [reading]);

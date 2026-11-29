@@ -14,7 +14,7 @@ html { height: var(--app-h, 100%); }
 
 /* While the keyboard is up (iOS): the app fits above it, and the home indicator's gap goes. */
 :root.kb-open body { padding-bottom: 0; }
-/* Whenever Clod sizes the app itself (the keyboard, or iOS reporting a short screen),
+/* Whenever Resonant sizes the app itself (the keyboard, or iOS reporting a short screen),
    the full-screen layers follow the same height. */
 :root.app-h .sidebar,
 :root.app-h .cp-backdrop,

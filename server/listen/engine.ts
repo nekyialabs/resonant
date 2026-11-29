@@ -8,10 +8,10 @@ import { SAMPLE_RATE } from "./dsp.js";
 import type { GivenScores, ListenOptions } from "./core.js";
 import { CedTagger, SOUND_MODEL, TAG_HOP_SECONDS, TAG_WINDOW_SECONDS } from "./tagger.js";
 
-// Clod's own ears: the CED sound model through sherpa-onnx (tagger.ts), or YAMNet in a worker
+// Resonant's own ears: the CED sound model through sherpa-onnx (tagger.ts), or YAMNet in a worker
 // thread where that can't be had; ffmpeg to open the audio. YAMNet's weights (yamnet.h5, about
 // 15 MB, Apache 2.0) come from Google's AudioSet bucket the first time, are checked against
-// their SHA-256, and are kept in Clod's data folder, so updates keep them. ffmpeg is the one on
+// their SHA-256, and are kept in Resonant's data folder, so updates keep them. ffmpeg is the one on
 // PATH, or FFMPEG, or the copy npm install brings (ffmpeg-static).
 
 export const MODEL_URL = "https://storage.googleapis.com/audioset/yamnet.h5";
@@ -98,9 +98,9 @@ export class BuiltInEars {
     this.tagger = tagger ?? new CedTagger(dataDir);
   }
 
-  /** Where YAMNet lives: CLOD_SOUND_MODEL when it names a .h5, else data/hearing/yamnet.h5. */
+  /** Where YAMNet lives: RESONANT_SOUND_MODEL when it names a .h5, else data/hearing/yamnet.h5. */
   modelPath(): string {
-    const env = process.env.CLOD_SOUND_MODEL?.trim();
+    const env = process.env.RESONANT_SOUND_MODEL?.trim();
     return env && /\.h5$/i.test(env) ? env : path.join(this.dataDir, "hearing", "yamnet.h5");
   }
 
@@ -129,7 +129,7 @@ export class BuiltInEars {
     this.model ??= (async () => {
       const target = this.modelPath();
       if (fs.existsSync(target)) return target;
-      if (/\.h5$/i.test(process.env.CLOD_SOUND_MODEL?.trim() ?? "")) throw new Error(`CLOD_SOUND_MODEL points at ${target}, which isn't there.`);
+      if (/\.h5$/i.test(process.env.RESONANT_SOUND_MODEL?.trim() ?? "")) throw new Error(`RESONANT_SOUND_MODEL points at ${target}, which isn't there.`);
       fs.mkdirSync(path.dirname(target), { recursive: true });
       const part = `${target}.part`;
       try {
@@ -141,7 +141,7 @@ export class BuiltInEars {
         return target;
       } catch (e) {
         fs.rmSync(part, { force: true });
-        throw new Error(`Clod couldn't download its sound model (${(e as Error).message}). Save ${MODEL_URL} as ${target}, or try again later.`);
+        throw new Error(`Resonant couldn't download its sound model (${(e as Error).message}). Save ${MODEL_URL} as ${target}, or try again later.`);
       }
     })();
     this.model.catch(() => setTimeout(() => (this.model = null), 60_000).unref?.());
@@ -151,7 +151,7 @@ export class BuiltInEars {
   /** What hearing runs on, or why it can't. */
   async locate(): Promise<{ command: string } | { reason: string }> {
     const ffmpeg = await this.findFfmpeg();
-    if (!ffmpeg) return { reason: "Clod needs ffmpeg to open audio files, and it isn't on this machine. Run npm install again, or install ffmpeg." };
+    if (!ffmpeg) return { reason: "Resonant needs ffmpeg to open audio files, and it isn't on this machine. Run npm install again, or install ffmpeg." };
     const where = `ffmpeg: ${ffmpeg === "ffmpeg" ? "on PATH" : ffmpeg}`;
     if (await this.useCed()) return { command: `built in (${SOUND_MODEL.label} sound model; ${where})` };
     try {

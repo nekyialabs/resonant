@@ -34,7 +34,7 @@ test("defaults, idle time and mod panes save, and reach the running server", asy
   assert.deepEqual(body.defaults, { model: "opus", effort: "high", mode: "acceptEdits" });
   assert.equal(config.idleCloseMinutes, 45);
   assert.equal(config.modPanes, false);
-  // New sessions get Clod's defaults ahead of Claude Code's own.
+  // New sessions get Resonant's defaults ahead of Claude Code's own.
   assert.equal(settings.sessionDefaults().mode, "acceptEdits");
 
   // Clearing a default leaves the rest; null puts a number back to .env's value.

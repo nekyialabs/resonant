@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { config } from "./config.js";
 
-// Clod's artifact theme on the server, so a preview check of an artifact looks like the
+// Resonant's artifact theme on the server, so a preview check of an artifact looks like the
 // artifact will in the page. The page builds the same thing from its live CSS
 // (Artifacts.tsx themeCss); test/preview.test.ts checks these values still match
 // web/src/styles.css and workbench.css.
@@ -63,7 +63,7 @@ const FONTS = {
 let fontFaces: string | null = null;
 
 /**
- * Clod's own @font-face rules from the built page's CSS, pointing at this server, so a
+ * Resonant's own @font-face rules from the built page's CSS, pointing at this server, so a
  * checked artifact gets Lora, Inter and JetBrains Mono like it does in the page.
  */
 export function clodFontFaces(origin = `http://127.0.0.1:${config.port}`): string {
@@ -101,7 +101,7 @@ export function artifactThemeCss(mode: "dark" | "light"): string {
   return `:root{${body};color-scheme:${mode}}`;
 }
 
-/** An artifact as the page frames it: Clod's theme and fonts, on the conversation's background. */
+/** An artifact as the page frames it: Resonant's theme and fonts, on the conversation's background. */
 export function artifactDocument(type: "html" | "svg", content: string, mode: "dark" | "light"): string {
   const head =
     `<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +

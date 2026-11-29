@@ -1,7 +1,7 @@
 // Subagents in the page: what an Agent call's row shows (which agent, model, how it's doing,
 // what it reported), from three sources. The call itself and its nested steps come from the
 // transcript; what Claude Code saved about it (type, model, report, tokens) comes with the
-// history as AgentFacts; and while Clod runs the session, live task events come as AgentTask.
+// history as AgentFacts; and while Resonant runs the session, live task events come as AgentTask.
 
 import { createContext, useContext } from "react";
 import type { AgentFacts, AgentTask } from "./api";

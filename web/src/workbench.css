@@ -430,7 +430,7 @@ button.d-row:disabled { opacity: 0.55; }
 .term-keys button:active { background: var(--active); }
 .term-keys button[aria-pressed="true"] { background: var(--amber-wash); border-color: var(--amber-line); color: var(--amber-text); }
 @media (pointer: coarse) { .term-chip-x { opacity: 0.6; width: 32px; height: 32px; } .term-chip-main { min-height: 36px; } }
-/* A page on claude.ai (Claude Code's Artifact tool): opens Clod's copy beside the chat, links to the live page. */
+/* A page on claude.ai (Claude Code's Artifact tool): opens Resonant's copy beside the chat, links to the live page. */
 .cl-card { padding: 0 8px 0 0; gap: 4px; }
 .cl-card .cl-open { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; padding: 10px 4px 10px 10px; border: 0; background: none; color: inherit; font: inherit; text-align: left; border-radius: inherit; }
 .cl-card:has(.cl-open:active) { transform: scale(0.985); }

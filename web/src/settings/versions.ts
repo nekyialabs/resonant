@@ -16,7 +16,7 @@ export const newer = (latest: string | null | undefined, current: string | null 
   Boolean(latest && current && compareVersions(latest, current) > 0);
 
 /**
- * Paired machines whose Clod was built from a different commit than this one's. Machines on
+ * Paired machines whose Resonant was built from a different commit than this one's. Machines on
  * different commits may disagree about what a page asks for, so Settings says so.
  */
 export function mismatched(machines: MachineInfo[]): MachineInfo[] {

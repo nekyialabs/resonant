@@ -1,8 +1,9 @@
 {
-  "name": "clod",
-  "version": "0.1.0",
+  "name": "resonant",
+  "version": "4.0.0",
   "private": true,
-  "description": "A minimal, always-on web UI that drives Claude Code.",
+  "description": "A self-hosted home for you and Claude: an always-on web UI that drives Claude Code.",
+  "license": "Apache-2.0",
   "type": "module",
   "engines": {
     "node": ">=20.12"
@@ -23,8 +24,8 @@
     "lint:changed": "node scripts/lint-changed.mjs",
     "format:changed": "node scripts/lint-changed.mjs --write",
     "pm2:start": "pm2 start ecosystem.config.cjs",
-    "pm2:restart": "pm2 restart clod",
-    "pm2:logs": "pm2 logs clod",
+    "pm2:restart": "pm2 restart resonant",
+    "pm2:logs": "pm2 logs resonant",
     "test": "node --import tsx --test \"test/*.test.ts\"",
     "test:e2e": "playwright test",
     "perf": "node scripts/perf.mjs"

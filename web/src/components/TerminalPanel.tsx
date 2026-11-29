@@ -9,7 +9,7 @@ import { isTouch } from "../mobile";
 import { Empty } from "./ui/Empty";
 
 // The side panel's Terminal tab: real shells in the session's folder, on the machine the session
-// runs on. The shells live in that machine's Clod (server/terminal.ts), so closing the tab, a
+// runs on. The shells live in that machine's Resonant (server/terminal.ts), so closing the tab, a
 // reload or a phone going to sleep leaves them running; coming back replays the scrollback.
 // Loaded on its own, so xterm.js only downloads when the tab is opened.
 
@@ -94,8 +94,8 @@ export default function TerminalPanel({ sessionId, machine, machineName, cwd, st
   if (!load) return <div className="term-panel" ref={host} />;
   if ("error" in load) {
     return load.old ? (
-      <Empty compact Icon={SquareTerminal} title="Update Clod for a terminal">
-        {MachineName}'s Clod is older than the terminal. Update Clod there to open shells on it from here.
+      <Empty compact Icon={SquareTerminal} title="Update Resonant for a terminal">
+        {MachineName}'s Resonant is older than the terminal. Update Resonant there to open shells on it from here.
       </Empty>
     ) : (
       <Empty compact Icon={SquareTerminal} title="Couldn't reach the terminal">
@@ -108,7 +108,7 @@ export default function TerminalPanel({ sessionId, machine, machineName, cwd, st
   if (!state.available) {
     return (
       <Empty compact Icon={SquareTerminal} title={`No terminal on ${machineName}`}>
-        The part that runs shells (node-pty) didn't install there. Run <code>npm install</code> in Clod's folder on {machineName}, then restart Clod.
+        The part that runs shells (node-pty) didn't install there. Run <code>npm install</code> in Resonant's folder on {machineName}, then restart Resonant.
         <span className="term-why">{state.unavailable}</span>
       </Empty>
     );
@@ -128,7 +128,7 @@ export default function TerminalPanel({ sessionId, machine, machineName, cwd, st
         }
       >
         {state.viaPeer
-          ? `Shells are switched off on ${machineName}. Someone signed in to ${machineName}'s own Clod can switch them on in Settings › Terminal.`
+          ? `Shells are switched off on ${machineName}. Someone signed in to ${machineName}'s own Resonant can switch them on in Settings › Terminal.`
           : `Shells are switched off on ${machineName}. Switch them on in Settings › Terminal.`}
       </Empty>
     );
@@ -136,7 +136,7 @@ export default function TerminalPanel({ sessionId, machine, machineName, cwd, st
   if (!state.allowed) {
     return (
       <Empty compact Icon={SquareTerminal} title="Off for other machines">
-        {MachineName} doesn't open shells for the Clod you're signed in to. To allow it, sign in to {machineName}'s own Clod and switch on Settings › Terminal ›
+        {MachineName} doesn't open shells for the Resonant you're signed in to. To allow it, sign in to {machineName}'s own Resonant and switch on Settings › Terminal ›
         Open from other machines.
       </Empty>
     );

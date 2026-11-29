@@ -33,7 +33,7 @@ import type { HearingStatus } from "./hearing.js";
 export interface CommandDeps {
   runners: () => Runner[];
   limits: () => PlanLimit[];
-  /** Whether Clod can listen to audio on this machine (its built-in ears, or HEAR_MUSIC), once known. */
+  /** Whether Resonant can listen to audio on this machine (its built-in ears, or HEAR_MUSIC), once known. */
   hearing?: () => HearingStatus | null;
 }
 
@@ -47,7 +47,7 @@ export interface PlanLimit {
 
 const YOU: By = { kind: "you" };
 
-// Room pictures are the person's own (their home, a place they like), so none come with Clod:
+// Room pictures are the person's own (their home, a place they like), so none come with Resonant:
 // each machine reads them from data/rooms/<room>.webp (or .jpg, .jpeg, .png, .avif). A room with
 // no picture shows the mantel plain.
 const ROOM_TYPES: Record<string, string> = { ".webp": "image/webp", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".avif": "image/avif" };

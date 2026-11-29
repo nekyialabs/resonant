@@ -14,7 +14,7 @@ import type { PermissionMode } from "./protocol.js";
 //   Watcher  a prompt when something is true ("I've been away 2 hours"), then rests for a cooldown
 //
 // Each one sends its prompt either to a new session in a folder or to an existing session.
-// Ideas kept from Resonant: mark a run before it starts so two ticks can't double-fire, and
+// Ideas kept from Resonant 3: mark a run before it starts so two ticks can't double-fire, and
 // when the session is busy, wait and retry every minute instead of dropping the prompt.
 // Each one can carry its own permission mode, so a routine that needs tools doesn't sit waiting
 // for an approval nobody is there to give. Without one, a run takes the session's mode as before.
@@ -35,7 +35,7 @@ export interface Routine {
   schedule: Schedule;
   enabled: boolean;
   /**
-   * The permission mode its runs use. Absent: a new session takes Clod's default mode and a
+   * The permission mode its runs use. Absent: a new session takes Resonant's default mode and a
    * session it continues keeps its own. Continuing a session, the mode lasts for that run only.
    */
   mode?: PermissionMode | null;
@@ -53,7 +53,7 @@ export interface Routine {
   madeBy?: { kind: "claude"; sessionId: string | null } | null;
   /**
    * Claude made it, or last changed what it sends, where, or its mode, and you haven't saved it
-   * on the page since. Its runs never take Full access from the session or Clod's defaults, so a
+   * on the page since. Its runs never take Full access from the session or Resonant's defaults, so a
    * session that only asks before acting can't use a routine to act without asking.
    */
   claudeChanged?: boolean;
@@ -151,7 +151,7 @@ export class Orchestrator {
   ) {
     this.file = opts.file ?? path.join(config.dataDir, "routines.json");
     this.now = opts.now ?? (() => new Date());
-    this.timeZone = validZone(opts.timeZone ?? process.env.CLOD_TIMEZONE) ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+    this.timeZone = validZone(opts.timeZone ?? process.env.RESONANT_TIMEZONE) ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
     const stored = this.load();
     this.routines = stored.routines;
     this.runs = stored.runs;
@@ -288,7 +288,7 @@ export class Orchestrator {
         if (at > now) continue;
         if (now - at > MISSED_LIMIT_MS) {
           r.done = true;
-          this.log(r, "schedule", "skipped", null, "Clod was off when this was due.");
+          this.log(r, "schedule", "skipped", null, "Resonant was off when this was due.");
           this.changed();
         } else {
           due.push(this.fire(r, "schedule"));
@@ -331,7 +331,7 @@ export class Orchestrator {
       }
       const wait = await this.driver.sendTo(r.target.sessionId, text, r.mode ?? undefined, this.limits(r));
       if (wait?.never) {
-        // Waiting won't help (a home session Clod never opens): fail now, not after hours of retries.
+        // Waiting won't help (a home session Resonant never opens): fail now, not after hours of retries.
         this.markRun(r, reason);
         return this.log(r, reason, "failed", r.target.sessionId, wait.wait);
       }
@@ -378,7 +378,7 @@ export class Orchestrator {
       const away = this.awayMinutes();
       why = waitsForReturn(r.schedule.conditions) ? "watcher: you're back" : `watcher: away ${duration(away)}`;
     }
-    return `[Clod · "${r.name}" · ${why}]\n\n${r.prompt}`;
+    return `[Resonant · "${r.name}" · ${why}]\n\n${r.prompt}`;
   }
 
   private log(r: Routine, reason: RunReason, outcome: RunOutcome, sessionId: string | null, detail: string | null): Run {

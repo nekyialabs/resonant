@@ -2,22 +2,22 @@ import fs from "node:fs";
 import path from "node:path";
 import { config } from "./config.js";
 
-// What Clod has been saying, and how it last stopped: for Settings › Diagnostics.
+// What Resonant has been saying, and how it last stopped: for Settings › Diagnostics.
 //
 // Everything the server writes to stdout and stderr (its own lines and each Claude Code's
 // stderr) also goes to a ring of the last 500 lines and to data/logs/server.log, which rolls
 // over to server.1.log at 2 MB. After a restart, the last lines from before it are read back,
 // so a crash's last words are still on the page.
 //
-// A crash (an exception nothing caught) is written to data/logs/last-crash.json before Clod
-// exits; PM2 starts it again. A promise that failed with nobody listening is logged and Clod
+// A crash (an exception nothing caught) is written to data/logs/last-crash.json before Resonant
+// exits; PM2 starts it again. A promise that failed with nobody listening is logged and Resonant
 // carries on, since stopping would cut off every running turn for one stray error.
 
 export interface LogLine {
   at: number;
   stream: "out" | "err";
   text: string;
-  /** Written by the Clod that ran before this one. */
+  /** Written by the Resonant that ran before this one. */
   before?: boolean;
 }
 
@@ -27,7 +27,7 @@ export interface CrashRecord {
   stack?: string;
 }
 
-/** How the Clod before this one stopped. */
+/** How the Resonant before this one stopped. */
 export interface LastStop {
   at: number | null;
   /** clean: asked to stop (a deploy, an update, PM2). crash: an exception. unknown: it just went (power, kill). */
@@ -110,7 +110,7 @@ function take(stream: "out" | "err", chunk: unknown): void {
   if (out) toFile(out);
 }
 
-/** The last lines of the log the Clod before this one wrote. */
+/** The last lines of the log the Resonant before this one wrote. */
 function readPrevious(max = 200): LogLine[] {
   try {
     const size = fs.statSync(logFile()).size;
@@ -143,12 +143,12 @@ function writeRun(state: { pid: number; startedAt: number; stoppedAt?: number; h
   try {
     fs.writeFileSync(runFile(), JSON.stringify(state));
   } catch {
-    // Diagnostics only: never stop Clod over it.
+    // Diagnostics only: never stop Resonant over it.
   }
 }
 
 /**
- * Start keeping the log, and work out how the last Clod stopped. Call it first thing, before
+ * Start keeping the log, and work out how the last Resonant stopped. Call it first thing, before
  * anything else writes. Safe to call twice.
  */
 export function startLogCapture(): void {
@@ -184,10 +184,10 @@ export function startLogCapture(): void {
         : lastStop.how === "crash"
           ? " after a crash"
           : " after an unexpected stop";
-  console.log(`Clod started (pid ${process.pid})${how}`);
+  console.log(`Resonant started (pid ${process.pid})${how}`);
 }
 
-/** Clod was asked to stop (SIGINT, SIGTERM): the next start knows it wasn't a crash. */
+/** Resonant was asked to stop (SIGINT, SIGTERM): the next start knows it wasn't a crash. */
 export function noteCleanStop(signal: string): void {
   writeRun({ pid: process.pid, startedAt, stoppedAt: Date.now(), how: "clean", detail: signal });
 }
@@ -206,13 +206,13 @@ export function noteCrash(err: unknown): void {
 }
 
 /**
- * Catch what nothing else did. An uncaught exception is written down and Clod exits so PM2
+ * Catch what nothing else did. An uncaught exception is written down and Resonant exits so PM2
  * starts a clean one (running turns carry on, see turns.ts). A rejected promise nobody
  * waited for is only logged.
  */
 export function installCrashHandlers(beforeExit: () => void = () => {}): void {
   process.on("uncaughtException", (err) => {
-    console.error("Clod hit an error it couldn't handle and is restarting:", err);
+    console.error("Resonant hit an error it couldn't handle and is restarting:", err);
     noteCrash(err);
     try {
       beforeExit();
@@ -222,7 +222,7 @@ export function installCrashHandlers(beforeExit: () => void = () => {}): void {
     process.exit(1);
   });
   process.on("unhandledRejection", (reason) => {
-    console.error("A promise failed and nothing handled it (Clod carries on):", reason);
+    console.error("A promise failed and nothing handled it (Resonant carries on):", reason);
   });
 }
 

@@ -11,20 +11,20 @@ import { config } from "./config.js";
 import { SESSION_COOKIE, openSealed, readCookie, requireAuth, sealValue } from "./auth.js";
 import { isSessionId, sessionInfo } from "./sessions.js";
 
-// The Preview tab's own address. A second port (CLOD_PREVIEW_PORT, 3198) serves two kinds
+// The Preview tab's own address. A second port (RESONANT_PREVIEW_PORT, 3198) serves two kinds
 // of page into the side panel:
 //
 //   - a dev server on this computer (localhost:5173 and so on), proxied, websockets too,
-//     so it works over Clod's https address and from a phone, where "localhost" would
+//     so it works over Resonant's https address and from a phone, where "localhost" would
 //     otherwise mean the phone;
 //   - a session's folder as plain files, so a page Claude wrote loads with its own CSS,
 //     scripts and images.
 //
 // It is a different port on purpose: a different origin, so a previewed page (and any
-// script it pulls in) can't reach Clod's page, its storage or its WebSocket. Over Tailscale,
+// script it pulls in) can't reach Resonant's page, its storage or its WebSocket. Over Tailscale,
 // `tailscale serve --bg --https=8443 http://127.0.0.1:3198` gives it an https address.
 //
-// Nothing on that port works without a ticket. Clod's page (signed in) asks
+// Nothing on that port works without a ticket. Resonant's page (signed in) asks
 // POST /api/preview/open for one; the frame opens /__clod/enter?t=<ticket>, which sets a
 // signed cookie for that preview port naming what to show, then redirects to the page.
 // One preview per browser at a time: opening another replaces the cookie.
@@ -59,7 +59,7 @@ export function parsePorts(spec: string): [number, number][] {
 export interface PreviewRules {
   hosts: string[];
   ports: string;
-  /** Ports that are never shown: Clod's own two. */
+  /** Ports that are never shown: Resonant's own two. */
   own: number[];
 }
 
@@ -67,7 +67,7 @@ const rules = (): PreviewRules => ({ hosts: config.preview.hosts, ports: config.
 
 /**
  * Checks an address the person typed or Claude asked for. Only this computer (and hosts
- * listed in CLOD_PREVIEW_HOSTS), only allowed ports, and never Clod's own ports.
+ * listed in RESONANT_PREVIEW_HOSTS), only allowed ports, and never Resonant's own ports.
  */
 export function checkAddress(raw: string, r: PreviewRules = rules()): { ok: true; target: Extract<PreviewTarget, { kind: "server" }>; path: string; url: string } | { ok: false; error: string } {
   let text = String(raw ?? "").trim();
@@ -85,12 +85,12 @@ export function checkAddress(raw: string, r: PreviewRules = rules()): { ok: true
   const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
   const loop = isLoopback(host);
   if (!loop && !r.hosts.includes(host)) {
-    return { ok: false, error: `Preview only shows this computer's own servers (localhost). Add ${host} to CLOD_PREVIEW_HOSTS to allow it.` };
+    return { ok: false, error: `Preview only shows this computer's own servers (localhost). Add ${host} to RESONANT_PREVIEW_HOSTS to allow it.` };
   }
   const port = Number(url.port || (url.protocol === "https:" ? 443 : 80));
-  if (r.own.includes(port) && loop) return { ok: false, error: "That's Clod itself." };
+  if (r.own.includes(port) && loop) return { ok: false, error: "That's Resonant itself." };
   if (!parsePorts(r.ports).some(([a, b]) => port >= a && port <= b)) {
-    return { ok: false, error: `Port ${port} isn't one Preview may show (CLOD_PREVIEW_PORTS is ${r.ports}).` };
+    return { ok: false, error: `Port ${port} isn't one Preview may show (RESONANT_PREVIEW_PORTS is ${r.ports}).` };
   }
   return {
     ok: true,
@@ -137,7 +137,7 @@ export function targetFromCookie(header: string | undefined): PreviewTarget | nu
   }
 }
 
-/** The request's cookies minus Clod's own, so a dev server never sees them. */
+/** The request's cookies minus Resonant's own, so a dev server never sees them. */
 function strippedCookies(header: string | undefined): string | undefined {
   if (!header) return undefined;
   const kept = header
@@ -147,7 +147,7 @@ function strippedCookies(header: string | undefined): string | undefined {
   return kept.length ? kept.join("; ") : undefined;
 }
 
-// ---- Routes on Clod's own port ----
+// ---- Routes on Resonant's own port ----
 
 let listening = false;
 
@@ -168,7 +168,7 @@ export function registerPreview(app: Express): void {
   app.post("/api/preview/open", requireAuth, async (req, res, next) => {
     try {
       if (!config.preview.enabled || !listening) {
-        res.status(503).json({ error: config.preview.enabled ? `The preview port (${config.preview.port}) isn't open. Is something else using it?` : "Preview is turned off (CLOD_PREVIEW=off)." });
+        res.status(503).json({ error: config.preview.enabled ? `The preview port (${config.preview.port}) isn't open. Is something else using it?` : "Preview is turned off (RESONANT_PREVIEW=off)." });
         return;
       }
       if (typeof req.body?.address === "string") {
@@ -248,13 +248,13 @@ export async function folderTarget(sessionId: string): Promise<Extract<PreviewTa
 // ---- The preview port ----
 
 /**
- * "Pick element" (part of the bridge below). Clod's Preview tab turns it on with
+ * "Pick element" (part of the bridge below). Resonant's Preview tab turns it on with
  * {clodPreview:1, type:"pick", on:true}; the page then outlines what's under the pointer and
  * a click (or a tap) sends back what was picked: a selector, its text and HTML, a few styles,
  * the React or Vue component when the page has one, and where it sits. The page's own
  * handlers don't see that click. Esc, or the tab, turns it off. {type:"view"} asks where the
  * page is scrolled, its size and colour scheme, for a screenshot that matches. Only the
- * frame's parent (Clod's page) is listened to.
+ * frame's parent (Resonant's page) is listened to.
  */
 const PICKER = String.raw`var pk=null;
 var view=function(){return{w:innerWidth,h:innerHeight,sx:scrollX,sy:scrollY,dark:matchMedia("(prefers-color-scheme: dark)").matches}};
@@ -299,7 +299,7 @@ evs.forEach(function(x){addEventListener(x[0],x[1],true)});pk={b:b,l:l,evs:evs,c
 function stop(picked){if(!pk)return;pk.evs.forEach(function(x){removeEventListener(x[0],x[1],true)});pk.b.remove();pk.l.remove();document.documentElement.style.cursor=pk.cursor;pk=null;if(!picked)p({type:"pickoff"})}
 `;
 
-/** Reports navigation and errors to Clod's Preview tab, and picks elements. Added to every HTML page served. */
+/** Reports navigation and errors to Resonant's Preview tab, and picks elements. Added to every HTML page served. */
 const BRIDGE = `<script>(function(){if(window.parent===window)return;var p=function(m){m.clodPreview=1;try{parent.postMessage(m,"*")}catch(e){}};
 var nav=function(){p({type:"nav",path:location.pathname+location.search+location.hash,title:document.title})};
 addEventListener("load",nav);addEventListener("popstate",nav);addEventListener("hashchange",nav);
@@ -338,7 +338,7 @@ export function previewHandler(req: http.IncomingMessage, res: http.ServerRespon
   if (url.pathname === "/__clod/enter") {
     const ticket = takeTicket(url.searchParams.get("t"));
     if (!ticket) {
-      page(res, 403, "This preview link has run out", "Open it again from Clod's Preview tab.");
+      page(res, 403, "This preview link has run out", "Open it again from Resonant's Preview tab.");
       return;
     }
     const secure = String(req.headers["x-forwarded-proto"] ?? "").includes("https");
@@ -352,7 +352,7 @@ export function previewHandler(req: http.IncomingMessage, res: http.ServerRespon
   }
   const target = targetFromCookie(req.headers.cookie);
   if (!target) {
-    page(res, 401, "Nothing to preview here", "Open a page from Clod's Preview tab first.");
+    page(res, 401, "Nothing to preview here", "Open a page from Resonant's Preview tab first.");
     return;
   }
   if (target.kind === "folder") void serveFolder(req, res, target, url);
@@ -430,7 +430,7 @@ function proxy(req: http.IncomingMessage, res: http.ServerResponse, target: Extr
         upRes.pipe(res);
         return;
       }
-      // HTML: add the bridge, so Clod's tab can follow the address and see errors.
+      // HTML: add the bridge, so Resonant's tab can follow the address and see errors.
       const chunks: Buffer[] = [];
       let size = 0;
       let tooBig = false;
@@ -629,7 +629,7 @@ export function startPreviewServer(): Promise<http.Server | null> {
   server.on("upgrade", previewUpgrade);
   return new Promise((resolve) => {
     server.once("error", (err: NodeJS.ErrnoException) => {
-      console.warn(`Preview port ${config.preview.port} couldn't open (${err.code ?? err.message}). Set CLOD_PREVIEW_PORT to another port.`);
+      console.warn(`Preview port ${config.preview.port} couldn't open (${err.code ?? err.message}). Set RESONANT_PREVIEW_PORT to another port.`);
       resolve(null);
     });
     server.listen(config.preview.port, config.host, () => {

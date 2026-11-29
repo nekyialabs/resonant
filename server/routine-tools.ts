@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { Condition, Weekday } from "./conditions.js";
 import { Invalid, NotFound, type Orchestrator, type Routine, type RoutineView, type Schedule, type Target } from "./orchestrator.js";
 
-// Routine tools Clod gives every session it runs, so Claude has full control of routines,
+// Routine tools Resonant gives every session it runs, so Claude has full control of routines,
 // timers and watchers: list, add, change (times, prompts, where they go, on or off), delete.
 // They act on the same list as the Routines page, which updates live. Runs started by them
 // ask before using tools, like any session, unless the routine has its own permission mode.
@@ -28,11 +28,11 @@ export interface ToolContext {
 
 const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
 
-const ABOUT = `Routines are prompts Clod sends to a Claude Code session later, without anyone typing them. The person sees and edits the same list on Clod's Routines page.
+const ABOUT = `Routines are prompts Resonant sends to a Claude Code session later, without anyone typing them. The person sees and edits the same list on Resonant's Routines page.
 - routine: on a schedule (5-part cron, at most every 5 minutes).
 - timer: once, at a time (at, or in_minutes).
 - watcher: when the person has been away (away_minutes) or has just come back (back_after_minutes), optionally only between times and on some days; then it rests for cooldown_minutes.
-Each one goes to this session by default, or to a new session in a folder (new_session: true), or to another session (session_id). The prompt arrives as a user message headed [Clod · "name" · why]. If the session is busy then, it waits and retries every minute for up to 6 hours.
+Each one goes to this session by default, or to a new session in a folder (new_session: true), or to another session (session_id). The prompt arrives as a user message headed [Resonant · "name" · why]. If the session is busy then, it waits and retries every minute for up to 6 hours.
 Runs ask before using tools, so one that needs tools waits for the person to approve them, unless it has its own mode: acceptEdits (edits files without asking, still asks before commands) or plan (writes a plan, nothing changes). The mode lasts for that run only. Full access can only be set by the person on the Routines page.`;
 
 const scheduleFields = {
@@ -81,7 +81,7 @@ export function routineServer(ctx: ToolContext) {
     tools: [
       tool(
         "list",
-        `List every routine, timer and watcher in Clod, with ids, schedules, where each goes and when it runs next. Also gives the current time and time zone, and this session's id.\n\n${ABOUT}`,
+        `List every routine, timer and watcher in Resonant, with ids, schedules, where each goes and when it runs next. Also gives the current time and time zone, and this session's id.\n\n${ABOUT}`,
         {},
         async () => answer(() => listText(need(), ctx)),
       ),
@@ -179,7 +179,7 @@ function guardFullAccess(existing: Routine, patch: Record<string, unknown>): voi
 }
 
 function need(): Orchestrator {
-  if (!backend) throw new Error("Routines aren't running in this Clod.");
+  if (!backend) throw new Error("Routines aren't running in this Resonant.");
   return backend;
 }
 
@@ -269,7 +269,7 @@ function listText(o: Orchestrator, ctx: ToolContext): string {
   const { routines, timeZone } = o.overview();
   const lines = [
     `Now: ${local(new Date().toISOString(), timeZone)} (${timeZone}). This session: ${ctx.sessionId() ?? "not saved yet"}, folder ${ctx.cwd}.`,
-    routines.length ? `${routines.length} in Clod:` : "No routines, timers or watchers yet.",
+    routines.length ? `${routines.length} in Resonant:` : "No routines, timers or watchers yet.",
   ];
   for (const r of routines) {
     const who = r.madeBy?.kind === "claude" ? (r.madeBy.sessionId === ctx.sessionId() ? "made by you in this session" : "made by Claude") : "made by the person";
@@ -298,7 +298,7 @@ export function routinesGlance(sessionId: string | null): string | null {
   if (!routines.length) return "none yet";
   const here = routines.filter((r) => r.target.kind === "session" && r.target.sessionId === sessionId);
   const on = routines.filter((r) => r.enabled && !r.done).length;
-  const lines = [`${routines.length} in Clod, ${on} on; ${here.length} come back to this session.`];
+  const lines = [`${routines.length} in Resonant, ${on} on; ${here.length} come back to this session.`];
   for (const r of here) lines.push(`- ${describe(r, backend)}`);
   return lines.join("\n");
 }

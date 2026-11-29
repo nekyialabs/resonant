@@ -25,7 +25,7 @@ test("an id is remembered with its answer, across a restart, and a failed one is
   a.answered("tap-00000001", 200, { entry: { id: "e1" } });
   a.take("tap-00000002");
   a.forget("tap-00000002");
-  // A new Clod (after a restart) reads the same file.
+  // A new Resonant (after a restart) reads the same file.
   const b = new Once(() => file);
   assert.deepEqual(b.seen("tap-00000001")?.answer, { entry: { id: "e1" } });
   assert.equal(b.seen("tap-00000001")?.status, 200);

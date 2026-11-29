@@ -8,7 +8,7 @@ import type { PermissionMode } from "./protocol.js";
 //
 // The page used to be the only one that remembered a session's mode, in its own browser
 // storage. Claude Code doesn't keep it either: a session that's resumed starts in whatever
-// mode it's given. So once Clod closed a session (a restart, or 30 minutes idle), a page that
+// mode it's given. So once Resonant closed a session (a restart, or 30 minutes idle), a page that
 // hadn't made the pick (the phone, another browser, the same browser at another address, a
 // chat that moved to a new id after "Edit from here") showed "Ask before acting", and its next
 // message resumed the session in it. Kept here, every page sees the same mode, and a resumed
@@ -62,7 +62,7 @@ export class SessionModes {
     if (was?.mode !== mode || Date.now() - was.at > 24 * 60 * 60_000) this.later();
   }
 
-  /** Write now (Clod is stopping). */
+  /** Write now (Resonant is stopping). */
   flush(): void {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;

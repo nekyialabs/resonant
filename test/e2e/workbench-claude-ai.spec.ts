@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 import { composer, signIn } from "./helpers";
 
 // claude.ai artifacts: Settings › General turns Claude Code's own Artifact tool on for new
-// sessions. A page Claude publishes (or reads) shows as a card that opens Clod's copy beside the
+// sessions. A page Claude publishes (or reads) shows as a card that opens Resonant's copy beside the
 // chat, with a link to the live page on claude.ai. claude.ai can't be framed, so it's a copy.
 
 test.describe.configure({ mode: "serial" });
@@ -34,7 +34,7 @@ test("with the setting on, a published claude.ai page opens beside the chat and 
     await expect(card).toContainText("Published to claude.ai");
     await expect(card.getByRole("link", { name: "Open Planting calendar on claude.ai" })).toHaveAttribute("href", /^https:\/\/claude\.ai\/artifact\/Fk[0-9a-f]{20}$/);
 
-    // Opens Clod's copy in the side panel, in the sandboxed frame, with the claude.ai link.
+    // Opens Resonant's copy in the side panel, in the sandboxed frame, with the claude.ai link.
     await card.getByRole("button", { name: /Planting calendar: open beside the chat/ }).click();
     const panel = page.locator(".ap");
     await expect(panel.locator(".ttl")).toHaveText("Planting calendar");

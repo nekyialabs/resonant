@@ -1,4 +1,4 @@
-// What a failed request says to the person. Clod's own routes answer with { error } in plain
+// What a failed request says to the person. Resonant's own routes answer with { error } in plain
 // words; when there is none (Tailscale or the relay saying the machine behind it is down, or a
 // status with no body), the status is put into words here instead of "Request failed (502)".
 
@@ -8,18 +8,18 @@ export interface RequestError extends Error {
   unreachable?: boolean;
 }
 
-/** Tailscale and the relay answer these when Clod behind them is down. */
+/** Tailscale and the relay answer these when Resonant behind them is down. */
 const GATEWAY = new Set([502, 503, 504]);
 
 /** A status in plain words. */
 export function plainStatus(status: number): string {
-  if (GATEWAY.has(status)) return "Clod isn't answering right now. It may be restarting.";
+  if (GATEWAY.has(status)) return "Resonant isn't answering right now. It may be restarting.";
   if (status === 401) return "You're signed out. Sign in again.";
-  if (status === 403) return "Clod didn't allow that.";
+  if (status === 403) return "Resonant didn't allow that.";
   if (status === 404) return "That isn't there any more.";
   if (status === 413) return "That's too big to send.";
   if (status === 429) return "Too many tries. Wait a minute, then try again.";
-  if (status >= 500) return "Something went wrong in Clod. Settings › Diagnostics has the details.";
+  if (status >= 500) return "Something went wrong in Resonant. Settings › Diagnostics has the details.";
   return `That didn't work (error ${status}).`;
 }
 

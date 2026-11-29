@@ -3,9 +3,9 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import { config } from "./config.js";
 
-// Where Clod's built-in Claude Code comes from.
+// Where Resonant's built-in Claude Code comes from.
 //
-// Clod runs Claude Code through the Agent SDK, which carries its own copy. The repository names
+// Resonant runs Claude Code through the Agent SDK, which carries its own copy. The repository names
 // one SDK version in package.json ("the repository's version"). Settings › Claude Code › Update
 // installs a newer SDK beside it, under data/claude-code/<version>/, instead of into the
 // repository's node_modules, so:
@@ -14,7 +14,7 @@ import { config } from "./config.js";
 //   - the newer version survives those deploys, until the repository names one at least as new
 //   - one press of "Use the repository's version" goes back
 //
-// data/claude-code/state.json says which update is in use. A version that crashes Clod on its
+// data/claude-code/state.json says which update is in use. A version that crashes Resonant on its
 // first start is set aside: the next start uses the repository's version and Settings says why.
 
 export const SDK = "@anthropic-ai/claude-agent-sdk";
@@ -29,7 +29,7 @@ export interface UpdateState {
   /** Starts since it was switched on, and whether one lasted long enough to count. */
   starts: number;
   healthy: boolean;
-  /** Something Settings should say, like why Clod went back to the repository's version. */
+  /** Something Settings should say, like why Resonant went back to the repository's version. */
   note: string | null;
 }
 
@@ -99,7 +99,7 @@ export function chooseSdk(repoDir: string, state: UpdateState = readState()): Sd
   const dir = updatePackageDir(active);
   const installed = packageVersion(dir)?.version;
   if (!installed) {
-    return { dir: repoDir, source: "repo", state: { ...EMPTY, note: `The update to SDK ${active} is missing from data/claude-code, so Clod uses the repository's version.` } };
+    return { dir: repoDir, source: "repo", state: { ...EMPTY, note: `The update to SDK ${active} is missing from data/claude-code, so Resonant uses the repository's version.` } };
   }
   if (compareVersions(installed, repo) <= 0) {
     // The repository caught up: its own copy is as new, so the update isn't needed any more.
@@ -110,7 +110,7 @@ export function chooseSdk(repoDir: string, state: UpdateState = readState()): Sd
     return {
       dir: repoDir,
       source: "repo",
-      state: { ...EMPTY, note: `Clod stopped soon after starting with SDK ${installed}, so it went back to the repository's version (${repo}).` },
+      state: { ...EMPTY, note: `Resonant stopped soon after starting with SDK ${installed}, so it went back to the repository's version (${repo}).` },
     };
   }
   return { dir, source: "update", state: { ...state, starts: state.healthy ? state.starts : state.starts + 1 } };

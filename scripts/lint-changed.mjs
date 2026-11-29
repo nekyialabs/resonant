@@ -18,7 +18,7 @@ import * as prettier from "prettier";
 const args = process.argv.slice(2);
 const fix = args.includes("--fix");
 const write = args.includes("--write");
-const strictFormat = args.includes("--strict-format") || process.env.CLOD_STRICT_FORMAT === "1";
+const strictFormat = args.includes("--strict-format") || process.env.RESONANT_STRICT_FORMAT === "1";
 const base =
   args.find((a) => a.startsWith("--base="))?.slice("--base=".length) ||
   process.env.LINT_BASE ||

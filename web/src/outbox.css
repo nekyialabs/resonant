@@ -63,7 +63,7 @@
   flex: none;
 }
 
-/* The Offline screen: what can be read from this device's copies while Clod can't be reached. */
+/* The Offline screen: what can be read from this device's copies while Resonant can't be reached. */
 .offline-read {
   width: 100%;
   margin-top: 18px;

@@ -8,11 +8,11 @@ import { fileURLToPath } from "node:url";
 import { SESSION_A, SESSION_B, tmp, user, writeSession } from "./helpers.ts";
 
 // Never fork a live session. Two Claude Code processes on one session id each keep their own
-// context and write to the same file, so the conversation splits. Clod looks for another
+// context and write to the same file, so the conversation splits. Resonant looks for another
 // process running a session before it resumes it, and never opens a home session at all.
 // The process list is made up here (and the real lookup is checked at the end), so nothing
 // outside the test is looked at or closed.
-process.env.CLOD_CLAUDE_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), "fake-claude", "claude.mjs");
+process.env.RESONANT_CLAUDE_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), "fake-claude", "claude.mjs");
 
 const { WebSocketServer, WebSocket } = await import("ws");
 const { Hub } = await import("../server/hub.ts");
@@ -188,7 +188,7 @@ test("the process check comes before the file check: an idle file is no proof", 
   assert.ok((await lp.outsideProcesses(OTHER, { fresh: true })).length === 1);
 });
 
-test("Clod's own runner never counts as outside", async () => {
+test("Resonant's own runner never counts as outside", async () => {
   // A Claude Code under this server (through a shell, as on Windows), and one elsewhere.
   running = [
     { pid: 501, ppid: 500, name: "claude.exe", commandLine: `claude.exe --resume=${THIRD}`, since: null },
@@ -250,7 +250,7 @@ test("the system lookup finds a process holding a session, and leaves this serve
   after(() => child.kill());
   await new Promise((r) => child.once("spawn", r));
   const ours = await lp.outsideProcesses(id, { list: lp.systemLister });
-  assert.deepEqual(ours, [], "started by this process, so it's Clod's own");
+  assert.deepEqual(ours, [], "started by this process, so it's Resonant's own");
   // Seen from somewhere else (a pid that started nothing), it's an outside process.
   const outside = await lp.outsideProcesses(id, { list: lp.systemLister, ownPid: 2_147_483_000 });
   const hit = outside.find((p) => p.pid === child.pid);

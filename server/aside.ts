@@ -6,7 +6,7 @@ import { extraPlugins } from "./mods.js";
 //
 // When the session is open here, Claude Code answers it in its own process (the SDK's
 // side_question control request, what /btw does in the terminal): it sees the whole
-// conversation, uses no tools, and nothing is written to the transcript. Otherwise Clod asks a
+// conversation, uses no tools, and nothing is written to the transcript. Otherwise Resonant asks a
 // one-off copy of the conversation (resumed as a fork that is never saved), so the session's
 // own file and any process running it elsewhere are left alone.
 

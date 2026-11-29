@@ -1,12 +1,12 @@
-# Install Clod on a Windows PC so you can use it from a browser, and so another Clod can pair with it.
+# Install Resonant on a Windows PC so you can use it from a browser, and so another Resonant can pair with it.
 #
-#   git clone https://github.com/nekyialabs/clod.git C:\clod
-#   cd C:\clod
+#   git clone https://github.com/nekyialabs/resonant.git C:\resonant
+#   cd C:\resonant
 #   powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1
 #
 # Run it as the Windows user who is signed in to Claude Code, in a normal (not admin) window.
-# It installs Node.js with winget if it's missing, builds Clod, makes a .env with a new
-# password, starts Clod under PM2, starts it again whenever you log in, gives it an https
+# It installs Node.js with winget if it's missing, builds Resonant, makes a .env with a new
+# password, starts Resonant under PM2, starts it again whenever you log in, gives it an https
 # address on your tailnet with tailscale serve, and prints a pairing link.
 # It is safe to run again: it keeps your .env and only redoes what is missing.
 
@@ -44,20 +44,20 @@ if (Node-Ok) {
   Refresh-Path
   if (-not (Node-Ok)) { Warn 'Node.js installed, but this window cannot see it yet. Open a new PowerShell window and run this script again.'; exit 1 }
 } else {
-  Warn 'Clod needs Node.js 20.12 or newer. Install the LTS version from https://nodejs.org, open a new PowerShell window, and run this script again.'
+  Warn 'Resonant needs Node.js 20.12 or newer. Install the LTS version from https://nodejs.org, open a new PowerShell window, and run this script again.'
   exit 1
 }
 
 # --- Claude Code sign-in -----------------------------------------------------------
 if (Test-Path (Join-Path $env:USERPROFILE '.claude')) {
-  Say "Found Claude Code's folder at $env:USERPROFILE\.claude. Clod uses the same sign-in and sessions."
+  Say "Found Claude Code's folder at $env:USERPROFILE\.claude. Resonant uses the same sign-in and sessions."
 } else {
   Warn "No .claude folder for $env:USERNAME. Sign in to Claude Code first (run: claude), or put ANTHROPIC_API_KEY in .env."
-  Warn 'Clod will start, but sessions will fail until then.'
+  Warn 'Resonant will start, but sessions will fail until then.'
 }
 
 # --- Build -------------------------------------------------------------------------
-Say 'Installing packages and building Clod...'
+Say 'Installing packages and building Resonant...'
 Run npm ci --no-fund --no-audit
 Run npm run build
 
@@ -89,7 +89,7 @@ if (-not (Test-Path $envFile)) {
   Set-EnvValue 'APP_PASSWORD' $password
   Set-EnvValue 'HOST' '127.0.0.1'
   Say "Created .env with a new password: $password"
-  Write-Host 'You need it to sign in to this Clod in a browser. Pairing does not use it.'
+  Write-Host 'You need it to sign in to this Resonant in a browser. Pairing does not use it.'
 } else {
   Say 'Keeping the existing .env.'
   if (-not (Get-EnvValue 'APP_PASSWORD')) { Warn 'APP_PASSWORD is empty in .env. Set one, then run this again.'; exit 1 }
@@ -103,20 +103,20 @@ if (-not (Have 'pm2')) {
   Run npm install -g pm2
   Refresh-Path
 }
-Say 'Starting Clod with PM2...'
-& pm2 describe clod *> $null
-if ($LASTEXITCODE -eq 0) { Run pm2 restart clod --update-env } else { Run pm2 start ecosystem.config.cjs }
+Say 'Starting Resonant with PM2...'
+& pm2 describe resonant *> $null
+if ($LASTEXITCODE -eq 0) { Run pm2 restart resonant --update-env } else { Run pm2 start ecosystem.config.cjs }
 Run pm2 save --force
-Say 'Making Clod start when you log in...'
+Say 'Making Resonant start when you log in...'
 try {
   & (Join-Path $PSScriptRoot 'install-autostart.ps1')
 } catch {
   Warn "Couldn't add the logon task: $($_.Exception.Message)"
-  Warn 'Clod is running now. To start it at logon later, run scripts\install-autostart.ps1.'
+  Warn 'Resonant is running now. To start it at logon later, run scripts\install-autostart.ps1.'
 }
 
 # --- Tailscale HTTPS ---------------------------------------------------------------
-# Clod only listens on 127.0.0.1. tailscale serve gives it an https:// address that only
+# Resonant only listens on 127.0.0.1. tailscale serve gives it an https:// address that only
 # your tailnet can open; nothing is exposed to the public internet.
 $url = ''
 if (Have 'tailscale') {
@@ -128,11 +128,11 @@ if (Have 'tailscale') {
     try {
       if ($serving -match "127\.0\.0\.1:$port") {
         if ($serving -match 'https://[^\s:/]+:(\d+)') { $httpsPort = $Matches[1] }
-        Say 'tailscale serve already points at Clod.'
+        Say 'tailscale serve already points at Resonant.'
       } elseif ($serving -match 'https://') {
-        # Something else already uses https on 443, so give Clod its own port.
+        # Something else already uses https on 443, so give Resonant its own port.
         $httpsPort = '8443'
-        Say "tailscale serve already has another site, so Clod gets https port $httpsPort."
+        Say "tailscale serve already has another site, so Resonant gets https port $httpsPort."
         Run tailscale serve --bg "--https=$httpsPort" "http://127.0.0.1:$port"
       } else {
         Say 'Setting up tailscale serve...'
@@ -140,7 +140,7 @@ if (Have 'tailscale') {
       }
       $url = "https://$name"
       if ($httpsPort) { $url = "$url`:$httpsPort" }
-      Set-EnvValue 'CLOD_PUBLIC_URL' $url
+      Set-EnvValue 'RESONANT_PUBLIC_URL' $url
       # The Preview tab's own port (dev servers and session pages) gets an https port too.
       $previewPort = '3198'
       $previewHttps = '8443'
@@ -150,8 +150,8 @@ if (Have 'tailscale') {
         try { Run tailscale serve --bg "--https=$previewHttps" "http://127.0.0.1:$previewPort" }
         catch { Warn "tailscale serve for Preview didn't work; Preview still works on this computer." }
       }
-      if ($previewHttps -ne '8443') { Set-EnvValue 'CLOD_PREVIEW_HTTPS_PORT' $previewHttps }
-      & pm2 restart clod --update-env *> $null
+      if ($previewHttps -ne '8443') { Set-EnvValue 'RESONANT_PREVIEW_HTTPS_PORT' $previewHttps }
+      & pm2 restart resonant --update-env *> $null
     } catch {
       Warn "tailscale serve didn't work: $($_.Exception.Message)"
       Warn 'If it asks you to enable HTTPS for your tailnet, follow its link, then run this script again.'
@@ -159,7 +159,7 @@ if (Have 'tailscale') {
   }
 }
 if (-not $url) {
-  Warn "Tailscale isn't running here, so Clod has no address other machines (or your phone) can reach."
+  Warn "Tailscale isn't running here, so Resonant has no address other machines (or your phone) can reach."
   Warn 'Install it from https://tailscale.com/download/windows, sign in, then run this script again.'
 }
 
@@ -167,10 +167,10 @@ if (-not $url) {
 Start-Sleep -Seconds 2
 try {
   Invoke-WebRequest -UseBasicParsing -TimeoutSec 10 "http://127.0.0.1:$port/api/me" | Out-Null
-  if ($url) { Say "Clod is running on this PC at $url" } else { Say "Clod is running on this PC at http://127.0.0.1:$port" }
+  if ($url) { Say "Resonant is running on this PC at $url" } else { Say "Resonant is running on this PC at http://127.0.0.1:$port" }
 } catch {
-  Warn "Clod didn't answer on port $port. See: pm2 logs clod"
+  Warn "Resonant didn't answer on port $port. See: pm2 logs resonant"
   exit 1
 }
 Run npm run --silent pair
-Write-Host 'Useful later: pm2 logs clod | npm run pair (a new link) | npm run pair -- list | docs\machines.md'
+Write-Host 'Useful later: pm2 logs resonant | npm run pair (a new link) | npm run pair -- list | docs\machines.md'

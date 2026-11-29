@@ -25,7 +25,7 @@ export interface FolderGroup<T extends GroupRow> {
 
 export interface MachineGroup<T extends GroupRow> {
   machine: string;
-  /** Home sessions: Clod shows them but never opens them, so they get a fixed place. */
+  /** Home sessions: Resonant shows them but never opens them, so they get a fixed place. */
   home: T[];
   folders: FolderGroup<T>[];
   /** Folders with a single session, and sessions with no folder, in one group. */

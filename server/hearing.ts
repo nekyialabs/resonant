@@ -8,7 +8,7 @@ import { LAUGHTER, type Moment } from "./listen/moments.js";
 import { BuiltInSpeech, type Speech, type Words } from "./listen/speech.js";
 import type { VoiceMeasures } from "./listen/voice.js";
 
-// Hearing: Claude can't hear audio, so Clod listens for it. Each audio file (a voice note on
+// Hearing: Claude can't hear audio, so Resonant listens for it. Each audio file (a voice note on
 // Home, an audio file sent in chat) is listened to on this machine with Google's YAMNet sound
 // model, which names the sounds, voices and instruments in it and when they happen. What it
 // heard is kept as words Claude reads; music also gets a picture Claude can look at. Where
@@ -17,7 +17,7 @@ import type { VoiceMeasures } from "./listen/voice.js";
 //
 // The ears are built in (server/listen: YAMNet in TypeScript, ffmpeg to open files). HEAR_MUSIC
 // swaps in a hear-music command line instead (`listen`, 0.3 or later), such as a newer version.
-// Without working ears, audio still works: Clod says why it couldn't listen.
+// Without working ears, audio still works: Resonant says why it couldn't listen.
 
 export interface HeardSound {
   label: string;
@@ -64,7 +64,7 @@ export const isHeard = (h: HearResult | null | undefined): h is Heard => Boolean
 
 export interface HearingStatus {
   available: boolean;
-  /** What Clod listens with, as text. */
+  /** What Resonant listens with, as text. */
   command: string | null;
   reason: string | null;
   /** Speech to text: what writes the words down, or why it can't. */
@@ -96,10 +96,10 @@ const MAX_PICTURE = 5 * 1024 * 1024;
 /** Whether Claude should also see a picture of this sound: music and singing, where shape matters. */
 export const wantsPicture = (h: HearResult): h is Heard => isHeard(h) && (h.mix.music ?? 0) + (h.mix.singing ?? 0) >= PICTURE_SHARE;
 
-/** Turn hear-music's JSON into what Clod keeps. */
+/** Turn hear-music's JSON into what Resonant keeps. */
 export function fromListen(raw: unknown): Heard {
   const r = (raw ?? {}) as Record<string, any>;
-  if (typeof r.summary !== "string") throw new Error("the listener gave an answer Clod doesn't understand");
+  if (typeof r.summary !== "string") throw new Error("the listener gave an answer Resonant doesn't understand");
   const names = (xs: unknown, n = 6) => (Array.isArray(xs) ? xs.map((x) => String(x?.label ?? "")).filter(Boolean).slice(0, n) : []);
   const music = r.music_analysis as { tempo_bpm?: number | null; key?: { tonic: string; mode: string; confidence?: number } | null } | null;
   return {
@@ -123,7 +123,7 @@ export function fromListen(raw: unknown): Heard {
   };
 }
 
-/** Moments as a listener gave them, kept to what Clod understands. */
+/** Moments as a listener gave them, kept to what Resonant understands. */
 function fromMoments(raw: unknown[]): Moment[] {
   return raw.slice(0, 24).flatMap((m: any): Moment[] => {
     const labels = Array.isArray(m?.labels) ? m.labels.slice(0, 2).map((l: any) => ({ label: String(l?.label ?? ""), score: Number(l?.score) || 0 })).filter((l: { label: string }) => l.label) : [];
@@ -191,10 +191,10 @@ export function voiceText(v: VoiceMeasures, moments: Moment[] | null): string {
 
 /** What Claude reads about an audio file. */
 export function heardText(h: HearResult): string {
-  if (!isHeard(h)) return `Clod couldn't listen to it: ${h.error}`;
+  if (!isHeard(h)) return `Resonant couldn't listen to it: ${h.error}`;
   const sounds = h.soundModel ?? "a sound model";
   const how = h.words ? `${sounds} names the sounds, and ${h.words.model} writes down the words` : `${sounds}; it names sounds`;
-  const lines = [`What Clod heard (${how}): ${h.summary}`];
+  const lines = [`What Resonant heard (${how}): ${h.summary}`];
   const talk = h.words && !sung(h) && h.words.voice ? h.words.voice : null;
   if (talk) lines.push(voiceText(talk, h.moments ?? null));
   if (h.moments) {
@@ -218,7 +218,7 @@ export function heardText(h: HearResult): string {
   if (h.instruments.length) lines.push(`Instruments (a first guess): ${h.instruments.join(", ")}`);
   if (h.genres.length) lines.push(`Sounds like: ${h.genres.join(", ")}`);
   if (h.words) lines.push(wordsText(h.words, sung(h)));
-  else if (h.wordsError) lines.push(`Words: Clod couldn't write down what was said: ${h.wordsError}`);
+  else if (h.wordsError) lines.push(`Words: Resonant couldn't write down what was said: ${h.wordsError}`);
   return lines.join("\n");
 }
 
@@ -233,7 +233,7 @@ export function wordsText(w: Words, sung = false): string {
   return head + (body.length > MAX_WORDS_CHARS ? `${body.slice(0, MAX_WORDS_CHARS)} … (cut here)` : body);
 }
 
-/** What hears: Clod's built-in ears, or a hear-music command. Swappable in tests. */
+/** What hears: Resonant's built-in ears, or a hear-music command. Swappable in tests. */
 export interface Ears {
   /** What hearing runs on, or why it can't. */
   locate(): Promise<{ command: string } | { reason: string }>;
@@ -241,7 +241,7 @@ export interface Ears {
   listen(file: string, maxSeconds: number): Promise<{ raw: unknown; draw: (out: string) => Promise<boolean>; layout: string | null }>;
 }
 
-/** Clod's own: YAMNet in a worker thread (server/listen). */
+/** Resonant's own: YAMNet in a worker thread (server/listen). */
 export function builtInEars(dataDir: string): Ears {
   const ears = new BuiltInEars(dataDir);
   return {
@@ -274,7 +274,7 @@ export function hearMusicEars(command: string, exec: Runner = run): Ears {
         const msg = (e as Error).message;
         if (!/invalid choice/i.test(msg)) return { reason: `hear-music (HEAR_MUSIC=${command}) didn't answer: ${msg}` };
       }
-      return { reason: "hear-music (HEAR_MUSIC) is too old to listen. Update it to 0.3 or later, or unset HEAR_MUSIC to use Clod's own ears." };
+      return { reason: "hear-music (HEAR_MUSIC) is too old to listen. Update it to 0.3 or later, or unset HEAR_MUSIC to use Resonant's own ears." };
     },
     async listen(file, maxSeconds) {
       const out = await exec(cmd, [...pre, "listen", path.resolve(file), "--max-seconds", String(maxSeconds)], TIMEOUT_MS);
@@ -297,13 +297,13 @@ export function hearMusicEars(command: string, exec: Runner = run): Ears {
   };
 }
 
-/** Clod's own ears (the model lives in dataDir/hearing), unless HEAR_MUSIC names a hear-music. */
+/** Resonant's own ears (the model lives in dataDir/hearing), unless HEAR_MUSIC names a hear-music. */
 export function defaultEars(dataDir: string): Ears {
   const custom = process.env.HEAR_MUSIC?.trim();
   return custom ? hearMusicEars(custom) : builtInEars(dataDir);
 }
 
-/** Clod's own speech to text (the model lives in dataDir/hearing); `want` is the model this machine picked in Settings. */
+/** Resonant's own speech to text (the model lives in dataDir/hearing); `want` is the model this machine picked in Settings. */
 export function defaultSpeech(dataDir: string, want?: () => string | null): Speech {
   return new BuiltInSpeech(dataDir, { want });
 }
@@ -483,7 +483,7 @@ export async function hearAttachments<A extends { kind: string; name: string; me
         const length = f.seconds ? ` (${clock(f.seconds)})` : "";
         const lines = [
           `A voice message${length}, recorded by the person and sent to you in chat. Saved on this machine at ${saved}.`,
-          `What Clod heard (${words.model} writes down the words): ${WORDS_ONLY}`,
+          `What Resonant heard (${words.model} writes down the words): ${WORDS_ONLY}`,
           ...(words.voice ? [voiceText(words.voice, null)] : []),
           wordsText(words),
         ];

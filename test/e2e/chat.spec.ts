@@ -87,7 +87,7 @@ test("thinking can be hidden per session, and the clock jumps to a time", async 
   await expect(page.locator(".found")).toHaveCount(1);
 });
 
-test("audio sent in chat reaches Claude as what Clod heard", async ({ page }) => {
+test("audio sent in chat reaches Claude as what Resonant heard", async ({ page }) => {
   await signIn(page);
   await page.getByRole("button", { name: "New session" }).first().click();
   const box = page.getByPlaceholder("Describe what you want Claude to do");

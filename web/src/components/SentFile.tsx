@@ -197,7 +197,7 @@ export function AttachedPictures({ images }: { images: string[] }) {
   );
 }
 
-/** A song or a voice memo: one slim row with Clod's own play button and a waveform to seek on. */
+/** A song or a voice memo: one slim row with Resonant's own play button and a waveform to seek on. */
 export function AudioPlayer({ file, url, save = null, className = "", seconds }: { file: SentRef; url: string; save?: React.ReactNode; className?: string; seconds?: number }) {
   const el = useRef<HTMLAudioElement>(null);
   const [playing, setPlaying] = useState(false);
@@ -212,7 +212,7 @@ export function AudioPlayer({ file, url, save = null, className = "", seconds }:
     return Array.from({ length: 40 }, (_, i) => 28 + (((h >> (i % 24)) ^ Math.imul(i + 1, 2654435761)) >>> 0) % 68);
   }, [file.id]);
   // A browser's own recording (WebM from Chrome) says its length is Infinity until played
-  // through, so the length Clod heard stands in.
+  // through, so the length Resonant heard stands in.
   if ((dur === null || !Number.isFinite(dur)) && seconds) dur = seconds;
   const known = dur !== null && Number.isFinite(dur) && dur > 0;
   const played = known ? (pos / dur!) * bars.length : 0;

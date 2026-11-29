@@ -11,7 +11,7 @@ import { useAgentName } from "../agent";
 // your messages, with the files or without, and the message returns to the box to change
 // and send again. Claude Code's file checkpoints put the files back (server/rewind.ts). Until
 // the next message goes, a band above the box says what happened and offers Undo.
-// "Keep this conversation as its own session" and the band are Clod's own ideas.
+// "Keep this conversation as its own session" and the band are Resonant's own ideas.
 
 export interface RewindAsk {
   uuid: string;

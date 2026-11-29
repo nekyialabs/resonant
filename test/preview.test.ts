@@ -27,7 +27,7 @@ test("Preview only shows this computer's servers on allowed ports", () => {
   assert.ok(preview.checkAddress("http://127.0.0.1:8080", rules).ok);
   assert.ok(preview.checkAddress("https://[::1]:8443/", rules).ok);
   assert.ok(preview.checkAddress("0.0.0.0:4321", rules).ok);
-  assert.ok(preview.checkAddress("http://192.168.1.20:3000", rules).ok, "hosts in CLOD_PREVIEW_HOSTS are allowed");
+  assert.ok(preview.checkAddress("http://192.168.1.20:3000", rules).ok, "hosts in RESONANT_PREVIEW_HOSTS are allowed");
 
   const refused = (a: string, r = rules) => {
     const c = preview.checkAddress(a, r);
@@ -35,9 +35,9 @@ test("Preview only shows this computer's servers on allowed ports", () => {
     return c.ok ? "" : c.error;
   };
   assert.match(refused("example.com:3000"), /this computer/);
-  assert.match(refused("http://10.0.0.5:3000"), /CLOD_PREVIEW_HOSTS/);
-  assert.match(refused("localhost:3199"), /Clod itself/);
-  assert.match(refused("localhost:3198"), /Clod itself/);
+  assert.match(refused("http://10.0.0.5:3000"), /RESONANT_PREVIEW_HOSTS/);
+  assert.match(refused("localhost:3199"), /Resonant itself/);
+  assert.match(refused("localhost:3198"), /Resonant itself/);
   assert.match(refused("http://localhost/"), /Port 80/);
   assert.match(refused("file:///etc/passwd"), /http and https/);
   assert.match(refused("http://user:pw@localhost:3000"), /password/);
@@ -107,7 +107,7 @@ test("the preview port proxies a dev server once a ticket sets its cookie", asyn
   assert.equal(res.headers.get("x-frame-options"), null, "the dev server's frame refusal is dropped");
   assert.equal(res.headers.get("content-security-policy")?.trim(), "img-src *");
   assert.equal(seen.host, `localhost:${devPort}`, "the dev server sees its own address as Host");
-  assert.equal(seen.cookie, "theirs=1", "Clod's cookies never reach the dev server");
+  assert.equal(seen.cookie, "theirs=1", "Resonant's cookies never reach the dev server");
 
   // Scripts pass through untouched; a redirect to the dev server stays on the preview port.
   assert.equal(await (await fetch(`${pbase}/app.js`, { headers: { cookie } })).text(), "console.log(1)");
@@ -187,7 +187,7 @@ test("the ping answers anyone, so the page can tell whether the port is reachabl
   assert.deepEqual(await res.json(), { ok: true, clod: "preview" });
 });
 
-// ---- Clod's own routes ----
+// ---- Resonant's own routes ----
 
 const SESSION = "77777777-7777-4777-8777-777777777777";
 const folder = path.join(tmp, "previewproj");
@@ -215,7 +215,7 @@ const cookie = (await fetch(`${base}/api/login`, { method: "POST" })).headers.ge
 const post = (p: string, body: unknown, headers: Record<string, string> = {}) =>
   fetch(base + p, { method: "POST", headers: { cookie, "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) });
 
-test("Clod hands out preview tickets for addresses and session files", async () => {
+test("Resonant hands out preview tickets for addresses and session files", async () => {
   preview.setListening(true);
   const cfg = await (await fetch(`${base}/api/preview`, { headers: { cookie } })).json();
   assert.equal(cfg.port, 3198);
@@ -238,11 +238,11 @@ test("requests that change things are refused from another origin, like the prev
   assert.notEqual(same.status, 403);
 });
 
-test("a same-site page (the preview port) can't read Clod or set off a GET either", async () => {
+test("a same-site page (the preview port) can't read Resonant or set off a GET either", async () => {
   const get = (headers: Record<string, string>) => fetch(`${base}/api/preview`, { headers: { cookie, ...headers } });
   assert.equal((await get({ "Sec-Fetch-Site": "same-site" })).status, 403);
   assert.equal((await post("/api/preview/open", { address: "localhost:5173" }, { "Sec-Fetch-Site": "same-site" })).status, 403);
-  // Clod's own page, a typed address or a notification, and clients that don't say.
+  // Resonant's own page, a typed address or a notification, and clients that don't say.
   for (const site of ["same-origin", "none"]) assert.equal((await get({ "Sec-Fetch-Site": site })).status, 200, site);
   assert.equal((await get({})).status, 200);
 });

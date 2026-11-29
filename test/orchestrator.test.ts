@@ -93,7 +93,7 @@ test("a timer fires once, into a new session, with a header saying why", async (
   await o.tick();
   assert.equal(sent.length, 1);
   assert.equal(sent[0].to, `new:${folder}`);
-  assert.match(sent[0].text, /^\[Clod · "Nightly notes" · timer\]\n\nWrite up today$/);
+  assert.match(sent[0].text, /^\[Resonant · "Nightly notes" · timer\]\n\nWrite up today$/);
   const view = o.overview().routines.find((x) => x.id === r.id)!;
   assert.equal(view.done, true);
   assert.equal(view.nextRun, null);

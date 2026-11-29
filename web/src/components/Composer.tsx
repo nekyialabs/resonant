@@ -179,7 +179,7 @@ async function toPending(file: File, agent: string): Promise<Pending> {
     return { id, kind: "pdf", name, mediaType: "application/pdf", data: await readAs(file, "base64"), size: file.size };
   }
   if (file.type.startsWith("image/")) throw new Error(`${name}: ${agent} can't read this kind of picture.`);
-  // Claude can't hear: Clod listens on the machine and sends Claude what it heard.
+  // Claude can't hear: Resonant listens on the machine and sends Claude what it heard.
   if (file.type.startsWith("audio/") || AUDIO_EXT.test(name)) {
     if (file.size > LIMIT.audio) throw new Error(`${name} is over 15 MB. Save it in the project and ask ${agent} to listen to it there.`);
     return { id, kind: "audio", name, mediaType: file.type || "audio/mpeg", data: await readAs(file, "base64"), size: file.size };
@@ -616,7 +616,7 @@ export function Composer(props: Props) {
   const sendTitle = waitingToSend
     ? "Sends as soon as the picture is ready"
     : offlineOk
-    ? "Send when Clod is back: it waits on this device"
+    ? "Send when Resonant is back: it waits on this device"
     : !connected
     ? "Connecting…"
     : blocked

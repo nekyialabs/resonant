@@ -8,7 +8,7 @@ import { isHeard, type HearResult } from "./hearing.js";
 // Home: the page for the two of you on one machine. Claude's mantel (orb, face, note, room),
 // Claude's own card (mood and thoughts), your card, notes between you (capped), countdowns,
 // things Claude made for you, the topics you keep coming back to, and the cards Claude pins
-// for the Command page. Ideas from Resonant's Home; the code is new.
+// for the Command page. Ideas from Resonant 3's Home; the code is new.
 //
 // Everything lives in data/home.json, files (audio, pictures, selfie) in data/home-files/. Sessions on
 // this machine change it through the home tools (home-tools.ts); the page through home-routes.ts.
@@ -59,7 +59,7 @@ export interface Orb {
   /** null is calm. */
   energy: OrbEnergy | null;
   /**
-   * The first and second colour again, as Clod builds before the liquid orb stored them, so a
+   * The first and second colour again, as Resonant builds before the liquid orb stored them, so a
    * machine still on an older build shows the right colours when the card syncs to it.
    */
   color?: string;
@@ -103,7 +103,7 @@ export interface Note {
   audio: HomeFile | null;
   /** What was said in a voice note, so Claude can read it. */
   transcript: string | null;
-  /** What Clod heard in the audio (sounds, voices, instruments), or why it couldn't listen. */
+  /** What Resonant heard in the audio (sounds, voices, instruments), or why it couldn't listen. */
   heard?: HearResult | null;
   /** A picture on the note. */
   picture?: HomeFile | null;
@@ -139,7 +139,7 @@ export interface Made {
   why: string;
   /**
    * An artifact id in this machine's library, a file path, or a session. A file carries the
-   * copy Clod keeps of it (server/sent-files.ts), which the page opens.
+   * copy Resonant keeps of it (server/sent-files.ts), which the page opens.
    */
   link: { kind: "artifact" | "file" | "session"; ref: string; file?: { id: string; name: string; mime: string; bytes: number } } | null;
   sessionId: string | null;
@@ -322,7 +322,7 @@ export class HomeStore {
     dir = config.dataDir,
     private readonly changed: () => void = () => {},
     private readonly agent?: AgentNameSource,
-    /** This machine's name in Clod, kept on your card with each change. */
+    /** This machine's name in Resonant, kept on your card with each change. */
     private readonly here: () => string = () => os.hostname(),
   ) {
     this.file = path.join(dir, "home.json");
@@ -507,7 +507,7 @@ export class HomeStore {
   /** Called after a note with audio is added, to listen to it. */
   onAudioNote: ((note: Note) => void) | null = null;
 
-  /** Keep what Clod heard in a note's audio. A note removed meanwhile is left alone. */
+  /** Keep what Resonant heard in a note's audio. A note removed meanwhile is left alone. */
   setHeard(noteId: string, heard: HearResult): boolean {
     const note = [...this.state.notes, ...this.state.earlier].find((n) => n.id === noteId);
     if (!note || !note.audio) return false;
@@ -731,7 +731,7 @@ export class HomeStore {
 
   /** Keep a file another machine has under the same id (your selfie, shared). */
   saveFileAs(file: HomeFile, data: Buffer): void {
-    if (!/^[0-9a-f]{12}$/.test(file.id)) throw new Invalid("That file id isn't one Clod makes.");
+    if (!/^[0-9a-f]{12}$/.test(file.id)) throw new Invalid("That file id isn't one Resonant makes.");
     if (!/^image\/[a-z0-9.+-]+$/i.test(file.mime)) throw new Invalid("Only a picture can be shared this way.");
     if (!data.length || data.length > MAX_FILE_BYTES) throw new Invalid("The file is empty or bigger than 10 MB.");
     fs.mkdirSync(this.filesDir, { recursive: true });
@@ -908,7 +908,7 @@ export function cleanCard(raw: unknown): Card {
   if (c.selfie) {
     const f = c.selfie as Record<string, unknown>;
     if (typeof f.id !== "string" || !/^[0-9a-f]{12}$/.test(f.id) || typeof f.mime !== "string" || !/^image\/[a-z0-9.+-]+$/i.test(f.mime))
-      throw new Invalid("The selfie isn't a picture Clod keeps.");
+      throw new Invalid("The selfie isn't a picture Resonant keeps.");
     selfie = { id: f.id, name: short(f.name, 120) ?? "selfie", mime: f.mime.toLowerCase(), bytes: typeof f.bytes === "number" && f.bytes >= 0 ? f.bytes : 0 };
   }
   // Your orb and face. One that doesn't check out is left off, not refused: the rest of the card still counts.

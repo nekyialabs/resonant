@@ -14,7 +14,7 @@ import { clodCommit } from "./versions.js";
 import type { MachineInfo, Notice } from "./protocol.js";
 import { agentName } from "./clod-settings.js";
 
-// Other machines this Clod reaches. Each runs its own Clod; this one keeps a peer key
+// Other machines this Resonant reaches. Each runs its own Resonant; this one keeps a peer key
 // for each and passes requests through, so a page signed in here sees every machine.
 //
 //   GET    /api/machines          this machine and the paired ones, with whether each is up
@@ -43,7 +43,7 @@ interface Machine {
 const machinesFile = () => path.join(config.dataDir, "machines.json");
 const nameFile = () => path.join(config.dataDir, "machine-name.json");
 
-/** What this machine is called in Clod: a name you gave it, or its hostname. */
+/** What this machine is called in Resonant: a name you gave it, or its hostname. */
 export function localName(): string {
   try {
     const name = (JSON.parse(fs.readFileSync(nameFile(), "utf8")) as { name?: string }).name;
@@ -112,7 +112,7 @@ function reason(err: unknown): string {
   if (err instanceof Error) {
     if (err.name === "TimeoutError") return "No answer in time";
     const cause = (err as { cause?: { code?: string; message?: string } }).cause;
-    if (cause?.code === "ECONNREFUSED") return "Clod isn't running there";
+    if (cause?.code === "ECONNREFUSED") return "Resonant isn't running there";
     if (cause?.code === "ENOTFOUND") return "Address not found. Is Tailscale on?";
     return cause?.message || err.message;
   }
@@ -309,7 +309,7 @@ async function relay(req: Request, res: Response): Promise<void> {
     if (sent && typeof req.headers.range === "string") headers.range = req.headers.range;
     const upstream = await call(machine, pathname, { method: req.method, headers, body }, sent ? 10 * 60_000 : TIMEOUT_MS);
     // Tailscale in front of that machine answers 502 (or 503/504) with a page of its own while
-    // Clod there is down: say that in words, instead of passing on a bare status.
+    // Resonant there is down: say that in words, instead of passing on a bare status.
     if ([502, 503, 504].includes(upstream.status) && !/json/i.test(upstream.headers.get("content-type") ?? "")) {
       await upstream.body?.cancel().catch(() => {});
       res.status(upstream.status).json({ error: unansweredText(machine.name), unreachable: true });
@@ -362,7 +362,7 @@ function rawBody(req: Request, limit: number): Promise<Buffer> {
 
 /**
  * Pipe a page's WebSocket to the same /ws on another machine. The page's messages
- * don't change: each machine's Clod still speaks for its own sessions. A terminal's
+ * don't change: each machine's Resonant still speaks for its own sessions. A terminal's
  * socket goes to that machine's /ws/terminal (remotePath).
  */
 export function bridgeSocket(wss: WebSocketServer, req: IncomingMessage, socket: Duplex, head: Buffer, id: string, remotePath = "/ws"): void {

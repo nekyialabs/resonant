@@ -5,11 +5,11 @@ import { config } from "./config.js";
 // Claude Code's own Artifact tool: pages published to claude.ai (claude.ai/artifact/<id>).
 //
 // Claude Code has it built in, but switches it off when an app runs it through the Agent SDK,
-// unless CLAUDE_CODE_ARTIFACT=1 is set. Clod sets that for its sessions when Settings › General
+// unless CLAUDE_CODE_ARTIFACT=1 is set. Resonant sets that for its sessions when Settings › General
 // › "claude.ai artifacts" is on (runner.ts sessionEnv).
 //
 // claude.ai won't let its artifact pages load inside another site (frame-ancestors 'self'), so
-// Clod shows its own copy: the file Claude published, or the page Claude read back. The copy is
+// Resonant shows its own copy: the file Claude published, or the page Claude read back. The copy is
 // taken the moment the tool answers (runner.ts), because Claude may change the file again later
 // in the turn, and copied into the library at turn end (library.ts) like a kept artifact, with
 // a link to the live page on claude.ai.
@@ -35,7 +35,7 @@ export interface ClaudeArtifactCall {
   file: string | null;
 }
 
-/** An artifact's id in Clod's library: one per claude.ai artifact, so publishes and reads become versions. */
+/** An artifact's id in Resonant's library: one per claude.ai artifact, so publishes and reads become versions. */
 export const libraryId = (key: string): string => `claude-${key.toLowerCase().replace(/[^a-z0-9-]/g, "-")}`.slice(0, 80);
 
 /** Reads one Artifact tool call and its answer. Null for calls that don't make or fetch a page (list, delete, assets…). */

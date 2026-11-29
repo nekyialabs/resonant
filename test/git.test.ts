@@ -11,7 +11,7 @@ const root = fs.realpathSync.native(tmp);
 const origin = path.join(root, "git-origin.git");
 const work = path.join(root, "git-work");
 const ghState = path.join(root, "gh-state.json");
-process.env.CLOD_GH_PATH = path.resolve("test", "fake-gh.mjs");
+process.env.RESONANT_GH_PATH = path.resolve("test", "fake-gh.mjs");
 process.env.FAKE_GH_STATE = ghState;
 
 const { gitStatus, gitChanges, commit, push, pull, createPullRequest, githubPage, toPullRequest, parseStatus, forgetGh, draftMaterial } = await import("../server/git.ts");

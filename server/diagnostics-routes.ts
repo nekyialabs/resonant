@@ -10,7 +10,7 @@ import type { RunningTurn } from "./turns.js";
 
 // Settings › Diagnostics: what a person needs to see when something went wrong.
 //
-//   GET  /api/diagnostics       versions, how the last Clod stopped, the sessions Claude Code
+//   GET  /api/diagnostics       versions, how the last Resonant stopped, the sessions Claude Code
 //                               runs in now, turns the last restart picked up, recent errors
 //                               from pages, and the last 500 log lines
 //   POST /api/diagnostics/stop  { sessionId }  close one session's Claude Code (it ends its turn)

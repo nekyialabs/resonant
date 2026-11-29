@@ -12,7 +12,7 @@ import type { Attachment, RewindState } from "./protocol.js";
 // when the next message goes, by resuming the session at the entry before that message
 // (--resume-session-at), which leaves everything after it as a branch nobody follows.
 // Files can go back too, from Claude Code's own file checkpoints (rewindFiles): before they
-// do, Clod copies the files as they are now, so Undo can put them back.
+// do, Resonant copies the files as they are now, so Undo can put them back.
 //
 // A rewind waits in data/rewinds.json until the next message goes or the person undoes it,
 // so a reload, another page or a restart still shows it.
@@ -32,7 +32,7 @@ export interface StoredRewind extends RewindState {
 /** Where a message sits in the conversation, for going back to before it. */
 export interface RewindPoint {
   parent: string | null;
-  /** The message as the person wrote it, without Clod's notes. */
+  /** The message as the person wrote it, without Resonant's notes. */
   text: string;
   /** Pictures and files that went with it, for the box. */
   attachments: Attachment[];

@@ -114,13 +114,13 @@ async function toHtml(t: Transcript, meta: ExportMeta): Promise<string> {
       body.push(`<p class="stopped">Stopped: ${esc(p.text)}</p>`);
     }
   }
-  const about = [`Exported from Clod on ${stamp(meta.at ?? new Date())}`, meta.cwd ? `<code>${esc(meta.cwd)}</code>` : ""].filter(Boolean).join(" · ");
+  const about = [`Exported from Resonant on ${stamp(meta.at ?? new Date())}`, meta.cwd ? `<code>${esc(meta.cwd)}</code>` : ""].filter(Boolean).join(" · ");
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="generator" content="Clod">
+<meta name="generator" content="Resonant">
 <title>${esc(meta.title)}</title>
 <style>${PAGE_CSS}</style>
 </head>

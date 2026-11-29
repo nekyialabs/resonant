@@ -7,8 +7,8 @@ import type { PermissionMode, SessionSettings } from "./protocol.js";
 //
 // data/running-turns.json holds every session Claude was working in, with the model, effort
 // and mode it ran with and any messages queued behind the turn. It changes when a turn starts
-// or ends, and `aliveAt` moves every 30 seconds while anything runs, so after a restart Clod
-// can tell how long it was gone. When Clod is asked to stop (a deploy, an update, PM2), the
+// or ends, and `aliveAt` moves every 30 seconds while anything runs, so after a restart Resonant
+// can tell how long it was gone. When Resonant is asked to stop (a deploy, an update, PM2), the
 // file is frozen first: closing the sessions on the way out mustn't count as their turns ending.
 //
 // At the next start, hub.carryOn() picks each turn up again, or says it was stopped.
@@ -26,7 +26,7 @@ export interface RunningTurn {
 }
 
 export interface SavedTurns {
-  /** The last moment the Clod that wrote this was known to be running. */
+  /** The last moment the Resonant that wrote this was known to be running. */
   aliveAt: number;
   turns: RunningTurn[];
 }
@@ -51,7 +51,7 @@ export class TurnStore {
   constructor(private readonly file = path.join(config.dataDir, "running-turns.json")) {}
 
   /**
-   * Read what the last Clod left, and start afresh. Anything Clod runs from here on is written
+   * Read what the last Resonant left, and start afresh. Anything Resonant runs from here on is written
    * down as it goes.
    */
   take(): SavedTurns | null {
@@ -92,7 +92,7 @@ export class TurnStore {
     this.write();
   }
 
-  /** Clod is stopping on purpose: what's running now is what the next start carries on. */
+  /** Resonant is stopping on purpose: what's running now is what the next start carries on. */
   freeze(): void {
     if (this.frozen) return;
     this.write();
@@ -115,7 +115,7 @@ export class TurnStore {
     } catch (err) {
       console.error("Couldn't write down the running turns:", err instanceof Error ? err.message : err);
     }
-    // While anything runs, keep saying Clod is alive, so a later start knows how long it was gone.
+    // While anything runs, keep saying Resonant is alive, so a later start knows how long it was gone.
     if (this.turns.size && !this.beat) {
       this.beat = setInterval(() => this.write(), HEARTBEAT_MS);
       this.beat.unref?.();
@@ -135,21 +135,21 @@ function isTurn(t: unknown): t is RunningTurn {
   );
 }
 
-/** What Claude reads when Clod picks a turn up again, and the dim line the person sees. */
+/** What Claude reads when Resonant picks a turn up again, and the dim line the person sees. */
 export function carryOnNote(agent: string): string {
-  const say = `Clod restarted while ${agent} was working, so ${agent} picked the turn up again.`;
+  const say = `Resonant restarted while ${agent} was working, so ${agent} picked the turn up again.`;
   const text =
-    "Clod, the app running this session, restarted while you were working, which cut your turn off. " +
+    "Resonant, the app running this session, restarted while you were working, which cut your turn off. " +
     "Carry on with what you were doing. A step you started just before may or may not have finished, " +
     "so check before you repeat it. If you had already finished, say so in a line.";
-  return `<clod-note say="${attr(say)}">${text}</clod-note>\n\n`;
+  return `<resonant-note say="${attr(say)}">${text}</resonant-note>\n\n`;
 }
 
-/** What waits for the next message in a turn Clod couldn't pick up again. */
+/** What waits for the next message in a turn Resonant couldn't pick up again. */
 export function stoppedNote(reason: string): { say: string; text: string } {
   return {
-    say: `A restart of Clod stopped the turn before this one. ${reason}`.slice(0, 200),
-    text: "Clod, the app running this session, restarted during your last turn, which cut it off before it finished. Take that into account.",
+    say: `A restart of Resonant stopped the turn before this one. ${reason}`.slice(0, 200),
+    text: "Resonant, the app running this session, restarted during your last turn, which cut it off before it finished. Take that into account.",
   };
 }
 

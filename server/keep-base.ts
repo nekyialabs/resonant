@@ -5,7 +5,7 @@ import { localParts } from "./keep-check.js";
 import { PARTS, EMPTY, Unreadable, Changed, type Part, type Files, type PartError } from "./keep-types.js";
 
 // The bottom layer of the Keep store: reading and writing each part's file under data/keep/,
-// safely (a part that can't be read is never taken as empty; a file changed outside Clod is read
+// safely (a part that can't be read is never taken as empty; a file changed outside Resonant is read
 // again). Each shelf adds its methods on top of this, one layer per file:
 //   KeepBase → KeepLedgerCare (keep-ledger-care.ts) → KeepLedger (keep-ledger.ts)
 //   → KeepShelfStore (keep-shelf.ts) → KeepStickerStore (keep-stickers.ts) → KeepStore (keep.ts)
@@ -19,7 +19,7 @@ export class KeepBase {
   /**
    * What each part's file looked like when this store last read or wrote it (null: there was no
    * file). Another process (npm run keep -- import, or a fix by hand) may write these files while
-   * Clod runs; a part whose file has changed since is read again before it is used, so a write
+   * Resonant runs; a part whose file has changed since is read again before it is used, so a write
    * here never puts back an older copy over what came in.
    */
   protected seen = new Map<Part, string | null>();
@@ -113,7 +113,7 @@ export class KeepBase {
     this.load(p);
   }
 
-  /** A part, read again first if its file changed outside Clod; or Unreadable. */
+  /** A part, read again first if its file changed outside Resonant; or Unreadable. */
   protected get<P extends Part>(p: P): Files[P] {
     this.fresh(p);
     const why = this.broken.get(p);

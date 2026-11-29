@@ -52,7 +52,7 @@ export function messageFromEntry(entry: any): SearchMessage | null {
       .join("\n");
   }
   // How full the context was (context.ts) and the day in Keep (keep-note.ts): for Claude, not something the person wrote.
-  if (entry.type === "user") text = text.replace(/<clod-(context|keep)\b[^>]*>[\s\S]*?<\/clod-\1>\s*/g, "");
+  if (entry.type === "user") text = text.replace(/<(resonant|clod)-(context|keep)\b[^>]*>[\s\S]*?<\/\1-\2>\s*/g, "");
   text = text.trim();
   if (!text) return null;
   // Command wrappers and system reminders the CLI inserts aren't conversation.

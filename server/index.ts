@@ -6,7 +6,8 @@ import http from "node:http";
 import path from "node:path";
 import express from "express";
 import { WebSocketServer } from "ws";
-import { config } from "./config.js";
+import { config, ROOT } from "./config.js";
+import { v3Leftovers, v3Message } from "./v3-guard.js";
 import {
   clearFailures,
   clearSessionCookie,
@@ -61,8 +62,15 @@ import { attachTerminalSocket, closeAllTerminals, registerTerminal, terminalSock
 import { agentSteps, isSessionId, listAllSessions, sessionHistory, sessionInfo, setArchived, setTitle } from "./sessions.js";
 import { agentFacts } from "./agent-facts.js";
 
+// A folder that still holds Resonant 3 stops here, before anything is opened or written.
+const v3 = v3Leftovers(ROOT, config.dataDir);
+if (v3.length) {
+  console.error(v3Message(v3));
+  process.exit(1);
+}
+
 const hub = new Hub();
-// Turns the last Clod was running when it stopped: picked up once this one is listening.
+// Turns the last Resonant was running when it stopped: picked up once this one is listening.
 const cutOff = hub.turns.take();
 // An exception nothing caught: write down what was running (so the next start picks it up), then exit for PM2.
 installCrashHandlers(() => hub.turns.freeze());
@@ -97,7 +105,7 @@ setHomeBackend(home);
 // Keep: the Ledger and the shelves after it, on this machine only (data/keep/). Off unless turned on.
 const keep = new KeepStore(undefined, () => hub.notifyKeepChanged());
 setKeepBackend(keep);
-// Claude can't hear audio, so Clod listens: voice notes on Home and audio sent in chat. Sounds
+// Claude can't hear audio, so Resonant listens: voice notes on Home and audio sent in chat. Sounds
 // are named, and what's said is written down.
 const hearing = new Hearing(defaultEars(config.dataDir), defaultSpeech(config.dataDir, speechModel));
 hub.hearing = hearing;
@@ -317,7 +325,7 @@ if (fs.existsSync(path.join(config.webDir, "index.html"))) {
       // Built files have a content hash in their name, so a phone can keep them for good.
       setHeaders: (res, file) => {
         if (file.includes(`${path.sep}assets${path.sep}`)) res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
-        // Artifacts run in sandboxed frames with no origin of their own, and load Clod's fonts.
+        // Artifacts run in sandboxed frames with no origin of their own, and load Resonant's fonts.
         if (/\.(woff2?|ttf|otf)$/i.test(file)) res.setHeader("Access-Control-Allow-Origin", "*");
         if (/\.html$/i.test(file)) res.setHeader("Content-Security-Policy", PAGE_CSP);
       },
@@ -404,8 +412,8 @@ server.on("upgrade", (req, socket, head) => {
 });
 
 server.listen(config.port, config.host, () => {
-  console.log(`Clod is listening on http://${config.host}:${config.port}`);
-  // An updated Claude Code that keeps Clod up for a minute counts as working (see claude-code.ts).
+  console.log(`Resonant is listening on http://${config.host}:${config.port}`);
+  // An updated Claude Code that keeps Resonant up for a minute counts as working (see claude-code.ts).
   confirmSdkStart();
   // Warm the model list so the composer's picker is ready on the first page load.
   listModels(sessionEnv()).catch(() => {});
@@ -413,13 +421,13 @@ server.listen(config.port, config.host, () => {
   orchestrator.start();
   // A few seconds in, once the machine has settled. The page tests set 0, so it's done before
   // any test writes to the session it picks up.
-  const carryOnDelay = Number(process.env.CLOD_CARRY_ON_DELAY_MS ?? 5000);
+  const carryOnDelay = Number(process.env.RESONANT_CARRY_ON_DELAY_MS ?? 5000);
   if (cutOff) setTimeout(() => void carryOnCutOff(cutOff), carryOnDelay).unref();
 });
 
 /**
- * Pick up the turns the last Clod was running. A few seconds in, so a Claude Code the last
- * Clod left behind has gone (or shows up as another app holding the session, which then stays
+ * Pick up the turns the last Resonant was running. A few seconds in, so a Claude Code the last
+ * Resonant left behind has gone (or shows up as another app holding the session, which then stays
  * stopped rather than run twice). Turns that stay stopped tell your devices.
  */
 async function carryOnCutOff(saved: NonNullable<typeof cutOff>): Promise<void> {
@@ -428,7 +436,7 @@ async function carryOnCutOff(saved: NonNullable<typeof cutOff>): Promise<void> {
     for (const r of results.filter((x) => !x.carried)) {
       const info = await sessionInfo(r.sessionId).catch(() => null);
       const title = info ? info.customTitle || info.summary || info.firstPrompt || "A session" : "A session";
-      void sendPush({ kind: "failed", title: `${agentName()} stopped: Clod restarted`, body: `${title.slice(0, 80)}. ${r.reason ?? ""}`.trim(), sessionId: r.sessionId });
+      void sendPush({ kind: "failed", title: `${agentName()} stopped: Resonant restarted`, body: `${title.slice(0, 80)}. ${r.reason ?? ""}`.trim(), sessionId: r.sessionId });
     }
   } catch (err) {
     console.error("Couldn't pick up the turns from before the restart:", err);

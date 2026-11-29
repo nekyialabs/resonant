@@ -25,13 +25,13 @@ export interface SessionSummary {
   status: SessionStatus | null;
   /** Written to recently by something else, so it may still be open in a terminal. */
   maybeOpenElsewhere: boolean;
-  /** A home session (Settings' noResume list): Clod shows it but never opens it. */
+  /** A home session (Settings' noResume list): Resonant shows it but never opens it. */
   home?: boolean;
   /** "Settled": archived in Claude Code's own session list. */
   archived: boolean;
   /** When it was pinned to the top of the sidebar, or null. */
   pinnedAt: number | null;
-  /** Its folder is a git worktree (Clod's or Claude Code's): the repository it belongs to, and which try it is. */
+  /** Its folder is a git worktree (Resonant's or Claude Code's): the repository it belongs to, and which try it is. */
   worktree?: WorktreeTag;
 }
 
@@ -41,7 +41,7 @@ export interface WorktreeTag {
   /** The worktree's folder name. */
   name: string;
   branch?: string;
-  /** Clod made it; otherwise Claude Code did (its EnterWorktree tool). */
+  /** Resonant made it; otherwise Claude Code did (its EnterWorktree tool). */
   clod: boolean;
   /** One of several sessions started from one message ("Try 2 ways"). */
   try?: { group: string; index: number; of: number; label: string };
@@ -49,7 +49,7 @@ export interface WorktreeTag {
   gone?: boolean;
 }
 
-/** A machine running Clod: this one ("local") or one paired with it. */
+/** A machine running Resonant: this one ("local") or one paired with it. */
 export interface MachineInfo {
   id: string;
   name: string;
@@ -60,7 +60,7 @@ export interface MachineInfo {
   platform?: string;
   /** Why it can't be reached. */
   error?: string;
-  /** The git commit its Clod was built from; different commits may not work together. */
+  /** The git commit its Resonant was built from; different commits may not work together. */
   commit?: string | null;
   /** What the agent there is called ("Claude" until it's named in Settings). */
   agentName?: string;
@@ -70,10 +70,10 @@ export interface MachineInfo {
 export interface VersionInfo {
   /** The machine's display name. */
   name: string;
-  /** Clod itself: machines on the same commit run the same Clod. */
+  /** Resonant itself: machines on the same commit run the same Resonant. */
   clod: { version: string; commit: string | null };
   /**
-   * The Claude Code that Clod runs, which comes with the Agent SDK. source "update": a newer SDK
+   * The Claude Code that Resonant runs, which comes with the Agent SDK. source "update": a newer SDK
    * installed from Settings (in data/claude-code), not the one the repository names (repo).
    */
   builtin: {
@@ -83,12 +83,12 @@ export interface VersionInfo {
     latestSdk: string | null;
     source: "repo" | "update";
     repo: string | null;
-    /** Something to tell the person, like why Clod went back to the repository's version. */
+    /** Something to tell the person, like why Resonant went back to the repository's version. */
     note: string | null;
   };
   /** The `claude` command your terminal uses, if there is one. */
   cli: { version: string | null; latest: string | null };
-  /** Clod runs under PM2, so it can restart itself after an update. */
+  /** Resonant runs under PM2, so it can restart itself after an update. */
   canRestart: boolean;
   /** A session is working right now. */
   busy: boolean;
@@ -205,7 +205,7 @@ export interface ModElement {
   held?: number;
 }
 
-/** Where mods draw in Clod: a side panel pane, the band above the composer, or under a tool row. */
+/** Where mods draw in Resonant: a side panel pane, the band above the composer, or under a tool row. */
 export type ModSite = "Pane" | "AbovePrompt" | "ToolUse" | "Placed";
 
 /** Where a Client widget sits: what its presses, posts and faults name. */
@@ -276,7 +276,7 @@ export interface SessionSettings {
 
 /**
  * A file sent with a message: an image, a PDF, a text file, or audio. data is base64, or the text
- * itself. Audio never reaches Claude as audio: Clod listens to it and sends what it heard as text.
+ * itself. Audio never reaches Claude as audio: Resonant listens to it and sends what it heard as text.
  */
 /** What going back to before a message would do, shown before it happens. */
 export interface RewindPreview {
@@ -311,7 +311,7 @@ export interface Attachment {
   name: string;
   mediaType: string;
   data: string;
-  /** Audio recorded with the microphone in Clod's message box, not a file picked from disk. */
+  /** Audio recorded with the microphone in Resonant's message box, not a file picked from disk. */
   voice?: boolean;
   /** A voice message's length in seconds, as the page recorded it. */
   seconds?: number;
@@ -349,7 +349,7 @@ export interface BackgroundTask {
   parentTaskId?: string;
   /** Housekeeping, not activity: left out of "running" counts. */
   ambient?: boolean;
-  /** When Clod first saw it, ms since 1970. */
+  /** When Resonant first saw it, ms since 1970. */
   startedAt: number;
 }
 
@@ -364,7 +364,7 @@ export interface ContextInfo {
   at: number;
   /**
    * What fills the window, as /context lists it: the rows in use in Claude Code's order, then the
-   * compaction reserve and the free space. Missing from a reading taken before Clod kept them.
+   * compaction reserve and the free space. Missing from a reading taken before Resonant kept them.
    */
   parts?: ContextPart[];
   /** Where Claude Code compacts on its own, in tokens. Null when auto-compact is off. */
@@ -438,7 +438,7 @@ export interface ReplyTo {
   part?: boolean;
 }
 
-/** A process outside Clod running a session (the Desktop app's Claude Code, a terminal's). */
+/** A process outside Resonant running a session (the Desktop app's Claude Code, a terminal's). */
 export interface OutsideProcess {
   pid: number;
   /** The program's name, such as claude.exe. */
@@ -604,7 +604,7 @@ export type ClientMessage =
     }
   /** You're at this page (a key, a click, the tab shown). Watchers use it to tell when you're away. */
   | { type: "presence" }
-  /** Another machine's Clod asks for a "notice" whenever a session here would send a notification. */
+  /** Another machine's Resonant asks for a "notice" whenever a session here would send a notification. */
   | { type: "watch" };
 
 export type ServerMessage =
@@ -657,7 +657,7 @@ export type ServerMessage =
   | { type: "reactions"; sessionId: string; uuid: string; reactions: MessageReactions }
   /** Regenerate started: pages drop the last turn and show the new one as it comes. */
   | { type: "rewound"; sessionId: string }
-  /** A restart of Clod cut off this session's last turn and Clod couldn't pick it up: why. */
+  /** A restart of Resonant cut off this session's last turn and Resonant couldn't pick it up: why. */
   | { type: "restart_note"; sessionId: string; at: number; reason: string }
   /** What "Edit from here" on this message would do. */
   | { type: "rewind_preview"; sessionId: string; uuid: string; preview: RewindPreview }
@@ -795,11 +795,11 @@ export interface Notice {
   question?: boolean;
 }
 
-/** A machine's own Clod settings, from Settings on the page (GET /api/settings). */
+/** A machine's own Resonant settings, from Settings on the page (GET /api/settings). */
 export interface ClodSettings {
-  /** Clod's defaults for sessions it opens, when the page doesn't choose. */
+  /** Resonant's defaults for sessions it opens, when the page doesn't choose. */
   defaults: SessionSettings;
-  /** The model and effort in Claude Code's own settings.json, which apply when Clod has none. */
+  /** The model and effort in Claude Code's own settings.json, which apply when Resonant has none. */
   claudeDefaults: SessionSettings;
   idleCloseMinutes: number;
   liveWindowMinutes: number;
@@ -808,27 +808,27 @@ export interface ClodSettings {
   pluginDirs: string[];
   /** What the agent on this machine is called on the page and in notifications. */
   agentName: string;
-  /** Sessions here start with Clod's "your space" orientation. Missing from a Clod older than it. */
+  /** Sessions here start with Resonant's "your space" orientation. Missing from a Resonant older than it. */
   tellAgent?: boolean;
   /**
    * How the agent hears how full its context window is: a hidden line on every message, only
-   * once it's past half, or never (it can still ask with mcp__clod__context). Missing from a
-   * Clod older than it.
+   * once it's past half, or never (it can still ask with mcp__resonant__context). Missing from a
+   * Resonant older than it.
    */
   contextNote?: ContextNoteMode;
-  /** Sessions here get Claude Code's Artifact tool (pages on claude.ai). Missing from a Clod older than it. */
+  /** Sessions here get Claude Code's Artifact tool (pages on claude.ai). Missing from a Resonant older than it. */
   claudeArtifacts?: boolean;
-  /** Home sessions: run by another app, so Clod shows them but never opens them. */
+  /** Home sessions: run by another app, so Resonant shows them but never opens them. */
   noResume: string[];
-  /** After a restart, Clod picks up the turns it cut off. Missing from a Clod older than it. */
+  /** After a restart, Resonant picks up the turns it cut off. Missing from a Resonant older than it. */
   carryOn?: boolean;
   /**
    * Voice messages recorded in the message box: "words" writes down what was said (Whisper
    * only, faster); "full" listens in full too (sounds, the mix, music pictures). Missing from a
-   * Clod older than it.
+   * Resonant older than it.
    */
   voiceListening?: VoiceListening;
-  /** Which model writes down speech on this machine: "auto" (the recommended one, or the best one here while it downloads) or a model's id. Missing from a Clod older than it. */
+  /** Which model writes down speech on this machine: "auto" (the recommended one, or the best one here while it downloads) or a model's id. Missing from a Resonant older than it. */
   speechModel?: string;
   /** The speech models it can use, and whether each is on this machine yet. */
   speechModels?: SpeechModelChoice[];
@@ -857,7 +857,7 @@ export interface McpServerInfo {
   status: McpState;
   /**
    * Where it was set up: "user" (every folder), "project" (the folder's .mcp.json), "local"
-   * (this folder, just you), "plugin", "claudeai" (a claude.ai connector), "sdk" (Clod's
+   * (this folder, just you), "plugin", "claudeai" (a claude.ai connector), "sdk" (Resonant's
    * own), "managed", "dynamic", or another value Claude Code adds later.
    */
   source: string;
@@ -886,14 +886,14 @@ export interface SkillInfo {
 }
 
 export interface PluginInfo {
-  /** name@marketplace, or name for a folder Clod loads. */
+  /** name@marketplace, or name for a folder Resonant loads. */
   id: string;
   name: string;
   marketplace?: string;
   version?: string;
   scope?: string;
   enabled: boolean;
-  /** "marketplace": installed with /plugin; "builtin": part of Claude Code; "folder": CLOD_PLUGIN_DIRS or --plugin-dir. */
+  /** "marketplace": installed with /plugin; "builtin": part of Claude Code; "folder": RESONANT_PLUGIN_DIRS or --plugin-dir. */
   kind: "marketplace" | "builtin" | "folder";
   description?: string;
   path?: string;
@@ -955,7 +955,7 @@ export interface DiagnosticsInfo {
   arch: string;
   clod: { version: string; commit: string | null };
   sdk: { version: string; claudeCodeVersion?: string };
-  /** How the Clod before this one stopped. */
+  /** How the Resonant before this one stopped. */
   lastStop: { at: number | null; how: "clean" | "crash" | "unknown" | "first"; detail?: string };
   lastCrash: { at: number; message: string; stack?: string } | null;
   /** Turns the last restart cut off: picked up again, or why not. */

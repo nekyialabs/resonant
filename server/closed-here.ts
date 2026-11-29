@@ -2,12 +2,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { config } from "./config.js";
 
-// When Clod last had each session open, kept on disk.
+// When Resonant last had each session open, kept on disk.
 //
-// "Changed in the last few minutes, by something other than Clod" is how Clod guesses that a
-// session may be open in a terminal (sessions.ts, hub.ts). Clod's own writes don't count: they
-// end when Clod closes the session, and that moment is noted here. Kept only in memory, a
-// restart forgot it, so every session Clod had just used looked like a terminal's for a few
+// "Changed in the last few minutes, by something other than Resonant" is how Resonant guesses that a
+// session may be open in a terminal (sessions.ts, hub.ts). Resonant's own writes don't count: they
+// end when Resonant closes the session, and that moment is noted here. Kept only in memory, a
+// restart forgot it, so every session Resonant had just used looked like a terminal's for a few
 // minutes afterwards, and the page offered to continue in a copy for no reason.
 
 /** Older than this, a note can't matter: the terminal check only looks a few minutes back. */
@@ -37,7 +37,7 @@ export class ClosedHere extends Map<string, number> {
     return this;
   }
 
-  /** Write now (Clod is stopping). */
+  /** Write now (Resonant is stopping). */
   flush(): void {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
@@ -50,7 +50,7 @@ export class ClosedHere extends Map<string, number> {
       fs.writeFileSync(tmp, JSON.stringify(out));
       fs.renameSync(tmp, this.file);
     } catch (err) {
-      console.error("Couldn't note which sessions Clod closed:", err instanceof Error ? err.message : err);
+      console.error("Couldn't note which sessions Resonant closed:", err instanceof Error ? err.message : err);
     }
   }
 

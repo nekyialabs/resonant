@@ -1,5 +1,5 @@
-// Paced one-time tips: a short note about something Clod can do, at most one a day, the first
-// an hour after this browser first opened Clod, each shown until it's closed (or its action
+// Paced one-time tips: a short note about something Resonant can do, at most one a day, the first
+// an hour after this browser first opened Resonant, each shown until it's closed (or its action
 // used), never again after. "No more tips" turns them off for this browser. What was shown and
 // closed is kept in this browser only (localStorage), so a phone and a desk each have their own.
 //
@@ -19,7 +19,7 @@ export const FIRST_AFTER_MS = 60 * 60_000;
 
 /** What's kept between visits. */
 export interface TipHistory {
-  /** When this browser first opened Clod (ms). */
+  /** When this browser first opened Resonant (ms). */
   firstSeen: number;
   /** Tips closed or used, never shown again. */
   done: string[];

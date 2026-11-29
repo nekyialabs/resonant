@@ -39,7 +39,7 @@ export function forgetCache(machine: string) {
 const PLACEHOLDER: MachineInfo = { id: LOCAL, name: "", local: true, online: true };
 
 /**
- * Every machine this Clod reaches: one WebSocket and one session list each. The local
+ * Every machine this Resonant reaches: one WebSocket and one session list each. The local
  * machine is always there; a paired one gets a socket while it's online. While it's offline
  * its last known sessions stay in the list, marked offline.
  */

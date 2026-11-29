@@ -10,7 +10,7 @@ The Ledger is laid out as a day, not a dashboard: **today first, then the rest**
 
 Each machine has its own Keep, and it's **off** until it's turned on for that machine: in **Settings › Keep** (pick the machine at the top of Settings), or with **Turn Keep on** on the Keep page. When a machine's Keep is on, that machine's sessions get the `keep` tools. Turning it off hides that Keep and those tools; nothing is deleted.
 
-Keep shows in the sidebar, the Home/Command switch and the palette when **any** of your machines has it on. The Keep page has the same machine row as Home and Command: pick a machine to open its Keep. Another machine's Keep is read and written through the paired Clod's relay (`/api/m/<id>/keep/...`, with that Clod's peer key), the same way its sessions are, so **its records stay on its own disk and nothing in Keep is synced or copied**. A machine running an older Clod refuses this until it's updated.
+Keep shows in the sidebar, the Home/Command switch and the palette when **any** of your machines has it on. The Keep page has the same machine row as Home and Command: pick a machine to open its Keep. Another machine's Keep is read and written through the paired Resonant's relay (`/api/m/<id>/keep/...`, with that Resonant's peer key), the same way its sessions are, so **its records stay on its own disk and nothing in Keep is synced or copied**. A machine running an older Resonant refuses this until it's updated.
 
 ## The Ledger
 
@@ -55,9 +55,9 @@ Its own shelf too. **Stickers**: a star, heart, paw, moon, lion, kitten, leaf, s
 
 ## The day, beside each message
 
-With Keep and the Ledger on, each of the person's messages reaches the agent with a hidden `<clod-keep>` line on where the day stands: doors ticked (when and by whom) and still open, routines (open now, later, done, missed), anything owed either way, and whether each side has written a win and a true thing. It goes as a text block of its own ahead of the person's words, so it never shows in their bubble, in search, or in a session's title (`server/keep-note.ts`). **Tell the agent about the day** in Settings › Keep turns it off for that machine.
+With Keep and the Ledger on, each of the person's messages reaches the agent with a hidden `<resonant-keep>` line on where the day stands: doors ticked (when and by whom) and still open, routines (open now, later, done, missed), anything owed either way, and whether each side has written a win and a true thing. It goes as a text block of its own ahead of the person's words, so it never shows in their bubble, in search, or in a session's title (`server/keep-note.ts`). **Tell the agent about the day** in Settings › Keep turns it off for that machine.
 
-A door can also have a **greeting**: a few ways of saying it, separated by commas (`good morning, morning love`). When a message the person types opens with one of them (as whole words; case, accents and punctuation don't matter), Clod ticks that door for them, once a day, and the line says so. Off for every door until set under **Change routines and doors**; the old wording is kept when it changes.
+A door can also have a **greeting**: a few ways of saying it, separated by commas (`good morning, morning love`). When a message the person types opens with one of them (as whole words; case, accents and punctuation don't matter), Resonant ticks that door for them, once a day, and the line says so. Off for every door until set under **Change routines and doors**; the old wording is kept when it changes.
 
 ## The agent's keep tools
 
@@ -65,4 +65,4 @@ A door can also have a **greeting**: a few ways of saying it, separated by comma
 
 ## Storage
 
-`data/keep/<part>.json`, one file per part: `care`, `routines`, `doors`, `pairs`, `tally`, `rules`, `cycle`, `pets`, `weekly`, `today` (slips and wants), `shelf`, `stickers` (stickers and colouring pages). Each write goes to a temporary file first, and the last good copy stays beside it as `<part>.json.prev`. Days are in this machine's time zone (`CLOD_TIMEZONE`, or the system's).
+`data/keep/<part>.json`, one file per part: `care`, `routines`, `doors`, `pairs`, `tally`, `rules`, `cycle`, `pets`, `weekly`, `today` (slips and wants), `shelf`, `stickers` (stickers and colouring pages). Each write goes to a temporary file first, and the last good copy stays beside it as `<part>.json.prev`. Days are in this machine's time zone (`RESONANT_TIMEZONE`, or the system's).

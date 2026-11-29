@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // A stand-in for Claude Code, for tests. It speaks the same stream-json protocol the Agent SDK
 // uses with the real one (control requests on stdin and stdout, messages as JSON lines), so a
-// test can drive Clod end to end without signing in or spending anything.
+// test can drive Resonant end to end without signing in or spending anything.
 //
 // It answers each prompt from a script, decided by the prompt's words:
 //   contains "permission"  asks to run a Bash command (offering "Allow always"), then says whether it ran,
@@ -10,16 +10,16 @@
 //   contains "question"    asks a multiple-choice question (AskUserQuestion; "two questions" asks two),
 //                          then says what was answered
 //   contains "compact"     says the conversation was compacted, as /compact does
-//   "send file(s) <paths>" calls Clod's send_file tool once per path (through the SDK, as Claude Code calls an
+//   "send file(s) <paths>" calls Resonant's send_file tool once per path (through the SDK, as Claude Code calls an
 //                          in-process MCP server), so the page shows the file
-//   "clod-tool <server> <tool> <json>"  calls any of Clod's in-process tools with those arguments
+//   "resonant-tool <server> <tool> <json>"  calls any of Resonant's in-process tools with those arguments
 //   "claude-artifact publish <file>" / "claude-artifact read <claude.ai url>"
 //                          calls Claude Code's own Artifact tool (claude.ai pages), which only exists when
 //                          CLAUDE_CODE_ARTIFACT=1; a read saves the page under the session's tool-results, as the real one does
-//   "what were you told?"  replies with what Clod added to the system prompt, or that it added nothing
+//   "what were you told?"  replies with what Resonant added to the system prompt, or that it added nothing
 //   contains "slow"        takes FAKE_SLOW_MS (default 2 s) before it answers, as a long turn does
 //   contains "busy"        hears "overloaded" from the API twice (api_retry), then answers
-//   Clod's restart note    (a turn picked up after a restart) says it carries on
+//   Resonant's restart note    (a turn picked up after a restart) says it carries on
 //   "bench seed N"         writes N saved turns (a prompt, a command, an edit, two replies each), for the speed tests
 //   "stream long [chunks ms]"  streams a 9 KB reply in small pieces (streaming.spec.ts)
 //   "bench steps N [ms]"   a turn of N tool calls, one every ms (150 by default), then a reply (perf.spec.ts)
@@ -28,16 +28,16 @@
 //   "background demo"      starts a dev server and a Monitor in the background, whose output
 //                          get_task_output reads and stop_task ends
 //   "long command"         a Bash command that runs until it ends (30 s) or is moved to the background
-//   "how full am i?"       replies with the <clod-context> line that came with the message, or says none came
-//   "how is the day?"      replies with the <clod-keep> line that came with the message, or says none came
-//   "Name a git branch"    replies "plant-labels" (Clod naming a worktree's branch)
+//   "how full am i?"       replies with the <resonant-context> line that came with the message, or says none came
+//   "how is the day?"      replies with the <resonant-keep> line that came with the message, or says none came
+//   "Name a git branch"    replies "plant-labels" (Resonant naming a worktree's branch)
 //   "plant labels"         writes src/labels.ts in its folder: longest with Opus, shorter with Sonnet, one line with Haiku
 //   "please run the dev server on <port>"  runs a Bash command that prints http://localhost:<port>/, as a dev server does
 //                          (not "start ...": a session named that would match the phone test's Send/Start button)
 //   "what did i attach?"   lists the pictures and documents that came with the message (each document's title and
 //                          its lines that start with "selector:" or "- ")
 //   "Write a git commit message" / "Write a GitHub pull request"
-//                          replies with a made-up commit message or pull request (Clod's Git drafts)
+//                          replies with a made-up commit message or pull request (Resonant's Git drafts)
 //   "write <file> <words>" writes the words to the file with its Write tool (relative to the folder), keeping
 //                          a checkpoint of the file first when file checkpointing is on, as Claude Code does,
 //                          so rewind_files can put it back
@@ -107,7 +107,7 @@ if (resumeAt) lastUuid = resumeAt;
 let turns = 0;
 /** What the SDK asked to add to the end of the system prompt, from initialize. */
 let appended = null;
-// Clod's one-off asks (Git drafts) keep no transcript, as with Claude Code's --no-session-persistence.
+// Resonant's one-off asks (Git drafts) keep no transcript, as with Claude Code's --no-session-persistence.
 const persist = !args.includes("--no-session-persistence");
 function record(entry, own) {
   const uuid = own || crypto.randomUUID();
@@ -150,7 +150,7 @@ function result(text) {
 // Claude Code switches its Artifact tool off under the SDK unless this is set.
 const artifactsOn = process.env.CLAUDE_CODE_ARTIFACT === "1";
 
-/** Claude Code's own Artifact tool, as far as Clod cares: publish a local page, or read one back. */
+/** Claude Code's own Artifact tool, as far as Resonant cares: publish a local page, or read one back. */
 function claudeArtifact(action, arg) {
   const id = `toolu_${crypto.randomUUID().slice(0, 8)}`;
   if (action === "publish") {
@@ -253,15 +253,15 @@ async function turn(text, uuid, content = text, heard = null, keepLine = null) {
     }
   }
   if (/\bslow\b/i.test(text) && !/^\s*live work/i.test(text)) await new Promise((r) => setTimeout(r, Number(process.env.FAKE_SLOW_MS) || 2000));
-  // Clod picked a turn up after a restart (server/turns.ts carryOnNote).
-  if (/^\s*<clod-note say="[^"]*">Clod, the app running this session, restarted while you were working/.test(text)) {
+  // Resonant picked a turn up after a restart (server/turns.ts carryOnNote).
+  if (/^\s*<resonant-note say="[^"]*">Resonant, the app running this session, restarted while you were working/.test(text)) {
     const said = "Carrying on: the third bed is dug too.";
     assistant([{ type: "text", text: said }]);
     result(said);
     return;
   }
   if (/^what were you told\?$/i.test(text.trim())) {
-    const said = appended ? `Clod told me:\n\n${appended}` : "Clod added nothing to my system prompt.";
+    const said = appended ? `Resonant told me:\n\n${appended}` : "Resonant added nothing to my system prompt.";
     assistant([{ type: "text", text: said }]);
     result(said);
     return;
@@ -273,7 +273,7 @@ async function turn(text, uuid, content = text, heard = null, keepLine = null) {
     return;
   }
   if (/^how full am i\?$/i.test(text.trim())) {
-    const said = heard ? `Clod says: ${heard}` : "No context note came with this message.";
+    const said = heard ? `Resonant says: ${heard}` : "No context note came with this message.";
     assistant([{ type: "text", text: said }]);
     result(said);
     return;
@@ -379,7 +379,7 @@ async function turn(text, uuid, content = text, heard = null, keepLine = null) {
     result(said);
     return;
   }
-  // Not Clod's Git drafts ("Write a git commit message", "Write a GitHub pull request"), answered below.
+  // Not Resonant's Git drafts ("Write a git commit message", "Write a GitHub pull request"), answered below.
   const write = /^Write a (git commit message|GitHub pull request)/.test(text) ? null : /^write (\S+) ([\s\S]+)$/i.exec(text.trim());
   if (write) {
     const id = `toolu_${crypto.randomUUID().slice(0, 8)}`;
@@ -395,12 +395,12 @@ async function turn(text, uuid, content = text, heard = null, keepLine = null) {
     result(said);
     return;
   }
-  const any = /^clod-tool (\w+) (\w+) (\{.*\})$/s.exec(text.trim());
+  const any = /^resonant-tool (\w+) (\w+) (\{.*\})$/s.exec(text.trim());
   if (any) {
     const id = `toolu_${crypto.randomUUID().slice(0, 8)}`;
     const input = JSON.parse(any[3]);
     assistant([{ type: "tool_use", id, name: `mcp__${any[1]}__${any[2]}`, input }]);
-    const res = await callClod(any[2], input, any[1]);
+    const res = await callTool(any[2], input, any[1]);
     toolResult(id, res.text, res.isError);
     assistant([{ type: "text", text: res.isError ? "That didn't work." : "Done." }]);
     result("Done.");
@@ -413,8 +413,8 @@ async function turn(text, uuid, content = text, heard = null, keepLine = null) {
     for (const file of send[1].split(/[\s,]+/).filter((f) => f && f !== "and")) {
       const id = `toolu_${crypto.randomUUID().slice(0, 8)}`;
       const input = { path: file, note: "Here it is, as promised." };
-      assistant([{ type: "tool_use", id, name: "mcp__clod__send_file", input }]);
-      const res = await callClod("send_file", input);
+      assistant([{ type: "tool_use", id, name: "mcp__resonant__send_file", input }]);
+      const res = await callTool("send_file", input);
       toolResult(id, res.text, res.isError);
       failed ||= res.isError;
     }
@@ -822,10 +822,10 @@ function backgroundAgent(seconds, job) {
   agentsRunning.set(agentId, () => finish("stopped"));
 }
 
-// Clod's own tools live in the SDK's process; Claude Code reaches them with mcp_message.
+// Resonant's own tools live in the SDK's process; Claude Code reaches them with mcp_message.
 const mcpReady = new Map();
 let mcpId = 0;
-async function callClod(name, args, server = "clod") {
+async function callTool(name, args, server = "resonant") {
   const rpc = (method, params) => ask({ subtype: "mcp_message", server_name: server, message: { jsonrpc: "2.0", id: ++mcpId, method, params } });
   if (!mcpReady.has(server)) mcpReady.set(server, rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "fake-claude", version: "1.0.0" } }));
   await mcpReady.get(server);
@@ -855,7 +855,7 @@ const RICH_REPLY = [
 
 function promptText(content) {
   let text = typeof content === "string" ? content : (content || []).filter((b) => b.type === "text").map((b) => b.text).join("\n");
-  // Clod's Keep line comes first as a block of its own, then the context line at the front of the
+  // Resonant's Keep line comes first as a block of its own, then the context line at the front of the
   // person's words; the scripts below match on the words.
   const k = KEEP_LINE.exec(text);
   heardKeep = k ? k[1] : null;
@@ -864,8 +864,8 @@ function promptText(content) {
   heardContext = m ? m[1] : null;
   return m ? text.slice(m[0].length) : text;
 }
-const CONTEXT_LINE = /^\s*<clod-context\b[^>]*>([\s\S]*?)<\/clod-context>\s*/;
-const KEEP_LINE = /^\s*(<clod-keep\b[^>]*>[\s\S]*?<\/clod-keep>)\s*/;
+const CONTEXT_LINE = /^\s*<resonant-context\b[^>]*>([\s\S]*?)<\/resonant-context>\s*/;
+const KEEP_LINE = /^\s*(<resonant-keep\b[^>]*>[\s\S]*?<\/resonant-keep>)\s*/;
 let heardContext = null;
 let heardKeep = null;
 
@@ -932,8 +932,8 @@ rl.on("line", (line) => {
           autoCompactThreshold: max - buffer, isAutoCompactEnabled: true,
           memoryFiles: [{ path: "/home/fake/.claude/CLAUDE.md", type: "User", tokens: 1300 }, { path: `${process.cwd()}/CLAUDE.md`, type: "Project", tokens: 800 }],
           mcpTools: [
-            { name: "mcp__clod__artifact", serverName: "clod", tokens: 1600, isLoaded: true },
-            { name: "mcp__clod__context", serverName: "clod", tokens: 300, isLoaded: true },
+            { name: "mcp__resonant__artifact", serverName: "resonant", tokens: 1600, isLoaded: true },
+            { name: "mcp__resonant__context", serverName: "resonant", tokens: 300, isLoaded: true },
             { name: "mcp__home__look", serverName: "home", tokens: 1500, isLoaded: true },
             { name: "mcp__routines__add", serverName: "routines", tokens: 900, isLoaded: false },
           ],

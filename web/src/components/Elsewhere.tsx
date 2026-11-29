@@ -3,7 +3,7 @@ import { House, MonitorSmartphone } from "lucide-react";
 import type { OutsideProcess } from "../../../server/protocol";
 
 // Sessions another app runs. Two Claude Code processes on one session each keep their own
-// context and both write to the same file, so the conversation splits in two. Clod won't open
+// context and both write to the same file, so the conversation splits in two. Resonant won't open
 // a session while another app has it; the person can send as a new copy, or take it over,
 // which closes the other app's process only after they confirm.
 
@@ -35,7 +35,7 @@ export function ElsewhereBanner({
   onFork: (on: boolean) => void;
   onCheck: () => void;
   onTakeOver: (pids: number[]) => void;
-  /** Make it a home session: Clod stops offering to open it. */
+  /** Make it a home session: Resonant stops offering to open it. */
   onMarkHome?: () => void;
   connected: boolean;
 }) {
@@ -124,7 +124,7 @@ export function ElsewhereBanner({
   );
 }
 
-/** A home session: Clod shows it, never opens it. */
+/** A home session: Resonant shows it, never opens it. */
 export function HomeSessionBanner({ agent }: { agent: string }) {
   return (
     <div className="banner home-session-banner" role="status">
@@ -140,8 +140,8 @@ export const HOME_BLOCKED = "Read only: a home session";
 export const ELSEWHERE_BLOCKED = "Open in another app. Take over, or send as a new copy.";
 
 /**
- * Something other than Clod changed the session a few minutes ago (a terminal, most likely),
- * and no app has it open by its id. Clod can't be sure it's closed there, so it offers a copy.
+ * Something other than Resonant changed the session a few minutes ago (a terminal, most likely),
+ * and no app has it open by its id. Resonant can't be sure it's closed there, so it offers a copy.
  * Unticked by default: ticking starts a new session, which shouldn't happen by accident.
  */
 export function MaybeElsewhereNotice({ copy, onCopy }: { copy: boolean; onCopy: (on: boolean) => void }) {
@@ -151,7 +151,7 @@ export function MaybeElsewhereNotice({ copy, onCopy }: { copy: boolean; onCopy: 
       <span>
         <strong>Send as a new copy of this session</strong>
         <span className="sub">
-          This session was changed outside Clod a few minutes ago, maybe in a terminal. If it's still open there, a copy keeps the two
+          This session was changed outside Resonant a few minutes ago, maybe in a terminal. If it's still open there, a copy keeps the two
           apart. Left unticked, your message goes into this session as usual.
         </span>
       </span>

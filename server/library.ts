@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { config } from "./config.js";
-import { ARTIFACT_TOOL } from "./artifacts.js";
+import { ARTIFACT_TOOL, ownToolName } from "./artifacts.js";
 import { findTranscript, readJsonl, subagentFiles } from "./transcripts.js";
 import { CLAUDE_ARTIFACT_TOOL, libraryId, readCall, readSnapshot, resultText, takePage } from "./claude-artifacts.js";
 
@@ -149,7 +149,7 @@ async function artifactCalls(sessionId: string): Promise<{ calls: ArtifactCall[]
       if (!Array.isArray(content)) return;
       const at = Date.parse(entry.timestamp) || 0;
       for (const block of content) {
-        if (block?.type === "tool_use" && block.name === ARTIFACT_TOOL && typeof block.id === "string") {
+        if (block?.type === "tool_use" && typeof block.name === "string" && ownToolName(block.name) === ARTIFACT_TOOL && typeof block.id === "string") {
           byId.set(block.id, { toolId: block.id, at, order: order++, input: block.input ?? {}, ok: true });
         } else if (block?.type === "tool_use" && block.name === CLAUDE_ARTIFACT_TOOL && typeof block.id === "string") {
           claudeById.set(block.id, { toolId: block.id, at, order: order++, input: block.input ?? {}, ok: true });
@@ -459,7 +459,7 @@ export function removePin(key: string): Promise<Pin[]> {
 //
 // Things the person did in the side panel that Claude should know (a revert, an edited
 // artifact). They wait here and go in front of the person's next message in that session,
-// as <clod-note say="what the person sees">what Claude reads</clod-note>. The page shows
+// as <resonant-note say="what the person sees">what Claude reads</resonant-note>. The page shows
 // the "say" part as a dim line and hides the rest.
 
 const notesFile = () => path.join(root(), "notes.json");
@@ -502,7 +502,7 @@ export function takeNotes(sessionId: string | null | undefined): Promise<string>
     if (!list?.length) return "";
     delete all[sessionId];
     await writeJson(notesFile(), all);
-    return list.map((n) => `<clod-note say="${attr(n.say)}">${n.text}</clod-note>\n\n`).join("");
+    return list.map((n) => `<resonant-note say="${attr(n.say)}">${n.text}</resonant-note>\n\n`).join("");
   });
 }
 

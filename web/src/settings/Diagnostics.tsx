@@ -10,7 +10,7 @@ import { SavedNote, SettingsGroup, SettingsRow } from "./ui";
 import { Switch } from "./ext";
 import { useMachineSettings } from "./useMachineSettings";
 
-// Settings › Diagnostics: one machine's Clod, for when something went wrong. How it last
+// Settings › Diagnostics: one machine's Resonant, for when something went wrong. How it last
 // stopped and what a restart picked up, the Claude Code sessions running now (with Stop),
 // versions, errors pages reported, and the server's log. "Copy report" puts it all in one
 // piece of text for a bug report.
@@ -35,7 +35,7 @@ export function DiagnosticsSection() {
         setInfo(d);
         setError("");
       })
-      .catch((err: Error) => setError(/not found/i.test(err.message) ? `${name} runs a Clod from before Diagnostics. Update it to see this.` : err.message));
+      .catch((err: Error) => setError(/not found/i.test(err.message) ? `${name} runs a Resonant from before Diagnostics. Update it to see this.` : err.message));
   }, [machine, name]);
 
   useEffect(() => {
@@ -75,7 +75,7 @@ export function DiagnosticsSection() {
   return (
     <>
       <p className="st-lead">
-        What Clod on {name} is doing, how it last stopped, and what went wrong lately.
+        What Resonant on {name} is doing, how it last stopped, and what went wrong lately.
       </p>
       <div className="dg-tools">
         <button type="button" className="btn sm primary" onClick={copyReport} disabled={!info}>
@@ -94,7 +94,7 @@ export function DiagnosticsSection() {
       <SettingsGroup title="Restarts">
         <SettingsRow
           title="Pick up turns a restart cut off"
-          hint={`If Clod restarts mid-turn, it reopens the session and tells ${agent} to carry on. Never for home sessions, sessions open in another app, or after more than an hour.`}
+          hint={`If Resonant restarts mid-turn, it reopens the session and tells ${agent} to carry on. Never for home sessions, sessions open in another app, or after more than an hour.`}
         >
           {settings && (
             <Switch
@@ -200,7 +200,7 @@ export function DiagnosticsSection() {
         <div className="st-row">
           {info ? (
             <dl className="dg-facts">
-              <dt>Clod</dt>
+              <dt>Resonant</dt>
               <dd>
                 {info.clod.version}
                 {info.clod.commit && (
@@ -283,7 +283,7 @@ function LogView({ info }: { info: DiagnosticsInfo | null }) {
         className="dg-log"
         ref={box}
         tabIndex={0}
-        aria-label="The last lines Clod's server wrote"
+        aria-label="The last lines Resonant's server wrote"
         onScroll={(e) => {
           const el = e.currentTarget;
           stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
@@ -314,16 +314,16 @@ function startLine(info: DiagnosticsInfo, since: (at: number) => string): string
   if (s.how === "first") return `${started}.`;
   if (s.how === "clean") return `${started}, after a clean stop${s.at ? ` ${since(s.at)}` : ""}${s.detail ? ` (${s.detail})` : ""}.`;
   if (s.how === "crash") return `${started}, after a crash${s.at ? ` ${since(s.at)}` : ""}.`;
-  return `${started}. The Clod before it stopped without warning${s.at ? ` around ${since(s.at)}` : ""}: the computer restarted or lost power, or the process was killed.`;
+  return `${started}. The Resonant before it stopped without warning${s.at ? ` around ${since(s.at)}` : ""}: the computer restarted or lost power, or the process was killed.`;
 }
 
 /** Everything on this page as one piece of text. */
 export function report(d: DiagnosticsInfo): string {
   const t = (at: number | null) => (at ? new Date(at).toISOString() : "unknown");
   const out: string[] = [
-    `Clod diagnostics, ${d.machine} (${t(d.now)})`,
+    `Resonant diagnostics, ${d.machine} (${t(d.now)})`,
     "",
-    `Clod ${d.clod.version}${d.clod.commit ? ` (${d.clod.commit})` : ""}; Claude Code ${d.sdk.claudeCodeVersion ?? "unknown"} via Agent SDK ${d.sdk.version}; Node ${d.node}; ${d.platform} ${d.arch}`,
+    `Resonant ${d.clod.version}${d.clod.commit ? ` (${d.clod.commit})` : ""}; Claude Code ${d.sdk.claudeCodeVersion ?? "unknown"} via Agent SDK ${d.sdk.version}; Node ${d.node}; ${d.platform} ${d.arch}`,
     `Started ${t(d.startedAt)}, pid ${d.pid}. Before that: ${d.lastStop.how}${d.lastStop.at ? ` at ${t(d.lastStop.at)}` : ""}${d.lastStop.detail ? ` (${d.lastStop.detail})` : ""}`,
   ];
   if (d.lastCrash) out.push("", `Last crash ${t(d.lastCrash.at)}: ${d.lastCrash.message}`, ...(d.lastCrash.stack ?? "").split("\n").slice(0, 12));

@@ -3,7 +3,7 @@ import type { By } from "./home.js";
 import { localParts, type LedgerDay } from "./keep.js";
 import { keepBackend } from "./keep-tools.js";
 
-// The Keep line: one short note with each of the person's messages, the way <clod-context> says
+// The Keep line: one short note with each of the person's messages, the way <resonant-context> says
 // how full the context window is. It tells the agent where the day stands in the Ledger (doors
 // ticked and still open, routines, anything owed, whether each side has written a win and a true
 // thing), so it can steer the day without calling the ledger tool every turn. The person never
@@ -99,7 +99,7 @@ export function keepLine(d: LedgerDay, greeted: string[] = []): string {
     out.push(pair("Win", d.pairs.win), pair("True thing", d.pairs.true));
   }
 
-  return `<clod-keep day="${d.day}" now="${d.now}">${out.join(" ")}</clod-keep>`;
+  return `<resonant-keep day="${d.day}" now="${d.now}">${out.join(" ")}</resonant-keep>`;
 }
 
 /** The line for now, or "" when it's off here or Keep can't be read at all. */

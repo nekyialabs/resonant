@@ -21,7 +21,7 @@ import { KeepSection } from "./KeepSection";
 //
 // To add one: write a component (it gets everything below from useSettings()), then add an
 // entry here. "device" sections are about the browser you're using; "machine" sections are
-// about one machine's Clod, picked at the top of the section (useSettings().machine);
+// about one machine's Resonant, picked at the top of the section (useSettings().machine);
 // "clod" sections cover every machine at once. Keep `id` short and stable: it's what
 // openSettings("<id>") and the command palette use to open the section.
 

@@ -63,7 +63,7 @@ export function registerWorkbench(app: Express): void {
         await queueNote(
           id,
           `Told ${agentName()} you reverted ${shown}`,
-          `The person reverted ${file} in Clod's side panel. It is back to how it was before this session, so your changes to it are gone. Read it again before you change it.`,
+          `The person reverted ${file} in Resonant's side panel. It is back to how it was before this session, so your changes to it are gone. Read it again before you change it.`,
           `revert:${fileKey(file)}`,
         );
         res.json({ ok: true });
@@ -212,11 +212,11 @@ export function isInside(root: string, full: string) {
 const isMissing = (err: unknown) => (err as NodeJS.ErrnoException)?.code === "ENOENT";
 
 /**
- * Opens a file at a line in the editor on this computer: CLOD_EDITOR if set (a command
+ * Opens a file at a line in the editor on this computer: RESONANT_EDITOR if set (a command
  * that takes "--goto path:line" like VS Code or Cursor), otherwise VS Code's `code`.
  */
 function openInEditor(file: string, line: number): Promise<void> {
-  const editor = process.env.CLOD_EDITOR || "code";
+  const editor = process.env.RESONANT_EDITOR || "code";
   const target = line > 0 && fs.statSync(file).isFile() ? `${file}:${line}` : file;
   const args = line > 0 ? ["--goto", target] : [target];
   return new Promise((resolve, reject) => {
@@ -225,7 +225,7 @@ function openInEditor(file: string, line: number): Promise<void> {
       // `code` is a .cmd script on Windows, which only cmd.exe can start. Refuse anything
       // cmd.exe would read as syntax rather than quote it and hope.
       if (/["%^&|<>!\r\n]/.test(target) || /["%^&|<>!\r\n]/.test(editor)) {
-        reject(new Error("That path has characters Clod won't pass to the editor command."));
+        reject(new Error("That path has characters Resonant won't pass to the editor command."));
         return;
       }
       const line = [editor, ...args.map((a) => `"${a}"`)].join(" ");

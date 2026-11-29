@@ -58,7 +58,7 @@ export function useJumpTo(
       setMissed(
         olderCount > 0
           ? "That message is further back than the history loaded here."
-          : "Couldn't find that message on the page. It may be one Clod doesn't show.",
+          : "Couldn't find that message on the page. It may be one Resonant doesn't show.",
       );
     };
     frame = requestAnimationFrame(find);

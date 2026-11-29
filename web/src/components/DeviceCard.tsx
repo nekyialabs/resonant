@@ -5,7 +5,7 @@ import "../palette.css";
 import { useAgentName, withAgent } from "../agent";
 
 // A bell in the sidebar footer. It opens a small card for this device: notifications on or
-// off, a test, and installing Clod as an app where the browser offers it.
+// off, a test, and installing Resonant as an app where the browser offers it.
 
 export function DeviceButton() {
   const push = usePushState();
@@ -105,11 +105,11 @@ export function DeviceCard() {
           <h3>Install as an app</h3>
           {install === "ready" ? (
             <>
-              <p>Open Clod from your home screen or dock, in its own window.</p>
+              <p>Open Resonant from your home screen or dock, in its own window.</p>
               <div className="device-acts">
                 <button className="btn sm" onClick={() => act(promptInstall)}>
                   <Download size={14} strokeWidth={1.75} aria-hidden="true" />
-                  Install Clod
+                  Install Resonant
                 </button>
               </div>
             </>

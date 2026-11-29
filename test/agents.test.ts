@@ -10,7 +10,7 @@ import { tmp, writeSession, writeSubagent } from "./helpers.ts";
 // (agent-tasks), how the page shows them (transcript + agents), and a background agent end to
 // end with the stand-in Claude Code: it starts, the server tracks it, it reports back, and
 // Claude answers on its own; Stop ends one.
-process.env.CLOD_CLAUDE_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), "fake-claude", "claude.mjs");
+process.env.RESONANT_CLAUDE_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), "fake-claude", "claude.mjs");
 
 const { agentFacts } = await import("../server/agent-facts.ts");
 const { parseNotification } = await import("../server/task-notification.ts");

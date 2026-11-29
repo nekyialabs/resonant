@@ -83,5 +83,5 @@ test("Settings opens and shows Claude Code's versions", async ({ page }) => {
   await page.keyboard.press("Control+,");
   await expect(page.getByRole("heading", { name: "Settings" }).first()).toBeVisible();
   await page.getByRole("button", { name: /Claude Code/ }).first().click();
-  await expect(page.getByText("Built into Clod")).toBeVisible();
+  await expect(page.getByText("Built into Resonant")).toBeVisible();
 });

@@ -10,15 +10,15 @@ import type { WorktreeTag } from "./protocol.js";
 // starts). A worktree is a second checkout of the same repository on its own branch, so two
 // sessions on one repo stop sharing one folder and one branch.
 //
-// Clod makes them where Claude Code makes its own (its EnterWorktree tool and `claude -w`):
+// Resonant makes them where Claude Code makes its own (its EnterWorktree tool and `claude -w`):
 // <repo>/.claude/worktrees/<name>, kept out of `git status` through .git/info/exclude. Branches
-// are clod/<name>. What Clod knows about each one (the branch it came from, the commit it started
+// are resonant/<name> (clod/<name> before v4). What Resonant knows about each one (the branch it came from, the commit it started
 // at, and which "try" it is) is kept in data/worktrees.json; a worktree Claude made itself is
 // still recognised by its folder.
 
 const SLOW_MS = 120_000;
 const MAX_NAME = 40;
-/** Where Claude Code and Clod put worktrees, inside the repository's main folder. */
+/** Where Claude Code and Resonant put worktrees, inside the repository's main folder. */
 const WORKTREES_DIR = path.join(".claude", "worktrees");
 const IN_WORKTREES = /^(.*?)[\\/]\.claude[\\/]worktrees[\\/]([^\\/]+)[\\/]*$/;
 
@@ -111,7 +111,7 @@ export function slugify(text: string): string {
     .normalize("NFKD")
     .replace(/[̀-ͯ]/g, "")
     .toLowerCase()
-    .replace(/^clod\//, "")
+    .replace(/^(resonant|clod)\//, "")
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
   let cut = slug;
@@ -162,7 +162,7 @@ function excludeWorktrees(common: string): void {
     const now = fs.existsSync(exclude) ? fs.readFileSync(exclude, "utf8") : "";
     if (now.split(/\r?\n/).some((l) => l.trim() === line || l.trim() === ".claude/worktrees/" || l.trim() === "/.claude/worktrees")) return;
     fs.mkdirSync(path.dirname(exclude), { recursive: true });
-    fs.appendFileSync(exclude, `${now && !now.endsWith("\n") ? "\n" : ""}# Worktrees made by Claude Code and Clod\n${line}\n`);
+    fs.appendFileSync(exclude, `${now && !now.endsWith("\n") ? "\n" : ""}# Worktrees made by Claude Code and Resonant\n${line}\n`);
   } catch {
     // Not fatal: the folder just shows as not tracked in the main checkout.
   }
@@ -173,7 +173,7 @@ async function branchExists(root: string, name: string): Promise<boolean> {
 }
 
 /**
- * A new worktree beside the session's folder, on a new branch clod/<name> started from whatever
+ * A new worktree beside the session's folder, on a new branch resonant/<name> started from whatever
  * that folder has checked out. Name clashes get -2, -3...
  */
 export async function createWorktree(cwd: string, opts: { name: string; prompt?: string; try?: TryInfo }): Promise<WorktreeRecord> {
@@ -183,8 +183,8 @@ export async function createWorktree(cwd: string, opts: { name: string; prompt?:
   const base = (await tryGit(repo.top, ["symbolic-ref", "--quiet", "--short", "HEAD"]))?.trim() || null;
   const slug = slugify(opts.name);
   const dir = path.join(repo.main, WORKTREES_DIR);
-  // A "clod" branch of its own would block every clod/... name.
-  const prefix = (await branchExists(repo.main, "clod")) ? "clod-" : "clod/";
+  // A "resonant" branch of its own would block every resonant/... name.
+  const prefix = (await branchExists(repo.main, "resonant")) ? "resonant-" : "resonant/";
   let name = slug;
   for (let n = 2; (await branchExists(repo.main, `${prefix}${name}`)) || fs.existsSync(path.join(dir, name)); n++) name = `${slug}-${n}`;
   const branch = `${prefix}${name}`;
@@ -227,7 +227,7 @@ export interface WorktreeState {
   clod: boolean;
   createdAt: number | null;
   try?: TryInfo;
-  /** The folder is gone (removed outside Clod). */
+  /** The folder is gone (removed outside Resonant). */
   gone: boolean;
 }
 
@@ -310,7 +310,7 @@ export async function mergeBack(dir: string): Promise<MergeResult> {
   const st = await worktreeState(dir);
   if (st.gone) throw new GitError("This worktree's folder is gone.", 404);
   if (!st.branch) throw new GitError("No branch is checked out in this worktree.");
-  if (!st.base) throw new GitError("Clod doesn't know which branch this worktree came from.");
+  if (!st.base) throw new GitError("Resonant doesn't know which branch this worktree came from.");
   if (st.dirty) throw new GitError(`Commit the ${st.dirty} ${st.dirty === 1 ? "file" : "files"} not committed first, or they'd be left behind.`, 409);
   if (!st.toMerge) throw new GitError(`Nothing here that ${st.base} doesn't have.`, 409);
   const repo = await repoOf(dir);
@@ -344,7 +344,7 @@ export async function mergeBack(dir: string): Promise<MergeResult> {
   }
   const old = (await git(repo.main, ["rev-parse", `refs/heads/${st.base}`])).trim();
   const now = (await git(dir, ["rev-parse", "HEAD"])).trim();
-  await git(repo.main, ["update-ref", "-m", `clod: merge ${st.branch}`, `refs/heads/${st.base}`, now, old]);
+  await git(repo.main, ["update-ref", "-m", `resonant: merge ${st.branch}`, `refs/heads/${st.base}`, now, old]);
   return { base: st.base, branch: st.branch, commits: st.toMerge, how: "fast-forward", into: null };
 }
 

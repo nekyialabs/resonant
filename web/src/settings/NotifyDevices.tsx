@@ -14,7 +14,7 @@ function events(d: PushDevice): string {
 }
 
 /**
- * Settings › Notifications: every phone and browser that gets Clod's notifications, not
+ * Settings › Notifications: every phone and browser that gets Resonant's notifications, not
  * just this one. Each can be renamed, sent a test, or removed (an old phone, a browser you
  * no longer use).
  */

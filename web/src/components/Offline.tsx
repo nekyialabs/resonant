@@ -10,7 +10,7 @@ import "../outbox.css";
 // Shown at start-up when the server can't be reached at all, instead of the sign-in page.
 // It tries again by itself every few seconds, and at once when the device is back online.
 // Meanwhile the conversations opened lately, and today's Keep, can be read from this device's
-// copies (copies.ts), and a message written there waits on the device until Clod is back.
+// copies (copies.ts), and a message written there waits on the device until Resonant is back.
 
 export function Offline({ onRetry }: { onRetry: () => Promise<unknown> }) {
   const [reading, setReading] = useState<Reading | null>(null);
@@ -49,12 +49,12 @@ export function Offline({ onRetry }: { onRetry: () => Promise<unknown> }) {
     <main className="offline">
       <div className="offline-card">
         <span className="orb big offline-orb" aria-hidden="true" />
-        <h1>Can't reach Clod</h1>
+        <h1>Can't reach Resonant</h1>
         {deviceOffline ? (
-          <p>This {isStandalone() ? "phone" : "device"} is offline. Clod will reconnect as soon as it's back.</p>
+          <p>This {isStandalone() ? "phone" : "device"} is offline. Resonant will reconnect as soon as it's back.</p>
         ) : (
           <>
-            <p>The computer that runs Clod didn't answer.</p>
+            <p>The computer that runs Resonant didn't answer.</p>
             <ul>
               <li>Check that Tailscale is on, here and on that computer.</li>
               <li>Wake the computer, or wait a minute if it's restarting.</li>
@@ -77,7 +77,7 @@ export function Offline({ onRetry }: { onRetry: () => Promise<unknown> }) {
   );
 }
 
-/** What this device has copies of, to read while Clod can't be reached. */
+/** What this device has copies of, to read while Resonant can't be reached. */
 function WhileYouWait({ onOpen }: { onOpen: (r: Reading) => void }) {
   const [list, setList] = useState<Reading[] | null>(null);
   useEffect(() => {
@@ -95,7 +95,7 @@ function WhileYouWait({ onOpen }: { onOpen: (r: Reading) => void }) {
   return (
     <section className="offline-read" aria-labelledby="offline-read-h">
       <h2 id="offline-read-h">While you wait</h2>
-      <p>Saved on this device the last time you looked. Anything you send from here waits until Clod is back.</p>
+      <p>Saved on this device the last time you looked. Anything you send from here waits until Resonant is back.</p>
       <ul>
         {list.map((r) => (
           <li key={r.kind === "keep" ? `keep:${r.machine}` : `${r.machine}/${r.sessionId}`}>

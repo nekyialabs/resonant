@@ -32,7 +32,7 @@ import type {
 //   POST /api/extensions/marketplaces        { action: add | remove | update, source | name }
 //   POST /api/extensions/reload              reload plugins, skills and MCP config in every open session
 //
-// Lists come from Claude Code itself: Clod starts it briefly in the folder (no prompt, no
+// Lists come from Claude Code itself: Resonant starts it briefly in the folder (no prompt, no
 // model call, nothing saved), as `claude mcp list` does, and asks. Changes go through
 // Claude Code's own command line, so its config files stay as it writes them. After a
 // change every open session reloads, a busy one once its turn ends: no restart needed.
@@ -262,7 +262,7 @@ export function toSkills(listed: SlashCommand[], cwd: string): SkillInfo[] {
   return out;
 }
 
-// Plugins: `claude plugin list --json` for installed ones; the probe adds folders Clod loads.
+// Plugins: `claude plugin list --json` for installed ones; the probe adds folders Resonant loads.
 
 interface CliPlugin {
   id: string;
@@ -291,7 +291,7 @@ async function listPlugins(probeLoaded: Probe["loaded"], cwd: string): Promise<P
       errors: [],
     };
   });
-  // Folders loaded with the SDK's plugins option (CLOD_PLUGIN_DIRS): not installed, always on.
+  // Folders loaded with the SDK's plugins option (RESONANT_PLUGIN_DIRS): not installed, always on.
   for (const l of probeLoaded) {
     if (!l.source?.endsWith("@inline")) continue;
     out.push({ id: l.name, name: l.name, ...(l.version ? { version: l.version } : {}), enabled: true, kind: "folder", path: l.path, ...pluginMeta(l.path), errors: [] });
@@ -621,7 +621,7 @@ export function setSkillState(name: string, state: SkillState, file = settingsFi
     raw = fs.readFileSync(file, "utf8");
     data = JSON.parse(raw) as Record<string, unknown>;
   } catch (err) {
-    if (raw) throw new Error(`Claude Code's settings.json isn't valid JSON, so Clod won't change it: ${(err as Error).message}`);
+    if (raw) throw new Error(`Claude Code's settings.json isn't valid JSON, so Resonant won't change it: ${(err as Error).message}`);
   }
   const overrides = { ...((data.skillOverrides as Record<string, string> | undefined) ?? {}) };
   if (state === "on") delete overrides[name];

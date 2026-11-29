@@ -126,7 +126,7 @@ function ArtifactCard({ artifact }: { artifact: Omit<ArtifactVersion, "version">
 
 /**
  * A page Claude published to claude.ai or read from there (Claude Code's own Artifact tool). claude.ai
- * won't load inside another site, so the card opens Clod's copy beside the chat, and links to the live page.
+ * won't load inside another site, so the card opens Resonant's copy beside the chat, and links to the live page.
  */
 export function ClaudePageBlock({ tool }: { tool: ToolItem }) {
   const wb = useWorkbench();
@@ -417,7 +417,7 @@ const RENAMED: [string, string][] = [
   ["--font-mono", "--mono"],
 ];
 
-/** Clod's colours and fonts as CSS for the frame's :root. */
+/** Resonant's colours and fonts as CSS for the frame's :root. */
 function themeCss(): { css: string; mode: string } {
   const root = document.documentElement;
   const cs = getComputedStyle(root);
@@ -430,17 +430,17 @@ function themeCss(): { css: string; mode: string } {
   return { css: `:root{${vars.join(";")};color-scheme:${mode}}`, mode };
 }
 
-// Network stays shut except https libraries, styles, images and fonts, plus Clod's own
+// Network stays shut except https libraries, styles, images and fonts, plus Resonant's own
 // font files; the frame has no same-origin access, so it can't read this page, its cookie
 // or its storage either way.
 const csp = () =>
   `default-src 'none'; script-src 'unsafe-inline' https:; style-src 'unsafe-inline' https:; img-src data: blob: https:; font-src data: https: ${location.origin}; media-src data: blob: https:`;
 
-const CLOD_FONTS = /^["']?(Lora|Inter Variable|JetBrains Mono Variable)["']?$/i;
+const RESONANT_FONTS = /^["']?(Lora|Inter Variable|JetBrains Mono Variable)["']?$/i;
 let fontCss: string | null = null;
 
 /**
- * Clod's own @font-face rules (Lora, Inter, JetBrains Mono), with absolute addresses, so
+ * Resonant's own @font-face rules (Lora, Inter, JetBrains Mono), with absolute addresses, so
  * the sandboxed frame can use the same fonts. The server lets any origin load them.
  */
 export function clodFontFaces(): string {
@@ -455,7 +455,7 @@ export function clodFontFaces(): string {
     }
     for (const rule of Array.from(rules)) {
       if (!(rule instanceof CSSFontFaceRule)) continue;
-      if (!CLOD_FONTS.test(rule.style.getPropertyValue("font-family").trim())) continue;
+      if (!RESONANT_FONTS.test(rule.style.getPropertyValue("font-family").trim())) continue;
       const base = sheet.href ?? location.href;
       out.push(rule.cssText.replace(/url\((['"]?)([^)'"]+)\1\)/g, (_m, _q, u: string) => `url("${new URL(u, base).href}")`));
     }
@@ -482,7 +482,7 @@ function buildDoc(type: ArtifactVersion["type"], content: string, theme: { css: 
     `<style id="clod-theme">${theme.css}</style>` +
     `<style>html,body{margin:0;background:transparent;color:var(--text);font:15px/1.6 var(--font-sans)}*{box-sizing:border-box}svg{max-width:100%;height:auto}</style>` +
     `<script>${BRIDGE}</script>` +
-    // Full pages (such as ones from claude.ai) often theme themselves from data-theme: follow Clod's
+    // Full pages (such as ones from claude.ai) often theme themselves from data-theme: follow Resonant's
     // mode, unless the page set its own.
     `<script>(function(d){if(!d.hasAttribute("data-theme"))d.setAttribute("data-theme","${theme.mode === "light" ? "light" : "dark"}")})(document.documentElement)</script>`;
   if (type === "svg") return `<!doctype html><html data-theme="${theme.mode}"><head>${head}</head><body>${content}</body></html>`;

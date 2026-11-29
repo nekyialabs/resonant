@@ -59,7 +59,7 @@ export function registerGit(app: Express): void {
       await queueNote(
         id,
         `Told ${agentName()} you committed ${done.files} ${done.files === 1 ? "file" : "files"}`,
-        `The person committed ${done.files} ${done.files === 1 ? "file" : "files"} from Clod${newBranch ? ` on a new branch, ${done.branch}` : done.branch ? ` on ${done.branch}` : ""}: ${done.sha} "${subject}". Check git status before you commit anything yourself.`,
+        `The person committed ${done.files} ${done.files === 1 ? "file" : "files"} from Resonant${newBranch ? ` on a new branch, ${done.branch}` : done.branch ? ` on ${done.branch}` : ""}: ${done.sha} "${subject}". Check git status before you commit anything yourself.`,
         "git:commit",
       );
       res.json({ ok: true, ...done });
@@ -69,7 +69,7 @@ export function registerGit(app: Express): void {
   app.post("/api/sessions/:id/git/push", requireAuth, (req, res) =>
     withFolder(req, res, async (cwd, id) => {
       const done = await push(cwd);
-      await queueNote(id, `Told ${agentName()} you pushed ${done.branch}`, `The person pushed ${done.branch} to ${done.upstream} from Clod.`, "git:push");
+      await queueNote(id, `Told ${agentName()} you pushed ${done.branch}`, `The person pushed ${done.branch} to ${done.upstream} from Resonant.`, "git:push");
       res.json({ ok: true, ...done });
     }),
   );
@@ -77,7 +77,7 @@ export function registerGit(app: Express): void {
   app.post("/api/sessions/:id/git/pull", requireAuth, (req, res) =>
     withFolder(req, res, async (cwd, id) => {
       const done = await pull(cwd);
-      await queueNote(id, `Told ${agentName()} you pulled ${done.branch}`, `The person pulled the latest ${done.branch} from Clod, so files may have changed. Read them again before you change them.`, "git:pull");
+      await queueNote(id, `Told ${agentName()} you pulled ${done.branch}`, `The person pulled the latest ${done.branch} from Resonant, so files may have changed. Read them again before you change them.`, "git:pull");
       res.json({ ok: true, ...done });
     }),
   );
@@ -91,7 +91,7 @@ export function registerGit(app: Express): void {
         base: typeof b.base === "string" ? b.base : undefined,
         draft: b.draft === true,
       });
-      await queueNote(id, `Told ${agentName()} you opened a pull request`, `The person opened a pull request from Clod: ${pr.url}`, "git:pr");
+      await queueNote(id, `Told ${agentName()} you opened a pull request`, `The person opened a pull request from Resonant: ${pr.url}`, "git:pr");
       res.json({ ok: true, pr });
     }),
   );
@@ -127,7 +127,7 @@ export function registerGit(app: Express): void {
       await queueNote(
         id,
         `Told ${agentName()} you reverted part of ${shown}`,
-        `The person put back ${lines === "the whole file" ? "" : "one part of "}${file} in Clod's Diff tab${lines && lines !== "the whole file" ? ` (${lines})` : ""}, so ${lines === "the whole file" ? "your changes to it are" : "that change of yours is"} gone. Read the file again before you change it.`,
+        `The person put back ${lines === "the whole file" ? "" : "one part of "}${file} in Resonant's Diff tab${lines && lines !== "the whole file" ? ` (${lines})` : ""}, so ${lines === "the whole file" ? "your changes to it are" : "that change of yours is"} gone. Read the file again before you change it.`,
         key,
       );
       res.json({ ok: true, stamp: await stampOf(file) });
@@ -180,7 +180,7 @@ export async function draft(kind: "commit" | "pr", material: string, cwd: string
     prompt,
     options: {
       cwd,
-      model: process.env.CLOD_DRAFT_MODEL || "haiku",
+      model: process.env.RESONANT_DRAFT_MODEL || "haiku",
       tools: [],
       maxTurns: 1,
       persistSession: false,

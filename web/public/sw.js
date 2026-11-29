@@ -1,4 +1,4 @@
-// Clod's service worker: keeps the built files on the device so the page opens fast on a
+// Resonant's service worker: keeps the built files on the device so the page opens fast on a
 // phone, and shows notifications pushed by the server (see server/push.ts).
 //
 // Built files under /assets have a content hash in their name, so they never change: they
@@ -86,7 +86,7 @@ self.addEventListener("push", (event) => {
   try {
     data = event.data ? event.data.json() : {};
   } catch {
-    data = { title: "Clod", body: event.data ? event.data.text() : "" };
+    data = { title: "Resonant", body: event.data ? event.data.text() : "" };
   }
   const sessionId = data.sessionId || "";
   const machine = data.machine || "";
@@ -113,7 +113,7 @@ self.addEventListener("push", (event) => {
       const approval = data.kind === "approval" && Boolean(data.requestId);
       // A question from Claude needs its card: tapping opens it, with no Allow or Deny here.
       const canAnswer = approval && !data.question && !machine && !appleWebKit;
-      await self.registration.showNotification(data.title || "Clod", {
+      await self.registration.showNotification(data.title || "Resonant", {
         body: data.body || "",
         tag,
         // A new approval should buzz again even if an older one from the same session is showing.
@@ -122,7 +122,7 @@ self.addEventListener("push", (event) => {
         silent: looking || Boolean(data.silent),
         // An approval stays up until it is answered (on desktops that honour this).
         requireInteraction: approval,
-        // Android and desktop browsers show these as buttons. iPhone ignores them; tapping opens Clod.
+        // Android and desktop browsers show these as buttons. iPhone ignores them; tapping opens Resonant.
         actions: canAnswer
           ? [
               { action: "allow", title: "Allow" },
@@ -184,10 +184,10 @@ async function answer(sessionId, requestId, allow, notification) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ sessionId, requestId, allow }),
     });
-    if (res.status === 401) problem = "Clod signed you out on this device. Open it to sign in and answer.";
-    else if (!res.ok) problem = (await res.json().catch(() => ({}))).error || "Clod couldn't take the answer.";
+    if (res.status === 401) problem = "Resonant signed you out on this device. Open it to sign in and answer.";
+    else if (!res.ok) problem = (await res.json().catch(() => ({}))).error || "Resonant couldn't take the answer.";
   } catch {
-    problem = "Couldn't reach Clod. Open it to answer when it's back.";
+    problem = "Couldn't reach Resonant. Open it to answer when it's back.";
   }
   if (!problem) return;
   // Say what went wrong where the notification was, so a tap still leads somewhere useful.

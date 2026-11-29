@@ -7,21 +7,21 @@ import { SESSION_A, assistant, tmp, user, writeSession } from "./helpers.ts";
 const { ClosedHere } = await import("../server/closed-here.ts");
 const { listAllSessions } = await import("../server/sessions.ts");
 
-// A session Clod was just using, written to a moment ago (by Clod itself).
+// A session Resonant was just using, written to a moment ago (by Resonant itself).
 const transcript = writeSession("C--work-closed-here", SESSION_A, [user("tomato beds", { cwd: "C:\\work\\closed" }), assistant("m1", "claude-opus-5-5", {}, "hi")]);
 const file = path.join(tmp, "closed-here-test.json");
 
 const rowFor = async (closedAt: Map<string, number>) =>
   (await listAllSessions({ get: () => undefined, closedAt } as never)).find((s) => s.sessionId === SESSION_A)!;
 
-test("a session Clod closed doesn't look open in a terminal, even after Clod restarts", async () => {
+test("a session Resonant closed doesn't look open in a terminal, even after Resonant restarts", async () => {
   const now = Date.now();
   fs.utimesSync(transcript, new Date(now - 2_000), new Date(now - 2_000));
 
   // Nothing noted: a recent write looks like someone else's.
   assert.equal((await rowFor(new ClosedHere(file))).maybeOpenElsewhere, true);
 
-  // Clod closes it (or stops), and starts again: what it noted is read back from disk.
+  // Resonant closes it (or stops), and starts again: what it noted is read back from disk.
   const before = new ClosedHere(file);
   before.set(SESSION_A, now);
   before.flush();

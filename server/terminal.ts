@@ -26,7 +26,7 @@ import { setTerminalSettings, terminalSettings } from "./clod-settings.js";
 // that paired with this one (its peer key) only once "Open from other machines" is on, and only
 // someone signed in here can switch that on. A new password closes every shell.
 
-/** The parts of node-pty Clod uses. Typed here so Clod still builds where it didn't install. */
+/** The parts of node-pty Resonant uses. Typed here so Resonant still builds where it didn't install. */
 interface Pty {
   pid: number;
   cols: number;
@@ -151,13 +151,13 @@ const info = (s: Shell): TerminalInfo => ({
   exitCode: s.exitCode,
 });
 
-/** The environment a shell gets: Clod's own, without its password or a parent Claude Code's markers. */
+/** The environment a shell gets: Resonant's own, without its password or a parent Claude Code's markers. */
 function shellEnv(): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(sessionEnv())) if (v !== undefined && k !== "APP_PASSWORD" && !k.startsWith("npm_")) env[k] = v;
   env.TERM = "xterm-256color";
   env.COLORTERM = "truecolor";
-  env.TERM_PROGRAM = "Clod";
+  env.TERM_PROGRAM = "Resonant";
   return env;
 }
 
@@ -227,7 +227,7 @@ export function closeTerminal(id: string): boolean {
   return true;
 }
 
-/** Close every shell (a new password, Clod stopping). */
+/** Close every shell (a new password, Resonant stopping). */
 export function closeAllTerminals(): void {
   for (const id of [...shells.keys()]) closeTerminal(id);
 }
@@ -270,7 +270,7 @@ export function refusal(req: IncomingMessage): string | null {
   const t = terminalSettings();
   if (!t.enabled) return "The terminal is switched off on this machine (Settings › Terminal).";
   if (peerOf(req) && !t.peers)
-    return "This machine doesn't open shells for other machines. Someone signed in to its own Clod can switch that on in Settings › Terminal.";
+    return "This machine doesn't open shells for other machines. Someone signed in to its own Resonant can switch that on in Settings › Terminal.";
   return null;
 }
 
@@ -330,7 +330,7 @@ export function registerTerminal(app: Express): void {
   app.patch("/api/terminals/settings", requireAuth, (req: Request, res: Response) => {
     const body = (req.body ?? {}) as { enabled?: unknown; peers?: unknown; shell?: unknown };
     if (peerOf(req) && (body.enabled === true || body.peers === true)) {
-      res.status(403).json({ error: "Only someone signed in to this machine's own Clod can switch its terminal on." });
+      res.status(403).json({ error: "Only someone signed in to this machine's own Resonant can switch its terminal on." });
       return;
     }
     if (typeof body.shell === "string" && !shellChoices().some((s) => s.id === body.shell)) {

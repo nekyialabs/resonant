@@ -15,7 +15,7 @@ import { config } from "./config.js";
 import { onTrustChange, settingSourcesFor } from "./folder-trust.js";
 import type { AgentTypeInfo, ModStatus, SlashCommandInfo } from "./protocol.js";
 
-/** The SDK's plugins option for CLOD_PLUGIN_DIRS. */
+/** The SDK's plugins option for RESONANT_PLUGIN_DIRS. */
 export function extraPlugins(): { type: "local"; path: string }[] {
   return config.pluginDirs.map((path) => ({ type: "local" as const, path }));
 }

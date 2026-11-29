@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Install Clod on a Linux machine (made for Ubuntu, headless is fine) so another Clod can reach it.
+# Install Resonant on a Linux machine (made for Ubuntu, headless is fine) so another Resonant can reach it.
 #
-#   git clone https://github.com/nekyialabs/clod.git ~/clod
-#   cd ~/clod && bash scripts/install-linux.sh
+#   git clone https://github.com/nekyialabs/resonant.git ~/resonant
+#   cd ~/resonant && bash scripts/install-linux.sh
 #
 # Run it as the user who is signed in to Claude Code, not as root. It asks for sudo only
-# to install Node.js and PM2 if they are missing, to start Clod at boot, and for tailscale serve.
+# to install Node.js and PM2 if they are missing, to start Resonant at boot, and for tailscale serve.
 # It is safe to run again: it keeps your .env and only redoes what is missing.
 
 set -euo pipefail
@@ -36,14 +36,14 @@ fi
 
 # --- Claude Code sign-in --------------------------------------------------------
 if [ -d "$HOME/.claude" ]; then
-  say "Found Claude Code's folder at ~/.claude. Clod uses the same sign-in and sessions."
+  say "Found Claude Code's folder at ~/.claude. Resonant uses the same sign-in and sessions."
 else
   warn "No ~/.claude folder for $(whoami). Sign in to Claude Code as this user first (run: claude),"
-  warn "or put ANTHROPIC_API_KEY in .env. Clod will start, but sessions will fail until then."
+  warn "or put ANTHROPIC_API_KEY in .env. Resonant will start, but sessions will fail until then."
 fi
 
 # --- Build ----------------------------------------------------------------------
-say "Installing packages and building Clod…"
+say "Installing packages and building Resonant…"
 npm ci --no-fund --no-audit
 npm run build
 
@@ -58,7 +58,7 @@ if [ ! -f .env ]; then
   set_env APP_PASSWORD "$PASSWORD"
   set_env HOST 127.0.0.1
   say "Created .env with a new password: $PASSWORD"
-  echo "You only need it to open this machine's Clod directly. Pairing doesn't use it."
+  echo "You only need it to open this machine's Resonant directly. Pairing doesn't use it."
 else
   say "Keeping the existing .env."
   grep -q '^APP_PASSWORD=.\+' .env || { warn "APP_PASSWORD is empty in .env. Set one, then run this again."; exit 1; }
@@ -71,8 +71,8 @@ if ! command -v pm2 >/dev/null 2>&1; then
   say "Installing PM2…"
   if [ -w "$(npm prefix -g)/lib" ] 2>/dev/null; then npm install -g pm2; else sudo npm install -g pm2; fi
 fi
-say "Starting Clod with PM2…"
-if pm2 describe clod >/dev/null 2>&1; then pm2 restart clod --update-env; else pm2 start ecosystem.config.cjs; fi
+say "Starting Resonant with PM2…"
+if pm2 describe resonant >/dev/null 2>&1; then pm2 restart resonant --update-env; else pm2 start ecosystem.config.cjs; fi
 pm2 save
 if ! systemctl is-enabled "pm2-$(whoami)" >/dev/null 2>&1; then
   say "Making PM2 start at boot (needs sudo)…"
@@ -81,7 +81,7 @@ if ! systemctl is-enabled "pm2-$(whoami)" >/dev/null 2>&1; then
 fi
 
 # --- Tailscale HTTPS ------------------------------------------------------------
-# Clod only listens on 127.0.0.1. tailscale serve gives it an https:// address that only
+# Resonant only listens on 127.0.0.1. tailscale serve gives it an https:// address that only
 # your tailnet can open; nothing is exposed to the public internet.
 URL=""
 if command -v tailscale >/dev/null 2>&1; then
@@ -90,11 +90,11 @@ if command -v tailscale >/dev/null 2>&1; then
     SERVING="$(sudo tailscale serve status 2>/dev/null || true)"
     if printf '%s' "$SERVING" | grep -q "127.0.0.1:$PORT"; then
       HTTPS_PORT="$(printf '%s' "$SERVING" | grep -oE "https://[^ ]+" | head -1 | grep -oE ':[0-9]+' | tr -d : || true)"
-      say "tailscale serve already points at Clod."
+      say "tailscale serve already points at Resonant."
     elif printf '%s' "$SERVING" | grep -q "https://"; then
-      # Something else already uses https on 443, so give Clod its own port.
+      # Something else already uses https on 443, so give Resonant its own port.
       HTTPS_PORT=8443
-      say "tailscale serve already has another site, so Clod gets https port $HTTPS_PORT."
+      say "tailscale serve already has another site, so Resonant gets https port $HTTPS_PORT."
       sudo tailscale serve --bg --https="$HTTPS_PORT" "http://127.0.0.1:$PORT"
     else
       HTTPS_PORT=""
@@ -102,7 +102,7 @@ if command -v tailscale >/dev/null 2>&1; then
       sudo tailscale serve --bg "http://127.0.0.1:$PORT"
     fi
     URL="https://$NAME${HTTPS_PORT:+:$HTTPS_PORT}"
-    set_env CLOD_PUBLIC_URL "$URL"
+    set_env RESONANT_PUBLIC_URL "$URL"
     # The Preview tab's own port (dev servers and session pages) gets an https port too.
     PREVIEW_PORT=3198
     PREVIEW_HTTPS=8443
@@ -111,22 +111,22 @@ if command -v tailscale >/dev/null 2>&1; then
       say "Giving the Preview tab https port $PREVIEW_HTTPS…"
       sudo tailscale serve --bg --https="$PREVIEW_HTTPS" "http://127.0.0.1:$PREVIEW_PORT" || warn "tailscale serve for Preview didn't work; Preview still works on this machine."
     fi
-    [ "$PREVIEW_HTTPS" != "8443" ] && set_env CLOD_PREVIEW_HTTPS_PORT "$PREVIEW_HTTPS"
-    pm2 restart clod --update-env >/dev/null
+    [ "$PREVIEW_HTTPS" != "8443" ] && set_env RESONANT_PREVIEW_HTTPS_PORT "$PREVIEW_HTTPS"
+    pm2 restart resonant --update-env >/dev/null
   fi
 fi
 if [ -z "$URL" ]; then
-  warn "Tailscale isn't running here, so Clod has no address other machines can reach."
+  warn "Tailscale isn't running here, so Resonant has no address other machines can reach."
   warn "Install it (https://tailscale.com/download/linux), run 'sudo tailscale up', then run this script again."
 fi
 
 # --- Check and pair -------------------------------------------------------------
 sleep 2
 if curl -fsS "http://127.0.0.1:$PORT/api/me" >/dev/null; then
-  say "Clod is running on this machine${URL:+ at $URL}."
+  say "Resonant is running on this machine${URL:+ at $URL}."
 else
-  warn "Clod didn't answer on port $PORT. See: pm2 logs clod"
+  warn "Resonant didn't answer on port $PORT. See: pm2 logs resonant"
   exit 1
 fi
 npm run --silent pair
-echo "Useful later: pm2 logs clod · npm run pair (a new link) · npm run pair -- list · docs/machines.md"
+echo "Useful later: pm2 logs resonant · npm run pair (a new link) · npm run pair -- list · docs/machines.md"

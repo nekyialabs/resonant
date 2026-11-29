@@ -38,7 +38,7 @@ export interface CarriedTurn {
   at: number;
 }
 
-/** How long Clod may be gone and still pick turns up by itself. */
+/** How long Resonant may be gone and still pick turns up by itself. */
 const CARRY_ON_WITHIN_MS = 60 * 60_000;
 
 /** Routes WebSocket traffic between pages and the sessions loaded in this server. */
@@ -260,7 +260,7 @@ export class Hub {
   /** Messages with a cid going in right now (a voice message is heard first), and who waits for the answer. */
   private going = new Map<string, { sockets: Set<WebSocket>; hearing: boolean }>();
 
-  /** Audio in a message becomes what Clod heard in it, as text Claude reads. */
+  /** Audio in a message becomes what Resonant heard in it, as text Claude reads. */
   private listen(files: Attachment[]): Promise<Attachment[]> {
     if (!files.some((f) => f.kind === "audio")) return Promise.resolve(files);
     if (!this.hearing) return Promise.resolve(files.filter((f) => f.kind !== "audio"));
@@ -272,7 +272,7 @@ export class Hub {
     // A folder with its own setup that nobody trusted yet: a routine doesn't open it either.
     const untrusted = await needsTrust(checkDir(cwd));
     if (untrusted) throw new Error(untrustedMessage(untrusted));
-    // A routine's own mode wins over Clod's default one.
+    // A routine's own mode wins over Resonant's default one.
     const settings = { ...clodDefaults(), ...(mode ? { mode } : {}) };
     // A routine Claude set up never takes Full access from the defaults.
     if (!mode && limits?.noFullAccess && settings.mode === "bypassPermissions") settings.mode = "default";
@@ -336,7 +336,7 @@ export class Hub {
     return null;
   }
 
-  /** Clod is stopping: what runs now is written down first, for the next start to pick up. */
+  /** Resonant is stopping: what runs now is written down first, for the next start to pick up. */
   shutdown(): void {
     this.turns.freeze();
     this.registry.closeAll();
@@ -346,7 +346,7 @@ export class Hub {
   /**
    * Turns a restart cut off: start each one's session again with a note telling Claude to
    * carry on, and put back what was queued behind it. Where that isn't safe (a home session,
-   * another app has it, the folder's gone, Clod was off too long, or it's switched off), the
+   * another app has it, the folder's gone, Resonant was off too long, or it's switched off), the
    * turn stays stopped: pages that open the session say so, and Claude hears it with the next
    * message. Never opens a session that's open here already.
    */
@@ -362,14 +362,14 @@ export class Hub {
       let reason: string | null = null;
       let queued = 0;
       if (!opts.enabled) reason = "Picking turns up after a restart is off in Settings › Diagnostics.";
-      else if (gap > (opts.withinMs ?? CARRY_ON_WITHIN_MS)) reason = `Clod was off for ${spell(gap)}, too long to pick it up by itself.`;
-      else if (isNoResume(id)) reason = "It's a home session, which Clod doesn't open.";
-      // Written to since this Clod started: a Claude Code the last one left may still be going.
+      else if (gap > (opts.withinMs ?? CARRY_ON_WITHIN_MS)) reason = `Resonant was off for ${spell(gap)}, too long to pick it up by itself.`;
+      else if (isNoResume(id)) reason = "It's a home session, which Resonant doesn't open.";
+      // Written to since this Resonant started: a Claude Code the last one left may still be going.
       else if (opts.startedAt && info.lastModified > opts.startedAt) reason = "Something else wrote to it after the restart, so it may still be running somewhere.";
       else {
         try {
           const cwd = checkDir(turn.cwd || info.cwd);
-          // Another app has it now (or a Claude Code the last Clod left behind): two would split it.
+          // Another app has it now (or a Claude Code the last Resonant left behind): two would split it.
           const outside = await outsideProcesses(id, { fresh: true });
           if (outside.length) throw new Error(openElsewhere(outside));
           // Opened here meanwhile (a page sent a message): that's the turn now.
@@ -409,7 +409,7 @@ export class Hub {
     if (this.hearing && files.some((f) => f.kind === "audio")) onHearing?.();
     const attachments = await this.listen(files);
     const text = cleanText(msg.text, attachments.length > 0);
-    // Model and effort the page leaves out mean Clod's defaults (Settings › Defaults).
+    // Model and effort the page leaves out mean Resonant's defaults (Settings › Defaults).
     const { model, effort } = clodDefaults();
     // A page that doesn't say which mode (an older page) gets the one the session had.
     const settings = this.withOwnMode(msg.sessionId, { model, effort, ...cleanSettings(msg.settings) });
@@ -549,7 +549,7 @@ export class Hub {
         }
         const seen = once.seen(cid);
         if (seen) {
-          // Taken by another Clod process just now, or before a restart: its answer comes then,
+          // Taken by another Resonant process just now, or before a restart: its answer comes then,
           // and the page asks again. A minute on, it was taken before a restart.
           if (seen.status === undefined && Date.now() - seen.at < 60_000) return;
           return this.send(socket, { type: "sent", cid, sessionId: msg.sessionId, again: true });
@@ -695,7 +695,7 @@ export class Hub {
         if (untrusted) throw new Error(untrustedMessage(untrusted));
         const attachments = await this.listen(cleanAttachments(msg.attachments));
         const text = cleanText(msg.text, attachments.length > 0);
-        // A new session takes Clod's defaults for whatever the page leaves out, the mode too.
+        // A new session takes Resonant's defaults for whatever the page leaves out, the mode too.
         const settings = { ...clodDefaults(), ...cleanSettings(msg.settings) };
         if (msg.worktree && typeof msg.worktree === "object") {
           // In new worktrees: one, or one per try, each on its own branch (worktrees.ts).
@@ -852,7 +852,7 @@ export class Hub {
       }
       case "client_post": {
         const text = JSON.stringify(msg.data ?? null);
-        if (text.length > 100_000) throw new Error("A widget posted more than Clod passes on.");
+        if (text.length > 100_000) throw new Error("A widget posted more than Resonant passes on.");
         await this.registry.get(msg.sessionId)?.surface.clientPost(readAddress(msg.address), JSON.parse(text));
         return;
       }
@@ -1097,7 +1097,7 @@ const COMPACTED = "The conversation was compacted after this message, so it can'
 /** Claude Code's reasons files can't go back, in the page's words. */
 function filesError(error: string | undefined): string {
   if (!error) return "Claude Code couldn't put the files back.";
-  if (/no file checkpoint/i.test(error)) return "There's no copy of the files from when this message was sent. Messages sent before Clod switched file restore on, or after a compaction, don't have one.";
+  if (/no file checkpoint/i.test(error)) return "There's no copy of the files from when this message was sent. Messages sent before Resonant switched file restore on, or after a compaction, don't have one.";
   if (/not enabled/i.test(error)) return "File restore is switched off for this session, so files can't go back.";
   return error.replace(/^Failed to rewind:\s*/i, "Couldn't put the files back: ");
 }
@@ -1107,7 +1107,7 @@ const REFUSED = () => `Couldn't regenerate: something else went into that turn (
 /** What a routine hears when another app runs the session. */
 function openElsewhere(processes: OutsideProcess[]): string {
   const p = processes[0];
-  return `The session is open in another app (${p.name || "Claude Code"}, PID ${p.pid}), so Clod won't open it too.`;
+  return `The session is open in another app (${p.name || "Claude Code"}, PID ${p.pid}), so Resonant won't open it too.`;
 }
 
 function cleanText(text: unknown, hasFiles = false): string {

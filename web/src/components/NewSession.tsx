@@ -194,7 +194,7 @@ export function NewSession({ machines, sessions, initialMachine, initialFolder, 
                     <b>Prompt from a link.</b> Read it before you start: nothing is sent until you do.
                     {linked.prompt.hidden > 0 && (
                       <span className="linked-warn">
-                        Clod took out {linked.prompt.hidden} hidden {linked.prompt.hidden === 1 ? "character" : "characters"}. Hidden characters can carry
+                        Resonant took out {linked.prompt.hidden} hidden {linked.prompt.hidden === 1 ? "character" : "characters"}. Hidden characters can carry
                         instructions you can't see, so read it closely.
                       </span>
                     )}

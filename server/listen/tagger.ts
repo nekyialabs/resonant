@@ -4,12 +4,12 @@ import { SAMPLE_RATE } from "./dsp.js";
 import { ensurePacked, loadSherpa, RELEASES, unpacked } from "./fetch.js";
 import { LABELS } from "./labels.js";
 
-// Clod's sound model: CED (Dinkel et al. 2024, Apache 2.0), a small transformer trained on
+// Resonant's sound model: CED (Dinkel et al. 2024, Apache 2.0), a small transformer trained on
 // AudioSet, run with sherpa-onnx. It knows the same sounds as YAMNet (521 of its 527 are
 // YAMNet's, matched by name; the other six are dropped) and names them far more reliably
 // (AudioSet mAP about 0.50, against YAMNet's 0.31). It hears two seconds at a time, a second
 // apart, so each sound gets a time to the second. When sherpa-onnx or the model can't be had,
-// Clod's YAMNet (yamnet.ts) listens instead.
+// Resonant's YAMNet (yamnet.ts) listens instead.
 
 export const SOUND_MODEL = {
   label: "CED small",
@@ -58,7 +58,7 @@ interface SherpaWithTagging {
   AudioTagging: new (config: unknown) => SherpaTagger;
 }
 
-/** The model's rows, by index, as rows of Clod's label list (or -1 where Clod has none). */
+/** The model's rows, by index, as rows of Resonant's label list (or -1 where Resonant has none). */
 export function labelMap(csv: string): Int32Array {
   const index = new Map(LABELS.map((l, i) => [l.name, i]));
   const rows = csv.trim().split(/\r?\n/).slice(1);
@@ -82,23 +82,23 @@ export class CedTagger {
     this.sherpa = opts.sherpa === undefined ? loadSherpa<SherpaWithTagging>() : opts.sherpa;
   }
 
-  /** Whether this machine may use it: sherpa-onnx is here, and CLOD_SOUND_MODEL doesn't ask for YAMNet. */
+  /** Whether this machine may use it: sherpa-onnx is here, and RESONANT_SOUND_MODEL doesn't ask for YAMNet. */
   wanted(): boolean {
-    const env = process.env.CLOD_SOUND_MODEL?.trim();
+    const env = process.env.RESONANT_SOUND_MODEL?.trim();
     return Boolean(this.sherpa?.AudioTagging) && !(env && (/^yamnet$/i.test(env) || /\.h5$/i.test(env)));
   }
 
   /** Whether the model is already on this machine (no download needed). */
   installed(): boolean {
-    const env = process.env.CLOD_SOUND_MODEL?.trim();
+    const env = process.env.RESONANT_SOUND_MODEL?.trim();
     if (env && fs.existsSync(path.join(env, "class_labels_indices.csv"))) return true;
     return unpacked({ dir: path.join(this.dataDir, "hearing", SOUND_MODEL.dir), files: SOUND_MODEL.files });
   }
 
-  /** The model's folder: CLOD_SOUND_MODEL when it names one, else data/hearing/ced-small, fetched the first time. */
+  /** The model's folder: RESONANT_SOUND_MODEL when it names one, else data/hearing/ced-small, fetched the first time. */
   ensureModel(): Promise<string> {
     this.model ??= (async () => {
-      const env = process.env.CLOD_SOUND_MODEL?.trim();
+      const env = process.env.RESONANT_SOUND_MODEL?.trim();
       if (env && fs.existsSync(path.join(env, "class_labels_indices.csv"))) return env;
       const url = `${this.opts.baseUrl ?? `${RELEASES}/audio-tagging-models`}/${SOUND_MODEL.archive}.tar.bz2`;
       try {
@@ -110,7 +110,7 @@ export class CedTagger {
           files: SOUND_MODEL.files,
         });
       } catch (e) {
-        throw new Error(`Clod couldn't get its sound model (${(e as Error).message}). It downloads ${url} (about ${SOUND_MODEL.mb} MB) the first time.`);
+        throw new Error(`Resonant couldn't get its sound model (${(e as Error).message}). It downloads ${url} (about ${SOUND_MODEL.mb} MB) the first time.`);
       }
     })();
     const job = this.model;
@@ -133,7 +133,7 @@ export class CedTagger {
     this.tagger = null;
   }
 
-  /** Scores for each window (two seconds, a second apart), as rows of Clod's 521 labels. */
+  /** Scores for each window (two seconds, a second apart), as rows of Resonant's 521 labels. */
   async scores(input: Float32Array): Promise<Float32Array[]> {
     if (input.length < SAMPLE_RATE / 10) return [];
     const { net, map } = await this.load();

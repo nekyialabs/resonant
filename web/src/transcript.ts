@@ -42,7 +42,7 @@ export type Item =
   /** apiMs: the part of the turn spent waiting on the model; outTokens: what it wrote, all steps. */
   | { kind: "result"; key: string; ok: boolean; text: string; durationMs: number | null; apiMs?: number; outTokens?: number }
   /** A dim line: a mod's log line (source = plugin) or a notice from Claude Code itself. */
-  /** opens: a turn starts here without a prompt (Clod picked a turn up after a restart). */
+  /** opens: a turn starts here without a prompt (Resonant picked a turn up after a restart). */
   | { kind: "notice"; key: string; text: string; source?: string; warning?: boolean; opens?: boolean }
   /**
    * Claude Code compacted the conversation: a summary took the place of what came before.
@@ -56,7 +56,7 @@ export type Item =
   | { kind: "agent_back"; key: string; toolId: string; tool: ToolItem; description: string; status: "completed" | "failed" | "stopped"; boundary: boolean; at?: number };
 
 /**
- * A turn the person didn't type: one of Clod's routines, timers or watchers, a prompt Claude
+ * A turn the person didn't type: one of Resonant's routines, timers or watchers, a prompt Claude
  * Code keeps out of the chat (a background task's notice, a slash command, its own scheduled
  * wake-up), or a turn that started with no prompt to show at all. It opens a turn of its own,
  * so what Claude did then isn't folded into the turn before it.
@@ -64,7 +64,7 @@ export type Item =
 export interface WakeItem {
   kind: "wake";
   key: string;
-  /** routine: Clod's own run. task: a background task's notice. command: a slash command. unseen: no prompt to show, or one Claude Code keeps to itself. */
+  /** routine: Resonant's own run. task: a background task's notice. command: a slash command. unseen: no prompt to show, or one Claude Code keeps to itself. */
   source: "routine" | "task" | "command" | "unseen";
   /** The routine's name, the task's summary, or the command. */
   name?: string;
@@ -589,7 +589,8 @@ export class Transcript {
           kind: "tool",
           key: this.tools.has(block.id) ? this.key() : `t:${block.id}`,
           id: block.id,
-          name: block.name ?? "tool",
+          // Before v4 Resonant's own tools were mcp__clod__…: read old transcripts as the new names.
+          name: (block.name ?? "tool").replace(/^mcp__clod__/, "mcp__resonant__"),
           input: (block.input ?? {}) as Record<string, unknown>,
           result: null,
           children: [],
@@ -608,7 +609,7 @@ export class Transcript {
   }
 
   private pushUser(target: Item[], raw: string, images: string[], uuid?: string, files: string[] = [], at?: number, heard: HeardFile[] = []): boolean {
-    // Notes Clod put in front of the prompt (a revert, an edited artifact) show as dim lines.
+    // Notes Resonant put in front of the prompt (a revert, an edited artifact) show as dim lines.
     const split = splitNotes(raw);
     const notes = split.notes;
     const { replyTo, text } = splitReply(split.text);
@@ -619,7 +620,7 @@ export class Transcript {
       if (target === this.items) this.noteHidden(trimmed, uuid, at);
       return false;
     }
-    // One of Clod's routines, timers or watchers (server/orchestrator.ts promptFor): a wake, not the person's message.
+    // One of Resonant's routines, timers or watchers (server/orchestrator.ts promptFor): a wake, not the person's message.
     const routine = !attached && target === this.items ? ROUTINE.exec(trimmed) : null;
     if (routine) {
       const prompt = routine[3].trim();
@@ -629,7 +630,7 @@ export class Transcript {
       return true;
     }
     if (!trimmed && !attached) {
-      // A prompt that is only Clod's note (a turn picked up after a restart): its line, no bubble.
+      // A prompt that is only Resonant's note (a turn picked up after a restart): its line, no bubble.
       const said = notes.filter((n) => n.trim());
       if (!said.length) return false;
       said.forEach((say, j) => target.push({ kind: "notice", key: this.key(uuid, `n${j}`), text: say, opens: true }));
@@ -708,8 +709,8 @@ interface Hidden {
 /** A reply this long after the last one, with nothing in between, starts a turn of its own. */
 const NEW_TURN_GAP_MS = 2 * 60_000;
 
-/** How Clod's routines open their prompts: [Clod · "name" · why], then a blank line. */
-const ROUTINE = /^\[Clod · "(.*)" · ([^\]\n]*)\]\s*\n([\s\S]*)$/;
+/** How Resonant's routines open their prompts: [Resonant · "name" · why], then a blank line ("Clod" before v4). */
+const ROUTINE = /^\[(?:Resonant|Clod) · "(.*)" · ([^\]\n]*)\]\s*\n([\s\S]*)$/;
 
 /** What a turn nobody typed here started from, as far as the prompt it got says. */
 function wakeFrom(hidden: Hidden | null): Omit<WakeItem, "key" | "at"> {
@@ -738,10 +739,10 @@ function stripTags(text: string): string {
 
 export type CompactItem = Extract<Item, { kind: "compact" }>;
 
-/** An audio file sent in chat, which Claude got as what Clod heard in it (server/hearing.ts). */
+/** An audio file sent in chat, which Claude got as what Resonant heard in it (server/hearing.ts). */
 export interface HeardFile {
   name: string;
-  /** The one-line summary, or why Clod couldn't listen. */
+  /** The one-line summary, or why Resonant couldn't listen. */
   summary: string;
   ok: boolean;
   /** What was said, written down by Whisper, with when each stretch starts ("0:09") if there were several. */
@@ -750,15 +751,15 @@ export interface HeardFile {
   wordsNote?: string;
   /** Recorded with the microphone in the message box. */
   voice?: boolean;
-  /** The copy Clod kept (data/chat-audio/<file>), which plays back at /api/chat-audio/<file>. */
+  /** The copy Resonant kept (data/chat-audio/<file>), which plays back at /api/chat-audio/<file>. */
   saved?: string;
-  /** How long it is, as Clod heard it. */
+  /** How long it is, as Resonant heard it. */
   seconds?: number;
 }
 
 /** The words in what Claude got about an audio file (server/hearing.ts wordsText, always last). */
 export function heardWords(data: string): Pick<HeardFile, "words" | "wordsNote"> {
-  const failed = data.match(/^Words: Clod couldn't write down what was said: (.+)$/m);
+  const failed = data.match(/^Words: Resonant couldn't write down what was said: (.+)$/m);
   if (failed) return { words: [], wordsNote: `Couldn't write down the words: ${failed[1]}` };
   const head = data.match(/^Words \(([^\n]*)\):(.*)$/m);
   if (!head) return {};
@@ -785,9 +786,9 @@ export function heardFile(block: Block): HeardFile | null {
   const len = data.split("\n", 1)[0]!.match(/\(((?:\d+:)?\d+:\d{2})\)/)?.[1];
   const seconds = len ? len.split(":").reduce((n, p) => n * 60 + Number(p), 0) : 0;
   const extra = { ...(seconds ? { seconds } : {}), ...(where && /^[0-9a-f-]{12}(\.[a-z0-9]{1,5})?$/.test(where) ? { saved: where } : {}), ...(/^A voice message\b/.test(data) ? { voice: true } : {}) };
-  const ok = data.match(/^What Clod heard[^:]*: (.+)$/m);
+  const ok = data.match(/^What Resonant heard[^:]*: (.+)$/m);
   if (ok) return { name, summary: ok[1], ok: true, ...heardWords(data), ...extra };
-  const failed = data.match(/^Clod couldn't listen to it: (.+)$/m);
+  const failed = data.match(/^Resonant couldn't listen to it: (.+)$/m);
   return { name, summary: failed ? failed[1] : "", ok: false, ...extra };
 }
 
@@ -832,9 +833,9 @@ function clipLine(s: string, n: number) {
   return s.length > n ? s.slice(0, n) + "…" : s;
 }
 
-const NOTE = /^\s*<clod-note say="([^"]*)">[\s\S]*?<\/clod-note>\s*/;
+const NOTE = /^\s*<(?:resonant|clod)-note say="([^"]*)">[\s\S]*?<\/(?:resonant|clod)-note>\s*/;
 
-/** Takes Clod's notes for Claude (server/library.ts) off the front of a prompt. */
+/** Takes Resonant's notes for Claude (server/library.ts) off the front of a prompt. */
 export function splitNotes(text: string): { notes: string[]; text: string } {
   const notes: string[] = [];
   // How full the context was (server/context.ts contextLine) and the day in Keep (server/keep-note.ts):
@@ -849,15 +850,15 @@ export function splitNotes(text: string): { notes: string[]; text: string } {
   return { notes, text };
 }
 
-const CONTEXT_NOTE = /<clod-(context|keep)\b[^>]*>[\s\S]*?<\/clod-\1>\s*/g;
+const CONTEXT_NOTE = /<(resonant|clod)-(context|keep)\b[^>]*>[\s\S]*?<\/\1-\2>\s*/g;
 
-/** A prompt without Clod's notes on the context window and on the day in Keep, which are for Claude and never shown. */
+/** A prompt without Resonant's notes on the context window and on the day in Keep, which are for Claude and never shown. */
 export const withoutContextNotes = (text: string): string => text.replace(CONTEXT_NOTE, "");
 
-const REPLY = /^\s*<clod-reply to="([^"]*)" of="([^"]*)">([\s\S]*?)<\/clod-reply>\s*/;
+const REPLY = /^\s*<(?:resonant|clod)-reply to="([^"]*)" of="([^"]*)">([\s\S]*?)<\/(?:resonant|clod)-reply>\s*/;
 const unescape = (s: string) => s.replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 
-/** Takes the quote Clod put in front of a reply (server/prompt.ts withReply) off a prompt. */
+/** Takes the quote Resonant put in front of a reply (server/prompt.ts withReply) off a prompt. */
 export function splitReply(text: string): { replyTo?: ReplyRef; text: string } {
   const m = REPLY.exec(text);
   if (!m) return { text };
@@ -866,11 +867,11 @@ export function splitReply(text: string): { replyTo?: ReplyRef; text: string } {
   return { replyTo, text: text.slice(m[0].length) };
 }
 
-/** Clod's own artifact tool (server/artifacts.ts). */
-export const ARTIFACT_TOOL = "mcp__clod__artifact";
-export const PREVIEW_TOOL = "mcp__clod__preview";
+/** Resonant's own artifact tool (server/artifacts.ts). */
+export const ARTIFACT_TOOL = "mcp__resonant__artifact";
+export const PREVIEW_TOOL = "mcp__resonant__preview";
 /** Claude's reactions show on the message, not as a step. */
-export const REACT_TOOL = "mcp__clod__react";
+export const REACT_TOOL = "mcp__resonant__react";
 export const isArtifact = (item: Item): item is ToolItem => item.kind === "tool" && item.name === ARTIFACT_TOOL;
 
 /** Claude Code's own Artifact tool: pages on claude.ai (server/claude-artifacts.ts). */
@@ -881,7 +882,7 @@ export interface ClaudePage {
   action: "publish" | "read";
   /** The live page on claude.ai. */
   url: string;
-  /** Its id in Clod's library (server/claude-artifacts.ts libraryId). */
+  /** Its id in Resonant's library (server/claude-artifacts.ts libraryId). */
   libraryId: string;
   /** The local file Claude published, if any. */
   file: string | null;
@@ -925,9 +926,9 @@ export function groupPictures<T extends Item>(items: T[]): (T | ToolItem[])[] {
 }
 
 /** A file Claude sent the person (server/sent-files.ts); it shows like an artifact. */
-export const SEND_FILE_TOOL = "mcp__clod__send_file";
-/** The agent asking Clod what this machine has (server/agent-space.ts). */
-export const SPACE_TOOL = "mcp__clod__space";
+export const SEND_FILE_TOOL = "mcp__resonant__send_file";
+/** The agent asking Resonant what this machine has (server/agent-space.ts). */
+export const SPACE_TOOL = "mcp__resonant__space";
 const isShown = (item: Item): item is ToolItem => item.kind === "tool" && (item.name === ARTIFACT_TOOL || item.name === SEND_FILE_TOOL || isClaudePage(item));
 
 export interface ArtifactVersion {

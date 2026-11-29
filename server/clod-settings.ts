@@ -7,14 +7,14 @@ import { cleanSettings, defaultSettings } from "./models.js";
 import type { ClodSettings, ContextNoteMode, SessionSettings, VoiceListening } from "./protocol.js";
 import { recommendedSpeech, SPEECH_MODELS, speechModelInstalled } from "./listen/speech.js";
 
-// Settings this machine's Clod keeps for itself, changed from Settings on the page.
+// Settings this machine's Resonant keeps for itself, changed from Settings on the page.
 //
 //   GET   /api/settings           what's set now
 //   PATCH /api/settings           { defaults?, idleCloseMinutes?, liveWindowMinutes?, modPanes?, agentName?, tellAgent?, contextNote?, claudeArtifacts?, noResume?, voiceListening?, speechModel?, carryOn? }
 //   POST  /api/settings/password  { current, next }  (signed-in owner only, never a peer key)
 //
 // They live in data/settings.json and win over the matching lines in .env. Defaults are
-// Clod's own: a session Clod opens uses them when the page doesn't pick, ahead of the
+// Resonant's own: a session Resonant opens uses them when the page doesn't pick, ahead of the
 // model and effort in Claude Code's settings.json, which the terminal keeps using.
 
 type Stored = {
@@ -23,7 +23,7 @@ type Stored = {
   liveWindowMinutes?: number;
   modPanes?: boolean;
   agentName?: string;
-  /** false: sessions don't get Clod's "your space" orientation (agent-guide.ts). On unless turned off. */
+  /** false: sessions don't get Resonant's "your space" orientation (agent-guide.ts). On unless turned off. */
   tellAgent?: boolean;
   /** When the agent hears how full its context is. "half" unless set. */
   contextNote?: ContextNoteMode;
@@ -48,7 +48,7 @@ type Stored = {
 
 /**
  * Home sessions: sessions an agent lives in, run by another app (the Desktop app, a terminal).
- * Clod lists them and shows them, but never starts Claude Code on them: no sending, no
+ * Resonant lists them and shows them, but never starts Claude Code on them: no sending, no
  * regenerating, no forking. Each machine keeps its own list in data/settings.json (Settings ›
  * General); there are none until one is added.
  */
@@ -103,7 +103,7 @@ export function setSpeechStatus(fn: () => string | null): void {
   speechStatus = fn;
 }
 
-/** Whether sessions here start with Clod's orientation at the end of the system prompt. */
+/** Whether sessions here start with Resonant's orientation at the end of the system prompt. */
 export const tellAgent = (): boolean => stored.tellAgent !== false;
 
 /** Whether a restart picks up the turns it cut off. */
@@ -138,19 +138,19 @@ export function adoptAgentName(name: string): void {
   if (clean) updateSettings({ agentName: clean });
 }
 
-/** Sessions Clod shows but never opens (home sessions run by another app). */
+/** Sessions Resonant shows but never opens (home sessions run by another app). */
 export const noResume = (): string[] => stored.noResume ?? [];
 export const isNoResume = (sessionId: string): boolean => noResume().some((id) => id.toLowerCase() === sessionId.toLowerCase());
 
-/** Make one session a home session, or let Clod open it again. Other ids stay as they are. */
+/** Make one session a home session, or let Resonant open it again. Other ids stay as they are. */
 export function setHomeSession(sessionId: unknown, home: unknown): ClodSettings {
   const [id] = cleanNoResume([sessionId]);
   const rest = noResume().filter((x) => x !== id);
   return updateSettings({ noResume: home === false ? rest : [...rest, id!] });
 }
 
-/** What Clod says when asked to open a home session. */
-export const NO_RESUME_MESSAGE = "This is a home session that runs in another app. Clod shows it but won't open it.";
+/** What Resonant says when asked to open a home session. */
+export const NO_RESUME_MESSAGE = "This is a home session that runs in another app. Resonant shows it but won't open it.";
 
 function cleanNoResume(v: unknown): string[] {
   if (!Array.isArray(v)) throw new Error("noResume must be a list of session ids.");
@@ -161,10 +161,10 @@ function cleanNoResume(v: unknown): string[] {
   return ids;
 }
 
-/** Clod's own defaults for sessions it opens. */
+/** Resonant's own defaults for sessions it opens. */
 export const clodDefaults = (): SessionSettings => stored.defaults ?? {};
 
-/** What a new session gets when the page doesn't choose: Clod's defaults, then Claude Code's. */
+/** What a new session gets when the page doesn't choose: Resonant's defaults, then Claude Code's. */
 export const sessionDefaults = (): SessionSettings => ({ ...defaultSettings(), ...clodDefaults() });
 
 const minutes = (v: unknown, max: number): number | undefined | null => {
@@ -182,7 +182,7 @@ export function currentSettings(): ClodSettings {
     idleCloseMinutes: config.idleCloseMinutes,
     liveWindowMinutes: config.liveWindowMinutes,
     modPanes: config.modPanes,
-    timeZone: process.env.CLOD_TIMEZONE || Intl.DateTimeFormat().resolvedOptions().timeZone,
+    timeZone: process.env.RESONANT_TIMEZONE || Intl.DateTimeFormat().resolvedOptions().timeZone,
     pluginDirs: config.pluginDirs,
     agentName: agentName(),
     tellAgent: tellAgent(),

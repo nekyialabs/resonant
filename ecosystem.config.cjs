@@ -1,9 +1,9 @@
-// PM2 keeps Clod running and restarts it if it crashes.
+// PM2 keeps Resonant running and restarts it if it crashes.
 //   npm run build && pm2 start ecosystem.config.cjs && pm2 save
 module.exports = {
   apps: [
     {
-      name: "clod",
+      name: "resonant",
       script: "dist/server/index.js",
       cwd: __dirname,
       // Windows: run the script with node directly instead of through a shell.

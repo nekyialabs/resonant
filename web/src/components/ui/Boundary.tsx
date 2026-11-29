@@ -3,7 +3,7 @@ import { Copy, RotateCcw, TriangleAlert } from "lucide-react";
 import { reportError } from "../../errors";
 
 // A crash guard: if anything inside throws while drawing, this part shows what went wrong
-// and a way to draw it again, and the rest of Clod keeps working. The error goes to the
+// and a way to draw it again, and the rest of Resonant keeps working. The error goes to the
 // server's log (Settings › Diagnostics).
 
 interface Props {
@@ -51,7 +51,7 @@ export class Boundary extends Component<Props, State> {
   private copy = () => {
     const e = this.state.error;
     if (!e) return;
-    const text = `Clod: ${this.props.where} stopped working\n${e.message}\n\n${e.stack ?? ""}\n\nPage: ${location.href}\n${navigator.userAgent}`;
+    const text = `Resonant: ${this.props.where} stopped working\n${e.message}\n\n${e.stack ?? ""}\n\nPage: ${location.href}\n${navigator.userAgent}`;
     void navigator.clipboard
       ?.writeText(text)
       .then(() => this.setState({ copied: true }))
@@ -73,7 +73,7 @@ export class Boundary extends Component<Props, State> {
             <p className="boundary-text">
               {page
                 ? "Something on the page went wrong. Reloading it usually fixes this."
-                : "The rest of Clod is fine. Drawing this part again usually fixes it."}
+                : "The rest of Resonant is fine. Drawing this part again usually fixes it."}
             </p>
           )}
           <code className="boundary-error">{plain(error.message)}</code>
@@ -106,7 +106,7 @@ function plain(message: string): string {
   const m = /Minified React error #(\d+)/.exec(message);
   if (!m) return message || "Unknown error";
   const said: Record<string, string> = {
-    "31": "Something in it isn't text Clod can draw",
+    "31": "Something in it isn't text Resonant can draw",
     "185": "It kept redrawing itself without end",
     "418": "What the server sent didn't match the page",
   };

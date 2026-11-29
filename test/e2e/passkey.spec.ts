@@ -1,7 +1,7 @@
 import { test, expect, type Page, type BrowserContext } from "@playwright/test";
 import { PASSWORD } from "./helpers";
 
-// After a password sign-in at an address with no passkey yet, Clod offers to make one.
+// After a password sign-in at an address with no passkey yet, Resonant offers to make one.
 // Passkeys need https or localhost, so these run at localhost rather than 127.0.0.1, with
 // Chromium's software authenticator standing in for Face ID or Windows Hello.
 

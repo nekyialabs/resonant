@@ -66,7 +66,7 @@ export function listModels(env: Record<string, string | undefined>): Promise<Mod
   return inflight;
 }
 
-/** What a session uses when Clod doesn't choose: the model and effort in the user's settings. */
+/** What a session uses when Resonant doesn't choose: the model and effort in the user's settings. */
 export function defaultSettings(env: Record<string, string | undefined> = process.env): SessionSettings {
   const dir = env.CLAUDE_CONFIG_DIR || path.join(env.HOME || env.USERPROFILE || os.homedir(), ".claude");
   try {

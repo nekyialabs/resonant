@@ -37,7 +37,7 @@ export interface Note {
   text: string;
   audio: HomeFile | null;
   transcript: string | null;
-  /** What Clod heard in the audio, or why it couldn't listen. Missing while it listens. */
+  /** What Resonant heard in the audio, or why it couldn't listen. Missing while it listens. */
   heard?: Heard | { error: string; heardAt: string } | null;
   picture?: HomeFile | null;
   sessionId: string | null;
@@ -107,7 +107,7 @@ export interface HomeState {
     id: string;
     title: string;
     why: string;
-    /** A file carries the copy Clod keeps of it, which opens in the file viewer. */
+    /** A file carries the copy Resonant keeps of it, which opens in the file viewer. */
     link: { kind: "artifact" | "file" | "session"; ref: string; file?: { id: string; name: string; mime: string; bytes: number } } | null;
     sessionId: string | null;
     createdAt: string;
@@ -130,7 +130,7 @@ export interface CommandView {
   signIns: { name: string; status: McpServerInfo["status"]; sessionId: string }[];
   servers: { name: string; status: McpServerInfo["status"] }[];
   limits: PlanLimit[];
-  /** Whether Clod can listen to audio on this machine. null until it has looked. */
+  /** Whether Resonant can listen to audio on this machine. null until it has looked. */
   hearing: {
     available: boolean;
     command: string | null;

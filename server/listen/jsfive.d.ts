@@ -1,4 +1,4 @@
-// The little of jsfive (a pure JavaScript HDF5 reader) that Clod uses to read YAMNet's weights.
+// The little of jsfive (a pure JavaScript HDF5 reader) that Resonant uses to read YAMNet's weights.
 declare module "jsfive" {
   export class Dataset {
     readonly shape: number[];

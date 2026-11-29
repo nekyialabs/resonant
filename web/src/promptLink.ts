@@ -80,17 +80,17 @@ export function readPromptLink(search: string): PromptLinkRead | null {
   const raw = params.get("prompt");
   if (raw === null) return null;
   if (raw.length > PROMPT_LINK_MAX)
-    return { ok: false, error: `That link's prompt is over ${PROMPT_LINK_MAX.toLocaleString("en-GB")} characters, so Clod didn't open it.` };
+    return { ok: false, error: `That link's prompt is over ${PROMPT_LINK_MAX.toLocaleString("en-GB")} characters, so Resonant didn't open it.` };
   const { text, hidden } = cleanPrompt(raw);
   if (!text && hidden)
-    return { ok: false, error: "That link's prompt was only hidden characters, so Clod didn't open it. It may have been made to trick you." };
+    return { ok: false, error: "That link's prompt was only hidden characters, so Resonant didn't open it. It may have been made to trick you." };
   if (!text) return null;
   const folder = params.get("folder")?.trim() || null;
   const machine = params.get("machine")?.trim() || null;
   return { ok: true, prompt: { text, hidden, folder, machine } };
 }
 
-/** A link that opens New session with this prompt written in (on this Clod). */
+/** A link that opens New session with this prompt written in (on this Resonant). */
 export function promptLink(text: string, folder?: string | null, origin = location.origin): string {
   const params = new URLSearchParams({ prompt: text.slice(0, PROMPT_LINK_MAX) });
   if (folder) params.set("folder", folder);

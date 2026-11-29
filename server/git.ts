@@ -8,7 +8,7 @@ import { execFile } from "node:child_process";
 // with arguments passed straight to them (never through a shell), in the session's folder.
 // git-routes.ts puts these behind /api/sessions/:id/git/*.
 
-/** How long a git or gh command may take before Clod gives up on it. */
+/** How long a git or gh command may take before Resonant gives up on it. */
 const QUICK_MS = 15_000;
 const SLOW_MS = 120_000;
 /** Files bigger than this aren't read for the diff. */
@@ -82,8 +82,8 @@ export class GitError extends Error {
 
 // ---- Running git and gh ----
 
-const gitPath = () => process.env.CLOD_GIT_PATH?.trim() || "git";
-const ghPath = () => process.env.CLOD_GH_PATH?.trim() || "gh";
+const gitPath = () => process.env.RESONANT_GIT_PATH?.trim() || "git";
+const ghPath = () => process.env.RESONANT_GH_PATH?.trim() || "gh";
 
 interface Ran {
   code: number;
@@ -135,7 +135,7 @@ export async function git(cwd: string, args: string[], timeout = QUICK_MS): Prom
     r = await run(gitPath(), args, cwd, timeout);
   } catch (err) {
     if (err instanceof GitError) throw err;
-    throw new GitError("Git isn't installed on this computer, or Clod can't find it.", 501);
+    throw new GitError("Git isn't installed on this computer, or Resonant can't find it.", 501);
   }
   if (r.code !== 0) throw new GitError(cleanOutput(r.stderr || r.stdout) || `git ${args[0]} failed`, 409, r.stderr + r.stdout);
   return r.stdout;
@@ -433,7 +433,7 @@ export async function gitChanges(cwd: string, source: "uncommitted" | "branch"):
   if (source === "branch") {
     const remote = (await tryGit(root, ["remote"]))?.split(/\r?\n/).includes("origin") ? "origin" : null;
     const def = await defaultBranch(root, remote);
-    if (!def) throw new GitError("Clod can't tell which branch this one started from.", 404);
+    if (!def) throw new GitError("Resonant can't tell which branch this one started from.", 404);
     base = (await tryGit(root, ["merge-base", def.ref, "HEAD"]))?.trim() || null;
     label = def.name;
     if (!base) throw new GitError(`This branch has nothing in common with ${def.name}.`, 409);

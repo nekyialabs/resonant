@@ -110,19 +110,19 @@ test("describe uses the model's own windows, and a voice through a phone isn't c
   assert.deepEqual(d.sounds.find((s) => s.label === "Meow")?.times, [[6, 9]]);
 });
 
-test("CED's 527 sounds line up with Clod's 521 by name", () => {
+test("CED's 527 sounds line up with Resonant's 521 by name", () => {
   const csv = 'index,mid,display_name\n0,/m/09x0r,"Speech"\n1,/m/05zppz,"Male speech, man speaking"\n2,/m/01h8n0,"Meow"\n';
   assert.deepEqual([...labelMap(csv)], [at("Speech"), -1, at("Meow")]);
-  const was = process.env.CLOD_SOUND_MODEL;
+  const was = process.env.RESONANT_SOUND_MODEL;
   try {
-    process.env.CLOD_SOUND_MODEL = "yamnet";
+    process.env.RESONANT_SOUND_MODEL = "yamnet";
     assert.equal(new CedTagger(tmp, { sherpa: { AudioTagging: class {} } as never }).wanted(), false);
-    delete process.env.CLOD_SOUND_MODEL;
+    delete process.env.RESONANT_SOUND_MODEL;
     assert.equal(new CedTagger(tmp, { sherpa: { AudioTagging: class {} } as never }).wanted(), true);
     assert.equal(new CedTagger(tmp, { sherpa: null }).wanted(), false, "no sherpa-onnx, so YAMNet listens");
   } finally {
-    if (was === undefined) delete process.env.CLOD_SOUND_MODEL;
-    else process.env.CLOD_SOUND_MODEL = was;
+    if (was === undefined) delete process.env.RESONANT_SOUND_MODEL;
+    else process.env.RESONANT_SOUND_MODEL = was;
   }
 });
 
@@ -203,7 +203,7 @@ test("the agent reads the voice, the sounds from it and the room, each apart, an
     heardAt: "2026-11-28T16:00:00Z",
   });
   const lines = text.split("\n");
-  assert.equal(lines[0], "What Clod heard (CED small names the sounds, and Parakeet TDT 0.6B writes down the words): 0:46 of audio: mostly speech (85%).");
+  assert.equal(lines[0], "What Resonant heard (CED small names the sounds, and Parakeet TDT 0.6B writes down the words): 0:46 of audio: mostly speech (85%).");
   assert.equal(
     lines[1],
     "Voice (measured, not interpreted): talking for 0:21; 150 words a minute; loudness -24 dBFS in the middle (-29 to -20), 4 dB louder by the end; 3 pauses of half a second or more (7.2 a minute, 1.1 s on average, longest 2.1 s at 0:31); pitch around 205 Hz (180 to 260); laughing at 0:12 (likely).",
@@ -228,8 +228,8 @@ test("each machine picks its speech model; until a better one is here, the best 
   put("base");
   fs.writeFileSync(path.join(data, "hearing", "silero_vad.onnx"), "vad");
   const fakeSherpa = { OfflineRecognizer: { createAsync: async () => ({}) }, Vad: class {} } as never;
-  const was = process.env.CLOD_SPEECH_MODEL;
-  delete process.env.CLOD_SPEECH_MODEL;
+  const was = process.env.RESONANT_SPEECH_MODEL;
+  delete process.env.RESONANT_SPEECH_MODEL;
   // Nothing to download from here: the recommended one fails, quietly, in the background.
   const baseUrl = "http://127.0.0.1:9/none";
   try {
@@ -253,21 +253,21 @@ test("each machine picks its speech model; until a better one is here, the best 
     const fresh = new BuiltInSpeech(data, { baseUrl, sherpa: fakeSherpa, want: () => want });
     assert.deepEqual(await fresh.locate(), { command: "Whisper small.en on this machine" });
 
-    // CLOD_SPEECH_MODEL still wins over Settings.
-    process.env.CLOD_SPEECH_MODEL = "base";
+    // RESONANT_SPEECH_MODEL still wins over Settings.
+    process.env.RESONANT_SPEECH_MODEL = "base";
     assert.deepEqual(await fresh.locate(), { command: "Whisper base on this machine" });
   } finally {
-    if (was === undefined) delete process.env.CLOD_SPEECH_MODEL;
-    else process.env.CLOD_SPEECH_MODEL = was;
+    if (was === undefined) delete process.env.RESONANT_SPEECH_MODEL;
+    else process.env.RESONANT_SPEECH_MODEL = was;
   }
 });
 
-// The real models only run when they're here: CLOD_CED_MODEL is a folder with CED (model.int8.onnx
-// and class_labels_indices.csv), CLOD_PARAKEET_MODEL one with Parakeet, CLOD_SPEECH_SAMPLE a recording.
-const ced = process.env.CLOD_CED_MODEL;
-test("CED names a real sound", { skip: !(ced && fs.existsSync(ced)) && "CLOD_CED_MODEL isn't set" }, async () => {
-  const was = process.env.CLOD_SOUND_MODEL;
-  process.env.CLOD_SOUND_MODEL = ced;
+// The real models only run when they're here: RESONANT_CED_MODEL is a folder with CED (model.int8.onnx
+// and class_labels_indices.csv), RESONANT_PARAKEET_MODEL one with Parakeet, RESONANT_SPEECH_SAMPLE a recording.
+const ced = process.env.RESONANT_CED_MODEL;
+test("CED names a real sound", { skip: !(ced && fs.existsSync(ced)) && "RESONANT_CED_MODEL isn't set" }, async () => {
+  const was = process.env.RESONANT_SOUND_MODEL;
+  process.env.RESONANT_SOUND_MODEL = ced;
   try {
     const tagger = new CedTagger(tmp);
     const wave = Float32Array.from({ length: 4 * SAMPLE_RATE }, (_, i) => 0.3 * Math.sin((2 * Math.PI * 1000 * i) / SAMPLE_RATE));
@@ -276,27 +276,27 @@ test("CED names a real sound", { skip: !(ced && fs.existsSync(ced)) && "CLOD_CED
     const best = [...rows[0]!.keys()].sort((a, b) => rows[0]![b]! - rows[0]![a]!)[0]!;
     assert.match(LABELS[best]!.name, /Sine wave|Beep|Tone|Hum/, LABELS[best]!.name);
   } finally {
-    if (was === undefined) delete process.env.CLOD_SOUND_MODEL;
-    else process.env.CLOD_SOUND_MODEL = was;
+    if (was === undefined) delete process.env.RESONANT_SOUND_MODEL;
+    else process.env.RESONANT_SOUND_MODEL = was;
   }
 });
 
-const parakeet = process.env.CLOD_PARAKEET_MODEL;
-const sample = process.env.CLOD_SPEECH_SAMPLE;
+const parakeet = process.env.RESONANT_PARAKEET_MODEL;
+const sample = process.env.RESONANT_SPEECH_SAMPLE;
 test(
   "Parakeet writes down a real recording, with the voice measured",
-  { skip: !(parakeet && fs.existsSync(parakeet) && sample && fs.existsSync(sample)) && "CLOD_PARAKEET_MODEL and CLOD_SPEECH_SAMPLE aren't set" },
+  { skip: !(parakeet && fs.existsSync(parakeet) && sample && fs.existsSync(sample)) && "RESONANT_PARAKEET_MODEL and RESONANT_SPEECH_SAMPLE aren't set" },
   async () => {
-    const was = process.env.CLOD_SPEECH_MODEL;
-    process.env.CLOD_SPEECH_MODEL = parakeet;
+    const was = process.env.RESONANT_SPEECH_MODEL;
+    process.env.RESONANT_SPEECH_MODEL = parakeet;
     try {
       const w = await new BuiltInSpeech(fs.mkdtempSync(path.join(tmp, "parakeet-"))).transcribe(sample!, 60);
       assert.match(w.text.toLowerCase(), /yellow lamps would light up/);
       assert.equal(w.language, "en");
       assert.ok(w.voice && w.voice.wordsPerMinute && w.voice.pitch, JSON.stringify(w.voice));
     } finally {
-      if (was === undefined) delete process.env.CLOD_SPEECH_MODEL;
-      else process.env.CLOD_SPEECH_MODEL = was;
+      if (was === undefined) delete process.env.RESONANT_SPEECH_MODEL;
+      else process.env.RESONANT_SPEECH_MODEL = was;
     }
   },
 );

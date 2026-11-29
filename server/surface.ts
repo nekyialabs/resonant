@@ -1,4 +1,4 @@
-// Mods: Clod as a Claude Code display surface.
+// Mods: Resonant as a Claude Code display surface.
 //
 // This is the only file that speaks Claude Code's remote-surface protocol, which the Agent SDK
 // carries but does not document (its schema is marked @internal and the calls go through the
@@ -23,12 +23,12 @@
 //   request  ui_message / ui_client_fault     (same address)             -> { handled }
 //
 // Anything here may break with a Claude Code update. When it does, the session's mod drawings
-// say they're unavailable and the rest of Clod carries on.
+// say they're unavailable and the rest of Resonant carries on.
 
 import type { Query } from "@anthropic-ai/claude-agent-sdk";
 import type { ClientAddress, ClientEvent, ClientModule, ModNode, ModPane, ModPanes, ModPlaced, ModSite, ModTheme, PaneAct } from "./protocol.js";
 
-/** The richest element table; Clod draws what it can and a quiet note for the rest. */
+/** The richest element table; Resonant draws what it can and a quiet note for the rest. */
 const SURFACE = "desktop";
 /** One client per session, shared by every page watching it. */
 const CLIENT_ID = "clod";
@@ -70,7 +70,7 @@ export class ModSurface {
     private readonly onTheme: (theme: ModTheme | null) => void = () => {},
     private readonly onPlaced: (rows: ModPlaced[]) => void = () => {},
   ) {
-    this.unavailable = enabled ? null : "Mod panes are turned off on this server (CLOD_MOD_PANES).";
+    this.unavailable = enabled ? null : "Mod panes are turned off on this server (RESONANT_MOD_PANES).";
   }
 
   get state(): ModPanes {
@@ -124,7 +124,7 @@ export class ModSurface {
     return changed?.filter((c) => c.component !== "Theme");
   }
 
-  /** The session started: read any theme a mod set before Clod was listening. */
+  /** The session started: read any theme a mod set before Resonant was listening. */
   noteStart(): void {
     if (this.enabled) void this.refreshTheme();
   }
@@ -150,7 +150,7 @@ export class ModSurface {
 
   /** Draws a pane, the band above the prompt, or a tool row. */
   async draw(component: ModSite, instanceId: string, props: Record<string, unknown>, columns: number, rows: number): Promise<Drawing> {
-    if (!SITES.has(component)) throw new Error("Clod doesn't draw that kind of site.");
+    if (!SITES.has(component)) throw new Error("Resonant doesn't draw that kind of site.");
     // While the first ask of a kind is out, the rest wait to hear whether any mod draws it.
     const first = this.probing.get(component);
     if (first) await first.catch(() => {});
@@ -173,7 +173,7 @@ export class ModSurface {
       }
     }
     const tree = (res?.tree ?? null) as ModNode | null;
-    if (tree && JSON.stringify(tree).length > MAX_TREE_BYTES) throw new Error("This mod drew more than Clod will show.");
+    if (tree && JSON.stringify(tree).length > MAX_TREE_BYTES) throw new Error("This mod drew more than Resonant will show.");
     return { tree, hooked };
   }
 
@@ -234,7 +234,7 @@ export class ModSurface {
     if (kept && kept.hash === this.moduleHashes.get(plugin)) return kept;
     await this.attach();
     const mod = readClientModule(await this.call({ subtype: "ui_client_module", plugin }));
-    if (!mod) throw new Error(`${plugin}'s widget code came in a shape Clod doesn't know.`);
+    if (!mod) throw new Error(`${plugin}'s widget code came in a shape Resonant doesn't know.`);
     this.modules.set(plugin, mod);
     return mod;
   }
@@ -291,9 +291,9 @@ export class ModSurface {
 
   /**
    * Joins the session's surfaces the first time something is drawn. isFullscreen in the
-   * viewport makes Clod a surface that places panes (true: it docks them beside the conversation): without it, panes a mod opens while Clod
+   * viewport makes Resonant a surface that places panes (true: it docks them beside the conversation): without it, panes a mod opens while Resonant
    * is attached wait unplaced and never reach the roster. draws: Theme, so $.theme.set reaches
-   * Clod (a first attach otherwise draws none).
+   * Resonant (a first attach otherwise draws none).
    */
   private attach(): Promise<void> {
     if (this.unavailable) return Promise.reject(new Error(this.unavailable));
@@ -310,7 +310,7 @@ export class ModSurface {
         if (Array.isArray(unhooked)) for (const c of unhooked) if (typeof c === "string" && c !== "Pane") this.unhooked.add(c);
       })
       .catch((err: unknown) => {
-        this.disable(`Claude Code didn't accept Clod as a display surface: ${message(err)}`);
+        this.disable(`Claude Code didn't accept Resonant as a display surface: ${message(err)}`);
         throw err;
       });
     return this.attached;
@@ -326,7 +326,7 @@ export class ModSurface {
   private async call(request: Record<string, unknown>): Promise<unknown> {
     const fn = (this.q as unknown as { request?: unknown }).request;
     if (typeof fn !== "function") {
-      this.disable("This Claude Code version doesn't offer the surface protocol Clod uses for mod panes.");
+      this.disable("This Claude Code version doesn't offer the surface protocol Resonant uses for mod panes.");
       throw new Error(this.unavailable!);
     }
     let timer: NodeJS.Timeout | undefined;

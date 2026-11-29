@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { requestError } from "./httpError";
 
-// Installing Clod as an app, and push notifications for this device.
+// Installing Resonant as an app, and push notifications for this device.
 // The service worker is web/public/sw.js; the server side is server/push.ts.
 
 const nav = navigator as Navigator & { standalone?: boolean };
@@ -22,7 +22,7 @@ export function registerServiceWorker() {
   else window.addEventListener("load", register, { once: true });
 }
 
-/** A notification was tapped while Clod was already open: show that session. */
+/** A notification was tapped while Resonant was already open: show that session. */
 export function onOpenSession(fn: (sessionId: string, machine?: string) => void) {
   if (!("serviceWorker" in navigator)) return () => {};
   const handler = (e: MessageEvent) => {
@@ -45,7 +45,7 @@ const installListeners = new Set<() => void>();
 const changed = () => installListeners.forEach((fn) => fn());
 
 window.addEventListener("beforeinstallprompt", (e) => {
-  // Keep it for the "Install Clod" button instead of the browser's own banner.
+  // Keep it for the "Install Resonant" button instead of the browser's own banner.
   e.preventDefault();
   installEvent = e as InstallPromptEvent;
   changed();
@@ -104,7 +104,7 @@ export type PushState =
   | "off"
   /** The person said no in the browser's prompt; only the browser's site settings can undo it. */
   | "blocked"
-  /** iPhone and iPad only allow it once Clod is on the home screen. */
+  /** iPhone and iPad only allow it once Resonant is on the home screen. */
   | "needs-install"
   /** Plain http on another device: browsers only allow it over https (the Tailscale address). */
   | "insecure"
@@ -163,7 +163,7 @@ export async function enablePush(): Promise<PushState> {
   const reg = (await registration()) ?? (await navigator.serviceWorker.register("/sw.js"));
   await navigator.serviceWorker.ready;
   const { publicKey } = await fetch("/api/push/key").then((r) => {
-    if (!r.ok) throw new Error("Couldn't reach Clod to sign up for notifications.");
+    if (!r.ok) throw new Error("Couldn't reach Resonant to sign up for notifications.");
     return r.json();
   });
   let sub = await reg.pushManager.getSubscription();
@@ -206,7 +206,7 @@ export function usePushState(): PushState {
   useEffect(() => {
     pushListeners.add(setState);
     if (pushState === "checking") void refreshPushState();
-    // Permission can change in the browser's settings while Clod is open.
+    // Permission can change in the browser's settings while Resonant is open.
     const onVisible = () => document.visibilityState === "visible" && void refreshPushState();
     document.addEventListener("visibilitychange", onVisible);
     return () => {
@@ -221,11 +221,11 @@ export function usePushState(): PushState {
 export const PUSH_HINT: Record<PushState, string> = {
   checking: "Checking…",
   on: "This device gets a notification when Claude needs approval or finishes.",
-  off: "Get a notification on this device when Claude needs approval or finishes, even with Clod closed.",
-  blocked: "Notifications are blocked for Clod in this browser. Allow them in the site settings (the icon left of the address), then come back.",
-  "needs-install": "On iPhone and iPad, add Clod to your Home Screen first (Share, then Add to Home Screen), then open it from there.",
-  insecure: "Browsers only allow notifications over https. Open Clod at its Tailscale https address.",
-  unsupported: "This browser can't show notifications from Clod.",
+  off: "Get a notification on this device when Claude needs approval or finishes, even with Resonant closed.",
+  blocked: "Notifications are blocked for Resonant in this browser. Allow them in the site settings (the icon left of the address), then come back.",
+  "needs-install": "On iPhone and iPad, add Resonant to your Home Screen first (Share, then Add to Home Screen), then open it from there.",
+  insecure: "Browsers only allow notifications over https. Open Resonant at its Tailscale https address.",
+  unsupported: "This browser can't show notifications from Resonant.",
 };
 
 // --- What this device is told about --------------------------------------------------

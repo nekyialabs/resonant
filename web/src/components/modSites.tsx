@@ -175,7 +175,7 @@ export function ModBand() {
 
 /**
  * A tool row with whatever mods draw on it (a ToolUse hook): usually a line or a card under
- * the row. Clod's own row always stays; a drawing that leaves the row out goes under it.
+ * the row. Resonant's own row always stays; a drawing that leaves the row out goes under it.
  */
 export function ModToolSite({ tool, children }: { tool: ToolItem; children: ReactNode }) {
   const ctx = useModSites();

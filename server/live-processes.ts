@@ -11,10 +11,10 @@ import type { OutsideProcess } from "./protocol.js";
 // terminal, so how recently its file changed says nothing about whether it is still open.
 //
 // Claude Code carries the session it runs on its command line (--resume <id>, --resume=<id>,
-// or --session-id <id>), so Clod looks for that. Processes Clod started itself (its own
+// or --session-id <id>), so Resonant looks for that. Processes Resonant started itself (its own
 // session runners, which descend from this server's process) never count.
 //
-// Clod only looks here. It ends one of these processes only in takeOver(), which runs when
+// Resonant only looks here. It ends one of these processes only in takeOver(), which runs when
 // the person has pressed "Take over" in the page and confirmed it.
 
 const run = promisify(execFile);
@@ -64,7 +64,7 @@ export function startedBy(pid: number, ancestor: number, parents: Map<number, nu
 // -EncodedCommand, so this PowerShell's own command line never contains the id it looks for.
 const WINDOWS_SCRIPT = `
 $ErrorActionPreference = 'Stop'
-$id = $env:CLOD_FIND_SESSION
+$id = $env:RESONANT_FIND_SESSION
 if ($id -notmatch '^[0-9a-fA-F-]{36}$') { throw 'not a session id' }
 $hits = @(Get-CimInstance Win32_Process -Filter "CommandLine LIKE '%$id%'" | ForEach-Object {
   $since = $null
@@ -81,7 +81,7 @@ async function windowsLister(sessionId: string): Promise<ProcessTable> {
     windowsHide: true,
     timeout: 20_000,
     maxBuffer: 16 * 1024 * 1024,
-    env: { ...process.env, CLOD_FIND_SESSION: sessionId },
+    env: { ...process.env, RESONANT_FIND_SESSION: sessionId },
   });
   const out = JSON.parse(stdout.trim() || "{}") as { hits?: unknown; parents?: string };
   // PowerShell 5 writes a one-item array as the item alone.
@@ -127,7 +127,7 @@ export const systemLister: ProcessLister = (sessionId) => (process.platform === 
 
 // The page tests (test/e2e) can't fake a process from outside the server, so they name a file
 // with made-up rows. Nothing real is looked at or closed then: closing drops the row.
-const fakeFile = process.env.CLOD_FAKE_PROCESSES?.trim() || null;
+const fakeFile = process.env.RESONANT_FAKE_PROCESSES?.trim() || null;
 const readFake = (): ProcessRow[] => {
   try {
     return JSON.parse(fs.readFileSync(fakeFile!, "utf8")) as ProcessRow[];

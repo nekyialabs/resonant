@@ -7,11 +7,11 @@ import { once, onceId } from "./once.js";
 
 // Keep, from the page. index.ts calls registerKeep before its /api 404 handler.
 //
-// Someone signed in to this machine, or a paired Clod with its peer key passing a signed-in
+// Someone signed in to this machine, or a paired Resonant with its peer key passing a signed-in
 // person's request through (/api/m/<id>/keep/...), so each machine's Keep can be opened from any
 // of your Clods. A peer key already opens that machine's sessions, so this gives it nothing more.
 // The records stay on this machine and are never copied anywhere. Off until turned on (here or
-// from a paired Clod's Settings › Keep); while off, everything but the switch answers 404.
+// from a paired Resonant's Settings › Keep); while off, everything but the switch answers 404.
 //
 //   GET    /api/keep/settings                  { on, shelves, note }; PATCH to change
 //   GET    /api/keep/ledger?day=YYYY-MM-DD     the day, with 7 and 30 days of counts

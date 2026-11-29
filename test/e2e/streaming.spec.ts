@@ -6,7 +6,7 @@ import { composer, signIn } from "./helpers";
 // frames and long tasks while it streams, on a desktop and with the CPU slowed 4x (about a phone).
 //
 // The budget is loose enough for a busy CI runner; the numbers are printed so a change that makes
-// streaming slower shows up. CLOD_BENCH=1 prints them without failing, for measuring by hand.
+// streaming slower shows up. RESONANT_BENCH=1 prints them without failing, for measuring by hand.
 
 test.describe.configure({ mode: "serial" });
 test.skip(({ browserName }) => browserName !== "chromium", "CPU throttling needs Chromium");
@@ -97,7 +97,7 @@ test("streaming a long reply keeps frames coming in a long session", async ({ pa
 
   console.log(`[speed] desktop ${JSON.stringify(desktop)}`);
   console.log(`[speed] phone-class (4x slower CPU) ${JSON.stringify(phone)}`);
-  if (process.env.CLOD_BENCH) return;
+  if (process.env.RESONANT_BENCH) return;
   // Loose budgets: today's numbers are well inside them, and the old way of streaming was not.
   // Measured on a cloud container, before: 21 and 4.6 fps; after: 60 and 28-44 fps.
   expect(desktop.fps, "frames per second on a desktop").toBeGreaterThan(35);

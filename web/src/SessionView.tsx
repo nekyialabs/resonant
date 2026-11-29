@@ -234,7 +234,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
     onRestore: setRestore,
   });
 
-  // Something other than Clod changed it a few minutes ago: it may still be open in a terminal.
+  // Something other than Resonant changed it a few minutes ago: it may still be open in a terminal.
   const maybeElsewhere = Boolean(summary?.maybeOpenElsewhere && !summary.live && !home);
   // A copy is only offered while one of those notices shows, and never ticked by default:
   // ticking it is a choice to start a new session. Once neither notice shows, it's off again,
@@ -757,7 +757,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
 
   const send = (req: SendRequest) => {
     setError("");
-    // Clod answers these itself: in a terminal they open Claude Code's own screens.
+    // Resonant answers these itself: in a terminal they open Claude Code's own screens.
     const bare = req.attachments.length ? "" : req.text.trim();
     if (summary?.live && (bare === "/mcp" || bare === "/reload-plugins" || bare === "/reload-skills")) {
       if (!connected) return false;
@@ -978,7 +978,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
                 aria-label={`${modTheme.theme.label} theme from ${modTheme.theme.plugin || "a mod"}`}
                 title={
                   modTheme.on
-                    ? "Back to Clod's own theme"
+                    ? "Back to Resonant's own theme"
                     : `Use the ${modTheme.theme.label} theme from ${modTheme.theme.plugin || "a mod"}`
                 }
                 onClick={() => modTheme.setOn(!modTheme.on)}
@@ -1144,7 +1144,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
           {summary?.live && <ModDialogs layout={mods} />}
           {summary?.live && <ModWidgets layout={mods} />}
           {fromCopy !== null && <CopyLine at={fromCopy} connected={connected} />}
-          {fromCopy === null && (unanswered || lost) && <AwayLine who={machineName || "Clod"} />}
+          {fromCopy === null && (unanswered || lost) && <AwayLine who={machineName || "Resonant"} />}
           {error && <p className="banner error">{error}</p>}
 
           {home && <HomeSessionBanner agent={agent} />}

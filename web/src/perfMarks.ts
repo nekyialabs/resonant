@@ -3,7 +3,7 @@
 // is sent anywhere, and each name is marked once per page load, so the list never grows.
 //
 //   clod:boot         the page's code has loaded and starts drawing
-//   clod:first-frame  the first frame with Clod in it is on screen
+//   clod:first-frame  the first frame with Resonant in it is on screen
 //   clod:ready        a session's message box is on screen with a live connection: you can type and send
 //   clod:messages     the session's saved conversation is on screen
 //   clod:live         the session's live state has come in (what's running, approvals waiting)

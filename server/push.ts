@@ -10,7 +10,7 @@ import type { ServerMessage } from "./protocol.js";
 import { agentName, withAgentName } from "./clod-settings.js";
 
 // Web push: a phone or browser that turned notifications on gets one when a session needs
-// approval, finishes a turn, or stops with an error, even with Clod closed. The service
+// approval, finishes a turn, or stops with an error, even with Resonant closed. The service
 // worker (web/public/sw.js) skips it when that device already has the session on screen.
 //
 // Keys and subscriptions live in the data folder. The keys are made on first run; changing
@@ -19,7 +19,7 @@ import { agentName, withAgentName } from "./clod-settings.js";
 const keysFile = path.join(config.dataDir, "vapid.json");
 const subsFile = path.join(config.dataDir, "push-subscriptions.json");
 // Push services ask senders for a contact. A project URL keeps personal details out of it.
-const CONTACT = process.env.CLOD_PUSH_CONTACT || "https://github.com/nekyialabs/clod";
+const CONTACT = process.env.RESONANT_PUSH_CONTACT || "https://github.com/nekyialabs/resonant";
 
 /** What one device wants to hear about. Set from the bell card on that device. */
 export interface PushPrefs {
@@ -352,10 +352,10 @@ async function titleOf(sessionId: string): Promise<string> {
     const info = await sessionInfo(sessionId);
     const t = info?.customTitle || info?.summary || info?.firstPrompt || "";
     const clean = t.replace(/\s+/g, " ").trim();
-    if (!clean) return "Clod";
+    if (!clean) return "Resonant";
     return clean.length > 60 ? `${clean.slice(0, 59)}…` : clean;
   } catch {
-    return "Clod";
+    return "Resonant";
   }
 }
 
@@ -497,7 +497,7 @@ export function registerPush(app: Express, withHooks?: PushHooks): void {
       return;
     }
     try {
-      await webpush.sendNotification(target, JSON.stringify({ kind: "test", sessionId: "", title: "Clod", body: "A test from Settings › Notifications." } satisfies PushPayload), { TTL: 60 });
+      await webpush.sendNotification(target, JSON.stringify({ kind: "test", sessionId: "", title: "Resonant", body: "A test from Settings › Notifications." } satisfies PushPayload), { TTL: 60 });
       target.lastSentAt = Date.now();
       saveSubs();
       res.json({ ok: true });
@@ -515,7 +515,7 @@ export function registerPush(app: Express, withHooks?: PushHooks): void {
       return;
     }
     try {
-      await webpush.sendNotification(target, JSON.stringify({ kind: "test", sessionId: "", title: "Clod", body: "Notifications work on this device." } satisfies PushPayload), { TTL: 60 });
+      await webpush.sendNotification(target, JSON.stringify({ kind: "test", sessionId: "", title: "Resonant", body: "Notifications work on this device." } satisfies PushPayload), { TTL: 60 });
       res.json({ ok: true });
     } catch (err) {
       res.status(502).json({ error: `The push service refused it: ${(err as Error).message}` });

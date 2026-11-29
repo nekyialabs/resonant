@@ -71,7 +71,7 @@ export async function spaceReport(s: SessionFacts): Promise<string> {
   if (!s.mcp.length) lines.push("- None reported yet.");
   for (const m of [...s.mcp].sort((a, b) => Number(a.source === "sdk") - Number(b.source === "sdk") || a.name.localeCompare(b.name))) {
     const tools = m.tools.length ? `, ${m.tools.length} tool${m.tools.length === 1 ? "" : "s"}` : "";
-    const where = m.source === "sdk" ? "Clod's own" : m.source === "claudeai" ? "claude.ai connector" : m.source;
+    const where = m.source === "sdk" ? "Resonant's own" : m.source === "claudeai" ? "claude.ai connector" : m.source;
     lines.push(`- ${m.name} (${where}): ${m.status}${tools}${m.error ? `: ${m.error.slice(0, 160)}` : ""}`);
   }
 
@@ -103,13 +103,13 @@ export async function spaceReport(s: SessionFacts): Promise<string> {
 
   const d = config.dataDir;
   lines.push("", "## Where things live");
-  lines.push(`- Clod's data: ${d}. Use the tools rather than editing these files.`);
+  lines.push(`- Resonant's data: ${d}. Use the tools rather than editing these files.`);
   lines.push(`- Files you've sent: ${path.join(d, "sent-files")}`);
   lines.push(`- Kept artifacts and the person's edits: ${path.join(d, "library")}`);
   lines.push(`- Audio sent in chat: ${path.join(d, "chat-audio")}`);
   lines.push(`- Home's files (audio notes, note pictures, selfies, pictures of sound): ${path.join(d, "home-files")}`);
   if (keep.on) lines.push(`- Keep's records, never synced to another machine: ${path.join(d, "keep")}`);
-  lines.push(`- Claude Code's own settings, skills and MCP config are where the terminal keeps them; Clod's Settings page changes them.`);
+  lines.push(`- Claude Code's own settings, skills and MCP config are where the terminal keeps them; Resonant's Settings page changes them.`);
   return lines.join("\n");
 }
 

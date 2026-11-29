@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 // Recording a voice message in the message box: the microphone, how loud it is right now (for
-// the little waveform), the time so far, and the finished recording as an audio file. Clod sends
+// the little waveform), the time so far, and the finished recording as an audio file. Resonant sends
 // it like any audio attachment, so the machine hears it and writes down the words
 // (server/hearing.ts).
 
@@ -42,7 +42,7 @@ export const VOICE_BARS = 40;
  */
 /**
  * How full the meter is (0 to 1) for a stretch's loudness (its RMS, 0 to 1). The microphone isn't
- * evened out by the browser's automatic gain any more (so Clod hears how loud the voice really
+ * evened out by the browser's automatic gain any more (so Resonant hears how loud the voice really
  * is), and a phone held away gives a far quieter signal than a headset. So the meter evens itself
  * out: it shows the last METER_RANGE_DB decibels under the loudest moment so far (which slowly
  * eases back), and any microphone fills the bars. Measured in floats: bytes were too coarse.
@@ -79,7 +79,7 @@ export function peaksOf(levels: number[], bars = VOICE_BARS): number[] {
 function micError(err: unknown): string {
   const name = err instanceof DOMException ? err.name : "";
   if (name === "NotAllowedError" || name === "SecurityError") {
-    return "Clod can't use the microphone. Allow it for this site in your browser's settings, then press the microphone again.";
+    return "Resonant can't use the microphone. Allow it for this site in your browser's settings, then press the microphone again.";
   }
   if (name === "NotFoundError" || name === "OverconstrainedError") return "No microphone found on this device.";
   if (name === "NotReadableError" || name === "AbortError") return "The microphone is busy in another app. Close that, then try again.";
@@ -146,8 +146,8 @@ export function useVoiceRecorder(opts: { onDone: (file: File, seconds: number, p
     let stream: MediaStream;
     try {
       // The browser's clean-up is off: noise suppression would take the room away (the music, the
-      // kettle, the rain Clod listens for), and automatic gain would flatten how loud the voice
-      // is. Clod hears the recording as it was.
+      // kettle, the rain Resonant listens for), and automatic gain would flatten how loud the voice
+      // is. Resonant hears the recording as it was.
       stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
     } catch (err) {
       setPhase("idle");

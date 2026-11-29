@@ -5,12 +5,12 @@ import { signIn } from "./helpers";
 // a real one, and says yes to the permission prompt by itself.
 test.use({
   launchOptions: {
-    executablePath: process.env.CLOD_BROWSER || undefined,
+    executablePath: process.env.RESONANT_BROWSER || undefined,
     args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"],
   },
 });
 
-test("record a voice message, play it back, send it; Claude gets what Clod heard and it plays in the chat", async ({ page }) => {
+test("record a voice message, play it back, send it; Claude gets what Resonant heard and it plays in the chat", async ({ page }) => {
   await signIn(page);
   await page.getByRole("button", { name: "New session" }).first().click();
   await page.getByRole("button", { name: "Record a voice message" }).click();

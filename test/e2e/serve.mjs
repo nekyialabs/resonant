@@ -1,4 +1,4 @@
-// Starts the built Clod for the page tests, on its own made-up world: a temp Claude config with
+// Starts the built Resonant for the page tests, on its own made-up world: a temp Claude config with
 // one saved session, a temp data folder, a known password, and the stand-in Claude Code from
 // test/fake-claude in place of the real one. Run `npm run build` first.
 import fs from "node:fs";
@@ -11,7 +11,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..", "..");
 // The real path, as Claude Code would record it: on Windows the temp folder can be a short name
 // (C:\Users\RUNNER~1\...) and the Agent SDK looks sessions up under the long one.
-const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "clod-e2e-")));
+const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "resonant-e2e-")));
 const work = path.join(tmp, "garden-app");
 fs.mkdirSync(work, { recursive: true });
 
@@ -20,14 +20,14 @@ process.env.DATA_DIR = path.join(tmp, "data");
 process.env.APP_PASSWORD = "e2e-password";
 process.env.HOST = "127.0.0.1";
 process.env.PORT = process.env.PORT || "3299";
-process.env.CLOD_CLAUDE_PATH = path.join(root, "test", "fake-claude", "claude.mjs");
-process.env.CLOD_TIMEZONE = "UTC";
+process.env.RESONANT_CLAUDE_PATH = path.join(root, "test", "fake-claude", "claude.mjs");
+process.env.RESONANT_TIMEZONE = "UTC";
 // A stand-in hear-music, so audio gets "heard" without Python or the sound model.
 process.env.HEAR_MUSIC = `${process.execPath} ${path.join(root, "test", "fake-hear-music.mjs")}`;
-// Its words come with it; Clod's own speech to text (which downloads Whisper) stays off.
-process.env.CLOD_SPEECH_MODEL = "off";
+// Its words come with it; Resonant's own speech to text (which downloads Whisper) stays off.
+process.env.RESONANT_SPEECH_MODEL = "off";
 // Set here so a .env in a developer's checkout (which only fills unset variables) adds no plugins.
-process.env.CLOD_PLUGIN_DIRS = "";
+process.env.RESONANT_PLUGIN_DIRS = "";
 
 // One earlier conversation, last touched an hour ago so it doesn't look open in a terminal.
 export const SESSION = "33333333-3333-4333-8333-333333333333";
@@ -50,9 +50,9 @@ fs.writeFileSync(file, lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
 fs.utimesSync(file, at, at);
 fs.writeFileSync(path.join(tmp, "work-folder.txt"), work);
 
-// Never fork a live session (elsewhere.spec.ts): a home session Clod shows but won't open, in
+// Never fork a live session (elsewhere.spec.ts): a home session Resonant shows but won't open, in
 // its own folder, and a session the Desktop app runs right now, found in a made-up process
-// list (Clod reads it instead of the real one, and "closing" a process drops its row).
+// list (Resonant reads it instead of the real one, and "closing" a process drops its row).
 export const HOME_SESSION = "55555555-5555-4555-8555-555555555555";
 export const DESKTOP_SESSION = "66666666-6666-4666-8666-666666666666";
 // Also open in the Desktop app, for making a home session from its banner and the palette.
@@ -85,8 +85,8 @@ for (const [id, folder, said, reply] of [
 fs.mkdirSync(process.env.DATA_DIR, { recursive: true });
 fs.writeFileSync(path.join(process.env.DATA_DIR, "settings.json"), JSON.stringify({ noResume: [HOME_SESSION] }));
 
-// Crash and restart safety (safety.spec.ts): the tomato beds were mid-turn when the last Clod
-// stopped, so this one picks that turn up as it starts (CLOD_CARRY_ON_DELAY_MS=0 below, so it's
+// Crash and restart safety (safety.spec.ts): the tomato beds were mid-turn when the last Resonant
+// stopped, so this one picks that turn up as it starts (RESONANT_CARRY_ON_DELAY_MS=0 below, so it's
 // done before any test writes there; a session written after the start stays stopped). It stays
 // the latest folder's session, as the other tests expect. In a folder of their own: a turn whose
 // folder has gone since (it stays stopped), and a session with a message the page can't draw (a
@@ -129,10 +129,10 @@ fs.writeFileSync(
     ],
   }),
 );
-process.env.CLOD_CARRY_ON_DELAY_MS = "0";
-process.env.CLOD_FAKE_PROCESSES = path.join(tmp, "processes.json");
+process.env.RESONANT_CARRY_ON_DELAY_MS = "0";
+process.env.RESONANT_FAKE_PROCESSES = path.join(tmp, "processes.json");
 fs.writeFileSync(
-  process.env.CLOD_FAKE_PROCESSES,
+  process.env.RESONANT_FAKE_PROCESSES,
   JSON.stringify([
     { pid: 26656, ppid: 9000, name: "claude.exe", commandLine: `"C:\\Program Files\\Claude\\claude.exe" --output-format stream-json --resume ${DESKTOP_SESSION}`, since: Date.now() - 5 * 24 * 60 * 60_000 },
     { pid: 27001, ppid: 9000, name: "claude.exe", commandLine: `"C:\\Program Files\\Claude\\claude.exe" --resume ${SEEDLINGS_SESSION}`, since: Date.now() - 60 * 60_000 },
@@ -205,7 +205,7 @@ put("notes/stock.md", "# Stock next\n\n- Tomato 'Gardener's Delight'\n- Sweet pe
   fs.writeFileSync(f, lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
   fs.utimesSync(f, when, when);
 }
-process.env.CLOD_GH_PATH = path.join(root, "test", "fake-gh.mjs");
+process.env.RESONANT_GH_PATH = path.join(root, "test", "fake-gh.mjs");
 process.env.FAKE_GH_STATE = path.join(tmp, "gh-state.json");
 fs.writeFileSync(path.join(tmp, "shop-folder.txt"), shop);
 console.log(`[e2e] world in ${tmp}, folder ${work}`);

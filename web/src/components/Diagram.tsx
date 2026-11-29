@@ -60,7 +60,7 @@ export function Diagram({ source }: { source: string }) {
       } catch {
         type = null;
       }
-      if (!type) return setState({ kind: "failed", why: "This isn't a kind of diagram Clod knows." });
+      if (!type) return setState({ kind: "failed", why: "This isn't a kind of diagram Resonant knows." });
       const [ok, sanitize] = await Promise.all([loadType(pele, type), loadPurify()]);
       if (!live || !box.current) return;
       if (!ok) return setState({ kind: "failed", why: "The diagram drawer didn't load." });

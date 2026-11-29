@@ -38,7 +38,7 @@ export function PluginsSection() {
   return (
     <>
       <p className="st-lead">
-        A plugin bundles skills, commands, subagents, hooks and MCP servers. Mods are plugins that also change Clod itself.
+        A plugin bundles skills, commands, subagents, hooks and MCP servers. Mods are plugins that also change Resonant itself.
       </p>
       <ExtBar machine={machine} info={info} folder={ext.folder} loading={ext.loading} onRefresh={() => void ext.reload()} folderHint={false} />
       {ext.error && <p className="error small">{ext.error}</p>}
@@ -57,7 +57,7 @@ export function PluginsSection() {
       {info && <FindPlugins machine={machine} onInstalled={() => void ext.reload()} />}
       {info && <Marketplaces machine={machine} list={info.marketplaces} onChange={() => void ext.reload()} />}
       {folders.length > 0 && (
-        <ExtGroup title="Loaded from folders" hint={<>From <code>CLOD_PLUGIN_DIRS</code> in .env. Always on.</>}>
+        <ExtGroup title="Loaded from folders" hint={<>From <code>RESONANT_PLUGIN_DIRS</code> in .env. Always on.</>}>
           {folders.map((p) => (
             <div key={p.id} className="ext-row">
               <div className="ext-main">

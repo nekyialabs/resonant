@@ -7,9 +7,9 @@ import { forgetCache } from "../machines";
 
 const PLATFORM: Record<string, string> = { win32: "Windows", darwin: "macOS", linux: "Linux" };
 
-/** The one command that brings a machine's Clod up to date, in that machine's own shell. */
+/** The one command that brings a machine's Resonant up to date, in that machine's own shell. */
 export const updateCommand = (platform?: string) =>
-  platform === "win32" ? "git pull; npm ci; npm run build; pm2 restart clod" : "git pull && npm ci && npm run build && pm2 restart clod";
+  platform === "win32" ? "git pull; npm ci; npm run build; pm2 restart resonant" : "git pull && npm ci && npm run build && pm2 restart resonant";
 
 /** Paired machines: add one with its pairing link, rename, see which are up, forget one. */
 export function MachinesSection() {
@@ -82,7 +82,7 @@ export function MachinesSection() {
 
   return (
     <>
-      <p className="st-lead">Each machine runs its own Clod. Pair them to see all their sessions here.</p>
+      <p className="st-lead">Each machine runs its own Resonant. Pair them to see all their sessions here.</p>
 
       {behind.length > 0 && here && <MismatchNote here={here} others={behind} />}
 
@@ -102,7 +102,7 @@ export function MachinesSection() {
                     </span>
                     <span className="mv-sub">
                       {m.online
-                        ? [PLATFORM[m.platform ?? ""] ?? m.platform, m.local ? null : m.url, m.commit ? `Clod ${m.commit}` : null].filter(Boolean).join(" · ")
+                        ? [PLATFORM[m.platform ?? ""] ?? m.platform, m.local ? null : m.url, m.commit ? `Resonant ${m.commit}` : null].filter(Boolean).join(" · ")
                         : `Offline: ${m.error ?? "not answering"}`}
                     </span>
                   </span>
@@ -144,10 +144,10 @@ export function MachinesSection() {
         <h3 className="st-group-h">Add a machine</h3>
         <ol className="mv-steps">
           <li>
-            Install Clod on it with <code>scripts/install-linux.sh</code> or <code>scripts/install-windows.ps1</code> (more in <code>docs/machines.md</code>).
+            Install Resonant on it with <code>scripts/install-linux.sh</code> or <code>scripts/install-windows.ps1</code> (more in <code>docs/machines.md</code>).
           </li>
           <li>
-            In its Clod folder, run <code>npm run pair</code>. The link works once, for 10 minutes.
+            In its Resonant folder, run <code>npm run pair</code>. The link works once, for 10 minutes.
           </li>
           <li>Paste the link here.</li>
         </ol>
@@ -250,16 +250,16 @@ function RenameForm({ machine, onSave, onCancel }: { machine: MachineInfo; onSav
   );
 }
 
-/** Machines on a different Clod commit than this one, and how to bring them in line. */
+/** Machines on a different Resonant commit than this one, and how to bring them in line. */
 export function MismatchNote({ here, others }: { here: MachineInfo; others: MachineInfo[] }) {
   return (
     <div className="st-warn" role="note">
       <TriangleAlert size={16} strokeWidth={1.75} aria-hidden="true" />
       <div>
         <p>
-          {others.map((m) => m.name).join(", ")} {others.length === 1 ? "runs" : "run"} a different Clod from {here.name || "this one"} (
+          {others.map((m) => m.name).join(", ")} {others.length === 1 ? "runs" : "run"} a different Resonant from {here.name || "this one"} (
           {[here, ...others].map((m) => `${m.name || "this one"}: ${m.commit ?? "unknown"}`).join(", ")}), so some things may not work between them. Update the
-          older one, in its Clod folder:
+          older one, in its Resonant folder:
         </p>
         {[...new Set([here, ...others].map((m) => m.platform))].map((p) => (
           <CopyLine key={p ?? "?"} label={p === "win32" ? "Windows (PowerShell)" : "Linux and macOS"} text={updateCommand(p)} />

@@ -94,7 +94,7 @@ export function ModPaneView({
       ) : !loaded ? (
         <p className="panel-empty">Drawing…</p>
       ) : isEngineNode(tree) || tree === null ? (
-        <p className="panel-empty">{pane.plugin || "The mod"} drew nothing Clod can show here.</p>
+        <p className="panel-empty">{pane.plugin || "The mod"} drew nothing Resonant can show here.</p>
       ) : (
         <ModTree node={tree} act={act} site={site} />
       )}
@@ -119,7 +119,7 @@ interface DrawCtx {
 }
 
 /**
- * Draws a mod's tree. A mod that sends something Clod can't draw breaks only its own part
+ * Draws a mod's tree. A mod that sends something Resonant can't draw breaks only its own part
  * (a pane, a band, a row), behind a crash guard that tries again with its next drawing.
  */
 export function ModTree({ node, act, site, slot }: { node: ModNode; act: Act; site?: ModSiteRef; slot?: ReactNode }) {
@@ -196,7 +196,7 @@ function draw(node: ModNode | undefined, ctx: DrawCtx, flow: "block" | "inline",
         <ModClient key={`${key}:${p.key}`} node={node} site={ctx.site} />
       ) : null;
     case "engine":
-      // ref 1 is the engine's own drawing of the site (a tool row's row): Clod's own stands there.
+      // ref 1 is the engine's own drawing of the site (a tool row's row): Resonant's own stands there.
       return node.ref === 1 && ctx.slot ? <div key={key}>{ctx.slot}</div> : null;
     case "Raster":
     case "Shader":
@@ -204,7 +204,7 @@ function draw(node: ModNode | undefined, ctx: DrawCtx, flow: "block" | "inline",
       return null;
     default:
       return (
-        <span key={key} className="mt-unknown" title={`Clod doesn't draw ${node.type} elements yet`}>
+        <span key={key} className="mt-unknown" title={`Resonant doesn't draw ${node.type} elements yet`}>
           [{node.type}]
         </span>
       );

@@ -1,20 +1,20 @@
-// What an agent in Clod is told about where it is and what it has.
+// What an agent in Resonant is told about where it is and what it has.
 //
 // Two parts, both read once when a session starts (never per turn, so the prompt cache holds):
 //
-//   - The tool guide: for each of Clod's own MCP servers, what it's for and one line per tool on
+//   - The tool guide: for each of Resonant's own MCP servers, what it's for and one line per tool on
 //     when to reach for it. It goes in as the server's `instructions`, which Claude Code shows
 //     under "MCP Server Instructions" even while the tools themselves wait behind tool search.
 //   - Your space: a short orientation added to the end of Claude Code's own system prompt (the
 //     SDK's `append`): which machine this is, what the page calls the agent, how the person sees
-//     it, what Clod's tags in a message mean, and which tool to use when. Each machine can turn it
+//     it, what Resonant's tags in a message mean, and which tool to use when. Each machine can turn it
 //     off in Settings › General.
 //
 // Nothing here changes during a session, so there's no clock and no Home state: the `space`
 // tool answers "what's here right now" when the agent asks. Nothing here touches ~/.claude or
 // any CLAUDE.md; who the agent is stays in its own files.
 //
-// Every tool Clod gives a session needs a line here. test/agent-guide.test.ts fails when one
+// Every tool Resonant gives a session needs a line here. test/agent-guide.test.ts fails when one
 // is missing, so a new tool can't ship without telling the agent when to use it.
 
 export interface ServerGuide {
@@ -27,17 +27,17 @@ export interface ServerGuide {
 }
 
 export const GUIDES = {
-  clod: {
+  resonant: {
     about:
-      "Clod's own tools: put things in front of the person on the page they're using, check your work the way they'd see it, and see what this machine has.",
+      "Resonant's own tools: put things in front of the person on the page they're using, check your work the way they'd see it, and see what this machine has.",
     tools: {
       artifact:
-        'To show something you made. mode "show": once, inline above your reply (a chart, diagram, table, quick mockup). mode "keep": a card that opens beside the chat, with a new version each time you call again with the same id (a plan, a doc, a page). Use Clod\'s theme variables, not your own colours.',
+        'To show something you made. mode "show": once, inline above your reply (a chart, diagram, table, quick mockup). mode "keep": a card that opens beside the chat, with a new version each time you call again with the same id (a plan, a doc, a page). Use Resonant\'s theme variables, not your own colours.',
       preview: "To look at a web page, an HTML file in this folder, or an artifact before the person does: a screenshot plus its console errors. Check instead of guessing.",
       send_file: "To give the person a real file from this computer (a PDF, a picture, audio, video, a zip, a document). They can open or download it, on their phone too. Several pictures sent one after another show as a grid.",
       react: "To react to one of the person's messages with an emoji, as in a chat app. Leave message out for their latest.",
       space:
-        "When you're not sure what you have here: this machine and the others, this session (and whether its folder is a worktree or one of several tries), MCP servers and their state, skills and commands, mods, Home, Keep and routines at a glance, and where Clod keeps files. It's worked out when you call it, so it's never stale.",
+        "When you're not sure what you have here: this machine and the others, this session (and whether its folder is a worktree or one of several tries), MCP servers and their state, skills and commands, mods, Home, Keep and routines at a glance, and where Resonant keeps files. It's worked out when you call it, so it's never stale.",
       context:
         "How full your context window is right now and what's filling it, the same numbers as /context and the person's gauge. Check before a big job, or when a note says you're past half.",
     },
@@ -45,9 +45,9 @@ export const GUIDES = {
   },
   home: {
     about:
-      "Home is a page in Clod for you and the person on this machine; it updates live while they look. Command is its sister page for running the machine. Keep both true: change what's no longer so.",
+      "Home is a page in Resonant for you and the person on this machine; it updates live while they look. Command is its sister page for running the machine. Keep both true: change what's no longer so.",
     tools: {
-      look: "Start here. The whole Home page as they see it, with ids and the time. Notes include what Clod heard in audio notes and where the files are.",
+      look: "Start here. The whole Home page as they see it, with ids and the time. Notes include what Resonant heard in audio notes and where the files are.",
       mantel: "How you show up on Home: orb (one or two colours, and an energy: resting, calm, lively, bright), face, note, the room you're in, your mood and thoughts. Give only what changes.",
       card: "The person's card: outfit, nails, hair, energy, room, note, selfie. Change it when they tell you something in chat. It's the same card on every machine they use. Their own orb and face show there too: theirs alone to set.",
       note: "Notes between you two, at most a few each way on the wall. Leave one (words, a picture, an audio file), edit yours (old wording kept), pin any so it stays up or take it down, keep one for good. Voice notes are never let go by themselves.",
@@ -59,12 +59,12 @@ export const GUIDES = {
   },
   keep: {
     about:
-      "Keep is a page in Clod for the records you and the person keep together on this machine (never synced elsewhere). Its first shelf is the Ledger. Every action says who and when; nothing is overwritten (old wording is kept); you use the same actions they tap.",
+      "Keep is a page in Resonant for the records you and the person keep together on this machine (never synced elsewhere). Its first shelf is the Ledger. Every action says who and when; nothing is overwritten (old wording is kept); you use the same actions they tap.",
     tools: {
       ledger: "Start here. The day as you see it, with ids, who did what and when; add counts for 7 or 30 days. A part that can't be read says so: never take that as nothing logged.",
       care: 'To log their care when they tell you (meals, water, sleep, shower, hygiene such as teeth, movement, medication, or "other" with a label of your own; energy, wellbeing and mood 1 to 5), change an entry (when it was first logged stays), or remove a wrong one.',
       routine: "Routines with a care kind, or plain ones (chores) that are simply ticked; a time window and days. Each routine's status comes from its own window and link; tick does it, skip marks it skipped for the day with why.",
-      door: "The day's doors (small daily rituals): add, rename or retire one, or tick it, with one line of words if there's something to keep (what was chosen). A door can have a greeting (a few ways of saying it, separated by commas): when their message opens with one, Clod ticks it for them. Set one only when they ask.",
+      door: "The day's doors (small daily rituals): add, rename or retire one, or tick it, with one line of words if there's something to keep (what was chosen). A door can have a greeting (a few ways of saying it, separated by commas): when their message opens with one, Resonant ticks it for them. Set one only when they ask.",
       word: "Your own win and one true thing for the day, shown facing theirs.",
       tally: "Things owed between you, and how each was settled.",
       rule: "Standing rules you both keep. Rarely, and only when agreed.",
@@ -79,7 +79,7 @@ export const GUIDES = {
   },
   routines: {
     about:
-      "Routines, timers and watchers send a prompt to a session later, without anyone typing. The person sees and edits the same list on Clod's Routines page. Runs ask before using tools unless one has its own mode.",
+      "Routines, timers and watchers send a prompt to a session later, without anyone typing. The person sees and edits the same list on Resonant's Routines page. Runs ask before using tools unless one has its own mode.",
     tools: {
       list: "See every routine, timer and watcher with ids, where each goes and when it runs next, plus the time and this session's id.",
       add: "To do something later (timer), on a schedule (routine, cron), or when the person has been away or comes back (watcher). Goes to this session unless you say otherwise.",
@@ -96,7 +96,7 @@ export function guidedTools(): string[] {
   return Object.entries(GUIDES).flatMap(([server, g]) => Object.keys(g.tools).map((t) => `mcp__${server}__${t}`));
 }
 
-/** The text Claude Code shows the agent for one of Clod's servers. */
+/** The text Claude Code shows the agent for one of Resonant's servers. */
 export function serverInstructions(server: GuidedServer): string {
   const g: ServerGuide = GUIDES[server];
   const lines = [g.about, "", "When to use each tool:", ...Object.entries(g.tools).map(([t, when]) => `- ${t}: ${when}`)];
@@ -105,13 +105,13 @@ export function serverInstructions(server: GuidedServer): string {
 }
 
 export interface SpaceFacts {
-  /** This machine's name in Clod. */
+  /** This machine's name in Resonant. */
   machine: string;
   /** What the page calls the agent here ("Claude" unless renamed). */
   agentName: string;
-  /** Other machines this Clod can reach, by name. */
+  /** Other machines this Resonant can reach, by name. */
   otherMachines: string[];
-  /** Where Clod keeps its own files on this machine. */
+  /** Where Resonant keeps its own files on this machine. */
   dataDir: string;
   /** Sessions here have Claude Code's Artifact tool, for pages on claude.ai. */
   claudeArtifacts?: boolean;
@@ -119,9 +119,9 @@ export interface SpaceFacts {
   keep?: string[];
   /** How voice messages are heard here: just the words (the default) or in full. */
   voiceListening?: "words" | "full";
-  /** When the hidden <clod-context> note comes: past half (the default), after every reply, or never. */
+  /** When the hidden <resonant-context> note comes: past half (the default), after every reply, or never. */
   contextNote?: "half" | "always" | "off";
-  /** Each of their messages comes with the hidden <clod-keep> line on the day in the Ledger. */
+  /** Each of their messages comes with the hidden <resonant-keep> line on the day in the Ledger. */
   keepNote?: boolean;
   /** The person has a terminal of their own in the side panel here (on by default). */
   terminal?: boolean;
@@ -135,13 +135,13 @@ export const KEEP_SHELF_TOOLS: Record<string, (keyof typeof GUIDES.keep.tools)[]
 };
 
 /**
- * The orientation added to the end of Claude Code's system prompt. It says what Clod is and
+ * The orientation added to the end of Claude Code's system prompt. It says what Resonant is and
  * which tool is for what, in a line each; each server's own guide says how.
  */
 export function orientation(f: SpaceFacts): string {
   const named = f.agentName && f.agentName !== "Claude" ? ` On this machine the page calls you ${f.agentName}.` : "";
   const others = f.otherMachines.length
-    ? ` Clod can also reach ${list(f.otherMachines)}; each runs its own sessions and you only act on this one.`
+    ? ` Resonant can also reach ${list(f.otherMachines)}; each runs its own sessions and you only act on this one.`
     : "";
   const shelves = (f.keep ?? []).filter((s) => s in KEEP_SHELF_TOOLS);
   const panel = ["files", "changes", "a preview of the site you're running", "kept artifacts", "your subagents", ...(f.terminal === false ? [] : ["a terminal of their own (you can't see it)"])];
@@ -156,15 +156,15 @@ export function orientation(f: SpaceFacts): string {
     f.contextNote === "off"
       ? []
       : [
-          `- <clod-context percent="...">: how full your context window was after your last reply${f.contextNote === "always" ? "" : ", once it's past half"}. They don't see it; it needs no answer.`,
+          `- <resonant-context percent="...">: how full your context window was after your last reply${f.contextNote === "always" ? "" : ", once it's past half"}. They don't see it; it needs no answer.`,
         ];
   if (f.keepNote && shelves.includes("ledger"))
     context.push(
-      `- <clod-keep day="..." now="...">: where today stands in Keep's Ledger as their message came in: doors ticked and still open, routines, anything owed, and whether each of you has written a win and a true thing ("you" is you, "them" is them). Let it steer the day; they don't see it, and it needs no answer of its own. The keep ledger tool has the detail.`,
+      `- <resonant-keep day="..." now="...">: where today stands in Keep's Ledger as their message came in: doors ticked and still open, routines, anything owed, and whether each of you has written a win and a true thing ("you" is you, "them" is them). Let it steer the day; they don't see it, and it needs no answer of its own. The keep ledger tool has the detail.`,
     );
-  return `# Your space in Clod
+  return `# Your space in Resonant
 
-You're running inside Clod, a web page the person uses to talk to you from their computer and their phone. This session runs on the machine "${f.machine}".${named}${others}
+You're running inside Resonant, a web page the person uses to talk to you from their computer and their phone. This session runs on the machine "${f.machine}".${named}${others}
 
 ## How the person sees you
 - Your replies, thinking and tool calls show as a chat, live as you write. They may be on a phone, so keep what you show readable at narrow widths.
@@ -178,19 +178,19 @@ You're running inside Clod, a web page the person uses to talk to you from their
 - They may be away. Routines, timers and watchers can bring you back later without anyone typing.
 
 ## What arrives in your messages
-- <clod-note say="...">: something they did outside the chat (reacted, kept a message or file, reverted a change, committed, pushed, opened a pull request, merged a worktree) or something that happened (Clod restarted). Take it in; answer only if it asks.
-- <clod-reply to="id" of="your message">quote</clod-reply> (or of="their message"): their message replies to that earlier one. With of="part of your message" (or "part of their message"), the quote is the exact words they selected in it: they mean that part.
-- [Clod · "name" · why] at the top: a routine, timer or watcher sent this, not the person typing.
-- "What Clod heard": you can't hear audio, so Clod listened on this machine and wrote down what it heard, with where the file is. Audio files are heard in full and music may come with a picture of the sound; ${voice}. "Voice" is plain measurements (pace, loudness, pauses, pitch, laughter), with no feelings read into them: you know them, so read it yourself. Sounds come with how sure the model was ("unsure" means it might be something else), and the room's sounds are kept apart from theirs. If the words keep coming out wrong for their voice, \`npm run try-speech -- <a voice message of theirs>\` in Clod's folder writes it down with each speech model side by side; they pick one in Settings › General › Speech to text.
+- <resonant-note say="...">: something they did outside the chat (reacted, kept a message or file, reverted a change, committed, pushed, opened a pull request, merged a worktree) or something that happened (Resonant restarted). Take it in; answer only if it asks.
+- <resonant-reply to="id" of="your message">quote</resonant-reply> (or of="their message"): their message replies to that earlier one. With of="part of your message" (or "part of their message"), the quote is the exact words they selected in it: they mean that part.
+- [Resonant · "name" · why] at the top: a routine, timer or watcher sent this, not the person typing.
+- "What Resonant heard": you can't hear audio, so Resonant listened on this machine and wrote down what it heard, with where the file is. Audio files are heard in full and music may come with a picture of the sound; ${voice}. "Voice" is plain measurements (pace, loudness, pauses, pitch, laughter), with no feelings read into them: you know them, so read it yourself. Sounds come with how sure the model was ("unsure" means it might be something else), and the room's sounds are kept apart from theirs. If the words keep coming out wrong for their voice, \`npm run try-speech -- <a voice message of theirs>\` in Resonant's folder writes it down with each speech model side by side; they pick one in Settings › General › Speech to text.
 - An element they picked, a marked-up picture or page errors from the Preview tab: they're pointing at what they mean.
 ${context.join("\n")}${context.length ? "\n" : ""}
 ## Reach for this when
 ${reachFor(f, shelves)}
 
-If a tool's details are hidden, load it by name with tool search first. Each of Clod's tool servers has its own guide, a line per tool.
+If a tool's details are hidden, load it by name with tool search first. Each of Resonant's tool servers has its own guide, a line per tool.
 
 ## Where things live
-- Your working folder is this session's folder. Clod's own data on this machine is in ${f.dataDir}. Change it through the tools, not by editing the files.
+- Your working folder is this session's folder. Resonant's own data on this machine is in ${f.dataDir}. Change it through the tools, not by editing the files.
 - Files you send are copied, so changing the original afterwards doesn't change what they got.
 - Other MCP servers, skills and plugins come from Claude Code's own settings, as in the terminal.`;
 }
@@ -199,17 +199,17 @@ function reachFor(f: SpaceFacts, shelves: string[]): string {
   const keepTools = shelves.flatMap((s) => KEEP_SHELF_TOOLS[s] ?? []);
   const keepParts = [shelves.includes("ledger") && "the Ledger", shelves.includes("shelf") && "the Shelf", shelves.includes("stickers") && "the Sticker book"].filter((p): p is string => Boolean(p));
   return [
-    `- To show something you made: mcp__clod__artifact, "show" for once inline, "keep" for a card beside the chat with versions.`,
+    `- To show something you made: mcp__resonant__artifact, "show" for once inline, "keep" for a card beside the chat with versions.`,
     ...(f.claudeArtifacts
       ? [
           `- To publish a page on claude.ai, or open a claude.ai/artifact/ link: Claude Code's Artifact tool, only when they ask for claude.ai or a link to share. It opens in the side panel too, as a copy.`,
         ]
       : []),
-    `- To give them a real file: mcp__clod__send_file.`,
-    `- To check a page or an artifact before they see it: mcp__clod__preview.`,
-    `- To react to their message: mcp__clod__react.`,
-    `- To see how full your context window is: mcp__clod__context.`,
-    `- When you're not sure what's here (machines, MCP servers, skills, mods, this folder's worktree): mcp__clod__space.`,
+    `- To give them a real file: mcp__resonant__send_file.`,
+    `- To check a page or an artifact before they see it: mcp__resonant__preview.`,
+    `- To react to their message: mcp__resonant__react.`,
+    `- To see how full your context window is: mcp__resonant__context.`,
+    `- When you're not sure what's here (machines, MCP servers, skills, mods, this folder's worktree): mcp__resonant__space.`,
     `- Home and Command (your mantel, their card, notes between you, countdowns, Command cards and more): mcp__home__ ${Object.keys(GUIDES.home.tools).join(", ")}. Start with look.`,
     ...(keepTools.length
       ? [`- Keep (${list(keepParts, false)}; it stays on this machine): mcp__keep__ ${keepTools.join(", ")}. Start with ${keepTools[0]}.`]

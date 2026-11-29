@@ -823,7 +823,7 @@ function NoteRow({
         {note.picture && <NotePicture file={note.picture} homeApi={homeApi} onView={onView} />}
         {note.audio && <AudioChip url={homeApi.fileUrl(note.audio.id)} seed={note.id} />}
         {note.text && <span className="txt">{note.text}</span>}
-        {/* The browser's own transcript, until Clod has written down the words itself. */}
+        {/* The browser's own transcript, until Resonant has written down the words itself. */}
         {note.transcript && !(isHeard(note.heard) && note.heard.words?.text) && <span className="cap">“{note.transcript}”</span>}
         {note.audio && <HeardLine heard={note.heard} />}
       </span>
@@ -877,7 +877,7 @@ function NotePicture({ file, homeApi, onView }: { file: NonNullable<Note["pictur
   );
 }
 
-/** What the Command tile says, on hover, about how Clod hears. */
+/** What the Command tile says, on hover, about how Resonant hears. */
 function hearingTitle(h: NonNullable<CommandData["hearing"]>): string {
   if (!h.available) return h.reason ?? "";
   const words = h.words === undefined
@@ -887,10 +887,10 @@ function hearingTitle(h: NonNullable<CommandData["hearing"]>): string {
       ? ` Speech is written down with ${h.words.command}.`
       : ` It can't write down speech yet: ${h.words.reason}`
     : " It's getting ready to write down speech.";
-  return `Clod listens to audio with ${h.command}.${words}`;
+  return `Resonant listens to audio with ${h.command}.${words}`;
 }
 
-/** What Clod heard in a note's audio: the sounds, voices and instruments, for both of you to see. */
+/** What Resonant heard in a note's audio: the sounds, voices and instruments, for both of you to see. */
 function HeardLine({ heard }: { heard: Note["heard"] }) {
   const agent = useAgentName();
   if (!heard) {
@@ -911,7 +911,7 @@ function HeardLine({ heard }: { heard: Note["heard"] }) {
   const note = words ? `${words.model}${words.language ? `, ${words.language}` : ""}; may have mistakes` : heard.wordsError ? `Couldn't write down the words: ${heard.wordsError}` : undefined;
   return (
     <>
-      <span className="hm-heard" title={`What Clod heard, which ${agent} reads too`}>
+      <span className="hm-heard" title={`What Resonant heard, which ${agent} reads too`}>
         <Ear size={12} strokeWidth={1.75} aria-hidden="true" /> {heard.summary}
       </span>
       {(words || heard.wordsError) && <HeardWords words={words ? wordLines(words) : []} note={note} className="on-home" />}
@@ -985,7 +985,7 @@ function Compose({ name, homeApi, act, full }: { name: string; homeApi: HomeApi;
   const [sendNow, setSendNow] = useState(0);
   // The same recorder as the message box (voice.ts). The browser's own dictation is gone:
   // on an iPhone it took the microphone away from the recording, which then came out empty.
-  // Clod writes down the words itself when it hears the note.
+  // Resonant writes down the words itself when it hears the note.
   const voice = useVoiceRecorder({
     onDone: (file, seconds) => {
       const ext = file.type.includes("mp4") ? "m4a" : file.type.includes("ogg") ? "ogg" : "webm";

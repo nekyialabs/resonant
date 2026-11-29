@@ -299,13 +299,13 @@ const enc = encodeURIComponent;
  */
 export class KeepQueued extends Error {
   constructor(machineName?: string) {
-    super(`Saved on this device. It goes to ${machineName ? `${machineName}'s ` : ""}Keep when Clod is back.`);
+    super(`Saved on this device. It goes to ${machineName ? `${machineName}'s ` : ""}Keep when Resonant is back.`);
     this.name = "KeepQueued";
   }
 }
 
 // Machines whose Keep takes each tap once (GET /settings says once: true). Only their taps are
-// tried again by themselves: an older Clod might log the same glass twice.
+// tried again by themselves: an older Resonant might log the same glass twice.
 const ONCE_KEY = (machine: string) => `clod.keep.once.${machine}`;
 function takesOnce(machine: string): boolean {
   try {

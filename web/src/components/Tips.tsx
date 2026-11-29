@@ -6,7 +6,7 @@ import { readHistory, step, writeHistory, type TipEvent, type TipState } from ".
 import "../tips.css";
 
 // One quiet tip at a time, bottom left, paced by tips.ts: at most one a day, the first an hour
-// after this browser first opened Clod, each until it's closed. "No more tips" ends them here.
+// after this browser first opened Resonant, each until it's closed. "No more tips" ends them here.
 
 /** Look again this often while the page is in view (a day can turn over with the page open). */
 const CHECK_MS = 10 * 60_000;

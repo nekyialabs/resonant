@@ -269,7 +269,7 @@ const BlockView = memo(function BlockView({ block, cwd, latestTodoId, onOpenDiff
   }
 }, (a, b) => sameBlock(a.block, b.block) && a.rev === b.rev && a.cwd === b.cwd && a.latestTodoId === b.latestTodoId && a.onOpenDiff === b.onOpenDiff && a.focusUuid === b.focusUuid && a.currentModel === b.currentModel && a.last === b.last);
 
-/** An audio file sent in chat, with what Clod heard in it. */
+/** An audio file sent in chat, with what Resonant heard in it. */
 function HeardRow({ heard: h }: { heard: HeardFile }) {
   const agent = useAgentName();
   const wb = useWorkbench();
@@ -289,7 +289,7 @@ function HeardRow({ heard: h }: { heard: HeardFile }) {
           {h.voice ? "Voice message" : h.name}
         </span>
       )}
-      <span className={`msg-heard-what ${h.ok ? "" : "off"}`} title={`What Clod heard in it. ${agent} got this, not the audio.`}>
+      <span className={`msg-heard-what ${h.ok ? "" : "off"}`} title={`What Resonant heard in it. ${agent} got this, not the audio.`}>
         <Ear size={12} strokeWidth={1.75} aria-hidden="true" /> {h.ok ? h.summary : `Couldn't listen: ${h.summary}`}
       </span>
       {h.words && <HeardWords words={h.words} note={h.wordsNote} className="in-chat" />}

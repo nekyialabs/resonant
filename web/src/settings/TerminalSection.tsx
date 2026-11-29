@@ -11,7 +11,7 @@ import { SavedNote, SettingsGroup, SettingsRow } from "./ui";
 
 /**
  * The side panel's Terminal on one machine: on or off, whether paired machines may open shells
- * there, which shell, and the shells open now. Only someone signed in to a machine's own Clod
+ * there, which shell, and the shells open now. Only someone signed in to a machine's own Resonant
  * can switch its shells on; through a paired machine they can only be switched off.
  */
 export function TerminalSection() {
@@ -29,7 +29,7 @@ export function TerminalSection() {
       .terminals()
       .then(setState)
       .catch((err: Error) =>
-        setError(/\(404\)|Not found/i.test(err.message) ? `${name}'s Clod is older than the terminal. Update Clod there first.` : err.message),
+        setError(/\(404\)|Not found/i.test(err.message) ? `${name}'s Resonant is older than the terminal. Update Resonant there first.` : err.message),
       );
   }, [machine, name]);
   useEffect(() => {
@@ -53,12 +53,12 @@ export function TerminalSection() {
   return (
     <>
       <p className="st-lead">
-        A shell in the session's folder, in the side panel. It runs on {name} as Clod's own account, with everything that account can do, and keeps
+        A shell in the session's folder, in the side panel. It runs on {name} as Resonant's own account, with everything that account can do, and keeps
         running after you close the page.
       </p>
       {state && !state.available && (
         <p className="st-note">
-          The part that runs shells (node-pty) didn't install on {name}: run <code>npm install</code> in Clod's folder there, then restart Clod. (
+          The part that runs shells (node-pty) didn't install on {name}: run <code>npm install</code> in Resonant's folder there, then restart Resonant. (
           {state.unavailable})
         </p>
       )}
@@ -67,7 +67,7 @@ export function TerminalSection() {
           title={`Terminal on ${name}`}
           hint={
             viaPeer && !state?.enabled
-              ? `Switched off. Only someone signed in to ${name}'s own Clod can switch it on.`
+              ? `Switched off. Only someone signed in to ${name}'s own Resonant can switch it on.`
               : "Lets anyone signed in open shells here. Switching it off closes the shells that are open."
           }
         >
@@ -84,7 +84,7 @@ export function TerminalSection() {
             viaPeer
               ? state?.peers
                 ? `On, which is how this page opens shells on ${name}. Switch it off here or there.`
-                : `Off. To open shells on ${name} from here, sign in to ${name}'s own Clod and switch this on there.`
+                : `Off. To open shells on ${name} from here, sign in to ${name}'s own Resonant and switch this on there.`
               : `Off unless you switch it on. When on, the machines paired with ${name} can open shells here for whoever is signed in to them.`
           }
         >

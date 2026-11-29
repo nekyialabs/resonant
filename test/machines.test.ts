@@ -206,7 +206,7 @@ test("a machine that's restarting is said in words, and its socket waits until i
   const path = await import("node:path");
   const file = path.join(process.env.DATA_DIR!, "machines.json");
   const saved = fs.readFileSync(file, "utf8");
-  // Tailscale in front of a machine whose Clod is down answers 502 with a page of its own.
+  // Tailscale in front of a machine whose Resonant is down answers 502 with a page of its own.
   const proxy = http.createServer((_req, res) => res.writeHead(502, { "content-type": "text/html" }).end("<h1>502 Bad Gateway</h1>"));
   proxy.on("upgrade", (_req, socket) => socket.end("HTTP/1.1 502 Bad Gateway\r\n\r\n"));
   proxy.listen(0, "127.0.0.1");

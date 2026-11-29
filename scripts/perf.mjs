@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The speed bench (test/e2e/perf.spec.ts): runs it against the built Clod and saves the numbers,
+// The speed bench (test/e2e/perf.spec.ts): runs it against the built Resonant and saves the numbers,
 // or prints how two saved runs differ.
 //
 //   npm run build && npm run perf -- --label main      saves perf-results/main.json
@@ -8,7 +8,7 @@
 //   npm run perf -- --size small                       one size only (small or big)
 //
 // Numbers move with how busy the computer is: compare runs made on the same one, close together.
-// Set CLOD_BROWSER to use a Chromium other than Playwright's own, as with the page tests.
+// Set RESONANT_BROWSER to use a Chromium other than Playwright's own, as with the page tests.
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -31,7 +31,7 @@ if (label) {
   const run = spawnSync("npx", ["playwright", "test", "test/e2e/perf.spec.ts", "--project=desktop", "--reporter=list", ...grep], {
     stdio: "inherit",
     shell: process.platform === "win32",
-    env: { ...process.env, CLOD_PERF: "1", CLOD_PERF_OUT: out },
+    env: { ...process.env, RESONANT_PERF: "1", RESONANT_PERF_OUT: out },
   });
   if (run.status !== 0) process.exit(run.status ?? 1);
   console.log(`\nSaved ${path.relative(process.cwd(), out)}`);

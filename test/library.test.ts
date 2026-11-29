@@ -17,7 +17,7 @@ const OTHER = "88888888-8888-4888-8888-888888888888";
 const folder = path.join(tmp, "lib-proj");
 fs.mkdirSync(folder, { recursive: true });
 fs.writeFileSync(path.join(tmp, "notes.md"), "# Pinned notes\n");
-const TOOL = "mcp__clod__artifact";
+const TOOL = "mcp__resonant__artifact";
 const call = (id: string, at: string, input: object) => ({
   type: "assistant",
   uuid: `a-${id}`,
@@ -96,7 +96,7 @@ test("your edit is a new version, listed in the library, and Claude is told once
   const notes = await (await get(`/api/sessions/${SESSION}/notes`)).json();
   assert.equal(notes.notes.length, 1);
   const text = await takeNotes(SESSION);
-  assert.match(text, /^<clod-note say="Told Claude you edited &quot;Plan&quot; \(v3\)">/);
+  assert.match(text, /^<resonant-note say="Told Claude you edited &quot;Plan&quot; \(v3\)">/);
   assert.match(text, /3\. mine/);
   assert.equal(await takeNotes(SESSION), "", "notes go once");
 
@@ -156,7 +156,7 @@ test("pins: add, list, remove; only pinned files can be read from anywhere", asy
 
 test("the page shows notes as dim lines before the prompt, not in it", () => {
   const t = new Transcript();
-  t.add({ type: "user", uuid: "x1", message: { role: "user", content: '<clod-note say="Told Claude you reverted src/a.ts">long text for Claude</clod-note>\n\nWhat now?' } }, false);
+  t.add({ type: "user", uuid: "x1", message: { role: "user", content: '<resonant-note say="Told Claude you reverted src/a.ts">long text for Claude</resonant-note>\n\nWhat now?' } }, false);
   const kinds = t.items.map((i) => i.kind);
   assert.deepEqual(kinds, ["notice", "user"]);
   assert.equal((t.items[0] as { text: string }).text, "Told Claude you reverted src/a.ts");

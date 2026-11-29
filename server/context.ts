@@ -158,7 +158,7 @@ function roomLeft(info: ContextInfo): { tokens: number; until: string } {
 export function contextLine(info: ContextInfo): string {
   const left = roomLeft(info);
   const compacts = info.compactAt ? ` Claude Code compacts on its own at about ${tokensShort(info.compactAt)}.` : " Auto-compact is off.";
-  return `<clod-context percent="${info.percent}">Your context window is ${info.percent}% full: ${tokensShort(info.used)} of ${tokensShort(info.max)} tokens after your last reply, about ${tokensShort(left.tokens)} left before ${left.until}.${compacts} mcp__clod__context shows what's using it.</clod-context>\n\n`;
+  return `<resonant-context percent="${info.percent}">Your context window is ${info.percent}% full: ${tokensShort(info.used)} of ${tokensShort(info.max)} tokens after your last reply, about ${tokensShort(left.tokens)} left before ${left.until}.${compacts} mcp__resonant__context shows what's using it.</resonant-context>\n\n`;
 }
 
 /** Whether this message should carry the context line, under the machine's setting. */
@@ -205,7 +205,7 @@ export function contextReport(info: ContextInfo): string {
     }
   }
   if (info.deferred) lines.push(`Not loaded: ${tokensShort(info.deferred)} of tool details wait behind tool search and only count once loaded.`);
-  lines.push("", "The person sees the same numbers in Clod's context gauge. Long tool results and file reads fill it fastest; they can compact from the page, or you can suggest it.");
+  lines.push("", "The person sees the same numbers in Resonant's context gauge. Long tool results and file reads fill it fastest; they can compact from the page, or you can suggest it.");
   return lines.join("\n");
 }
 

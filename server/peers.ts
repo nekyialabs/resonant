@@ -4,7 +4,7 @@ import path from "node:path";
 import type { IncomingMessage } from "node:http";
 import { config } from "./config.js";
 
-// This machine, seen from another Clod. Another machine gets in with a peer key:
+// This machine, seen from another Resonant. Another machine gets in with a peer key:
 // a long random secret it received once, by trading a one-time pairing code.
 //
 //   npm run pair     writes a pairing code (10 minutes, one use) to data/pairing.json

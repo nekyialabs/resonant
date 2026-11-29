@@ -1,4 +1,4 @@
-// Lint rules for Clod. `npm run lint` checks everything; CI checks the files a pull request
+// Lint rules for Resonant. `npm run lint` checks everything; CI checks the files a pull request
 // changes (scripts/lint-changed.mjs), so older code is only held to these rules when it is touched.
 //
 // Errors are real problems (a hook called conditionally, an unused import). Warnings are
@@ -22,7 +22,7 @@ export default tseslint.config(
       "no-empty": ["error", { allowEmptyCatch: true }],
       // Short statements like `ok && run()` and `if (x) (a(), b())` are part of the house style.
       "@typescript-eslint/no-unused-expressions": "off",
-      // Clod strips terminal colour codes and control characters on purpose.
+      // Resonant strips terminal colour codes and control characters on purpose.
       "no-control-regex": "off",
       "preserve-caught-error": "warn",
       "no-useless-assignment": "warn",

@@ -1,8 +1,8 @@
 import { test, expect } from "@playwright/test";
 import { composer, signIn } from "./helpers";
 
-// Crash and restart safety. serve.mjs leaves two turns "running" from a Clod before this one:
-// one Clod picks up at start, one whose folder has gone. It also saves a session with a plan
+// Crash and restart safety. serve.mjs leaves two turns "running" from a Resonant before this one:
+// one Resonant picks up at start, one whose folder has gone. It also saves a session with a plan
 // step the page can't draw, and the stand-in Claude Code hears "overloaded" for a prompt with
 // "busy" in it.
 
@@ -14,7 +14,7 @@ test("a turn the restart cut off is picked up again, with a line that says so", 
   await signIn(page);
   await sessions(page).getByText("Plan the tomato beds").click();
   // The line names the agent as it was called at the pick-up (agent-name.spec.ts renames it a while).
-  await expect(page.getByText(/^Clod restarted while \S+ was working, so \S+ picked the turn up again\.$/)).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText(/^Resonant restarted while \S+ was working, so \S+ picked the turn up again\.$/)).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText("Carrying on: the third bed is dug too.")).toBeVisible();
   // What was queued behind it went in after.
   await expect(page.getByText("You said: Then water them")).toBeVisible();
@@ -25,7 +25,7 @@ test("a turn that couldn't be picked up says why when the session opens", async 
   await sessions(page).getByText("Label the plum trees").click();
   await expect(page.getByText("Labelling the first row.")).toBeVisible();
   const note = page.locator(".restart-note");
-  await expect(note).toContainText("A restart of Clod stopped this turn before Claude finished.");
+  await expect(note).toContainText("A restart of Resonant stopped this turn before Claude finished.");
   await expect(note).toContainText("Folder not found");
 });
 
@@ -60,7 +60,7 @@ test("Diagnostics shows the restart, what runs, versions and the log, and copies
   await expect(restarts.locator(".dg-row").filter({ hasText: "Label the plum trees" })).toContainText("Stopped. Folder not found");
   await expect(page.getByText(/Agent SDK \d/)).toBeVisible();
   await expect(page.locator(".dg-log")).toContainText("[restart] Picked up the turn in");
-  // The session Clod picked up runs here now, and Stop closes it after a second press.
+  // The session Resonant picked up runs here now, and Stop closes it after a second press.
   const row = page.getByRole("list", { name: "Sessions with Claude Code running" }).locator(".dg-row").filter({ hasText: "Plan the tomato beds" });
   await row.getByRole("button", { name: /^Stop Claude Code in/ }).click();
   await row.getByRole("button", { name: "Close it" }).click();
@@ -68,7 +68,7 @@ test("Diagnostics shows the restart, what runs, versions and the log, and copies
   await page.getByRole("button", { name: "Copy report" }).click();
   await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
   const text = await page.evaluate(() => navigator.clipboard.readText());
-  expect(text).toContain("Clod diagnostics");
+  expect(text).toContain("Resonant diagnostics");
   expect(text).toContain("Turns the last restart cut off:");
 });
 

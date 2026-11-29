@@ -114,7 +114,7 @@ interface Row {
 }
 
 // The colour each part wears, by its /context row. Six hues checked for colour-blind separation
-// in both themes (chat-extras.css); anything Clod doesn't know yet folds into Other, in grey.
+// in both themes (chat-extras.css); anything Resonant doesn't know yet folds into Other, in grey.
 const SLOT: Partial<Record<ContextPartId, string>> = {
   system_prompt: "c1",
   system_tools: "c2",
@@ -189,7 +189,7 @@ const share = (n: number, max: number) => {
 /**
  * The window broken down like /context: the total, a segmented bar with a tick where Claude
  * Code compacts, and a list of what fills it. Rows with more inside open in place. A reading
- * from before Clod kept the parts shows the plain row.
+ * from before Resonant kept the parts shows the plain row.
  */
 export function ContextBreakdown({ context, onClose }: { context: ContextInfo; /** Makes the top line a button that folds it away again (the details card). */ onClose?: () => void }) {
   const agent = useAgentName();

@@ -21,8 +21,8 @@ async function load(): Promise<{ sdk: typeof Sdk; dir: string; source: "repo" | 
       writeState(choice.state);
       return { sdk, dir: choice.dir, source: "update", note: choice.state.note };
     } catch (err) {
-      const note = `The updated SDK wouldn't load (${err instanceof Error ? err.message : String(err)}), so Clod uses the repository's version.`;
-      console.error(`[clod] ${note}`);
+      const note = `The updated SDK wouldn't load (${err instanceof Error ? err.message : String(err)}), so Resonant uses the repository's version.`;
+      console.error(`[resonant] ${note}`);
       writeState({ active: null, starts: 0, healthy: false, note });
     }
   } else if (JSON.stringify(choice.state) !== JSON.stringify(saved)) {
@@ -38,7 +38,7 @@ pruneUpdates(loaded.source === "update" ? readState().active : null);
 /** The SDK package folder in use, and where it came from. */
 export const sdkInUse = { dir: loaded.dir, repoDir, source: loaded.source };
 
-/** Once Clod has run for a minute on an update, count it as working. Call after listening. */
+/** Once Resonant has run for a minute on an update, count it as working. Call after listening. */
 export function confirmSdkStart(): void {
   if (loaded.source !== "update") return;
   setTimeout(() => {
@@ -48,9 +48,9 @@ export function confirmSdkStart(): void {
 }
 
 // Advanced and for tests: run this Claude Code program instead of the SDK's own copy.
-const executable = process.env.CLOD_CLAUDE_PATH?.trim() || undefined;
+const executable = process.env.RESONANT_CLAUDE_PATH?.trim() || undefined;
 
-/** query(), pointed at CLOD_CLAUDE_PATH when it is set. */
+/** query(), pointed at RESONANT_CLAUDE_PATH when it is set. */
 export const query: typeof Sdk.query = (params) =>
   loaded.sdk.query(
     executable

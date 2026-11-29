@@ -21,7 +21,7 @@ import { useAgentName, withAgent } from "../agent";
 import { ModePicker, modeInfo } from "./ModePicker";
 import type { PermissionMode } from "../../../server/protocol";
 
-// Resonant's orchestrator, for Claude Code: prompts that run on a schedule (routines),
+// Resonant 3's orchestrator, rebuilt for Claude Code: prompts that run on a schedule (routines),
 // once at a set time (timers), or when something is true (watchers).
 
 type Kind = Schedule["kind"];
@@ -724,7 +724,7 @@ function RoutineForm({
               />
               {s.watch === "back" && <span className="rt-inline">away</span>}
             </div>
-            <p className="rt-hint">“Away” means no Clod page has seen a key, click or tap from you.</p>
+            <p className="rt-hint">“Away” means no Resonant page has seen a key, click or tap from you.</p>
             <label className="rt-check">
               <input type="checkbox" checked={s.windowOn} onChange={(e) => set("windowOn", e.target.checked)} />
               Only between

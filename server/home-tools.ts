@@ -26,11 +26,11 @@ import {
   type Stamp,
 } from "./home.js";
 
-// The home tools Clod gives every session it runs, so Claude can keep the Home page the way
+// The home tools Resonant gives every session it runs, so Claude can keep the Home page the way
 // Resonant's companion kept its wall: the orb, face, note and room on the mantel; its own mood
 // and thoughts; the person's card; notes between them (with audio); countdowns; things made
 // for the person; the topics they keep coming back to; and cards on the Command page.
-// None of them reach outside this machine's Clod, so they are allowed without asking.
+// None of them reach outside this machine's Resonant, so they are allowed without asking.
 
 export const HOME_SERVER = "home";
 const NAMES = ["look", "mantel", "card", "note", "countdown", "made", "circling", "command_card"] as const;
@@ -47,7 +47,7 @@ export interface HomeToolContext {
   cwd: string;
 }
 
-const ABOUT = `Home is a page in Clod for you and the person on this machine. They see it any time; it updates live. It has: your mantel (orb, face, note, the room you're in, and your mood and thoughts), their own orb and face beside yours (theirs alone to set: you can see them, not change them), their card (outfit, nails, hair, energy, room, note, selfie; the one part that's the same on every machine they run Clod on), notes between you two (words, a picture, audio; at most ${NOTES_PER_SIDE} each way on the wall, plus up to ${MAX_PINNED} pinned notes that stay up; a new one past that moves your oldest unpinned note to "earlier notes", kept ${EARLIER_DAYS} days, except voice notes and notes kept for good, which stay), countdowns, "made for you", "what we've been circling", and a Command page with cards you pin. Keep it true: change what's no longer so.`;
+const ABOUT = `Home is a page in Resonant for you and the person on this machine. They see it any time; it updates live. It has: your mantel (orb, face, note, the room you're in, and your mood and thoughts), their own orb and face beside yours (theirs alone to set: you can see them, not change them), their card (outfit, nails, hair, energy, room, note, selfie; the one part that's the same on every machine they run Resonant on), notes between you two (words, a picture, audio; at most ${NOTES_PER_SIDE} each way on the wall, plus up to ${MAX_PINNED} pinned notes that stay up; a new one past that moves your oldest unpinned note to "earlier notes", kept ${EARLIER_DAYS} days, except voice notes and notes kept for good, which stay), countdowns, "made for you", "what we've been circling", and a Command page with cards you pin. Keep it true: change what's no longer so.`;
 
 const PICTURE_TYPES: Record<string, string> = {
   ".png": "image/png",
@@ -127,7 +127,7 @@ export function homeServer(ctx: HomeToolContext) {
 
       tool(
         "card",
-        `Read or change the person's card (what they're wearing, their energy, where they are, a note). Change it when they tell you something in chat; they can edit it too. It's the same card on every machine they run Clod on, so a change here reaches the others (and theirs reach you). With nothing given, it just reads it.\n\n${ABOUT}`,
+        `Read or change the person's card (what they're wearing, their energy, where they are, a note). Change it when they tell you something in chat; they can edit it too. It's the same card on every machine they run Resonant on, so a change here reaches the others (and theirs reach you). With nothing given, it just reads it.\n\n${ABOUT}`,
         {
           set: z
             .object(Object.fromEntries(CARD_FIELDS.map((f) => [f, z.string().max(400).nullable().optional()])) as Record<(typeof CARD_FIELDS)[number], z.ZodOptional<z.ZodNullable<z.ZodString>>>)
@@ -145,7 +145,7 @@ export function homeServer(ctx: HomeToolContext) {
 
       tool(
         "note",
-        `Notes between you and the person on Home. add: leave one (text, a picture and/or an audio file from this machine). edit: change your own note's words (the old wording is kept with its time). remove: by id, for good (not a pinned note: take it down first; not one kept for good, and not their voice notes: those are theirs to remove). clear_mine: move all your unpinned notes to "earlier". pin: keep any note up on the wall (either of you can pin either side's; at most ${MAX_PINNED}); unpin: take it down (who and when are kept, and it rejoins its side, so if that side is full its oldest moves to earlier). keep: keep a note for good so it isn't deleted after ${EARLIER_DAYS} days in earlier notes (voice notes always stay); let_go: undo your keep. Every change records you and the time. You can't hear audio, so Clod listens to every audio note: look shows what it heard (sounds, voices, instruments, when) and where the audio file is, so you can work with it using tools on this machine. Music also gets a picture of the sound (waveform, spectrogram, notes) you can Read. A note's picture shows its file path in look, so you can Read it too.\n\n${ABOUT}`,
+        `Notes between you and the person on Home. add: leave one (text, a picture and/or an audio file from this machine). edit: change your own note's words (the old wording is kept with its time). remove: by id, for good (not a pinned note: take it down first; not one kept for good, and not their voice notes: those are theirs to remove). clear_mine: move all your unpinned notes to "earlier". pin: keep any note up on the wall (either of you can pin either side's; at most ${MAX_PINNED}); unpin: take it down (who and when are kept, and it rejoins its side, so if that side is full its oldest moves to earlier). keep: keep a note for good so it isn't deleted after ${EARLIER_DAYS} days in earlier notes (voice notes always stay); let_go: undo your keep. Every change records you and the time. You can't hear audio, so Resonant listens to every audio note: look shows what it heard (sounds, voices, instruments, when) and where the audio file is, so you can work with it using tools on this machine. Music also gets a picture of the sound (waveform, spectrogram, notes) you can Read. A note's picture shows its file path in look, so you can Read it too.\n\n${ABOUT}`,
         {
           action: z.enum(["add", "edit", "remove", "clear_mine", "pin", "unpin", "keep", "let_go"]),
           id: z.string().optional().describe("For edit, remove, pin, unpin, keep and let_go. From look."),
@@ -297,7 +297,7 @@ export function homeServer(ctx: HomeToolContext) {
 }
 
 function need(): HomeStore {
-  if (!store) throw new Error("Home isn't running in this Clod.");
+  if (!store) throw new Error("Home isn't running in this Resonant.");
   return store;
 }
 
@@ -404,13 +404,13 @@ function noteLine(n: Note, fileAt: (fid: string) => string | null): string {
   return parts.join(" ") + (n.audio ? heardLine(n, fileAt(n.audio.id)) : "");
 }
 
-/** What Clod heard in a note's audio, and where the file is, for look. */
+/** What Resonant heard in a note's audio, and where the file is, for look. */
 function heardLine(n: Note, file: string | null): string {
   const where = file ? ` file: ${file}` : "";
-  if (!n.heard) return `${where} heard: (Clod is still listening)`;
+  if (!n.heard) return `${where} heard: (Resonant is still listening)`;
   if (!isHeard(n.heard)) return `${where} heard: (couldn't listen: ${n.heard.error})`;
   const picture = n.heard.picture && fs.existsSync(n.heard.picture) ? ` picture of the sound: ${n.heard.picture} (Read it to see it)` : "";
-  return `${where} heard: ${JSON.stringify(heardText(n.heard).replace(/^What Clod heard[^:]*: /, ""))}${picture}`;
+  return `${where} heard: ${JSON.stringify(heardText(n.heard).replace(/^What Resonant heard[^:]*: /, ""))}${picture}`;
 }
 
 /** Home in a line or two, for the space tool. Null when Home isn't running here. */

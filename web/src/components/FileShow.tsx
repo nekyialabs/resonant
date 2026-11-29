@@ -39,7 +39,7 @@ export function usesOwnFiles(html: string): boolean {
   return false;
 }
 
-/** The file drawn as it would show: Markdown in Clod's type, HTML and SVG in the artifact sandbox. */
+/** The file drawn as it would show: Markdown in Resonant's type, HTML and SVG in the artifact sandbox. */
 export function RenderedFile({ path, kind, content, version }: { path: string; kind: FileKind; content: string; version?: string | number }) {
   if (kind === "markdown") {
     return (

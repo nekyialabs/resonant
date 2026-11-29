@@ -108,7 +108,7 @@ test("on a phone, the session header keeps room for the title and the chips live
 });
 
 // Replying on a phone. The phone's own menu (Copy, Look Up, Share) comes up by the words you
-// select, so Clod's Reply for those words waits just above the message box instead.
+// select, so Resonant's Reply for those words waits just above the message box instead.
 
 async function openTomatoBeds(page: import("@playwright/test").Page) {
   await page.goto("/");
@@ -177,7 +177,7 @@ test("on a phone, words selected in Claude's reply get a Reply, which quotes jus
   await page.getByRole("button", { name: /^send/i }).first().click();
   await expect(strip).toHaveCount(0);
   // Claude is told it's those words, and the page shows them above the message.
-  await expect(page.getByText('of="part of your message">phrase from the middle</clod-reply>', { exact: false })).toBeVisible();
+  await expect(page.getByText('of="part of your message">phrase from the middle</resonant-reply>', { exact: false })).toBeVisible();
   const asked = page.locator(".u-msg").filter({ hasText: "Why that part?" });
   await expect(asked.locator(".reply-quote")).toContainText("“phrase from the middle”");
 });
@@ -220,7 +220,7 @@ test("on a phone, Reply on a message opens the keyboard, and the keyboard doesn'
   await last.getByRole("button", { name: "Reply" }).tap();
   await expect(composer(page)).toBeFocused();
   await expect(page.locator(".reply-strip")).toContainText("You said: Keyboard check second");
-  // The keyboard takes the bottom of the screen (Android shrinks the page; Clod does it for iOS).
+  // The keyboard takes the bottom of the screen (Android shrinks the page; Resonant does it for iOS).
   const size = page.viewportSize()!;
   await page.setViewportSize({ width: size.width, height: size.height - 330 });
   const view = page.locator(".convo .scroll");

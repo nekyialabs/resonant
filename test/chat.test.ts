@@ -9,7 +9,7 @@ import { tmp } from "./helpers.ts";
 // The conversation's extras: reactions both ways, reply-to, regenerate, the context gauge,
 // the compaction line, keeping a reply. The live parts run end to end over a WebSocket with
 // the stand-in Claude Code (test/fake-claude/claude.mjs), as in hub.test.ts.
-process.env.CLOD_CLAUDE_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), "fake-claude", "claude.mjs");
+process.env.RESONANT_CLAUDE_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), "fake-claude", "claude.mjs");
 
 const express = (await import("express")).default;
 const auth = await import("../server/auth.ts");
@@ -69,10 +69,10 @@ test("a reply quotes its message for Claude, and the page reads the quote back",
   assert.deepEqual(reply, { uuid: "a-1", role: "assistant", text: "Three beds, south facing." });
   assert.equal(cleanReplyTo({ uuid: "bad id!" }), undefined);
   const content = withReply("Why south?", reply);
-  assert.equal(content, '<clod-reply to="a-1" of="your message">Three beds, south facing.</clod-reply>\nWhy south?');
+  assert.equal(content, '<resonant-reply to="a-1" of="your message">Three beds, south facing.</resonant-reply>\nWhy south?');
   // Side panel notes go in front of the quote, and the page takes both off again.
-  const prompt = withNotes('<clod-note say="Reverted a.ts">The person reverted a.ts.</clod-note>\n\n', content);
-  const split = splitReply(prompt.content.toString().replace(/^<clod-note[\s\S]*?<\/clod-note>\s*/, ""));
+  const prompt = withNotes('<resonant-note say="Reverted a.ts">The person reverted a.ts.</resonant-note>\n\n', content);
+  const split = splitReply(prompt.content.toString().replace(/^<resonant-note[\s\S]*?<\/resonant-note>\s*/, ""));
   assert.deepEqual(split, { replyTo: { uuid: "a-1", role: "assistant", text: "Three beds, south facing." }, text: "Why south?" });
   assert.equal(promptText(prompt.content), "Why south?");
   // A "/" command must stay first, so it goes without the quote.
@@ -88,7 +88,7 @@ test("a reply to words picked from a message says it's part of it, both ways", (
   assert.equal(cleanReplyTo({ uuid: "a-1", role: "assistant", text: "x", part: "yes" })!.part, undefined);
   assert.equal(cleanReplyTo({ uuid: "a-1", role: "assistant", text: "  ", part: true })!.part, undefined);
   const content = withReply("Why south?", reply);
-  assert.equal(content, '<clod-reply to="a-1" of="part of your message">south facing</clod-reply>\nWhy south?');
+  assert.equal(content, '<resonant-reply to="a-1" of="part of your message">south facing</resonant-reply>\nWhy south?');
   assert.deepEqual(splitReply(String(content)), { replyTo: { uuid: "a-1", role: "assistant", text: "south facing", part: true }, text: "Why south?" });
   const own = String(withReply("more", { uuid: "u-1", role: "user", text: "x", part: true }));
   assert.match(own, /of="part of their message"/);
@@ -100,7 +100,7 @@ test("the transcript: prompts carry their id and time, a reply its quote, compac
   t.add({ type: "user", uuid: "u1", timestamp: "2026-11-25T09:00:00Z", message: { role: "user", content: "Plan the beds" } }, false);
   t.add({ type: "assistant", uuid: "a1", timestamp: "2026-11-25T09:00:05Z", message: { role: "assistant", content: [{ type: "text", text: "Three beds." }] } }, false);
   t.add({ type: "user", uuid: "s1", isCompactSummary: true, message: { role: "user", content: "This session is being continued from a previous conversation that ran out of context." } }, false);
-  t.add({ type: "user", local: true, uuid: "u2", message: { role: "user", content: '<clod-note say="">The person reacted ❤️ to your message (id a1).</clod-note>\n\n<clod-reply to="a1" of="your message">Three beds.</clod-reply>\nWhy three?' } }, true);
+  t.add({ type: "user", local: true, uuid: "u2", message: { role: "user", content: '<resonant-note say="">The person reacted ❤️ to your message (id a1).</resonant-note>\n\n<resonant-reply to="a1" of="your message">Three beds.</resonant-reply>\nWhy three?' } }, true);
   const [u1, a1, compact, u2] = t.items;
   assert.equal(u1.kind === "user" && u1.at, Date.parse("2026-11-25T09:00:00Z"));
   assert.equal(a1.kind === "assistant" && a1.uuid, "a1");
@@ -127,7 +127,7 @@ test("Regenerate drops the last turn from the page, and thinking can be hidden",
   assert.deepEqual(t.items.map((i) => i.kind), ["user", "assistant"]);
   // The same prompt can come back once its turn starts again.
   assert.equal(t.add({ type: "user", local: true, uuid: "u3", message: { role: "user", content: "two" } }, true), true);
-  t.add({ type: "assistant", uuid: "a3", message: { role: "assistant", content: [{ type: "thinking", thinking: "hmm" }, { type: "tool_use", id: "r1", name: "mcp__clod__react", input: { emoji: "👍" } }, { type: "text", text: "again" }] } }, true);
+  t.add({ type: "assistant", uuid: "a3", message: { role: "assistant", content: [{ type: "thinking", thinking: "hmm" }, { type: "tool_use", id: "r1", name: "mcp__resonant__react", input: { emoji: "👍" } }, { type: "text", text: "again" }] } }, true);
   const shown = toBlocks(t.items, false);
   const work = shown.find((b) => b.kind === "work") as { items: { kind: string }[] } | undefined;
   // Claude's reactions show on the message, not as a step.
@@ -167,8 +167,8 @@ const REAL_USAGE = {
     { path: "/work/garden/CLAUDE.md", type: "Project", tokens: 800 },
   ],
   mcpTools: [
-    { name: "mcp__clod__artifact", serverName: "clod", tokens: 1600, isLoaded: true },
-    { name: "mcp__clod__context", serverName: "clod", tokens: 300 },
+    { name: "mcp__resonant__artifact", serverName: "resonant", tokens: 1600, isLoaded: true },
+    { name: "mcp__resonant__context", serverName: "resonant", tokens: 300 },
     { name: "mcp__home__look", serverName: "home", tokens: 1200, isLoaded: true },
     { name: "mcp__routines__add", serverName: "routines", tokens: 900, isLoaded: false },
   ],
@@ -199,7 +199,7 @@ test("the breakdown reads Claude Code's rows: in use, then the reserve, then fre
   assert.equal(info.compactAt, 467000);
   assert.deepEqual(info.memory, [{ name: ".claude/CLAUDE.md", tokens: 1300 }, { name: "garden/CLAUDE.md", tokens: 800 }]);
   // Only tools in the window count; one waiting behind tool search doesn't.
-  assert.deepEqual(info.mcp, [{ name: "clod", tokens: 1900 }, { name: "home", tokens: 1200 }]);
+  assert.deepEqual(info.mcp, [{ name: "resonant", tokens: 1900 }, { name: "home", tokens: 1200 }]);
   assert.deepEqual(info.skills?.map((s) => s.name), ["dataviz", "loop"]);
   assert.deepEqual(info.messages, { you: 10000, replies: 20000, toolCalls: 9000, toolResults: 50000, attachments: 1000, other: 0, byTool: [{ name: "Read", tokens: 31000 }, { name: "Bash", tokens: 12000 }] });
   // An older Claude Code without rows still gives the gauge.
@@ -217,9 +217,9 @@ test("the agent hears how full it is past half by default, every time, or never"
   assert.equal(wantsContextLine("off", half), false);
   assert.equal(wantsContextLine("always", null), false);
   const line = contextLine(half);
-  assert.match(line, /^<clod-context percent="50">Your context window is 50% full: 125k of 500k tokens after your last reply, about 342k left before it compacts\. Claude Code compacts on its own at about 467k\./);
-  assert.ok(line.endsWith("</clod-context>\n\n"));
-  // The page and the react tool read past it, like Clod's other notes.
+  assert.match(line, /^<resonant-context percent="50">Your context window is 50% full: 125k of 500k tokens after your last reply, about 342k left before it compacts\. Claude Code compacts on its own at about 467k\./);
+  assert.ok(line.endsWith("</resonant-context>\n\n"));
+  // The page and the react tool read past it, like Resonant's other notes.
   assert.equal(promptText(line + "Plan the beds"), "Plan the beds");
   const t = new Transcript();
   t.add({ type: "user", uuid: "u-ctx", message: { role: "user", content: line + "Plan the beds" } }, false);
@@ -228,7 +228,7 @@ test("the agent hears how full it is past half by default, every time, or never"
   assert.ok(!shown.notes?.length);
   // Wherever it sits (after a reply's quote, or an older one a resent prompt carried), it stays
   // out of the bubble, and so out of what Copy, Reply and Edit from here take from it.
-  const quoted = `<clod-reply to="a-1" of="your message">Three beds</clod-reply>\n${line}Why south?`;
+  const quoted = `<resonant-reply to="a-1" of="your message">Three beds</resonant-reply>\n${line}Why south?`;
   assert.equal(promptText(line + quoted), "Why south?");
   t.add({ type: "user", uuid: "u-ctx2", message: { role: "user", content: [{ type: "text", text: line + line + quoted }] } }, false);
   const again = t.items.filter((i) => i.kind === "user").at(-1) as { text: string; replyTo?: { text: string } };
@@ -245,7 +245,7 @@ test("the context tool's answer says how full, where it compacts, and what's usi
   const text = contextReport(toContextInfo(REAL_USAGE)!);
   assert.match(text, /^Context window: 25% full, 125,142 of 500,000 tokens \(claude-opus-5-5\)\./);
   assert.match(text, /compacts on its own at about 467k: 342k from now/);
-  assert.match(text, /- MCP tools: 3\.1k \(0\.6%\) \(clod 1\.9k, home 1\.2k\)/);
+  assert.match(text, /- MCP tools: 3\.1k \(0\.6%\) \(resonant 1\.9k, home 1\.2k\)/);
   assert.match(text, /- Messages: 90k \(18%\) \(the person's messages 10k, your replies 20k, tool calls 9k, tool results 50k, attachments 1k\)\. Heaviest tools: Read 31k, Bash 12k/);
   assert.match(text, /- Kept free for compacting: 33k/);
   assert.match(text, /Not loaded: 23k of tool details/);
@@ -326,8 +326,8 @@ async function chain(sessionId: string) {
   return all.map((m) => {
     const c = (m.message as { content?: unknown })?.content;
     const text = typeof c === "string" ? c : Array.isArray(c) ? c.map((b: { text?: string }) => b.text ?? "").join("") : "";
-    // The context line Clod adds once the window is past half (tested on its own below).
-    return `${m.type}: ${text.replace(/^<clod-context\b[^>]*>[\s\S]*?<\/clod-context>\s*/, "")}`;
+    // The context line Resonant adds once the window is past half (tested on its own below).
+    return `${m.type}: ${text.replace(/^<resonant-context\b[^>]*>[\s\S]*?<\/resonant-context>\s*/, "")}`;
   });
 }
 
@@ -353,7 +353,7 @@ test("each prompt is saved under the id the page saw, and the gauge and a reply-
   // A reply-to goes to Claude as a quote in front of the words.
   p.mark();
   p.send({ type: "send", sessionId: sid, text: "why south?", replyTo: { uuid: "x-1", role: "assistant", text: "Three beds" } });
-  await p.next(saysText('You said: <clod-reply to="x-1" of="your message">Three beds</clod-reply>'), "the quoted prompt");
+  await p.next(saysText('You said: <resonant-reply to="x-1" of="your message">Three beds</resonant-reply>'), "the quoted prompt");
   await p.next(isIdle, "idle");
   const got = await (await fetch(`${base}/api/sessions/${sid}/context`, { headers: { cookie } })).json();
   assert.ok(got.context.percent >= ctx.percent);
@@ -419,7 +419,7 @@ test("past half, Claude's next message says how full; the context tool measures 
   assert.equal(((await p.next((m) => m.type === "context", "the gauge")).context as { percent: number }).percent, 50);
   p.mark();
   p.send({ type: "send", sessionId: id, text: "how full am i?" });
-  await p.next(saysText("Clod says: Your context window is 50% full: 100k of 200k tokens after your last reply"), "the context line");
+  await p.next(saysText("Resonant says: Your context window is 50% full: 100k of 200k tokens after your last reply"), "the context line");
   await p.next(isIdle, "idle");
   // The person doesn't see it: the echo and the saved prompt read as typed.
   assert.ok((await chain(id)).includes("user: how full am i?"));
@@ -429,7 +429,7 @@ test("past half, Claude's next message says how full; the context tool measures 
   await p.next((m) => m.type === "rewound", "rewound");
   await p.next(isIdle, "idle");
   const resent = (await getSessionMessages(id, { dir: work })).filter((m) => m.type === "user").at(-1);
-  assert.ok(!JSON.stringify(resent?.message).includes("clod-context"));
+  assert.ok(!JSON.stringify(resent?.message).includes("resonant-context"));
   assert.ok(JSON.stringify(resent?.message).includes("how full am i?"));
   updateSettings({ contextNote: "off" });
   try {
@@ -441,7 +441,7 @@ test("past half, Claude's next message says how full; the context tool measures 
     updateSettings({ contextNote: null });
   }
   p.mark();
-  p.send({ type: "send", sessionId: id, text: 'clod-tool clod context {}' });
+  p.send({ type: "send", sessionId: id, text: 'resonant-tool resonant context {}' });
   const res = await p.next((m) => m.type === "sdk" && JSON.stringify(m.message).includes("Context window: "), "the context tool's answer");
   assert.match(JSON.stringify(res.message), /What's in it:.*Messages/);
   // Measuring mid-turn moves the gauge too.

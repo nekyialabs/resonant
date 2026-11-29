@@ -6,13 +6,13 @@ import { BuiltInSpeech, recommendedSpeech, SPEECH_MODELS, speechModelInstalled }
 
 // npm run try-speech -- <audio file>              every speech model already on this machine, plus the recommended one
 // npm run try-speech -- <audio file> small.en base those models (downloading any that aren't here yet)
-// npm run try-speech -- <audio file> --all         every model Clod knows (downloads a few GB the first time)
+// npm run try-speech -- <audio file> --all         every model Resonant knows (downloads a few GB the first time)
 //
 // Writes one recording down with each model, side by side, with how long each took, so you can
 // see which one understands your voice best: your accent, how fast you talk, the words you use.
 // Then pick it in Settings › General › Speech to text, on the machine that hears your voice
-// messages. Your own voice message is the best sample: Clod keeps them in data/chat-audio/.
-// Run it from Clod's folder; Clod can keep running meanwhile. Nothing leaves the machine.
+// messages. Your own voice message is the best sample: Resonant keeps them in data/chat-audio/.
+// Run it from Resonant's folder; Resonant can keep running meanwhile. Nothing leaves the machine.
 
 const args = process.argv.slice(2);
 const file = args.find((a) => !a.startsWith("--") && !SPEECH_MODELS[a.toLowerCase()]);
@@ -20,7 +20,7 @@ if (!file || !fs.existsSync(file)) {
   console.error(`Use: npm run try-speech -- <audio file> [${Object.keys(SPEECH_MODELS).join(" | ")} ...] [--all]`);
   process.exit(2);
 }
-delete process.env.CLOD_SPEECH_MODEL;
+delete process.env.RESONANT_SPEECH_MODEL;
 const named = args.map((a) => a.toLowerCase()).filter((a) => SPEECH_MODELS[a]);
 const ids = args.includes("--all")
   ? Object.keys(SPEECH_MODELS)

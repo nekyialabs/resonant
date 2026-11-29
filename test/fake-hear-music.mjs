@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // A stand-in for hear-music in tests: answers `listen --help` and `listen <file>` with a fixed
-// hearing, so Clod's side can be tested without Python or the model. A file whose name holds
+// hearing, so Resonant's side can be tested without Python or the model. A file whose name holds
 // "broken" fails the way a damaged file would; one whose name or first bytes hold "song" is heard as music.
 // Speech comes with its words written down.
 // `visualize` fails the way it does without librosa, and `spectrogram` draws a tiny PNG.

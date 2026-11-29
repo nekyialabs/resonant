@@ -63,7 +63,7 @@ export function registerFolders(app: Express): void {
         entries = await fs.promises.readdir(dir, { withFileTypes: true });
       } catch (err) {
         const code = (err as NodeJS.ErrnoException).code;
-        const error = code === "ENOENT" ? "That folder isn't there." : code === "ENOTDIR" ? "That's a file, not a folder." : "Clod can't open that folder.";
+        const error = code === "ENOENT" ? "That folder isn't there." : code === "ENOTDIR" ? "That's a file, not a folder." : "Resonant can't open that folder.";
         res.status(code === "ENOENT" ? 404 : 400).json({ error });
         return;
       }

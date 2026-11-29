@@ -28,7 +28,7 @@ installErrorReporting();
 // A prompt link (/new?prompt=…) is read before anything draws, and the address becomes #new.
 capturePromptLink();
 
-/** Marks the first frame with Clod in it, for the speed bench (perfMarks.ts). */
+/** Marks the first frame with Resonant in it, for the speed bench (perfMarks.ts). */
 function FirstFrame() {
   useEffect(() => markPainted("clod:first-frame"), []);
   return null;
@@ -36,7 +36,7 @@ function FirstFrame() {
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <Boundary where="Clod" page>
+    <Boundary where="Resonant" page>
       <FirstFrame />
       <App />
     </Boundary>

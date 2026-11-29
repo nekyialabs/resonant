@@ -1,6 +1,6 @@
-# How Clod is built
+# How Resonant is built
 
-A map for someone about to change Clod. The README's Layout section lists every file; this page explains how the parts fit together and where a change usually goes.
+A map for someone about to change Resonant. The README's Layout section lists every file; this page explains how the parts fit together and where a change usually goes.
 
 ## The big picture
 
@@ -15,11 +15,11 @@ A map for someone about to change Clod. The README's Layout section lists every 
 └──────────────────┘                   │            └ Claude Code process               │
                                        │                                               │
                                        │ ~/.claude/projects   Claude Code's transcripts │
-                                       │ data/                Clod's own files          │
+                                       │ data/                Resonant's own files          │
                                        └───────────────────────────────────────────────┘
 ```
 
-Clod is one Node process. It serves the built page, answers `/api/...` requests, and keeps one WebSocket per open page. It never talks to the Claude API itself: it runs Claude Code through the Claude Agent SDK, so sessions get the same system prompt, settings, CLAUDE.md files, MCP servers and plugins as the `claude` command.
+Resonant is one Node process. It serves the built page, answers `/api/...` requests, and keeps one WebSocket per open page. It never talks to the Claude API itself: it runs Claude Code through the Claude Agent SDK, so sessions get the same system prompt, settings, CLAUDE.md files, MCP servers and plugins as the `claude` command.
 
 ## Two ways the page talks to the server
 
@@ -42,18 +42,18 @@ Clod is one Node process. It serves the built page, answers `/api/...` requests,
 | Sign-in                 | `auth.ts`, `passkeys.ts`                                                               | Password plus signed cookie; passkeys are optional. Every `/api` route but sign-in itself sits behind `requireAuth`.              |
 | Live sessions           | `hub.ts`, `runner.ts`, `protocol.ts`, `prompt.ts`                                      | The only place that starts Claude Code.                                                                                           |
 | The SDK                 | `sdk.ts`, `claude-code.ts`, `versions.ts`                                              | Always import SDK functions from `sdk.ts`, never from the package, so an update installed from Settings is the one that runs.     |
-| Tools Clod gives Claude | `artifacts.ts`, `clod-tools.ts`, `routine-tools.ts`, `home-tools.ts`, `agent-space.ts` | In-process MCP servers added to every session. What Claude is told about them is in [agents.md](agents.md).                       |
+| Tools Resonant gives Claude | `artifacts.ts`, `clod-tools.ts`, `routine-tools.ts`, `home-tools.ts`, `agent-space.ts` | In-process MCP servers added to every session. What Claude is told about them is in [agents.md](agents.md).                       |
 | Side panel              | `workbench.ts`, `changes.ts`, `preview.ts`, `preview-check.ts`, `library.ts`           | See [workbench.md](workbench.md).                                                                                                 |
 | Mods                    | `mods.ts`, `surface.ts`                                                                | `surface.ts` is the only file that uses the SDK's undocumented display-surface protocol. Keep it that way.                        |
 | Routines                | `orchestrator.ts`, `conditions.ts`, `routines-routes.ts`                               | Timers and watchers that start sessions on their own.                                                                             |
 | Home                    | `home.ts`, `home-routes.ts`                                                            | See [home.md](home.md).                                                                                                           |
-| Other machines          | `machines.ts`, `peers.ts`, `pair.ts`                                                   | A paired machine is another Clod; this one relays `/api/m/<id>/...` and `/ws?machine=<id>` to it. See [machines.md](machines.md). |
+| Other machines          | `machines.ts`, `peers.ts`, `pair.ts`                                                   | A paired machine is another Resonant; this one relays `/api/m/<id>/...` and `/ws?machine=<id>` to it. See [machines.md](machines.md). |
 | Hearing                 | `hearing.ts`, `listen/`                                                                | Audio for Claude, in a worker. See [hearing.md](hearing.md).                                                                      |
 | Settings                | `config.ts`, `clod-settings.ts`                                                        | `config.ts` reads `.env` at start; `clod-settings.ts` is what Settings changes while running.                                     |
 
 ## Where things are saved
 
-Clod never writes into `~/.claude` except through Claude Code itself. Its own state lives in `data/` next to the code, one file or folder per feature: `settings.json`, `pins.json`, `reactions.json`, `context.json`, `routines.json`, `home.json`, `passkeys.json`, `pairing.json`, `trusted-folders.json`, and the folders `library/`, `sent-files/`, `chat-audio/`, `hearing/` and `claude-code/` (a Claude Code update made from Settings). `data/` is ignored by git and kept through updates.
+Resonant never writes into `~/.claude` except through Claude Code itself. Its own state lives in `data/` next to the code, one file or folder per feature: `settings.json`, `pins.json`, `reactions.json`, `context.json`, `routines.json`, `home.json`, `passkeys.json`, `pairing.json`, `trusted-folders.json`, and the folders `library/`, `sent-files/`, `chat-audio/`, `hearing/` and `claude-code/` (a Claude Code update made from Settings). `data/` is ignored by git and kept through updates.
 
 ## The page
 
@@ -69,7 +69,7 @@ Clod never writes into `~/.claude` except through Claude Code itself. Its own st
 ## Tests
 
 - `test/*.test.ts`: server tests with `node:test`, run on a made-up `~/.claude` and `data/` in a temp folder (`test/helpers.ts`).
-- `test/e2e/*.spec.ts`: page tests with Playwright against the built Clod (`test/e2e/serve.mjs`), on a desktop and a phone-sized screen. They include an accessibility scan with axe and a streaming speed budget.
+- `test/e2e/*.spec.ts`: page tests with Playwright against the built Resonant (`test/e2e/serve.mjs`), on a desktop and a phone-sized screen. They include an accessibility scan with axe and a streaming speed budget.
 - `test/e2e/perf.spec.ts`: the speed bench, run by hand with `npm run perf` (`scripts/perf.mjs`). It times named moments as a session opens (`web/src/perfMarks.ts`), pressing "Show earlier", and the page's work during a working turn, at a small and a big conversation size, and compares two runs.
 - `test/fake-claude/claude.mjs`: a stand-in Claude Code that answers from a script, so no test needs a sign-in or spends anything.
 

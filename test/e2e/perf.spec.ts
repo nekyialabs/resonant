@@ -14,7 +14,7 @@ import { signIn } from "./helpers";
 // It only measures. It never fails on a number, and the normal page tests skip it: a busy
 // computer gives different numbers, so compare two runs made on the same one.
 
-test.skip(!process.env.CLOD_PERF, "The speed bench runs with npm run perf");
+test.skip(!process.env.RESONANT_PERF, "The speed bench runs with npm run perf");
 test.skip(({ browserName }) => browserName !== "chromium", "CPU throttling needs Chromium");
 test.describe.configure({ mode: "serial" });
 
@@ -175,7 +175,7 @@ for (const size of SIZES) {
 }
 
 test.afterAll(() => {
-  const file = process.env.CLOD_PERF_OUT;
+  const file = process.env.RESONANT_PERF_OUT;
   if (!file || !Object.keys(results).length) return;
   fs.mkdirSync(path.dirname(file), { recursive: true });
   // Merged into what's there, so the two sizes can be run apart.

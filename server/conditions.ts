@@ -1,6 +1,6 @@
 // What a watcher waits for. Pure functions, so the tests can drive them with any clock.
 //
-// The idea comes from Resonant's trigger evaluator (presence, presence transitions,
+// The idea comes from Resonant 3's trigger evaluator (presence, presence transitions,
 // time windows), cut down to what makes sense for a coding tool: whether you are
 // around, and when.
 

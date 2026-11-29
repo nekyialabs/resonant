@@ -82,9 +82,9 @@ test("live: a turn after the last one ended gets its own wake line", () => {
   assert.deepEqual(answers(t), ["Hello", "She's asleep. Writing a note for the morning."]);
 });
 
-test("Clod's routines show as wake lines, not as the person's message", () => {
+test("Resonant's routines show as wake lines, not as the person's message", () => {
   const t = new Transcript();
-  t.add(prompt('[Clod · "Night wake" · scheduled run]\n\nLook in on Robin. If they are asleep, leave a note.'), false);
+  t.add(prompt('[Resonant · "Night wake" · scheduled run]\n\nLook in on Robin. If they are asleep, leave a note.'), false);
   t.add(reply("m1", "Left a note."), false);
   const [wake] = t.items;
   assert.ok(wake.kind === "wake");
@@ -95,8 +95,8 @@ test("Clod's routines show as wake lines, not as the person's message", () => {
   assert.equal(t.items.some((i) => i.kind === "user"), false);
   // Live, from the echo, the same; the SDK's replay doesn't add a second.
   const live = new Transcript();
-  live.add({ type: "user", local: true, uuid: "e1", message: { role: "user", content: '[Clod · "Morning" · watcher: away 6h]\n\nSay good morning.' } }, true);
-  live.add({ type: "user", uuid: "e1b", message: { role: "user", content: '[Clod · "Morning" · watcher: away 6h]\n\nSay good morning.' } }, true);
+  live.add({ type: "user", local: true, uuid: "e1", message: { role: "user", content: '[Resonant · "Morning" · watcher: away 6h]\n\nSay good morning.' } }, true);
+  live.add({ type: "user", uuid: "e1b", message: { role: "user", content: '[Resonant · "Morning" · watcher: away 6h]\n\nSay good morning.' } }, true);
   live.add(reply("m1", "Good morning."), true);
   assert.deepEqual(live.items.map((i) => i.kind), ["wake", "assistant"]);
   // A turn that starts from a routine can be regenerated: it's the last turn's start.
@@ -130,7 +130,7 @@ test("no wake line where the turn is already open: compaction, a background agen
 
 test("exports name the wake and keep its prompt", () => {
   const t = new Transcript();
-  t.add(prompt('[Clod · "Night wake" · scheduled run]\n\nLook in on Robin.'), false);
+  t.add(prompt('[Resonant · "Night wake" · scheduled run]\n\nLook in on Robin.'), false);
   t.add(reply("m1", "Left a note."), false);
   const meta = { title: "Night", cwd: null, agent: "Wren", verb: () => "Ran" };
   assert.deepEqual(exportParts(t.items, meta)[0], { kind: "wake", title: "Night wake · scheduled run", text: "Look in on Robin.", at: Date.parse("2026-11-28T03:00:00Z") });

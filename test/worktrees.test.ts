@@ -26,7 +26,7 @@ function setup() {
   forgetRecords();
   g(root, "init", "--quiet", "--initial-branch=main", repo);
   g(repo, "config", "commit.gpgsign", "false");
-  // Clod's own git calls (a merge commit) need a name: a CI runner has none.
+  // Resonant's own git calls (a merge commit) need a name: a CI runner has none.
   g(repo, "config", "user.name", "T");
   g(repo, "config", "user.email", "t@example.com");
   put(repo, "README.md", "# Seed shop\n");
@@ -37,29 +37,29 @@ function setup() {
 
 test("names: slugs for branches and folders", () => {
   assert.equal(slugify("Fix the login redirect!"), "fix-the-login-redirect");
-  assert.equal(slugify("clod/Tidy Basket"), "tidy-basket");
+  assert.equal(slugify("resonant/Tidy Basket"), "tidy-basket");
   assert.equal(slugify("Café crème"), "cafe-creme");
   assert.equal(slugify("!!!"), "work");
   assert.ok(slugify("a really long name that goes on and on past the limit of forty").length <= 40);
   assert.equal(nameFromPrompt("Make the basket typed and add a total please"), "make-the-basket-typed-and");
 });
 
-test("create: a worktree in .claude/worktrees on clod/<name>, kept out of git status", async () => {
+test("create: a worktree in .claude/worktrees on resonant/<name>, kept out of git status", async () => {
   setup();
   const rec = await createWorktree(path.join(repo, "src"), { name: "Typed basket", prompt: "Make the basket typed" });
   assert.equal(rec.path, path.join(repo, ".claude", "worktrees", "typed-basket"));
-  assert.equal(rec.branch, "clod/typed-basket");
+  assert.equal(rec.branch, "resonant/typed-basket");
   assert.equal(rec.base, "main");
   assert.equal(rec.main, repo);
   assert.ok(fs.existsSync(path.join(rec.path, "src", "basket.ts")));
-  assert.equal(g(rec.path, "symbolic-ref", "--short", "HEAD").trim(), "clod/typed-basket");
+  assert.equal(g(rec.path, "symbolic-ref", "--short", "HEAD").trim(), "resonant/typed-basket");
   // The main folder's status doesn't list the worktree folder.
   assert.equal(g(repo, "status", "--porcelain").trim(), "");
   assert.equal((await gitStatus(repo)).files.length, 0);
   // A second with the same name gets -2; the row tag names the repository.
   const again = await createWorktree(repo, { name: "typed basket" });
-  assert.equal(again.branch, "clod/typed-basket-2");
-  assert.deepEqual(worktreeTag(rec.path), { main: repo, name: "typed-basket", branch: "clod/typed-basket", clod: true });
+  assert.equal(again.branch, "resonant/typed-basket-2");
+  assert.deepEqual(worktreeTag(rec.path), { main: repo, name: "typed-basket", branch: "resonant/typed-basket", clod: true });
   // One Claude Code made itself is recognised by its folder.
   assert.deepEqual(worktreeTag(path.join(repo, ".claude", "worktrees", "brave-otter")), { main: repo, name: "brave-otter", clod: false, gone: true });
   assert.equal(worktreeTag(repo), null);
@@ -99,7 +99,7 @@ test("state, merge back (fast-forward), and remove with the branch", async () =>
   const gone = await removeWorktree(rec.path);
   assert.equal(gone.branchDeleted, true);
   assert.ok(!fs.existsSync(rec.path));
-  assert.equal(g(repo, "branch", "--list", "clod/total").trim(), "");
+  assert.equal(g(repo, "branch", "--list", "resonant/total").trim(), "");
   assert.equal(recordFor(rec.path), null);
 });
 
@@ -144,7 +144,7 @@ test("remove: refuses files not committed unless forced; keeps an unmerged branc
   put(rec.path, "more.md", "more\n");
   const gone = await removeWorktree(rec.path, { force: true });
   assert.equal(gone.branchDeleted, false);
-  assert.equal(g(repo, "branch", "--list", "clod/draft").trim(), "clod/draft");
+  assert.equal(g(repo, "branch", "--list", "resonant/draft").trim(), "resonant/draft");
   // A worktree whose folder vanished is tidied up.
   const lost = await createWorktree(repo, { name: "lost" });
   fs.rmSync(lost.path, { recursive: true, force: true });

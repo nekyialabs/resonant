@@ -9,7 +9,7 @@ import { MarkUp } from "./MarkUp";
 import { elementItem, errorsItem, markupItem, takeShot, type Picked, type PageView } from "./previewPoint";
 
 // The Preview tab: a small browser for the dev server a session started, or for a page
-// Claude wrote in the session's folder. Pages load through Clod's preview port
+// Claude wrote in the session's folder. Pages load through Resonant's preview port
 // (server/preview.ts), which runs on the computer the session runs on, so "localhost"
 // means that computer, over https and from a phone too. Without the preview port (an
 // older server, or a session on another machine) it falls back to loading the address
@@ -209,7 +209,7 @@ export function PreviewPanel({ items, version, sessionId, cwd }: { items: Item[]
     if (want.kind === "file") {
       setDraft(want.value);
       if (!proxied) {
-        setShown({ via: "none", why: local ? "Pages from the session's folder need Clod's preview port." : "Pages from another machine's folder can't be shown here yet." });
+        setShown({ via: "none", why: local ? "Pages from the session's folder need Resonant's preview port." : "Pages from another machine's folder can't be shown here yet." });
         return;
       }
     } else setDraft(want.value.replace(/^http:\/\//, ""));
@@ -219,7 +219,7 @@ export function PreviewPanel({ items, version, sessionId, cwd }: { items: Item[]
       const blocked = location.protocol === "https:" && /^http:/i.test(url);
       setShown(
         blocked
-          ? { via: "none", why: "Browsers won't show an http page inside Clod over https, and the preview port isn't reachable from here." }
+          ? { via: "none", why: "Browsers won't show an http page inside Resonant over https, and the preview port isn't reachable from here." }
           : { via: "direct", kind: "address", label: url, src: url },
       );
       return;
@@ -540,7 +540,7 @@ export function PreviewPanel({ items, version, sessionId, cwd }: { items: Item[]
             className="preview-frame"
             title={`Preview of ${shown.label}`}
             src={shown.src}
-            // The preview port is its own origin, so the page keeps its storage without reaching Clod's.
+            // The preview port is its own origin, so the page keeps its storage without reaching Resonant's.
             sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads"
             allow="clipboard-write"
           />
@@ -597,5 +597,5 @@ function setupNote(c: PreviewConfig): string {
   if (location.protocol === "https:" && !c.publicUrl) {
     return `To preview over this https address, run this once on the computer: tailscale serve --bg --https=${c.httpsPort} http://127.0.0.1:${c.port}`;
   }
-  return `Clod's preview port isn't reachable from this device (${previewOrigin(c)}).`;
+  return `Resonant's preview port isn't reachable from this device (${previewOrigin(c)}).`;
 }

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { apiFor, type ClodSettings } from "../api";
 
-/** One machine's Clod settings, and saving a change to them. */
+/** One machine's Resonant settings, and saving a change to them. */
 export function useMachineSettings(machine: string) {
   const [settings, setSettings] = useState<ClodSettings | null>(null);
   const [error, setError] = useState("");

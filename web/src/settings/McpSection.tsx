@@ -18,7 +18,7 @@ const GROUPS: { key: string; title: string; hint?: string; match: (s: McpServerI
   { key: "folder", title: "This folder", match: (s) => s.source === "project" || s.source === "local" },
   { key: "plugin", title: "From plugins", hint: "Managed under Plugins.", match: (s) => s.source === "plugin" },
   { key: "claudeai", title: "claude.ai connectors", hint: "Managed on claude.ai, in Settings › Connectors.", match: (s) => s.source === "claudeai" || s.transport === "claudeai" },
-  { key: "other", title: "Set elsewhere", hint: "Set by your organisation or a command line. Clod can't change these.", match: () => true },
+  { key: "other", title: "Set elsewhere", hint: "Set by your organisation or a command line. Resonant can't change these.", match: () => true },
 ];
 
 export function statusOf(s: McpServerInfo): { tone: "ok" | "bad" | "warn" | "wait" | "off"; label: string } {
@@ -143,7 +143,7 @@ function McpRow({
     setBusy(what);
     void fn().finally(() => setBusy(""));
   };
-  const kind = s.transport === "stdio" ? "Command" : s.transport === "claudeai" ? "Connector" : s.transport === "sdk" ? "Clod" : s.transport.toUpperCase();
+  const kind = s.transport === "stdio" ? "Command" : s.transport === "claudeai" ? "Connector" : s.transport === "sdk" ? "Resonant" : s.transport.toUpperCase();
   const name = s.plugin ? s.name.replace(/^plugin:[^:]+:/, "") : s.name;
 
   return (

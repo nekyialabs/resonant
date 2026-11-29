@@ -4,7 +4,7 @@ import { QUESTION_TOOL, alwaysOffer, questionsOf, toResult, type AnswerExtras } 
 import { query } from "./sdk.js";
 import { BackgroundTasks } from "./background.js";
 import { ARTIFACT_SERVER, artifactServer, type ReactArgs } from "./artifacts.js";
-import { CLOD_TOOLS } from "./clod-tools.js";
+import { RESONANT_TOOLS } from "./clod-tools.js";
 import { orientationNow, spaceReport } from "./agent-space.js";
 import { cleanEmoji, excerpt, findPrompt, promptText, savedPrompts, setReaction, type Prompt } from "./reactions.js";
 import { contextLine, contextReport, rememberContext, storedContext, toContextInfo, wantsContextLine } from "./context.js";
@@ -117,7 +117,7 @@ export interface SendOptions {
   id?: string;
   /** The message the person is answering. */
   replyTo?: ReplyTo;
-  /** The person typed it (not a routine or Clod itself), so it may tick a door by its greeting. */
+  /** The person typed it (not a routine or Resonant itself), so it may tick a door by its greeting. */
   person?: boolean;
 }
 
@@ -162,7 +162,7 @@ export class Runner {
   commands: SlashCommandInfo[] | null = null;
   /** The agents Claude can be asked to use, for the "@" menu, once Claude Code has listed them. */
   agentTypes: AgentTypeInfo[] | null = null;
-  /** Mod panes: Clod drawing as one of Claude Code's display surfaces. */
+  /** Mod panes: Resonant drawing as one of Claude Code's display surfaces. */
   readonly surface: ModSurface;
   /** The session's MCP servers, as Claude Code last reported them. */
   mcp: McpServerInfo[] = [];
@@ -226,11 +226,11 @@ export class Runner {
         includePartialMessages: true,
         // hook_started / hook_response messages, so a hook that fails or pushes back shows up.
         includeHookEvents: true,
-        // Clod shows each background task with its own Stop (BackgroundStrip), so Stop on the
+        // Resonant shows each background task with its own Stop (BackgroundStrip), so Stop on the
         // turn leaves background shells and agents running, as Esc does in the terminal.
         perTaskStopAffordance: true,
         // Behave like the Claude Code CLI: its system prompt, settings, and CLAUDE.md files.
-        // Plus, unless this machine turned it off, Clod's "your space" orientation at the end
+        // Plus, unless this machine turned it off, Resonant's "your space" orientation at the end
         // (agent-guide.ts): read once when the session starts, never per turn.
         systemPrompt: systemPrompt(),
         settingSources: ["user", "project", "local"],
@@ -252,7 +252,7 @@ export class Runner {
           // Keep's tools only where Keep is on (Settings › Keep); they only change this machine's Keep.
           ...(keepSettings().on ? { [KEEP_SERVER]: keepServer({ sessionId: () => this.sessionId }) } : {}),
         },
-        allowedTools: CLOD_TOOLS,
+        allowedTools: RESONANT_TOOLS,
         canUseTool: (toolName, input, opts) => this.askPermission(toolName, input, opts),
         // An MCP server asking the person something: a sign-in page, or a short form.
         onElicitation: (request, opts) => this.askElicitation(request, opts.signal),
@@ -523,7 +523,7 @@ export class Runner {
   /** Claude's react tool: find the message, then add or take back the emoji. */
   private async react(args: ReactArgs): Promise<string> {
     const emoji = cleanEmoji(args.emoji);
-    if (!emoji) throw new Error("That isn't an emoji Clod can show. Send one emoji, like ❤️.");
+    if (!emoji) throw new Error("That isn't an emoji Resonant can show. Send one emoji, like ❤️.");
     if (!this.sessionId) throw new Error("The session hasn't started yet.");
     const saved = await savedPrompts(this.sessionId, this.cwd);
     const known = new Set(saved.map((p) => p.uuid));
@@ -884,7 +884,7 @@ export class Runner {
     const mod = readModStatus(message);
     if (this.surface.notePanes(message) || this.surface.notePlaced(message)) return;
     if (m.subtype === "init" && !this.themeAsked) {
-      // A mod may have set a theme while the session started, before Clod was listening.
+      // A mod may have set a theme while the session started, before Resonant was listening.
       this.themeAsked = true;
       this.surface.noteStart();
     }
@@ -938,7 +938,7 @@ export class Runner {
   }
 }
 
-/** How often an open session is noted as Clod's (see RunnerRegistry.noteOpen). */
+/** How often an open session is noted as Resonant's (see RunnerRegistry.noteOpen). */
 const OPEN_NOTE_MS = 15_000;
 
 /** Keeps track of the sessions loaded in this server. */
@@ -953,8 +953,8 @@ export class RunnerRegistry {
   constructor(private readonly events: RunnerEvents, closedAt: Map<string, number> = new ClosedHere()) {
     this.closedAt = closedAt;
     setInterval(() => this.closeIdle(), 60_000).unref();
-    // While a session is open here, note it now and then: if Clod is stopped without the
-    // chance to close it (a crash, a kill), its last writes still count as Clod's.
+    // While a session is open here, note it now and then: if Resonant is stopped without the
+    // chance to close it (a crash, a kill), its last writes still count as Resonant's.
     setInterval(() => this.noteOpen(), OPEN_NOTE_MS).unref();
   }
 
@@ -999,7 +999,7 @@ export class RunnerRegistry {
   }
 
   closeAll(): void {
-    // Clod is stopping: these were Clod's to the end. Noted before the process may be gone.
+    // Resonant is stopping: these were Resonant's to the end. Noted before the process may be gone.
     this.noteOpen();
     if (this.closedAt instanceof ClosedHere) this.closedAt.flush();
     for (const runner of this.all()) runner.close();
@@ -1031,9 +1031,9 @@ export class RunnerRegistry {
   }
 }
 
-// If PM2 was first started from inside a Claude Code session, Clod inherits that session's
+// If PM2 was first started from inside a Claude Code session, Resonant inherits that session's
 // own variables (CLAUDECODE, CLAUDE_CODE_*, a proxy base URL...) and PM2 saves them in its
-// dump. Passed on, they make every session Clod starts think it is nested in that one.
+// dump. Passed on, they make every session Resonant starts think it is nested in that one.
 const INHERITED = /^(CLAUDE|ANTHROPIC_BASE_URL$|AI_AGENT|DISABLE_|MCP_|USE_LOCAL_OAUTH|USE_STAGING_OAUTH)/;
 // Settings people set on purpose, kept even though they match the pattern above.
 const KEEP = new Set(["CLAUDE_CONFIG_DIR", "CLAUDE_CODE_GIT_BASH_PATH"]);
@@ -1047,7 +1047,7 @@ export function sessionEnv(source: NodeJS.ProcessEnv = process.env): Record<stri
   return env;
 }
 
-/** Claude Code's own system prompt, with Clod's orientation at the end unless it's turned off. */
+/** Claude Code's own system prompt, with Resonant's orientation at the end unless it's turned off. */
 function systemPrompt(): { type: "preset"; preset: "claude_code"; append?: string } {
   const append = orientationNow();
   return append ? { type: "preset", preset: "claude_code", append } : { type: "preset", preset: "claude_code" };

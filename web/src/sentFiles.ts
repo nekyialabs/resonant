@@ -3,7 +3,10 @@
 
 import type { ToolItem } from "./transcript";
 
-const MARK = "[clod-file] ";
+const MARK = "[resonant-file] ";
+/** What the mark was before v4, in older transcripts. */
+const OLD_MARK = "[clod-file] ";
+const isMark = (l: string) => l.startsWith(MARK) || l.startsWith(OLD_MARK);
 
 export interface SentRef {
   id: string;
@@ -15,17 +18,17 @@ export interface SentRef {
 }
 
 /** A finished send_file call that sent a picture. */
-export const isSentPicture = (tool: ToolItem) => tool.name === "mcp__clod__send_file" && kindOf(sentOf(tool)?.mime ?? "") === "image";
+export const isSentPicture = (tool: ToolItem) => tool.name === "mcp__resonant__send_file" && kindOf(sentOf(tool)?.mime ?? "") === "image";
 
 export type SentKind = "image" | "audio" | "video" | "pdf" | "text" | "other";
 
 /** The file a finished send_file call sent. Null while it runs, or when it failed. */
 export function sentOf(tool: ToolItem): SentRef | null {
   if (!tool.result || tool.result.isError) return null;
-  const line = tool.result.text.split("\n").find((l) => l.startsWith(MARK));
+  const line = tool.result.text.split("\n").find(isMark);
   if (!line) return null;
   try {
-    const f = JSON.parse(line.slice(MARK.length)) as Partial<SentRef>;
+    const f = JSON.parse(line.slice(line.indexOf("] ") + 2)) as Partial<SentRef>;
     if (typeof f.id !== "string" || !/^[a-f0-9]{24}$/.test(f.id) || typeof f.name !== "string") return null;
     return { id: f.id, name: f.name, mime: typeof f.mime === "string" ? f.mime : "application/octet-stream", bytes: Number(f.bytes) || 0 };
   } catch {
@@ -37,7 +40,7 @@ export function sentOf(tool: ToolItem): SentRef | null {
 export const sentText = (text: string) =>
   text
     .split("\n")
-    .filter((l) => !l.startsWith(MARK))
+    .filter((l) => !isMark(l))
     .join("\n");
 
 export function kindOf(mime: string): SentKind {

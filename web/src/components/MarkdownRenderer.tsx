@@ -93,7 +93,7 @@ function CodeBlock({ children }: { children?: ReactNode }) {
   );
 }
 
-/** Where a Markdown picture would be fetched from, when that is somewhere other than Clod itself. */
+/** Where a Markdown picture would be fetched from, when that is somewhere other than Resonant itself. */
 export function remoteHost(src: string | undefined): string | null {
   if (!src) return null;
   try {

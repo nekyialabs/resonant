@@ -1,10 +1,10 @@
-# Contributing to Clod
+# Contributing to Resonant
 
-Thanks for helping. This page covers setting up, the checks a pull request goes through, and the few house rules that keep Clod consistent. For how the code fits together, read [docs/architecture.md](docs/architecture.md) first.
+Thanks for helping. This page covers setting up, the checks a pull request goes through, and the few house rules that keep Resonant consistent. For how the code fits together, read [docs/architecture.md](docs/architecture.md) first.
 
 ## Set up
 
-You need Node.js 20.12 or newer and git. You don't need Claude Code signed in to work on Clod: the tests use a stand-in.
+You need Node.js 20.12 or newer and git. You don't need Claude Code signed in to work on Resonant: the tests use a stand-in.
 
 ```sh
 npm install
@@ -20,7 +20,7 @@ npm run dev        # the server, reloading on save (http://127.0.0.1:3199)
 npm run dev:web    # the page with hot reload at http://localhost:5173, forwarding to the server
 ```
 
-To try Clod against a real Claude Code, sign in with `claude` once on the same computer. Clod lists your real sessions from `~/.claude/projects`, so use a test folder when you start new ones.
+To try Resonant against a real Claude Code, sign in with `claude` once on the same computer. Resonant lists your real sessions from `~/.claude/projects`, so use a test folder when you start new ones.
 
 ## Before you open a pull request
 
@@ -49,7 +49,7 @@ The hearing and speech tests skip themselves unless their models are downloaded;
 
 **Words in the interface.** Write labels, notes and errors in plain, friendly English that someone who doesn't code would understand. Say what happened and what to do next. Avoid jargon, ids and stack traces in anything a person sees; put details behind a "Details" or in Diagnostics.
 
-**Anything you can see gets screenshots.** A pull request that changes how Clod looks includes screenshots in dark and light, on a desktop and on a phone-sized screen (Playwright's Pixel 7 is fine).
+**Anything you can see gets screenshots.** A pull request that changes how Resonant looks includes screenshots in dark and light, on a desktop and on a phone-sized screen (Playwright's Pixel 7 is fine).
 
 **Accessibility.** New screens must pass the axe scan in `test/e2e/a11y.spec.ts` and work from the keyboard. If you add a view, add it to that scan.
 
@@ -82,23 +82,23 @@ export function step(s: State, e: Event): [State, Effect[]] {
 
 In a component, `useReducer` holds the state, and an effect carries out what `step` asked for. New code follows this rule; older code moves to it when it's next reworked.
 
-**Claude Code, not the API.** Clod drives Claude Code through the Claude Agent SDK and never calls the Claude API directly. Import SDK functions from `server/sdk.ts`, not from the package.
+**Claude Code, not the API.** Resonant drives Claude Code through the Claude Agent SDK and never calls the Claude API directly. Import SDK functions from `server/sdk.ts`, not from the package.
 
 **Safety.** Everything under `/api` sits behind sign-in. Treat file paths, page content and anything from a session as untrusted. Don't log secrets, and don't send personal details to outside services.
 
-**Dependencies.** Prefer none. If you need one, it must have a permissive licence (MIT, Apache-2.0, BSD or ISC). No GPL or AGPL code in the repository. A test-only tool under a file-level licence like MPL-2.0 is fine as long as it never ships in Clod. Say in the pull request why the dependency is worth it.
+**Dependencies.** Prefer none. If you need one, it must have a permissive licence (MIT, Apache-2.0, BSD or ISC). No GPL or AGPL code in the repository. A test-only tool under a file-level licence like MPL-2.0 is fine as long as it never ships in Resonant. Say in the pull request why the dependency is worth it.
 
 **Tests.** A fix comes with a test that failed before it. A feature comes with server tests for its logic and a page test for the main path. Never skip or loosen a test to make CI pass.
 
 ## Pull requests
 
 - One change per pull request. Keep unrelated tidying out; it makes review and merging harder.
-- Title it by what changes for the person using Clod ("Sidebar: one section per machine"), not by the code.
+- Title it by what changes for the person using Resonant ("Sidebar: one section per machine"), not by the code.
 - Fill in the template: what changed, how you checked it, and screenshots for anything visible.
 - Update the README or the page in `docs/` that describes the feature.
 
 ## Reporting a problem
 
-Open an issue with the bug template. Include your system, how Clod runs (PM2, `npm start`, the installer), the Claude Code version from Settings › Claude Code, and what Settings › Diagnostics shows if it's there.
+Open an issue with the bug template. Include your system, how Resonant runs (PM2, `npm start`, the installer), the Claude Code version from Settings › Claude Code, and what Settings › Diagnostics shows if it's there.
 
 For a security problem, please don't open a public issue. Contact the maintainers privately instead.

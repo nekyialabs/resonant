@@ -18,7 +18,7 @@ export interface ModLayout {
   dockTab: string | null;
   inline: ModPane[];
   widgets: ModPane[];
-  /** The pane whose keyboard request Clod honoured, until it takes the keyboard. */
+  /** The pane whose keyboard request Resonant honoured, until it takes the keyboard. */
   wantFocus: string | null;
   loaded: boolean;
   unavailable: string | null;
@@ -92,7 +92,7 @@ function composerText(): string {
 
 /**
  * A pane's own box: tells Claude Code when the keyboard goes in and out, takes the keyboard
- * when Clod honoured a mod's request for it, and closes on Escape when the mod asked for that
+ * when Resonant honoured a mod's request for it, and closes on Escape when the mod asked for that
  * (otherwise Escape hands the keyboard back to the composer).
  */
 function PaneBox({
@@ -290,7 +290,7 @@ export function ModDock({ layout, underWorkbench, onHide }: { layout: ModLayout;
   );
 }
 
-/** The mod's name as a chip, so a dialog never passes for Clod's own. */
+/** The mod's name as a chip, so a dialog never passes for Resonant's own. */
 function Source({ pane }: { pane: ModPane }) {
   return (
     <span className="md-src">

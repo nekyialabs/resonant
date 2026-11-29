@@ -17,9 +17,9 @@ export const isTouch = () => window.matchMedia("(pointer: coarse)").matches;
  *   page is pinned back to the top, so the composer sits right on the keyboard.
  * - The installed app on an iPhone. After the keyboard has been up once (signing in is
  *   enough), iOS can keep reporting the screen as a status bar's height shorter than it is,
- *   leaving an empty band under the composer. When the keyboard goes, Clod makes iOS lay the
+ *   leaving an empty band under the composer. When the keyboard goes, Resonant makes iOS lay the
  *   page out again (hide and show it in one frame), which brings the full height back.
- *   It never sizes the page taller than iOS says it is: that made iOS and Clod take turns
+ *   It never sizes the page taller than iOS says it is: that made iOS and Resonant take turns
  *   resizing it, and the page jittered up and down.
  *
  * Android Chrome already resizes (index.html asks it to), so this stays out of the way there.

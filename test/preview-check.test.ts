@@ -9,7 +9,7 @@ import { tmp } from "./helpers.ts";
 const { runPreviewCheck } = await import("../server/preview-check.ts");
 const { closeBrowser, withBrowser } = await import("../server/browser.ts");
 
-// These need a Chromium: CLOD_BROWSER, Playwright's own, Chrome or Edge. Without one they skip.
+// These need a Chromium: RESONANT_BROWSER, Playwright's own, Chrome or Edge. Without one they skip.
 const browser = await withBrowser(async () => true).catch((err: Error) => err.message);
 const skip = browser === true ? false : `no browser here (${String(browser).slice(0, 120)})`;
 after(() => closeBrowser());
@@ -37,7 +37,7 @@ test("a preview check of a dev server returns a screenshot and what went wrong",
   assert.match(r.text, /Warnings \(1\):\n- careful/);
 });
 
-test("a preview check renders an artifact with Clod's theme, on a phone", { skip }, async () => {
+test("a preview check renders an artifact with Resonant's theme, on a phone", { skip }, async () => {
   const r = await runPreviewCheck(
     { html: `<div id="x" style="color:var(--amber);font-family:var(--font-serif)">hi</div><script>document.title=getComputedStyle(document.getElementById("x")).color</script>`, artifact: true, device: "phone" },
     { cwd: null },
@@ -119,7 +119,7 @@ test("a checked page can't reach private addresses: the LAN, the tailnet, cloud 
   // This computer's dev servers, as Preview would show them.
   assert.equal(await mayReach(`http://localhost:${devPort}/api`, [], lookup), true);
   assert.equal(await mayReach(`ws://127.0.0.1:${devPort}/hmr`, [], lookup), true);
-  // Clod's own ports, unless named (the preview port, for a file).
+  // Resonant's own ports, unless named (the preview port, for a file).
   assert.equal(await mayReach("http://127.0.0.1:3199/api/pair", [], lookup), false);
   assert.equal(await mayReach("http://127.0.0.1:3198/x", [], lookup), false);
   assert.equal(await mayReach("http://127.0.0.1:3198/x", ["127.0.0.1:3198"], lookup), true);

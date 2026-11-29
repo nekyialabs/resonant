@@ -83,7 +83,7 @@ test("Claude sends a file through the real MCP tool, and a failure comes back as
   const ok = await call("send_file", { path: "song.mp3", note: "the one from Sunday" });
   assert.equal(ok.isError, false);
   assert.match(ok.text, /^Sent song\.mp3 \(4 KB\) to the person/);
-  const mark = JSON.parse(ok.text.split("\n").find((l) => l.startsWith("[clod-file] "))!.slice(12));
+  const mark = JSON.parse(ok.text.split("\n").find((l) => l.startsWith("[resonant-file] "))!.slice("[resonant-file] ".length));
   assert.equal(mark.mime, "audio/mpeg");
   assert.equal((await sentInfo(mark.id, store))?.sessionId, THIS);
   const bad = await call("send_file", { path: "sub" });
@@ -128,7 +128,7 @@ test("the route needs a login, serves the right kind safely, answers ranges, and
   const dl = await get(`/api/sent/${png.id}/photo.png?download=1`);
   assert.match(dl.headers.get("content-disposition")!, /^attachment; filename="photo.png"/);
 
-  // A web page Claude sends is never run as Clod: it only downloads, as text.
+  // A web page Claude sends is never run as Resonant: it only downloads, as text.
   const html = await get(`/api/sent/${page.id}/page.html`);
   assert.match(html.headers.get("content-disposition")!, /^attachment/);
   assert.match(html.headers.get("content-type")!, /^text\/plain/);

@@ -57,20 +57,20 @@ export function apiFor(machine: string) {
   return {
     info: () => fetch(`${base}/info`).then((r) => json<{ hostname: string; platform: string }>(r)),
     versions: () => fetch(`${base}/versions`).then((r) => json<VersionInfo>(r)),
-    /** Settings › Diagnostics: versions, how Clod last stopped, what runs, recent errors, the log. */
+    /** Settings › Diagnostics: versions, how Resonant last stopped, what runs, recent errors, the log. */
     diagnostics: () => fetch(`${base}/diagnostics`).then((r) => json<DiagnosticsInfo>(r)),
     /** Close one session's Claude Code from Diagnostics (it ends the turn). */
     stopSession: (sessionId: string) => fetch(`${base}/diagnostics/stop`, post({ sessionId })).then((r) => json<{ ok: true }>(r)),
-    /** That machine's own Clod settings (Settings › Defaults, Mods, General). */
+    /** That machine's own Resonant settings (Settings › Defaults, Mods, General). */
     settings: () => fetch(`${base}/settings`).then((r) => json<ClodSettings>(r)),
     /** What a session on that machine starts with at the end of its system prompt (Settings › General). */
     agentOrientation: () => fetch(`${base}/agent-orientation`).then((r) => json<{ on: boolean; text: string }>(r)),
-    /** Make one session a home session (Clod shows it but never opens it), or let Clod open it again. */
+    /** Make one session a home session (Resonant shows it but never opens it), or let Resonant open it again. */
     setHomeSession: (sessionId: string, home: boolean) =>
       fetch(`${base}/settings/home-sessions/${encodeURIComponent(sessionId)}`, { ...post({ home }), method: "PUT" }).then((r) => json<ClodSettings>(r)),
     updateSettings: (patch: Partial<Omit<ClodSettings, "claudeDefaults" | "timeZone" | "pluginDirs">> | Record<string, unknown>) =>
       fetch(`${base}/settings`, { ...post(patch), method: "PATCH" }).then((r) => json<ClodSettings>(r)),
-    /** builtin: a newer SDK installed beside Clod (force: even if mod panes may break). repo: back to the repository's. */
+    /** builtin: a newer SDK installed beside Resonant (force: even if mod panes may break). repo: back to the repository's. */
     updateClaude: (target: "cli" | "builtin" | "repo", force = false) =>
       fetch(`${base}/versions/update`, post(force ? { target, force } : { target })).then((r) => json<{ job: ClaudeUpdateJob }>(r)),
     sessions: () => fetch(`${base}/sessions`).then((r) => json<{ sessions: SessionSummary[] }>(r)),

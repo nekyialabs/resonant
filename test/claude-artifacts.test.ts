@@ -8,7 +8,7 @@ import { tmp } from "./helpers.ts";
 
 // claude.ai artifacts (Claude Code's own Artifact tool): the setting turns the tool on for
 // sessions, and pages Claude publishes or reads land in the library as a copy with a link.
-process.env.CLOD_CLAUDE_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), "fake-claude", "claude.mjs");
+process.env.RESONANT_CLAUDE_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), "fake-claude", "claude.mjs");
 
 const { readCall, savedFile, inlineHtml, pageTitle, libraryId } = await import("../server/claude-artifacts.ts");
 const { updateSettings, currentSettings } = await import("../server/clod-settings.ts");

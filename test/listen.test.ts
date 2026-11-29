@@ -4,8 +4,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { tmp } from "./helpers.ts";
 
-// Clod's own ears (server/listen). The model itself is only run when its weights are here:
-// CLOD_SOUND_MODEL points at yamnet.h5 (CI downloads it). Everything around it runs always.
+// Resonant's own ears (server/listen). The model itself is only run when its weights are here:
+// RESONANT_SOUND_MODEL points at yamnet.h5 (CI downloads it). Everything around it runs always.
 
 const { Fft, chromaVector, estimateKey, estimateTempo, logMel, melMatrix, onsetEnvelope, padWaveform, patches, SAMPLE_RATE } = await import("../server/listen/dsp.ts");
 const { describe, clock } = await import("../server/listen/describe.ts");
@@ -18,7 +18,7 @@ const at = (name: string) => LABELS.findIndex((l) => l.name === name);
 const tone = (seconds: number, hz: number[], rate = SAMPLE_RATE) =>
   Float32Array.from({ length: Math.round(seconds * rate) }, (_, i) => hz.reduce((s, f) => s + Math.sin((2 * Math.PI * f * i) / rate), 0) / hz.length / 2);
 
-/** A 16-bit mono WAV, which ffmpeg (and so Clod) can open. */
+/** A 16-bit mono WAV, which ffmpeg (and so Resonant) can open. */
 function wav(samples: Float32Array, rate = SAMPLE_RATE): Buffer {
   const data = Buffer.alloc(samples.length * 2);
   samples.forEach((v, i) => data.writeInt16LE(Math.max(-32768, Math.min(32767, Math.round(v * 32767))), i * 2));
@@ -119,22 +119,22 @@ test("a picture of a sound is a PNG Claude can read", () => {
   assert.ok(png.length < 5 * 1024 * 1024);
 });
 
-test("without its model, Clod says where to put it", async () => {
-  const before = process.env.CLOD_SOUND_MODEL;
-  process.env.CLOD_SOUND_MODEL = path.join(tmp, "nowhere", "yamnet.h5");
+test("without its model, Resonant says where to put it", async () => {
+  const before = process.env.RESONANT_SOUND_MODEL;
+  process.env.RESONANT_SOUND_MODEL = path.join(tmp, "nowhere", "yamnet.h5");
   try {
     const ears = new BuiltInEars(path.join(tmp, "data"));
     const st = await ears.locate();
     assert.ok("reason" in st);
-    assert.match(st.reason, /ffmpeg|CLOD_SOUND_MODEL points at .*nowhere/);
+    assert.match(st.reason, /ffmpeg|RESONANT_SOUND_MODEL points at .*nowhere/);
   } finally {
-    if (before === undefined) delete process.env.CLOD_SOUND_MODEL;
-    else process.env.CLOD_SOUND_MODEL = before;
+    if (before === undefined) delete process.env.RESONANT_SOUND_MODEL;
+    else process.env.RESONANT_SOUND_MODEL = before;
   }
 });
 
-const model = process.env.CLOD_SOUND_MODEL;
-test("Clod's own ears hear a real file with the real model", { skip: !(model && fs.existsSync(model)) && "CLOD_SOUND_MODEL isn't set" }, async () => {
+const model = process.env.RESONANT_SOUND_MODEL;
+test("Resonant's own ears hear a real file with the real model", { skip: !(model && fs.existsSync(model)) && "RESONANT_SOUND_MODEL isn't set" }, async () => {
   const dir = fs.mkdtempSync(path.join(tmp, "ears-"));
   const ears = new BuiltInEars(dir);
   const file = path.join(dir, "tone.wav");
@@ -154,7 +154,7 @@ test("Clod's own ears hear a real file with the real model", { skip: !(model && 
   ears.stop();
 });
 
-// Speech to text (server/listen/speech.ts). Whisper itself only runs when CLOD_SPEECH_MODEL
+// Speech to text (server/listen/speech.ts). Whisper itself only runs when RESONANT_SPEECH_MODEL
 // names a folder holding it (CI fetches the tiny one), with a recording of someone talking.
 const { BuiltInSpeech, findWhisper, WHISPER_MODELS } = await import("../server/listen/speech.ts");
 const { unpackInWorker, TarReader } = await import("../server/listen/unpack.ts");
@@ -232,14 +232,14 @@ test("the speech model is downloaded once, checked, and unpacked into the data f
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const baseUrl = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
-  const before = { model: process.env.CLOD_SPEECH_MODEL, tiny: WHISPER_MODELS.tiny!.sha256 };
-  process.env.CLOD_SPEECH_MODEL = "tiny";
+  const before = { model: process.env.RESONANT_SPEECH_MODEL, tiny: WHISPER_MODELS.tiny!.sha256 };
+  process.env.RESONANT_SPEECH_MODEL = "tiny";
   const fakeSherpa = { OfflineRecognizer: { createAsync: async () => ({}) }, Vad: class {} } as never;
   try {
     // A download that doesn't match its checksum is thrown away.
     const wrong = new BuiltInSpeech(path.join(dir, "data-wrong"), { baseUrl, sherpa: fakeSherpa });
     const bad = await wrong.locate();
-    assert.ok("reason" in bad && /didn't match its checksum/.test(bad.reason) && /CLOD_SPEECH_MODEL/.test(bad.reason), JSON.stringify(bad));
+    assert.ok("reason" in bad && /didn't match its checksum/.test(bad.reason) && /RESONANT_SPEECH_MODEL/.test(bad.reason), JSON.stringify(bad));
     assert.deepEqual(fs.readdirSync(path.join(dir, "data-wrong", "hearing")), []);
 
     WHISPER_MODELS.tiny!.sha256 = sum(files["/sherpa-onnx-whisper-tiny.tar.bz2"]!);
@@ -258,16 +258,16 @@ test("the speech model is downloaded once, checked, and unpacked into the data f
     assert.deepEqual(again, { command: "Whisper tiny on this machine" });
     assert.deepEqual(served, []);
 
-    process.env.CLOD_SPEECH_MODEL = "off";
+    process.env.RESONANT_SPEECH_MODEL = "off";
     assert.match(((await speech.locate()) as { reason: string }).reason, /turned off/);
     assert.match(((await new BuiltInSpeech(dir, { sherpa: null }).locate()) as { reason: string }).reason, /off/);
-    process.env.CLOD_SPEECH_MODEL = "tiny";
+    process.env.RESONANT_SPEECH_MODEL = "tiny";
     assert.match(((await new BuiltInSpeech(dir, { sherpa: null }).locate()) as { reason: string }).reason, /sherpa-onnx\) isn't installed/);
   } finally {
     server.close();
     WHISPER_MODELS.tiny!.sha256 = before.tiny;
-    if (before.model === undefined) delete process.env.CLOD_SPEECH_MODEL;
-    else process.env.CLOD_SPEECH_MODEL = before.model;
+    if (before.model === undefined) delete process.env.RESONANT_SPEECH_MODEL;
+    else process.env.RESONANT_SPEECH_MODEL = before.model;
   }
 });
 
@@ -280,11 +280,11 @@ test("a Whisper folder is found by its files, int8 first", () => {
   assert.throws(() => findWhisper(path.join(dir, "nope")), /needs a Whisper encoder, decoder and tokens/);
 });
 
-const speechModel = process.env.CLOD_SPEECH_MODEL;
-const speechSample = process.env.CLOD_SPEECH_SAMPLE;
+const speechModel = process.env.RESONANT_SPEECH_MODEL;
+const speechSample = process.env.RESONANT_SPEECH_SAMPLE;
 test(
   "Whisper writes down a real recording of someone talking",
-  { skip: !(speechModel && fs.existsSync(speechModel) && speechSample && fs.existsSync(speechSample)) && "CLOD_SPEECH_MODEL (a folder) and CLOD_SPEECH_SAMPLE aren't set" },
+  { skip: !(speechModel && fs.existsSync(speechModel) && speechSample && fs.existsSync(speechSample)) && "RESONANT_SPEECH_MODEL (a folder) and RESONANT_SPEECH_SAMPLE aren't set" },
   async () => {
     const speech = new BuiltInSpeech(fs.mkdtempSync(path.join(tmp, "speech-")));
     const st = await speech.locate();

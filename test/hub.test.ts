@@ -6,10 +6,10 @@ import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import { SESSION_B, tmp, user, writeSession } from "./helpers.ts";
 
-// The live side of Clod (hub.ts routing pages to sessions, runner.ts driving one session),
+// The live side of Resonant (hub.ts routing pages to sessions, runner.ts driving one session),
 // end to end over a real WebSocket, with a stand-in Claude Code (test/fake-claude/claude.mjs)
 // in place of the real one: same protocol, scripted answers, nothing signed in or spent.
-process.env.CLOD_CLAUDE_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), "fake-claude", "claude.mjs");
+process.env.RESONANT_CLAUDE_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), "fake-claude", "claude.mjs");
 
 const { WebSocketServer, WebSocket } = await import("ws");
 const { Hub } = await import("../server/hub.ts");
@@ -485,7 +485,7 @@ test("a page that says Ask before acting outright gets it, whatever was kept", a
   assert.equal(hub.modes.get(id), "default");
 });
 
-test("a new session keeps the mode it started in, Clod's default one too", async () => {
+test("a new session keeps the mode it started in, Resonant's default one too", async () => {
   const p = await page();
   p.send({ type: "start", clientRef: "ref-mode", cwd: work, text: "start editing", settings: { mode: "acceptEdits" } });
   const s = await p.next((m) => m.type === "session_started" && m.clientRef === "ref-mode", "session_started");

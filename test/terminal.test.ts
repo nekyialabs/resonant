@@ -44,7 +44,7 @@ after(() => {
   terminal.closeAllTerminals();
   server.close();
   // On Windows, node-pty keeps a ConPTY output thread alive after a shell is gone, so this file's
-  // process would never end by itself (CI waited 28 minutes). Clod never waits on that: it stops
+  // process would never end by itself (CI waited 28 minutes). Resonant never waits on that: it stops
   // with process.exit. The test does the same once the results are in, keeping their exit code.
   if (process.platform === "win32") setTimeout(() => process.exit(), 2000).unref();
 });
@@ -186,7 +186,7 @@ test("a shell setting names one of this machine's shells, not any program", asyn
   assert.equal(settings.terminalSettings().shell, first.id);
 });
 
-test("the shell doesn't get Clod's password", async () => {
+test("the shell doesn't get Resonant's password", async () => {
   const { terminal: t } = (await (await call("/api/terminals", asPage, "POST", { sessionId: SESSION_A, cwd: work })).json()) as { terminal: { id: string } };
   const s = screen(t.id, { cookie });
   await s.open;

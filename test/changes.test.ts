@@ -7,7 +7,7 @@ import { tmp, writeSession } from "./helpers.ts";
 const { sessionChanges, revertFile } = await import("../server/changes.ts");
 
 // A session that edited three files in a real folder: one where Claude Code saved the
-// file's earlier version, one from an older version where Clod has to work backwards,
+// file's earlier version, one from an older version where Resonant has to work backwards,
 // and one the session created.
 const SESSION = "55555555-5555-4555-8555-555555555555";
 const work = path.join(tmp, "work");

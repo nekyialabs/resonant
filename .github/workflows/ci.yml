@@ -3,7 +3,7 @@
 # streaming speed budget). The page tests use a stand-in Claude Code (test/fake-claude), so no
 # sign-in or API key is needed here.
 #
-# The same steps run on Linux and on Windows: Clod runs on Windows PCs and Linux servers,
+# The same steps run on Linux and on Windows: Resonant runs on Windows PCs and Linux servers,
 # and Windows-only slips (backslash paths, line endings, how programs start) only show there.
 name: CI
 
@@ -102,9 +102,9 @@ jobs:
       - name: Server tests
         run: npm test
         env:
-          CLOD_SOUND_MODEL: ${{ github.workspace }}/.cache/sound-model/yamnet.h5
-          CLOD_SPEECH_MODEL: ${{ github.workspace }}/.cache/speech-model
-          CLOD_SPEECH_SAMPLE: ${{ github.workspace }}/.cache/speech-model/test_wavs/0.wav
+          RESONANT_SOUND_MODEL: ${{ github.workspace }}/.cache/sound-model/yamnet.h5
+          RESONANT_SPEECH_MODEL: ${{ github.workspace }}/.cache/speech-model
+          RESONANT_SPEECH_SAMPLE: ${{ github.workspace }}/.cache/speech-model/test_wavs/0.wav
       - name: Build
         run: npm run build
       - name: Install Chromium for the page tests

@@ -113,8 +113,8 @@ test("a prompt with files becomes content blocks; without, it stays text so / an
 
 test("side panel notes keep a / command first", () => {
   assert.deepEqual(withNotes("", "hi"), { before: null, content: "hi" });
-  assert.deepEqual(withNotes("<clod-note>n</clod-note>\n\n", "hi"), { before: null, content: "<clod-note>n</clod-note>\n\nhi" });
-  assert.deepEqual(withNotes("<clod-note>n</clod-note>\n\n", "/compact"), { before: "<clod-note>n</clod-note>", content: "/compact" });
+  assert.deepEqual(withNotes("<resonant-note>n</resonant-note>\n\n", "hi"), { before: null, content: "<resonant-note>n</resonant-note>\n\nhi" });
+  assert.deepEqual(withNotes("<resonant-note>n</resonant-note>\n\n", "/compact"), { before: "<resonant-note>n</resonant-note>", content: "/compact" });
 });
 
 test("settings keep a known permission mode only", () => {

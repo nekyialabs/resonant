@@ -48,7 +48,7 @@ function sign(value: string): string {
   return crypto.createHmac("sha256", secret).update(value).digest("base64url");
 }
 
-/** "<value>.<hmac>", for other cookies Clod signs (the Preview port's). */
+/** "<value>.<hmac>", for other cookies Resonant signs (the Preview port's). */
 export function sealValue(value: string): string {
   return `${value}.${sign(value)}`;
 }
@@ -94,7 +94,7 @@ export const SESSION_COOKIE = COOKIE;
 
 export function isAuthenticated(req: IncomingMessage): boolean {
   if (!config.password) return false;
-  // Another Clod that paired with this machine signs in with its peer key instead.
+  // Another Resonant that paired with this machine signs in with its peer key instead.
   if (peerOf(req)) return true;
   const token = readCookie(req.headers.cookie);
   if (!token) return false;
@@ -132,12 +132,12 @@ export function sameOrigin(req: IncomingMessage): boolean {
 
 /**
  * A page on another origin can't change anything here. Same-site pages, like the Preview
- * port's, would otherwise send Clod's cookie with a plain form post. Browsers send Origin
+ * port's, would otherwise send Resonant's cookie with a plain form post. Browsers send Origin
  * on every such request; another machine signing in with its peer key has none to check.
  *
- * Same-site pages can't read Clod either, or set off what a GET does (an <img> pointing at
+ * Same-site pages can't read Resonant either, or set off what a GET does (an <img> pointing at
  * /api/folder/commands starts Claude Code in a folder). Browsers say where a request comes
- * from in Sec-Fetch-Site: Clod's own page is "same-origin", a typed address or a notification
+ * from in Sec-Fetch-Site: Resonant's own page is "same-origin", a typed address or a notification
  * is "none", and only another port or name on the same site, like the Preview port, is "same-site".
  */
 export function refuseOtherOrigins(req: Request, res: Response, next: NextFunction): void {
@@ -159,7 +159,7 @@ export function requirePassword(_req: Request, res: Response, next: NextFunction
     res
       .status(503)
       .type("text/plain")
-      .send("Clod is locked: set APP_PASSWORD in .env and restart. It refuses to serve without one.");
+      .send("Resonant is locked: set APP_PASSWORD in .env and restart. It refuses to serve without one.");
     return;
   }
   next();

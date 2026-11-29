@@ -9,7 +9,7 @@ const express = (await import("express")).default;
 const auth = await import("../server/auth.ts");
 const settings = await import("../server/clod-settings.ts");
 const { GUIDES, KEEP_SHELF_TOOLS, guidedTools, orientation, serverInstructions } = await import("../server/agent-guide.ts");
-const { CLOD_TOOLS } = await import("../server/clod-tools.ts");
+const { RESONANT_TOOLS } = await import("../server/clod-tools.ts");
 const { orientationNow, registerAgentSpace, spaceReport } = await import("../server/agent-space.ts");
 const { artifactServer } = await import("../server/artifacts.ts");
 const { homeServer, setHomeBackend } = await import("../server/home-tools.ts");
@@ -29,7 +29,7 @@ setRoutineBackend(
   new Orchestrator({ startNew: async () => "x", sendTo: async () => null, changed: () => {} }, { file: path.join(tmp, "guide-routines.json"), timeZone: "UTC" }),
 );
 
-/** Talk to one of Clod's servers through a real MCP client, as Claude Code would. */
+/** Talk to one of Resonant's servers through a real MCP client, as Claude Code would. */
 async function connect(server: { instance: unknown }) {
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   await (server.instance as { connect: (t: unknown) => Promise<void> }).connect(serverSide);
@@ -40,14 +40,14 @@ async function connect(server: { instance: unknown }) {
 }
 
 const servers = {
-  clod: await connect(artifactServer({ cwd: folder, sessionId: () => THIS, space: async () => "the space report" })),
+  resonant: await connect(artifactServer({ cwd: folder, sessionId: () => THIS, space: async () => "the space report" })),
   home: await connect(homeServer({ sessionId: () => THIS, cwd: folder })),
   routines: await connect(routineServer({ sessionId: () => THIS, cwd: folder })),
   keep: await connect(keepServer({ sessionId: () => THIS })),
 };
 
-test("every tool Clod allows has a guide line, and every guide line is a tool Clod allows", () => {
-  assert.deepEqual([...guidedTools()].sort(), [...CLOD_TOOLS].sort());
+test("every tool Resonant allows has a guide line, and every guide line is a tool Resonant allows", () => {
+  assert.deepEqual([...guidedTools()].sort(), [...RESONANT_TOOLS].sort());
 });
 
 test("every tool each server really has is in the guide", async () => {
@@ -67,13 +67,13 @@ test("each server hands Claude Code its guide as instructions", () => {
 
 test("the orientation names the machine, the agent, the other machines, and every tool", () => {
   const text = orientation({ machine: "PC", agentName: "Sage", otherMachines: ["VPS one", "VPS two"], dataDir: "/srv/clod/data" });
-  assert.match(text, /^# Your space in Clod/);
+  assert.match(text, /^# Your space in Resonant/);
   assert.match(text, /machine "PC"/);
   assert.match(text, /the page calls you Sage/);
   assert.match(text, /"VPS one" and "VPS two"/);
   assert.match(text, /\/srv\/clod\/data/);
-  for (const tag of ["<clod-note", "<clod-reply", "[Clod · ", "What Clod heard"]) assert.ok(text.includes(tag), tag);
-  for (const t of Object.keys(GUIDES.clod.tools)) assert.ok(text.includes(`mcp__clod__${t}`), t);
+  for (const tag of ["<resonant-note", "<resonant-reply", "[Resonant · ", "What Resonant heard"]) assert.ok(text.includes(tag), tag);
+  for (const t of Object.keys(GUIDES.resonant.tools)) assert.ok(text.includes(`mcp__resonant__${t}`), t);
   for (const t of [...Object.keys(GUIDES.home.tools), ...Object.keys(GUIDES.routines.tools)]) assert.ok(text.includes(t), t);
   // Nothing that changes during a session, so the prompt cache holds.
   assert.doesNotMatch(text, /\b\d{1,2}:\d{2}\b/);
@@ -98,16 +98,16 @@ test("the orientation follows this machine's switches", () => {
   const base = { machine: "PC", agentName: "Sage", otherMachines: [], dataDir: "/d" };
   const plain = orientation(base);
   assert.match(plain, /heard for their words only here/);
-  assert.match(plain, /<clod-context percent="\.\.\.">: [^\n]*once it's past half/);
+  assert.match(plain, /<resonant-context percent="\.\.\.">: [^\n]*once it's past half/);
   assert.match(plain, /a terminal of their own/);
   assert.doesNotMatch(plain, /Claude Code's Artifact tool/);
   const changed = orientation({ ...base, voiceListening: "full", contextNote: "always", terminal: false, claudeArtifacts: true });
   assert.match(changed, /heard in full here/);
   assert.doesNotMatch(changed, /past half/);
-  assert.match(changed, /<clod-context /);
+  assert.match(changed, /<resonant-context /);
   assert.doesNotMatch(changed, /terminal of their own/);
   assert.match(changed, /Claude Code's Artifact tool/);
-  assert.doesNotMatch(orientation({ ...base, contextNote: "off" }), /clod-context/);
+  assert.doesNotMatch(orientation({ ...base, contextNote: "off" }), /resonant-context/);
 });
 
 test("with the default name, the orientation doesn't rename the agent", () => {
@@ -117,7 +117,7 @@ test("with the default name, the orientation doesn't rename the agent", () => {
 });
 
 test("the space tool answers from the running session", async () => {
-  const res = (await servers.clod.callTool({ name: "space", arguments: {} })) as { content: { text: string }[]; isError?: boolean };
+  const res = (await servers.resonant.callTool({ name: "space", arguments: {} })) as { content: { text: string }[]; isError?: boolean };
   assert.equal(res.isError, undefined);
   assert.equal(res.content[0]!.text, "the space report");
 });
@@ -129,7 +129,7 @@ test("the space report lists MCP servers, skills, mods, Home, routines and folde
     mode: "default",
     model: "claude-fake-1",
     mcp: [
-      { name: "clod", status: "connected", source: "sdk", transport: "sdk", target: "", tools: [{ name: "artifact" }, { name: "space" }] },
+      { name: "resonant", status: "connected", source: "sdk", transport: "sdk", target: "", tools: [{ name: "artifact" }, { name: "space" }] },
       { name: "aware", status: "needs-auth", source: "claudeai", transport: "claudeai", target: "", tools: [] },
       { name: "github", status: "failed", source: "user", transport: "http", target: "", error: "401 Unauthorized", tools: [] },
     ],
@@ -146,9 +146,9 @@ test("the space report lists MCP servers, skills, mods, Home, routines and folde
   assert.match(text, /mode default, model claude-fake-1/);
   assert.match(text, /- aware \(claude\.ai connector\): needs-auth/);
   assert.match(text, /- github \(user\): failed: 401 Unauthorized/);
-  assert.match(text, /- clod \(Clod's own\): connected, 2 tools/);
-  // Clod's own servers come last: the agent looks for the others first.
-  assert.ok(text.indexOf("- clod (") > text.indexOf("- github ("));
+  assert.match(text, /- resonant \(Resonant's own\): connected, 2 tools/);
+  // Resonant's own servers come last: the agent looks for the others first.
+  assert.ok(text.indexOf("- resonant (") > text.indexOf("- github ("));
   assert.match(text, /Yours and this folder's: \/standup, \/review\n/);
   // Claude Code's own commands aren't news to the agent.
   assert.doesNotMatch(text, /\/compact|\/init/);
@@ -178,20 +178,20 @@ test("the orientation is on unless this machine turns it off, and the page can r
 
   assert.equal((await fetch(`${base}/api/agent-orientation`)).status, 401);
   assert.equal(settings.currentSettings().tellAgent, true);
-  assert.match(orientationNow() ?? "", /# Your space in Clod/);
+  assert.match(orientationNow() ?? "", /# Your space in Resonant/);
   let body = (await (await get("/api/agent-orientation")).json()) as { on: boolean; text: string };
   assert.equal(body.on, true);
-  assert.match(body.text, /# Your space in Clod/);
+  assert.match(body.text, /# Your space in Resonant/);
 
   assert.equal(((await (await patch({ tellAgent: false })).json()) as { tellAgent: boolean }).tellAgent, false);
   assert.equal(orientationNow(), null);
   body = (await (await get("/api/agent-orientation")).json()) as { on: boolean; text: string };
   // Off, Settings can still show what it would say.
   assert.equal(body.on, false);
-  assert.match(body.text, /# Your space in Clod/);
+  assert.match(body.text, /# Your space in Resonant/);
 
   await patch({ tellAgent: true });
-  assert.match(orientationNow() ?? "", /# Your space in Clod/);
+  assert.match(orientationNow() ?? "", /# Your space in Resonant/);
   const saved = JSON.parse(fs.readFileSync(path.join(tmp, "data", "settings.json"), "utf8")) as Record<string, unknown>;
   assert.equal("tellAgent" in saved, false, "on is the default, so nothing is stored");
 });

@@ -50,7 +50,7 @@ test("file chips show the name and line, and open paths inside the folder by the
   assert.equal(fileLabel({ path: "server/runner.ts", line: 581 }), "runner.ts:581");
   assert.equal(fileLabel({ path: "a/b.ts", line: 3, endLine: 9 }), "b.ts:3-9");
   assert.equal(panelPath({ path: "/home/me/app/src/x.ts" }, "/home/me/app"), "src/x.ts");
-  assert.equal(panelPath({ path: "C:\\AI\\Clod\\web\\a.ts" }, "C:\\AI\\clod"), "web/a.ts");
+  assert.equal(panelPath({ path: "C:\\AI\\Resonant\\web\\a.ts" }, "C:\\AI\\Resonant"), "web/a.ts");
   assert.equal(panelPath({ path: "/etc/hosts" }, "/home/me/app"), "/etc/hosts");
   assert.equal(panelPath({ path: "./src/x.ts" }, "/home/me/app"), "src/x.ts");
 });

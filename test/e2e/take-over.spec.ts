@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { composer, signIn } from "./helpers";
 
-// Never fork a live session. serve.mjs sets up a home session (on Settings' list, so Clod
+// Never fork a live session. serve.mjs sets up a home session (on Settings' list, so Resonant
 // shows it and won't open it) and a session the Desktop app runs right now (from a made-up
 // process list: nothing real is looked at or closed). Named to run after the other files: once
 // it's taken over, the greenhouse folder is the latest, and New session would start there.
@@ -67,7 +67,7 @@ test("Settings lists home sessions by name", async ({ page }) => {
   await expect(settings.getByText(/^wren-home · /)).toBeVisible();
 });
 
-test("a session open in another app becomes a home session from its banner, and the palette lets Clod open it again", async ({ page }) => {
+test("a session open in another app becomes a home session from its banner, and the palette lets Resonant open it again", async ({ page }) => {
   await signIn(page);
   await page.getByRole("navigation", { name: "Sessions" }).getByText("Water the seedlings").click();
   await expect(page.getByText("This session is open in another app")).toBeVisible();
@@ -77,7 +77,7 @@ test("a session open in another app becomes a home session from its banner, and 
 
   await page.keyboard.press("Control+k");
   await page.keyboard.type("home session");
-  await page.getByRole("dialog").getByText("Let Clod open this session").click();
+  await page.getByRole("dialog").getByText("Let Resonant open this session").click();
   await expect(page.getByText("No longer a home session")).toBeVisible();
   await expect(page.getByText("A home session.", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Check again" })).toBeVisible();
@@ -98,6 +98,6 @@ test("Settings picks a home session by its title, and takes it off again", async
   await expect(pick).toHaveText("Water the seedlings");
   await group.getByRole("button", { name: "Add" }).click();
   await expect(group.locator(".st-home-row", { hasText: "Water the seedlings" })).toBeVisible();
-  await group.getByRole("button", { name: "Let Clod open Water the seedlings" }).click();
+  await group.getByRole("button", { name: "Let Resonant open Water the seedlings" }).click();
   await expect(group.getByText("Water the seedlings")).toHaveCount(0);
 });

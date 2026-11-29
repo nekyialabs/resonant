@@ -163,7 +163,7 @@ test("when attaching fails, the session's panes say why and nothing else is trie
   });
   const surface = new ModSurface(q, true, (p) => changes.push(p));
   await assert.rejects(surface.render("counter", 50, 30));
-  assert.match(surface.state.unavailable ?? "", /didn't accept Clod/);
+  assert.match(surface.state.unavailable ?? "", /didn't accept Resonant/);
   assert.equal(changes.length, 1);
   await assert.rejects(surface.render("counter", 50, 30));
   assert.equal(calls.length, 1);

@@ -5,7 +5,7 @@ import { ago } from "../time";
 import { ListSkeleton } from "../components/ui/Skeleton";
 
 /**
- * Settings › General: passkeys for signing in to this Clod with Face ID, Touch ID, Windows
+ * Settings › General: passkeys for signing in to this Resonant with Face ID, Touch ID, Windows
  * Hello or a password manager. The password still works on its own.
  */
 export function PasskeysGroup() {
@@ -156,7 +156,7 @@ export function PasskeysGroup() {
           Add a passkey
         </button>
       </div>
-      {!possible && <p className="st-note">Passkeys need https. Open Clod at its Tailscale https address.</p>}
+      {!possible && <p className="st-note">Passkeys need https. Open Resonant at its Tailscale https address.</p>}
       {error && <p className="error small">{error}</p>}
       {note && (
         <p className="small mv-note" role="status">

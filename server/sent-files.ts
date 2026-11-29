@@ -7,7 +7,7 @@ import { requireAuth } from "./auth.js";
 import { config } from "./config.js";
 
 // Files Claude sends the person with the send_file tool (server/artifacts.ts): a PDF, a picture,
-// a zip, a song. Clod copies the file into data/sent-files/<id>/ the moment Claude sends it, so
+// a zip, a song. Resonant copies the file into data/sent-files/<id>/ the moment Claude sends it, so
 // the card in the conversation keeps working when the original is moved, changed or deleted,
 // and only files Claude chose to send can ever be served. The id is random and unguessable,
 // and every route still needs the person signed in.
@@ -141,7 +141,7 @@ export function formatBytes(n: number): string {
 export function sentResultText(f: SentFile): string {
   return `Sent ${f.name} (${formatBytes(f.bytes)}) to the person. They see it as a card in the conversation and can open or download it.\n${SENT_MARK}${JSON.stringify({ id: f.id, name: f.name, mime: f.mime, bytes: f.bytes })}`;
 }
-export const SENT_MARK = "[clod-file] ";
+export const SENT_MARK = "[resonant-file] ";
 
 /** Kinds a browser shows safely in place. Anything else is served, but as a download only. */
 const INLINE = /^(image\/(png|jpeg|gif|webp|avif|bmp|x-icon|svg\+xml)|audio\/|video\/|application\/pdf$|text\/plain$|text\/csv$|text\/markdown$|application\/json$)/;
@@ -162,13 +162,13 @@ export function registerSentFiles(app: Express, root: string = defaultRoot()): v
 }
 
 function serveSent(res: Response, file: string, f: SentFile, download: boolean): void {
-  // Text shows as text, never as a page; and nothing served here may run script as Clod.
+  // Text shows as text, never as a page; and nothing served here may run script as Resonant.
   const type = /^text\/|^application\/json$/.test(f.mime) ? `${f.mime === "text/html" ? "text/plain" : f.mime}; charset=utf-8` : f.mime;
   res.setHeader("Content-Type", type);
   res.setHeader("X-Content-Type-Options", "nosniff");
   // Chrome's PDF viewer won't draw in a sandboxed page, and a PDF can't reach this page's
   // script anyway, so PDFs are the one kind served without the sandbox.
-  // The viewer shows a PDF in a frame on Clod's own page, so PDFs may be framed by Clod alone.
+  // The viewer shows a PDF in a frame on Resonant's own page, so PDFs may be framed by Resonant alone.
   if (f.mime !== "application/pdf") res.setHeader("Content-Security-Policy", "default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'; sandbox");
   else res.setHeader("X-Frame-Options", "SAMEORIGIN");
   res.setHeader("Content-Disposition", disposition(download ? "attachment" : "inline", f.name));
@@ -186,9 +186,9 @@ function disposition(kind: "inline" | "attachment", name: string): string {
 }
 
 /**
- * Audio sent in chat (a voice message or an audio file), as Clod saved it for listening
+ * Audio sent in chat (a voice message or an audio file), as Resonant saved it for listening
  * (server/hearing.ts hearAttachments): data/chat-audio/<12 random characters><.ext>. The
- * conversation plays it back from here. Only names Clod makes are served.
+ * conversation plays it back from here. Only names Resonant makes are served.
  *
  *   GET /api/chat-audio/:file
  */

@@ -26,7 +26,7 @@ test("snippets centre on the match", () => {
 
 test("search finds sessions where one message holds every term", async () => {
   writeSession("C--work-demo", SESSION_B, [
-    user("Set up Tailscale so I can reach Clod from my phone"),
+    user("Set up Tailscale so I can reach Resonant from my phone"),
     assistant("m1", "claude-opus-5-5", {}, "I will run tailscale serve for the phone."),
     assistant("m2", "claude-opus-5-5", {}, "Unrelated reply about PM2."),
   ]);

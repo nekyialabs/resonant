@@ -1,6 +1,6 @@
 ## What changes
 
-<!-- What's different for the person using Clod, in a few plain sentences. -->
+<!-- What's different for the person using Resonant, in a few plain sentences. -->
 
 ## How I checked it
 

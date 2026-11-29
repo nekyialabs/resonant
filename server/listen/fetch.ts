@@ -7,7 +7,7 @@ import { pipeline } from "node:stream/promises";
 import { unpackInWorker } from "./unpack.js";
 
 // Getting a model the first time: a download checked against its SHA-256 on the way, and, for
-// the ones sherpa-onnx packs as .tar.bz2, only the files Clod needs taken out of it. Shared by
+// the ones sherpa-onnx packs as .tar.bz2, only the files Resonant needs taken out of it. Shared by
 // the speech models (speech.ts) and the sound model (tagger.ts), which both run on sherpa-onnx.
 
 const DOWNLOAD_TIMEOUT_MS = 30 * 60 * 1000;

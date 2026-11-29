@@ -12,7 +12,7 @@ import { artifactDocument } from "./artifact-theme.js";
 import { checkAddress, folderTarget, isPreviewListening, mintTicket, narrowRoot } from "./preview.js";
 import { isSessionId } from "./sessions.js";
 
-// Claude's preview check (T3 Code's html_preview, done Clod's way): render a page in a
+// Claude's preview check (T3 Code's html_preview, done Resonant's way): render a page in a
 // headless browser on this computer and hand back a screenshot plus what went wrong
 // (console errors and warnings, uncaught exceptions, failed requests). The same pages the
 // Preview tab shows: a dev server here, an HTML file in the session's folder, or an HTML
@@ -22,7 +22,7 @@ export interface CheckInput {
   url?: string;
   file?: string;
   html?: string;
-  /** Wrap `html` in Clod's artifact theme and fonts, as the conversation would show it. */
+  /** Wrap `html` in Resonant's artifact theme and fonts, as the conversation would show it. */
   artifact?: boolean;
   device?: "desktop" | "phone";
   width?: number;
@@ -121,8 +121,8 @@ export async function runPreviewCheck(input: CheckInput, ctx: CheckContext): Pro
         if (r.status() >= 400 && !quiet(r.url())) add(failed, `${r.request().method()} ${short(r.url())}: ${r.status()} ${r.statusText()}`.trim());
       });
 
-      // The artifact theme's fonts point at Clod's own assets: read them from disk, so the
-      // check doesn't depend on Clod's port answering (or its password).
+      // The artifact theme's fonts point at Resonant's own assets: read them from disk, so the
+      // check doesn't depend on Resonant's port answering (or its password).
       if (setContent !== null && input.artifact) {
         const assets = path.join(config.webDir, "assets");
         await page.route(`http://127.0.0.1:${config.port}/assets/**`, async (route) => {
@@ -226,7 +226,7 @@ export function isPrivateAddress(ip: string): boolean {
 
 /**
  * Whether a checked page may make this request. Addresses Preview may show pass (this
- * computer's dev servers, CLOD_PREVIEW_HOSTS), and so does `also` (the preview port, for a
+ * computer's dev servers, RESONANT_PREVIEW_HOSTS), and so does `also` (the preview port, for a
  * file). Other private addresses don't, by name or by what the name resolves to.
  */
 export async function mayReach(raw: string, also: string[] = [], lookup: (host: string) => Promise<string[]> = resolveAll): Promise<boolean> {
@@ -326,7 +326,7 @@ export async function previewShot(input: ShotInput): Promise<{ data: string; med
     goto = checked.url;
   } else {
     if (!isSessionId(input.sessionId)) return { error: "Which address or file?", status: 400 };
-    if (!isPreviewListening()) return { error: "Clod's preview port isn't open.", status: 503 };
+    if (!isPreviewListening()) return { error: "Resonant's preview port isn't open.", status: 503 };
     const target = await folderTarget(input.sessionId);
     if (!target) return { error: "This session has no folder on this computer.", status: 404 };
     const narrowed = await narrowRoot(target.root, String(input.file ?? ""));

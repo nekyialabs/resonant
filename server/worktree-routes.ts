@@ -61,7 +61,7 @@ export function registerWorktrees(app: Express, deps: Deps): void {
       await queueNote(
         id,
         `Told ${agentName()} you merged ${done.branch} into ${done.base}`,
-        `The person merged this worktree's branch, ${done.branch}, into ${done.base} from Clod (${done.commits} ${done.commits === 1 ? "commit" : "commits"}, ${done.how === "fast-forward" ? "a fast-forward" : "a merge commit"}${done.into ? ` in ${done.into}` : ""}).`,
+        `The person merged this worktree's branch, ${done.branch}, into ${done.base} from Resonant (${done.commits} ${done.commits === 1 ? "commit" : "commits"}, ${done.how === "fast-forward" ? "a fast-forward" : "a merge commit"}${done.into ? ` in ${done.into}` : ""}).`,
         "worktree:merge",
       );
       res.json({ ok: true, ...done });
@@ -143,7 +143,7 @@ async function folderOf(id: string, runners: Runner[]): Promise<string> {
   return info.cwd;
 }
 
-/** Only worktrees git knows (or Clod made) can be removed: never an arbitrary folder. */
+/** Only worktrees git knows (or Resonant made) can be removed: never an arbitrary folder. */
 async function knownWorktree(p: unknown): Promise<string> {
   if (typeof p !== "string" || !path.isAbsolute(p)) throw new GitError("Which worktree?", 400);
   const dir = path.resolve(p);
@@ -216,7 +216,7 @@ export async function suggestName(prompt: string, cwd: string): Promise<{ name: 
     prompt: ask,
     options: {
       cwd,
-      model: process.env.CLOD_DRAFT_MODEL || "haiku",
+      model: process.env.RESONANT_DRAFT_MODEL || "haiku",
       tools: [],
       maxTurns: 1,
       persistSession: false,

@@ -17,7 +17,7 @@ a.sent-main:active { transform: scale(0.985); }
 .sent-main .t small { display: block; margin-top: 1px; color: var(--text-3); font-size: 11.5px; }
 .sent-main .open { flex: none; color: var(--text-3); }
 .sent-dl { flex: none; }
-/* Audio: one slim row, Clod's own play button and a waveform to seek on (like Home's voice notes). */
+/* Audio: one slim row, Resonant's own play button and a waveform to seek on (like Home's voice notes). */
 .sent-audio { display: flex; align-items: center; gap: 10px; max-width: 22rem; padding: 6px 6px 6px 7px; border-radius: var(--r-card); border: 1px solid var(--amber-line); background: var(--amber-wash); }
 .sent-audio audio { display: none; }
 .sent-audio .play { flex: none; display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border-radius: 999px; border: 0; background: var(--amber); color: var(--on-amber); cursor: pointer; transition: transform 120ms var(--curve), filter 140ms var(--curve); }

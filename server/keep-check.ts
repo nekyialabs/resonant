@@ -8,7 +8,7 @@ import { SCALE_KINDS, PET_EVENTS, type CareKind, type Side, type Stamp } from ".
 // ── Days and times in this machine's time zone ──
 
 export function zone(): string {
-  return process.env.CLOD_TIMEZONE || Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return process.env.RESONANT_TIMEZONE || Intl.DateTimeFormat().resolvedOptions().timeZone;
 }
 
 export function localParts(d: Date, tz = zone()): { day: string; time: string } {

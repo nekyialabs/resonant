@@ -4,7 +4,7 @@ import { sameCard, type Card, type HomeFile, type HomeStore } from "./home.js";
 
 // Your Home card is the same on every machine. The rest of Home stays with each machine.
 //
-// Each Clod shares the card with the machines it holds a key to (the ones you added under
+// Each Resonant shares the card with the machines it holds a key to (the ones you added under
 // Machines). It hears about changes over the socket it already keeps open to each of them for
 // notifications, so nothing polls:
 //

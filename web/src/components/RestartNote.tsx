@@ -7,7 +7,7 @@ import { formatDuration } from "../transcript";
 // Two short lines under the conversation, each listening to the session on its own so the
 // conversation's own drawing doesn't change for them.
 
-/** A restart of Clod cut the last turn off and Clod couldn't pick it up: say so, and why. */
+/** A restart of Resonant cut the last turn off and Resonant couldn't pick it up: say so, and why. */
 export function RestartNote({ socket, sessionId }: { socket: Socket; sessionId: string }) {
   const [note, setNote] = useState<{ at: number; reason: string } | null>(null);
   const agent = useAgentName();
@@ -25,7 +25,7 @@ export function RestartNote({ socket, sessionId }: { socket: Socket; sessionId: 
   return (
     <p className="history-note restart-note" role="status">
       <span>
-        <RotateCcw size={13} strokeWidth={1.75} aria-hidden="true" />A restart of Clod stopped this turn before {agent} finished. {note.reason} Send a message
+        <RotateCcw size={13} strokeWidth={1.75} aria-hidden="true" />A restart of Resonant stopped this turn before {agent} finished. {note.reason} Send a message
         to carry on.
       </span>
     </p>

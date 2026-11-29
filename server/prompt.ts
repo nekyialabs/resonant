@@ -9,7 +9,7 @@ const IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp
 const MAX_IMAGE = 5 * 1024 * 1024;
 const MAX_PDF = 20 * 1024 * 1024;
 const MAX_TEXT = 512 * 1024;
-/** Audio isn't sent to Claude; Clod listens to it here and sends what it heard. */
+/** Audio isn't sent to Claude; Resonant listens to it here and sends what it heard. */
 const MAX_AUDIO = 15 * 1024 * 1024;
 const MAX_TOTAL = 24 * 1024 * 1024;
 export const MAX_FILES = 10;
@@ -78,7 +78,7 @@ export function toContent(text: string, files: Attachment[]): string | ContentBl
     if (f.kind === "image") blocks.push({ type: "image", source: { type: "base64", media_type: f.mediaType, data: f.data } });
     else if (f.kind === "pdf") blocks.push({ type: "document", source: { type: "base64", media_type: "application/pdf", data: f.data }, title: f.name });
     else if (f.kind === "text") blocks.push({ type: "document", source: { type: "text", media_type: "text/plain", data: f.data }, title: f.name });
-    // Audio is turned into text (what Clod heard) before it gets here; anything left is dropped.
+    // Audio is turned into text (what Resonant heard) before it gets here; anything left is dropped.
   }
   return blocks;
 }
@@ -123,7 +123,7 @@ export function cleanReplyTo(raw: unknown): ReplyTo | undefined {
 
 /**
  * Mark a prompt as a reply to an earlier message, the way a chat app quotes it. Claude reads
- * <clod-reply to="id" of="your message">quote</clod-reply> (or of="their message" for one of the
+ * <resonant-reply to="id" of="your message">quote</resonant-reply> (or of="their message" for one of the
  * person's own; "part of your message" when they selected those words in it); the page shows the
  * quote above the person's message. A "/" command stays as it is, since it must come first to run.
  */
@@ -132,7 +132,7 @@ export function withReply(content: string | ContentBlock[], reply: ReplyTo | und
   const first = typeof content === "string" ? content : content[0]?.type === "text" ? content[0].text : "";
   if (first.trimStart().startsWith("/")) return content;
   const of = (reply.part ? "part of " : "") + (reply.role === "user" ? "their message" : "your message");
-  const tag = `<clod-reply to="${esc(reply.uuid)}" of="${of}">${esc(reply.text)}</clod-reply>\n`;
+  const tag = `<resonant-reply to="${esc(reply.uuid)}" of="${of}">${esc(reply.text)}</resonant-reply>\n`;
   if (typeof content === "string") return tag + content;
   if (content[0]?.type === "text") return [{ type: "text", text: tag + content[0].text }, ...content.slice(1)];
   return [{ type: "text", text: tag.trimEnd() }, ...content];

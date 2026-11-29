@@ -5,7 +5,7 @@ import path from "node:path";
 import { tmp } from "./helpers.ts";
 
 // Settings › Claude Code › Update installs a newer Agent SDK under data/claude-code instead of
-// changing the repository's package files. These check how Clod picks which one to load.
+// changing the repository's package files. These check how Resonant picks which one to load.
 const cc = await import("../server/claude-code.ts");
 
 function fakeSdk(dir: string, version: string): string {
@@ -30,7 +30,7 @@ test("an installed update runs, and its first start is counted", () => {
   assert.equal(c.state.starts, 1);
 });
 
-test("an update that kept Clod up stays in use across restarts", () => {
+test("an update that kept Resonant up stays in use across restarts", () => {
   const c = cc.chooseSdk(repo, { ...none, active: "0.3.340", starts: 3, healthy: true });
   assert.equal(c.source, "update");
   assert.equal(c.state.starts, 3);

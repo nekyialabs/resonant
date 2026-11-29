@@ -75,8 +75,8 @@ function OutgoingMessage({ item, connected, onEdit }: { item: Item; connected: b
         ) : !connected ? (
           <>
             <Clock size={12} strokeWidth={1.75} aria-hidden="true" />
-            <span>Waiting on this device. It sends when Clod is back.</span>
-            {/* Once it went out, Clod may have it already: only the same message may go again. */}
+            <span>Waiting on this device. It sends when Resonant is back.</span>
+            {/* Once it went out, Resonant may have it already: only the same message may go again. */}
             {!item.tried && (
               <button type="button" className="out-act" onClick={edit}>
                 Edit
@@ -86,7 +86,7 @@ function OutgoingMessage({ item, connected, onEdit }: { item: Item; connected: b
         ) : item.state === "hearing" ? (
           <>
             <Check size={12} strokeWidth={2} aria-hidden="true" />
-            <span title={`Clod writes down the words before ${agent} gets it.`}>{voice ? "Received. Processing voice…" : "Received. Listening to the audio…"}</span>
+            <span title={`Resonant writes down the words before ${agent} gets it.`}>{voice ? "Received. Processing voice…" : "Received. Listening to the audio…"}</span>
           </>
         ) : (
           <>
@@ -161,7 +161,7 @@ function VoiceOnItsWay({ voice, peaks, still }: { voice: Attachment; peaks?: num
   );
 }
 
-/** The conversation (or Keep) shown is this device's copy: say from when, and that Clod is coming back. */
+/** The conversation (or Keep) shown is this device's copy: say from when, and that Resonant is coming back. */
 export function CopyLine({ at, connected }: { at: number; connected: boolean }) {
   return (
     <p className="copy-line" role="status">
@@ -173,7 +173,7 @@ export function CopyLine({ at, connected }: { at: number; connected: boolean }) 
   );
 }
 
-/** The machine this session runs on isn't answering: most often it's restarting, and Clod keeps trying. */
+/** The machine this session runs on isn't answering: most often it's restarting, and Resonant keeps trying. */
 export function AwayLine({ who }: { who: string }) {
   return (
     <p className="copy-line" role="status">

@@ -3,8 +3,8 @@ import type { ModTheme } from "../../server/protocol";
 import type { Socket, ServerMessage } from "./api";
 
 // Mod themes: a mod sets colours with $.theme.set (a gray scale and role colours for light and
-// dark). Clod maps them onto Hearth's own variables while the person has turned it on; it is off
-// by default, so a mod can't restyle Clod unasked. The choice is saved per device.
+// dark). Resonant maps them onto Hearth's own variables while the person has turned it on; it is off
+// by default, so a mod can't restyle Resonant unasked. The choice is saved per device.
 
 const KEY = "clod-mod-theme";
 const STYLE_ID = "clod-mod-theme";
@@ -28,7 +28,7 @@ export function setModThemePref(on: boolean) {
   listeners.forEach((fn) => fn(on));
 }
 
-/** The theme the session's mods set, and whether Clod is using it. Applies it while on. */
+/** The theme the session's mods set, and whether Resonant is using it. Applies it while on. */
 export function useModTheme(socket: Socket, sessionId: string, live: boolean) {
   const [theme, setTheme] = useState<ModTheme | null>(null);
   const [on, setOn] = useState(readModThemePref);

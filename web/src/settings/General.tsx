@@ -18,7 +18,7 @@ const CONTEXT_NOTE_OPTIONS: SelectOption[] = [
   { value: "off", label: "Only when it asks" },
 ];
 
-/** How a machine's Clod behaves, and this machine's password and passkeys. */
+/** How a machine's Resonant behaves, and this machine's password and passkeys. */
 export function GeneralSection() {
   const { machine, machines } = useSettings();
   const { settings, error, saved, save } = useMachineSettings(machine);
@@ -29,7 +29,7 @@ export function GeneralSection() {
       <SettingsGroup>
         <SettingsRow
           title="Agent's name"
-          hint={`What the agent on ${name} is called across Clod.`}
+          hint={`What the agent on ${name} is called across Resonant.`}
         >
           <AgentNameField
             value={settings?.agentName}
@@ -51,7 +51,7 @@ export function GeneralSection() {
           title={`Tell ${settings?.agentName || DEFAULT_AGENT} how full its context is`}
           hint={
             settings && settings.contextNote === undefined
-              ? `Update ${name}'s Clod to use this.`
+              ? `Update ${name}'s Resonant to use this.`
               : `A hidden note on your message saying how much room is left before Claude Code compacts. ${settings?.agentName || DEFAULT_AGENT} can also check whenever it likes.`
           }
         >
@@ -68,7 +68,7 @@ export function GeneralSection() {
           title="Voice messages"
           hint={
             settings && settings.voiceListening === undefined
-              ? `Update ${name}'s Clod to use this.`
+              ? `Update ${name}'s Resonant to use this.`
               : "Just the words is quicker, and still measures the voice. Full listening also names the sounds, from the voice and the room around it. Attached audio is always heard in full."
           }
         >
@@ -88,7 +88,7 @@ export function GeneralSection() {
           title="Speech to text"
           hint={
             settings && settings.speechModel === undefined
-              ? `Update ${name}'s Clod to use this.`
+              ? `Update ${name}'s Resonant to use this.`
               : speechHint(settings?.speechModels ?? [], settings?.speechStatus ?? null)
           }
         >
@@ -105,7 +105,7 @@ export function GeneralSection() {
           title="claude.ai artifacts"
           hint={
             settings && settings.claudeArtifacts === undefined
-              ? `Update ${name}'s Clod to use this.`
+              ? `Update ${name}'s Resonant to use this.`
               : "Sessions can publish pages to your claude.ai account and open your claude.ai artifacts. Each opens here beside the chat as a copy; the live page stays on claude.ai. Applies to new sessions."
           }
         >
@@ -126,7 +126,7 @@ export function GeneralSection() {
         </SettingsRow>
         <SettingsRow
           title="Treat as open in a terminal for"
-          hint="If something else changed a session this recently, Clod treats it as still open there and offers a copy instead."
+          hint="If something else changed a session this recently, Resonant treats it as still open there and offers a copy instead."
         >
           <MinutesField label="Minutes" value={settings?.liveWindowMinutes} max={120} onSave={(n) => save({ liveWindowMinutes: n })} />
         </SettingsRow>
@@ -134,7 +134,7 @@ export function GeneralSection() {
           title="Time zone"
           hint={
             <>
-              Routines on {name} follow it. Change it with <code>CLOD_TIMEZONE</code> in its <code>.env</code>.
+              Routines on {name} follow it. Change it with <code>RESONANT_TIMEZONE</code> in its <code>.env</code>.
             </>
           }
         >
@@ -149,14 +149,14 @@ export function GeneralSection() {
           <PasskeysGroup />
         </>
       ) : (
-        <p className="st-note">Change {name}'s password from its own Clod.</p>
+        <p className="st-note">Change {name}'s password from its own Resonant.</p>
       )}
     </>
   );
 }
 
 /**
- * Whether sessions on a machine start with Clod's "your space" guide at the end of Claude Code's
+ * Whether sessions on a machine start with Resonant's "your space" guide at the end of Claude Code's
  * system prompt, and a look at what it says.
  */
 function TellAgentRow({
@@ -200,25 +200,25 @@ function TellAgentRow({
   if (!supported) {
     return (
       <SettingsRow
-        title={`Tell ${agent} about Clod`}
-        hint={`Update ${machineName}'s Clod to use this.`}
+        title={`Tell ${agent} about Resonant`}
+        hint={`Update ${machineName}'s Resonant to use this.`}
       />
     );
   }
   return (
     <>
       <SettingsRow
-        title={`Tell ${agent} about Clod`}
+        title={`Tell ${agent} about Resonant`}
         hint={
           <>
-            A short guide to Clod, added to the system prompt when a session starts. Sessions already open keep the one they started with.{" "}
+            A short guide to Resonant, added to the system prompt when a session starts. Sessions already open keep the one they started with.{" "}
             <button type="button" className="st-link" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
               {open ? "Hide it" : `See what ${agent} reads`}
             </button>
           </>
         }
       >
-        <Switch checked={on ?? true} disabled={on === undefined} label={`Tell ${agent} about Clod`} onChange={onChange} />
+        <Switch checked={on ?? true} disabled={on === undefined} label={`Tell ${agent} about Resonant`} onChange={onChange} />
       </SettingsRow>
       {open && (
         <div className="st-orientation">
@@ -321,7 +321,7 @@ function PasswordForm() {
 }
 
 /**
- * Home sessions: sessions an agent lives in, run by another app. Clod lists them and shows
+ * Home sessions: sessions an agent lives in, run by another app. Resonant lists them and shows
  * them, but never sends to them, regenerates or forks them, or takes them over. They're picked
  * by title, here or from a session's row (Make it a home session); nobody needs to know an id.
  */
@@ -355,7 +355,7 @@ function HomeSessionsGroup({ machine, ids, onSave }: { machine: string; ids: str
     <section className="st-group">
       <h3 className="st-group-h">Home sessions</h3>
       <p className="st-note">
-        Sessions an agent lives in, run by another app like Claude Desktop. Clod shows them but never sends to them, forks them or takes them over. You
+        Sessions an agent lives in, run by another app like Claude Desktop. Resonant shows them but never sends to them, forks them or takes them over. You
         can also mark one from its row in the sidebar.
       </p>
       <div className="st-card">
@@ -372,8 +372,8 @@ function HomeSessionsGroup({ machine, ids, onSave }: { machine: string; ids: str
               <button
                 type="button"
                 className="btn icon xs muted"
-                aria-label={`Let Clod open ${s?.title ?? id}`}
-                title="Take off the list: Clod may open it again"
+                aria-label={`Let Resonant open ${s?.title ?? id}`}
+                title="Take off the list: Resonant may open it again"
                 onClick={() => void onSave(list.filter((x) => x !== id))}
               >
                 <X size={14} strokeWidth={1.9} aria-hidden="true" />

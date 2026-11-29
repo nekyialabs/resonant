@@ -10,7 +10,7 @@ import { tmp } from "./helpers.ts";
 // files, Undo, keeping the old conversation, and "Fork from here". End to end over a WebSocket
 // with the stand-in Claude Code, whose "write <file> <words>" keeps file checkpoints the way
 // Claude Code does when the SDK turns them on.
-process.env.CLOD_CLAUDE_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), "fake-claude", "claude.mjs");
+process.env.RESONANT_CLAUDE_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), "fake-claude", "claude.mjs");
 
 const { WebSocketServer, WebSocket } = await import("ws");
 const { Hub } = await import("../server/hub.ts");
@@ -75,7 +75,7 @@ async function chain(sessionId: string) {
   return all.map((m) => {
     const c = (m.message as { content?: unknown })?.content;
     const text = typeof c === "string" ? c : Array.isArray(c) ? c.map((b: { text?: string; content?: unknown }) => b.text ?? "").join("") : "";
-    return `${m.type}: ${text.replace(/^<clod-context\b[^>]*>[\s\S]*?<\/clod-context>\s*/, "")}`;
+    return `${m.type}: ${text.replace(/^<resonant-context\b[^>]*>[\s\S]*?<\/resonant-context>\s*/, "")}`;
   });
 }
 

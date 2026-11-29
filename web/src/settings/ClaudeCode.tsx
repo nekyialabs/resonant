@@ -7,7 +7,7 @@ import { newer, useVersions, type VersionState } from "./versions";
 
 // Which Claude Code each machine runs, and updating it.
 //
-// Clod drives Claude Code through the Agent SDK, which carries its own copy. The `claude`
+// Resonant drives Claude Code through the Agent SDK, which carries its own copy. The `claude`
 // command in a terminal (and tmux) is a separate install with its own updates, so each
 // machine shows both.
 
@@ -20,7 +20,7 @@ export function ClaudeCodeSection() {
   return (
     <>
       <p className="st-lead">
-        Clod has its own built-in Claude Code. The <code>claude</code> command in your terminal is a separate install, so each machine lists both.
+        Resonant has its own built-in Claude Code. The <code>claude</code> command in your terminal is a separate install, so each machine lists both.
       </p>
       {online.map((m) => (
         <MachineVersions key={m.id} machine={m} state={v.state[m.id]} onReload={() => v.load(m.id)} onRestart={() => v.expectRestart(m.id)} />
@@ -86,7 +86,7 @@ function MachineVersions({ machine, state, onReload, onRestart }: { machine: Mac
   return (
     <SettingsGroup title={title}>
       <SettingsRow
-        title={<VersionLine label="Built into Clod" current={info.builtin.version} latest={info.builtin.latest} />}
+        title={<VersionLine label="Built into Resonant" current={info.builtin.version} latest={info.builtin.latest} />}
         hint={builtinHint(info)}
       >
         {info.builtin.source === "update" && (
@@ -114,11 +114,11 @@ function MachineVersions({ machine, state, onReload, onRestart }: { machine: Mac
           <p className={`st-job-state ${job?.state === "failed" || error ? "bad" : ""}`} role="status">
             {error ||
               (state?.restarting && job?.state !== "running"
-                ? "Restarting Clod. This page reconnects by itself."
+                ? "Restarting Resonant. This page reconnects by itself."
                 : job?.state === "running"
                   ? job.target === "repo"
                   ? "Going back to the repository's version…"
-                  : `Updating ${job.target === "cli" ? "the terminal's Claude Code" : "Clod's Claude Code"}…`
+                  : `Updating ${job.target === "cli" ? "the terminal's Claude Code" : "Resonant's Claude Code"}…`
                   : job?.state === "done"
                     ? job.target === "repo"
                       ? "Back on the repository's version."
@@ -142,7 +142,7 @@ function MachineVersions({ machine, state, onReload, onRestart }: { machine: Mac
           )}
         </div>
       )}
-      <SettingsRow title="Clod" hint={`Version ${info.clod.version}${info.clod.commit ? `, commit ${info.clod.commit}` : ""}`} />
+      <SettingsRow title="Resonant" hint={`Version ${info.clod.version}${info.clod.commit ? `, commit ${info.clod.commit}` : ""}`} />
     </SettingsGroup>
   );
 }
@@ -158,9 +158,9 @@ function builtinStatus(info: VersionInfo) {
       ? `Agent SDK ${info.builtin.sdk}, updated from here. Deploys keep it until the repository catches up${info.builtin.repo ? ` (it names ${info.builtin.repo})` : ""}.`
       : `Agent SDK ${info.builtin.sdk}.`;
   if (!newer(info.builtin.latest, info.builtin.version)) return sdk;
-  if (info.busy) return `${sdk} Updating restarts Clod, so it waits for the working session to finish.`;
-  if (!info.canRestart) return `${sdk} Restart Clod yourself afterwards (it isn't under PM2 here).`;
-  return `${sdk} Updating tests the new version, then restarts Clod.`;
+  if (info.busy) return `${sdk} Updating restarts Resonant, so it waits for the working session to finish.`;
+  if (!info.canRestart) return `${sdk} Restart Resonant yourself afterwards (it isn't under PM2 here).`;
+  return `${sdk} Updating tests the new version, then restarts Resonant.`;
 }
 
 function VersionLine({ label, current, latest, missing = "Unknown" }: { label: ReactNode; current: string | null; latest: string | null; missing?: string }) {

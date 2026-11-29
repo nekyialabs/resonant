@@ -48,7 +48,7 @@ export class KeepStore extends KeepStickerStore {
   bundle(): Bundle {
     const parts: Partial<Files> = {};
     for (const p of PARTS) (parts as Record<Part, unknown>)[p] = structuredClone(this.get(p));
-    return { format: "clod-keep", version: 1, exportedAt: this.now().iso, timeZone: zone(), parts };
+    return { format: "resonant-keep", version: 1, exportedAt: this.now().iso, timeZone: zone(), parts };
   }
 
   /** Writes one plain JSON file per part, and a short README, into dir. */
@@ -77,7 +77,7 @@ export class KeepStore extends KeepStickerStore {
       const file = path.join(dir, `${p}.json`);
       if (fs.existsSync(file)) (parts as Record<Part, unknown>)[p] = JSON.parse(fs.readFileSync(file, "utf8"));
     }
-    return { format: "clod-keep", version: 1, exportedAt: new Date().toISOString(), timeZone: zone(), parts };
+    return { format: "resonant-keep", version: 1, exportedAt: new Date().toISOString(), timeZone: zone(), parts };
   }
 
   /**
@@ -91,7 +91,7 @@ export class KeepStore extends KeepStickerStore {
    */
   importBundle(bundle: unknown, opts: { check?: boolean } = {}): ImportReport[] {
     const b = bundle as Partial<Bundle> | null;
-    if (!b || typeof b !== "object" || b.format !== "clod-keep" || !b.parts || typeof b.parts !== "object") throw new Invalid("That isn't a Keep export.");
+    if (!b || typeof b !== "object" || (b.format !== "resonant-keep" && b.format !== "clod-keep") || !b.parts || typeof b.parts !== "object") throw new Invalid("That isn't a Keep export.");
     const today = this.now().day;
     // What's coming in, list by list; each part here is read fresh (and must be readable).
     const incoming: { part: Part; key: string; list: unknown[] }[] = [];

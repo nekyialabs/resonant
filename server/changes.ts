@@ -79,7 +79,7 @@ export async function revertFile(sessionId: string, file: string, force: boolean
   const changes = await sessionChanges(sessionId);
   const change = changes.find((c) => fileKey(c.path) === fileKey(file));
   if (!change) return { ok: false, status: 404, error: "This session didn't change that file." };
-  if (!change.known) return { ok: false, status: 409, error: change.reason ?? "Clod can't tell what this file looked like before." };
+  if (!change.known) return { ok: false, status: 409, error: change.reason ?? "Resonant can't tell what this file looked like before." };
   if (change.drifted && !force) {
     return { ok: false, status: 409, drifted: true, error: `The file changed after ${agentName()}'s last edit. Reverting will undo those changes too.` };
   }

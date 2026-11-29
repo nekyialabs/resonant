@@ -49,7 +49,7 @@ test("a new folder with hooks or servers waits for a yes; folders already used a
   assert.equal(await trust.needsTrust(fresh), null);
   assert.equal(await trust.needsTrust(path.join(fresh, "web")), null, "the folders inside a trusted one are trusted too");
   assert.deepEqual(await trust.settingSourcesFor(fresh), ["user", "project", "local"]);
-  // Kept in Clod's data folder, read again after a restart.
+  // Kept in Resonant's data folder, read again after a restart.
   trust.forgetTrust();
   assert.equal(await trust.needsTrust(fresh), null);
   const saved = JSON.parse(fs.readFileSync(path.join(config.dataDir, "trusted-folders.json"), "utf8"));
@@ -70,5 +70,5 @@ test("a folder the Claude Code terminal trusted is trusted here too, without wri
 });
 
 test("Windows spellings of one folder match", () => {
-  assert.equal(trust.folderKey("C:\\AI\\Clod\\", "win32"), trust.folderKey("c:/ai/clod", "win32"));
+  assert.equal(trust.folderKey("C:\\AI\\Resonant\\", "win32"), trust.folderKey("c:/ai/resonant", "win32"));
 });

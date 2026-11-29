@@ -3,7 +3,7 @@ import rehypeKatex from "rehype-katex";
 import "katex/dist/katex.min.css";
 
 // Maths in replies, loaded only when a message holds some ($x$, $$x$$, \(x\), \[x\] or a ```math
-// block). KaTeX is MIT. Its fonts load from Clod itself, and only the ones a formula uses.
+// block). KaTeX is MIT. Its fonts load from Resonant itself, and only the ones a formula uses.
 
 export const remarkPlugins = [[remarkMath, { singleDollarTextMath: true }]] as const;
 

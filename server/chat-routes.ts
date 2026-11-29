@@ -76,7 +76,7 @@ export function registerChat(app: Express, hub: Hub): void {
       await queueNote(
         id,
         `Told ${agentName()} you kept "${artifact.versions[0].title}"`,
-        `The person kept your message ${uuid} as a document in Clod (artifact id ${artifact.id}), so it opens beside the chat with versions. To make a new version, call the artifact tool with mode "keep", type "markdown" and id "${artifact.id}".`,
+        `The person kept your message ${uuid} as a document in Resonant (artifact id ${artifact.id}), so it opens beside the chat with versions. To make a new version, call the artifact tool with mode "keep", type "markdown" and id "${artifact.id}".`,
         `artifact:${artifact.id}`,
       );
       res.json({ artifact });

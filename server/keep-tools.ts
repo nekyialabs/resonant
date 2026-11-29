@@ -321,7 +321,7 @@ export function keepServer(ctx: KeepToolContext) {
 }
 
 function need(): KeepStore {
-  if (!store) throw new Error("Keep isn't running in this Clod.");
+  if (!store) throw new Error("Keep isn't running in this Resonant.");
   return store;
 }
 

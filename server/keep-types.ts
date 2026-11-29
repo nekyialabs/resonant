@@ -369,11 +369,11 @@ export class Unreadable extends Error {
   }
 }
 
-/** A part's file changed outside Clod while a change was being made. Nothing was written; it has been read again. */
+/** A part's file changed outside Resonant while a change was being made. Nothing was written; it has been read again. */
 export class Changed extends Invalid {
   constructor(readonly part: Part) {
     super(
-      `${LABEL[part][0].toUpperCase()}${LABEL[part].slice(1)} changed outside Clod just now (an import?), so this wasn't written. It has been read again: please do it once more.`,
+      `${LABEL[part][0].toUpperCase()}${LABEL[part].slice(1)} changed outside Resonant just now (an import?), so this wasn't written. It has been read again: please do it once more.`,
     );
   }
 }
@@ -488,7 +488,8 @@ export interface Counts {
 }
 
 export interface Bundle {
-  format: "clod-keep";
+  /** "clod-keep" in exports made before v4; still read. */
+  format: "resonant-keep" | "clod-keep";
   version: 1;
   exportedAt: string;
   timeZone: string;

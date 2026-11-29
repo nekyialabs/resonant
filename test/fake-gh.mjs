@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// A stand-in for the GitHub command line (gh), for tests. Clod uses it when CLOD_GH_PATH names it
+// A stand-in for the GitHub command line (gh), for tests. Resonant uses it when RESONANT_GH_PATH names it
 // ("node test/fake-gh.mjs"). Pull requests live in a JSON file (FAKE_GH_STATE), keyed by branch:
 //   gh auth status ...                 succeeds, unless FAKE_GH_SIGNED_OUT is set
 //   gh pr view <branch> --json ...     prints the branch's pull request, or fails if there is none

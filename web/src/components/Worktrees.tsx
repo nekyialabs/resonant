@@ -77,7 +77,7 @@ export function WorkspaceOptions({ value, onChange, settings, machine, base }: {
         <span className="wt-branch-k">Branch</span>
         <span className="wt-branch-field">
           <span className="wt-branch-pre" aria-hidden="true">
-            clod/
+            resonant/
           </span>
           <input
             value={value.branch}

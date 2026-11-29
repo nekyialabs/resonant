@@ -215,7 +215,7 @@
   .ext-add-url { grid-template-columns: 1fr; }
 }
 
-/* General › Tell the agent about Clod: a link in the hint, and what the agent reads. */
+/* General › Tell the agent about Resonant: a link in the hint, and what the agent reads. */
 .st-link { background: none; border: 0; padding: 0; color: var(--amber-text); font: inherit; cursor: pointer; text-decoration: underline; text-decoration-color: var(--amber-line); text-underline-offset: 2px; }
 .st-link:hover { text-decoration-color: currentColor; }
 .st-orientation { padding: 0 14px 12px; display: grid; gap: 8px; }

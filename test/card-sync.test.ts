@@ -63,7 +63,7 @@ test("merging keeps the newer change of each field, clears included, in either o
 test("a card from another machine is checked before it's taken in", () => {
   assert.throws(() => cleanCard(null), /Send a card/);
   assert.throws(() => cleanCard({ fields: { outfit: "x".repeat(500) } }), /longer than/);
-  assert.throws(() => cleanCard({ selfie: { id: "../../etc/passwd", mime: "image/png" } }), /picture Clod keeps/);
+  assert.throws(() => cleanCard({ selfie: { id: "../../etc/passwd", mime: "image/png" } }), /picture Resonant keeps/);
   const c = cleanCard({ fields: { outfit: "hoodie", nope: "dropped" }, stamps: { outfit: "2026-11-27T08:00:00Z", energy: "not a date" }, by: { kind: "root" } });
   assert.deepEqual(c.fields, { outfit: "hoodie" });
   assert.deepEqual(c.stamps, { outfit: "2026-11-27T08:00:00Z" });

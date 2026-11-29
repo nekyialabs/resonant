@@ -7,9 +7,9 @@ import { useCellSize, useModSites, type ModSiteRef } from "./modSites";
 // Client widgets: a mod's own code that draws on the surface itself (a clock that ticks, a
 // board that answers keys) without a round trip to Claude Code for every frame. Claude Code
 // serves the code (its surface runtime plus the mod's modules, compiled) and the widget runs
-// here in a sandboxed frame: scripts but no same-origin access, so it can't reach Clod's page,
+// here in a sandboxed frame: scripts but no same-origin access, so it can't reach Resonant's page,
 // cookies or server. All that crosses is plain data: the frame sends the tree it drew as JSON,
-// Clod draws that tree with its own elements, and presses go back through Claude Code (so other
+// Resonant draws that tree with its own elements, and presses go back through Claude Code (so other
 // mods' hooks see them) before the frame runs the widget's handler.
 
 let nextRef = 1;
@@ -162,7 +162,7 @@ export function ModClient({ node, site }: { node: ModElement; site: ModSiteRef }
   );
 }
 
-/** Gives each element with a handler in the frame the press shape Clod's elements send. */
+/** Gives each element with a handler in the frame the press shape Resonant's elements send. */
 function withPresses(node: ModNode, plugin: string): ModNode {
   if (!node || typeof node !== "object") return node;
   const out: ModElement = { ...node };
@@ -173,7 +173,7 @@ function withPresses(node: ModNode, plugin: string): ModNode {
 
 /**
  * The frame: an import map of the runtime and the mod's modules (each a data: URL), and a
- * bootstrap that mounts the widget, redraws it when it asks, runs its timers, and talks to Clod
+ * bootstrap that mounts the widget, redraws it when it asks, runs its timers, and talks to Resonant
  * only by postMessage.
  */
 export function frameDocument(mod: ClientModule, entry: string, component: string, props: unknown, columns: number, rows: number): string {

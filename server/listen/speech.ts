@@ -6,18 +6,18 @@ import { SAMPLE_RATE } from "./dsp.js";
 import { download, ensurePacked, loadSherpa, RELEASES, unpacked } from "./fetch.js";
 import { measureVoice, type VoiceMeasures } from "./voice.js";
 
-// Clod's speech to text, run on this machine with sherpa-onnx (Apache 2.0, prebuilt for Windows,
+// Resonant's speech to text, run on this machine with sherpa-onnx (Apache 2.0, prebuilt for Windows,
 // macOS and Linux, so nothing to compile): NVIDIA's Parakeet for English, or OpenAI's Whisper. A
 // voice-activity model (Silero VAD, MIT) finds the stretches where someone talks, and the model
 // writes each one down; the same stretches give the plain measurements of the voice (voice.ts).
 // A model comes from sherpa-onnx's GitHub releases the first time, is checked against its
-// SHA-256, and is kept in Clod's data folder (data/hearing), like the sound model.
+// SHA-256, and is kept in Resonant's data folder (data/hearing), like the sound model.
 //
 // Each machine picks its model in Settings › General (stored as speechModel). Unpicked, it uses
-// the recommended one, and while that downloads, the best one already here. CLOD_SPEECH_MODEL
+// the recommended one, and while that downloads, the best one already here. RESONANT_SPEECH_MODEL
 // wins over both: a model's name (tiny, base, small, small.en, turbo, parakeet), a folder holding
 // a sherpa-onnx export (Whisper's encoder, decoder and tokens, or a transducer's with a joiner),
-// or "off". CLOD_SPEECH_LANGUAGE fixes the language (en, de, ...); otherwise Whisper guesses.
+// or "off". RESONANT_SPEECH_LANGUAGE fixes the language (en, de, ...); otherwise Whisper guesses.
 
 export interface WordSegment {
   /** Seconds into the file where it starts and ends. */
@@ -50,7 +50,7 @@ export interface Speech {
 }
 
 export interface SpeechModel {
-  /** As Clod names it to Claude and on Settings. */
+  /** As Resonant names it to Claude and on Settings. */
   label: string;
   kind: "whisper" | "nemo";
   sha256: string;
@@ -76,7 +76,7 @@ const whisper = (id: string, sha256: string, mb: number, english = false): Speec
 });
 
 /**
- * The speech models Clod knows, as sherpa-onnx packs them (int8). Whisper (OpenAI, MIT) hears
+ * The speech models Resonant knows, as sherpa-onnx packs them (int8). Whisper (OpenAI, MIT) hears
  * many languages; Parakeet (NVIDIA, CC BY 4.0) only English, but it makes far fewer mistakes,
  * with accents too, and is about as quick as Whisper base.
  */
@@ -113,8 +113,8 @@ export const speechModelInstalled = (dataDir: string, id: string): boolean => {
   return Boolean(m) && unpacked({ dir: path.join(dataDir, "hearing", m!.dir), files: Object.values(m!.files) });
 };
 
-/** The language set with CLOD_SPEECH_LANGUAGE ("en"), or "" to let the model tell. */
-const speechLanguage = () => process.env.CLOD_SPEECH_LANGUAGE?.trim().toLowerCase() || "";
+/** The language set with RESONANT_SPEECH_LANGUAGE ("en"), or "" to let the model tell. */
+const speechLanguage = () => process.env.RESONANT_SPEECH_LANGUAGE?.trim().toLowerCase() || "";
 
 /** The recognizer (a few hundred MB in memory) is let go after this long with nothing to hear. */
 const IDLE_MS = 3 * 60 * 1000;
@@ -134,7 +134,7 @@ interface ModelFiles {
   fellBack?: string;
 }
 
-// The little of sherpa-onnx-node that Clod uses.
+// The little of sherpa-onnx-node that Resonant uses.
 interface SherpaResult {
   text: string;
   lang?: string;
@@ -187,11 +187,11 @@ export class BuiltInSpeech implements Speech {
   }
 
   /**
-   * Which model: CLOD_SPEECH_MODEL first (a model, a folder, or off), then this machine's choice
+   * Which model: RESONANT_SPEECH_MODEL first (a model, a folder, or off), then this machine's choice
    * in Settings, else "auto": the recommended one, or the best one already here while it downloads.
    */
   choice(): { off: true } | { size: string } | { folder: string } | { auto: true } {
-    const env = process.env.CLOD_SPEECH_MODEL?.trim();
+    const env = process.env.RESONANT_SPEECH_MODEL?.trim();
     if (env) {
       if (/^(off|none|no|false|0)$/i.test(env)) return { off: true };
       if (/^auto$/i.test(env)) return { auto: true };
@@ -242,7 +242,7 @@ export class BuiltInSpeech implements Speech {
       () => this.filesOf(id),
       (e: Error) => {
         throw new Error(
-          `Clod couldn't get its speech model (${e.message}). It downloads ${url} (about ${m.mb} MB) the first time; to place it by hand, unpack that file and set CLOD_SPEECH_MODEL to the folder.`,
+          `Resonant couldn't get its speech model (${e.message}). It downloads ${url} (about ${m.mb} MB) the first time; to place it by hand, unpack that file and set RESONANT_SPEECH_MODEL to the folder.`,
         );
       },
     );
@@ -264,7 +264,7 @@ export class BuiltInSpeech implements Speech {
         await download(`${base}/${VAD.file}`, vad, VAD.sha256);
         return vad;
       } catch (e) {
-        throw new Error(`Clod couldn't get its voice-activity model (${(e as Error).message}). Save ${base}/${VAD.file} as ${vad}.`);
+        throw new Error(`Resonant couldn't get its voice-activity model (${(e as Error).message}). Save ${base}/${VAD.file} as ${vad}.`);
       }
     })();
     const job = this.vadFile;
@@ -275,7 +275,7 @@ export class BuiltInSpeech implements Speech {
   /** The model to hear with now, downloading it the first time. */
   async ensureModel(): Promise<ModelFiles> {
     const c = this.choice();
-    if ("off" in c) throw new Error("words are turned off (CLOD_SPEECH_MODEL=off).");
+    if ("off" in c) throw new Error("words are turned off (RESONANT_SPEECH_MODEL=off).");
     let files: Omit<ModelFiles, "vad">;
     if ("folder" in c) files = findWhisper(c.folder);
     else if ("size" in c) {
@@ -287,7 +287,7 @@ export class BuiltInSpeech implements Speech {
         if (!alt) throw e;
         files = {
           ...this.filesOf(alt),
-          fellBack: `${SPEECH_MODELS[c.size]!.label} isn't ready (${(e as Error).message.replace(/^Clod couldn't get its speech model \((.*?)\)\..*$/s, "$1")})`,
+          fellBack: `${SPEECH_MODELS[c.size]!.label} isn't ready (${(e as Error).message.replace(/^Resonant couldn't get its speech model \((.*?)\)\..*$/s, "$1")})`,
         };
       }
     } else {
@@ -308,8 +308,8 @@ export class BuiltInSpeech implements Speech {
   }
 
   async locate(): Promise<{ command: string } | { reason: string }> {
-    if ("off" in this.choice()) return { reason: "words are turned off (CLOD_SPEECH_MODEL=off)." };
-    if (!this.sherpa) return { reason: "Clod's speech package (sherpa-onnx) isn't installed for this machine. Run npm install again." };
+    if ("off" in this.choice()) return { reason: "words are turned off (RESONANT_SPEECH_MODEL=off)." };
+    if (!this.sherpa) return { reason: "Resonant's speech package (sherpa-onnx) isn't installed for this machine. Run npm install again." };
     try {
       const m = await this.ensureModel();
       const c = this.choice();
@@ -384,7 +384,7 @@ export class BuiltInSpeech implements Speech {
   }
 
   async transcribe(file: string, maxSeconds: number): Promise<Words> {
-    if (!this.sherpa) throw new Error("Clod's speech package (sherpa-onnx) isn't installed for this machine.");
+    if (!this.sherpa) throw new Error("Resonant's speech package (sherpa-onnx) isn't installed for this machine.");
     const m = await this.ensureModel();
     const wave = await (this.opts.decode ?? decodeAudio)(file, maxSeconds);
     if (this.idle) clearTimeout(this.idle);
@@ -426,7 +426,7 @@ export function findWhisper(folder: string): Omit<ModelFiles, "vad"> {
   const tokens = pick(/tokens\.txt$/);
   if (!encoder || !decoder || !tokens) {
     throw new Error(
-      `CLOD_SPEECH_MODEL points at ${folder}, which needs a Whisper encoder, decoder and tokens file (from sherpa-onnx), or set it to one of ${Object.keys(SPEECH_MODELS).join(", ")}.`,
+      `RESONANT_SPEECH_MODEL points at ${folder}, which needs a Whisper encoder, decoder and tokens file (from sherpa-onnx), or set it to one of ${Object.keys(SPEECH_MODELS).join(", ")}.`,
     );
   }
   const at = (f: string) => path.join(folder, f);

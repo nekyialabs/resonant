@@ -39,7 +39,7 @@ interface StoredPasskey {
 }
 
 interface Store {
-  /** Who the passkeys belong to, as the authenticator sees it. One person per Clod. */
+  /** Who the passkeys belong to, as the authenticator sees it. One person per Resonant. */
   userId: string;
   passkeys: StoredPasskey[];
 }
@@ -160,7 +160,7 @@ export function registerPasskeys(app: Express): void {
 
   app.post("/api/login/passkey/options", async (req, res) => {
     const at = originOf(req);
-    if (!at) return refuse(res, 400, "Passkeys need Clod's https address.");
+    if (!at) return refuse(res, 400, "Passkeys need Resonant's https address.");
     const options = await generateAuthenticationOptions({ rpID: at.rpID, userVerification: "preferred", timeout: CHALLENGE_MS });
     issue(options.challenge, "login");
     res.json(options);
@@ -174,7 +174,7 @@ export function registerPasskeys(app: Express): void {
     const found = at && typeof response?.id === "string" ? store.passkeys.find((p) => p.id === response.id && p.rpID === at.rpID) : undefined;
     if (!at || !found) {
       recordFailure(ip);
-      return refuse(res, 401, "That passkey isn't set up for Clod here. Sign in with the password, then add it in Settings › General.");
+      return refuse(res, 401, "That passkey isn't set up for Resonant here. Sign in with the password, then add it in Settings › General.");
     }
     try {
       const result = await verifyAuthenticationResponse({
@@ -208,13 +208,13 @@ export function registerPasskeys(app: Express): void {
 
   app.post("/api/passkeys/register/options", requireOwner, async (req, res) => {
     const at = originOf(req);
-    if (!at) return refuse(res, 400, "Passkeys only work at Clod's https address (or localhost). Open Clod there to add one.");
+    if (!at) return refuse(res, 400, "Passkeys only work at Resonant's https address (or localhost). Open Resonant there to add one.");
     const options = await generateRegistrationOptions({
-      rpName: "Clod",
+      rpName: "Resonant",
       rpID: at.rpID,
       userID: Buffer.from(store.userId, "base64url"),
-      userName: `clod@${os.hostname()}`,
-      userDisplayName: `Clod (${os.hostname()})`,
+      userName: `resonant@${os.hostname()}`,
+      userDisplayName: `Resonant (${os.hostname()})`,
       attestationType: "none",
       timeout: CHALLENGE_MS,
       excludeCredentials: store.passkeys.filter((p) => p.rpID === at.rpID).map((p) => ({ id: p.id, transports: p.transports })),
@@ -226,7 +226,7 @@ export function registerPasskeys(app: Express): void {
 
   app.post("/api/passkeys/register", requireOwner, async (req, res) => {
     const at = originOf(req);
-    if (!at) return refuse(res, 400, "Passkeys only work at Clod's https address (or localhost).");
+    if (!at) return refuse(res, 400, "Passkeys only work at Resonant's https address (or localhost).");
     try {
       const result = await verifyRegistrationResponse({
         response: req.body?.response,
