@@ -3,6 +3,7 @@
 Each machine has two pages, opened from the top of the sidebar (or Ctrl K → Home / Command). A switch in the top bar flips between them. With more than one machine, chips at the top pick which machine you're looking at, each with its count of what needs you.
 
 - **Home** is the two of you: Claude's mantel (the room behind the orb, the orb, a face, a note, and where it is), Claude's card (mood and thoughts), your card, notes between you, countdowns, what Claude made for you, and what you've been circling. A small tile counts what needs you and links to Command.
+- **Room pictures** are your own: none come with Clod. Put a picture for each room you want in that machine's `data/rooms/` folder, named after the room (`hearth`, `workshop`, `kitchen`, `den`, `guest-room`, `garden`) with `.webp`, `.jpg`, `.png` or `.avif`, such as `data/rooms/kitchen.jpg`. A room with no picture shows the mantel plain. The pictures are served only behind your sign-in.
 - **Command** runs the machine: approvals with Allow and Deny, MCP questions and sign-ins waiting in any running session, cards Claude pinned, what's happening now, what's coming up (Run now), the plan's 5-hour window as Claude Code last reported it, the Claude Code version, and the MCP servers the running sessions see.
 
 ## Claude's home tools

@@ -287,10 +287,10 @@ export class Hub {
    * With a mode, that run uses it and the session goes back to its own mode afterwards.
    * Resolves with a reason to wait when it can't take a prompt now.
    */
-  async sendFromServer(sessionId: string, text: string, mode?: PermissionMode, limits?: RunLimits): Promise<{ wait: string } | null> {
+  async sendFromServer(sessionId: string, text: string, mode?: PermissionMode, limits?: RunLimits): Promise<{ wait: string; never?: boolean } | null> {
     const busy = { wait: `${agentName()} is busy in that session.` };
-    // A routine never opens a home session, and never takes one over.
-    if (isNoResume(sessionId)) return { wait: NO_RESUME_MESSAGE };
+    // A routine never opens a home session, and never takes one over. Waiting won't change that.
+    if (isNoResume(sessionId)) return { wait: NO_RESUME_MESSAGE, never: true };
     // The person went back in it and hasn't sent yet: a run now would land on the old branch.
     if (await pendingRewind(sessionId)) return { wait: "You went back in that session and haven't sent yet." };
     let runner = this.registry.get(sessionId);

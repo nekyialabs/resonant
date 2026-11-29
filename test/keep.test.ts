@@ -180,7 +180,7 @@ test("care: hygiene, kinds of your own with a label, and edits that keep when it
   // A routine about care of your own kind is done by care with its label.
   const r = s.addRoutine({ label: "Skincare", kind: "other", from: "07:00", to: "09:00" }, YOU);
   assert.equal(s.day(undefined, "you").routines!.find((x) => x.id === r.id)!.status.state, "done");
-  assert.match(describeDay(s.day(undefined, "agent"), "Sage"), /07:30 other: Skincare "the new serum" \(by you, edited 09:30 by them\)/);
+  assert.match(describeDay(s.day(undefined, "agent"), "Wren"), /07:30 other: Skincare "the new serum" \(by you, edited 09:30 by them\)/);
 });
 
 test("a door tick carries one line of words, in this machine's time, and doors are told by time ticked", () => {
@@ -197,7 +197,7 @@ test("a door tick carries one line of words, in this machine's time, and doors a
   const again = s.tickDoor(outfit.id, true, YOU)!;
   assert.equal(again.note, "The blue one after all");
   assert.deepEqual(again.was, [{ value: "The green dress", by: AGENT, at: "2026-11-27T08:40:00.000Z" }]);
-  const text = describeDay(s.day(undefined, "agent"), "Sage");
+  const text = describeDay(s.day(undefined, "agent"), "Wren");
   assert.doesNotMatch(text, /UTC/);
   assert.match(text, /Curtains: ticked at 07:55 by you\n- \[\w+\] Choose an outfit: ticked at 08:40 by them: "The blue one after all"/);
   // Older ticks have no time: it's read from when they were written, in this machine's zone.
@@ -213,7 +213,7 @@ test("a period's start can carry a note, and changing it keeps the old one", () 
   set("2026-11-27T09:00:00Z");
   const q = s.notePeriod("Came two days early", AGENT);
   assert.equal(q.was.at(-1)!.value.note, "Came early, cramps in the night");
-  assert.match(describeDay(s.day(undefined, "agent"), "Sage"), /on the start: "Came two days early"/);
+  assert.match(describeDay(s.day(undefined, "agent"), "Wren"), /on the start: "Came two days early"/);
 });
 
 test("nothing written is overwritten: edits keep the old wording with its time", () => {
@@ -253,7 +253,7 @@ test("the weekly answers stay sealed from the other side until Sunday", () => {
   const theirs = s.day(undefined, "agent").weekly!;
   assert.ok("sealed" in theirs.you!);
   // The agent's tool can't read it either.
-  assert.doesNotMatch(describeDay(s.day(undefined, "agent"), "Sage"), /hard things/);
+  assert.doesNotMatch(describeDay(s.day(undefined, "agent"), "Wren"), /hard things/);
   set("2026-11-29T00:05:00Z");
   const open = s.day(undefined, "agent").weekly!;
   assert.equal(open.open, true);

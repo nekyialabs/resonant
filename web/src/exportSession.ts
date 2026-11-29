@@ -1,6 +1,6 @@
 import { shortPath, toolSummary, type Item, type ToolItem, type WakeItem } from "./transcript";
 
-/** What a wake line says: the routine's name, the task's summary, the command, or "Sage woke up". */
+/** What a wake line says: the routine's name, the task's summary, the command, or "Wren woke up". */
 export function wakeTitle(item: WakeItem, agent = "Claude"): string {
   if (item.source === "routine") return [item.name || "A routine", item.why].filter(Boolean).join(" · ");
   if (item.source === "task") return item.name || "A background task finished";

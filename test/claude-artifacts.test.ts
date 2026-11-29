@@ -19,15 +19,15 @@ const { WebSocketServer, WebSocket } = await import("ws");
 const { Hub } = await import("../server/hub.ts");
 
 test("which Artifact calls make or fetch a page", () => {
-  const url = "https://claude.ai/artifact/ExNop4ruBECgsCBwR6Yv6T";
-  assert.deepEqual(readCall({ file_path: "C:\\work\\page.html" }, `Published to ${url}`), { action: "publish", url, key: "ExNop4ruBECgsCBwR6Yv6T", file: "C:\\work\\page.html" });
+  const url = "https://claude.ai/artifact/GardenPlan77AbCdEfGhIjKl";
+  assert.deepEqual(readCall({ file_path: "C:\\work\\page.html" }, `Published to ${url}`), { action: "publish", url, key: "GardenPlan77AbCdEfGhIjKl", file: "C:\\work\\page.html" });
   assert.equal(readCall({ action: "publish", file_path: "a.png", asset: true, url }, "ok"), null, "an asset upload isn't a page");
   assert.equal(readCall({ action: "list" }, `- Title — ${url}`), null);
   assert.equal(readCall({ action: "read", url, path: "data.json" }, "ok"), null, "one of the artifact's other files");
   const saved = "C:\\Users\\Robin Ash\\.claude\\projects\\x\\tool-results\\artifact-25a8.html";
   const read = readCall({ action: "read", url: "https://claude.ai/code/artifact/abcDEF123" }, `Artifact 25a8 · owned by you (writer)\nSaved file: ${saved} (68 KB)\n<cowritten-artifact-html>…`);
   assert.deepEqual(read, { action: "read", url: "https://claude.ai/artifact/abcDEF123", key: "abcDEF123", file: saved });
-  assert.equal(libraryId("ExNop4ruBECgsCBwR6Yv6T"), "claude-exnop4rubecgscbwr6yv6t");
+  assert.equal(libraryId("GardenPlan77AbCdEfGhIjKl"), "claude-gardenplan77abcdefghijkl");
 });
 
 test("finding the saved file, the inline page and the title", () => {

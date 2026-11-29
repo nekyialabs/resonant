@@ -170,6 +170,8 @@ export function homeFor(machine: string) {
         json<{ file: HomeFile }>(r),
       ),
     fileUrl: (id: string) => `${base}/files/${encodeURIComponent(id)}`,
+    /** The machine's own picture for a room (data/rooms/ there); none means a plain mantel. */
+    roomUrl: (room: string) => `${base}/rooms/${encodeURIComponent(room)}`,
     addNote: (note: { text?: string; audioId?: string; pictureId?: string; transcript?: string }) => send("POST", `${base}/notes`, note).then((r) => json<H>(r)),
     /** Pin or take down; keep for good or let go. */
     setNote: (id: string, change: { pinned?: boolean; kept?: boolean }) => send("PATCH", `${base}/notes/${encodeURIComponent(id)}`, change).then((r) => json<H>(r)),

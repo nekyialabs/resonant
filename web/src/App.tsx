@@ -85,6 +85,7 @@ import { Tips } from "./components/Tips";
 import { TriesView, WorktreeRowTag } from "./components/Worktrees";
 import { openTries } from "./worktreeApi";
 import { isTouch, useDrawerSwipe, useInertBehind, useLongPress, watchKeyboard } from "./mobile";
+import { readPref, writePref } from "./prefs";
 
 /** Extra words the palette matches for each side panel tab. */
 const PANEL_WORDS: Record<string, string> = {
@@ -273,21 +274,6 @@ function PasskeyOffer({ onDone }: { onDone: () => void }) {
 }
 
 export { ago };
-
-function readPref(key: string, fallback: string) {
-  try {
-    return localStorage.getItem(key) ?? fallback;
-  } catch {
-    return fallback;
-  }
-}
-function writePref(key: string, value: string) {
-  try {
-    localStorage.setItem(key, value);
-  } catch {
-    // private window: keep it for this visit only
-  }
-}
 
 function Shell({ onLogout }: { onLogout: () => void }) {
   const m = useMachines(onLogout);

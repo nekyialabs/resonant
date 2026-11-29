@@ -6,7 +6,7 @@ const { groupByMachine, OTHER } = await import("../web/src/sidebarGroups.ts");
 const row = (machine: string, cwd: string | null, t: number, home = false) => ({ machine, cwd, lastModified: t, home, id: `${machine}-${cwd}-${t}` });
 
 test("each machine gets a section, in the machine list's order", () => {
-  const rows = [row("vps", "/home/ubuntu", 9), row("local", "C:/AI/Wren", 8), row("vps", "/home/ubuntu", 7)];
+  const rows = [row("vps", "/home/ubuntu", 9), row("local", "C:/AI/notes", 8), row("vps", "/home/ubuntu", 7)];
   const groups = groupByMachine(rows, ["local", "vps"], "local");
   assert.deepEqual(
     groups.map((g) => [g.machine, g.count]),
@@ -16,7 +16,7 @@ test("each machine gets a section, in the machine list's order", () => {
     ],
   );
   // The same path on two machines stays two folders; this machine's keep the bare path as key.
-  assert.equal(groups[0].folders[0].key, "C:/AI/Wren");
+  assert.equal(groups[0].folders[0].key, "C:/AI/notes");
   assert.equal(groups[1].folders[0].key, "vps:/home/ubuntu");
 });
 
@@ -31,15 +31,15 @@ test("home sessions come out of their folder and sit first", () => {
 test("one-off folders and no-folder sessions gather in Other folders", () => {
   const rows = [
     row("local", "C:/a/serene-jennings", 9),
-    row("local", "C:/AI/Wren", 8),
+    row("local", "C:/AI/notes", 8),
     row("local", null, 7),
-    row("local", "C:/AI/Wren", 6),
+    row("local", "C:/AI/notes", 6),
     row("local", "C:/a/sad-sutherland", 5),
   ];
   const [g] = groupByMachine(rows, ["local"], "local");
   assert.deepEqual(
     g.folders.map((f) => f.cwd),
-    ["C:/AI/Wren"],
+    ["C:/AI/notes"],
   );
   assert.ok(g.other);
   assert.equal(g.other.key, `local${OTHER}`);
@@ -66,15 +66,15 @@ test("worktree sessions sit in their repository's folder", () => {
     { ...row("local", "C:/AI/clod/.claude/worktrees/tidy-basket-1", 9), worktree: { main: "C:/AI/clod" } },
     { ...row("local", "C:/AI/clod/.claude/worktrees/tidy-basket-2", 8), worktree: { main: "C:/AI/clod" } },
     row("local", "C:/AI/clod", 7),
-    row("local", "C:/AI/Wren", 6),
-    row("local", "C:/AI/Wren", 5),
+    row("local", "C:/AI/notes", 6),
+    row("local", "C:/AI/notes", 5),
   ];
   const [g] = groupByMachine(rows, ["local"], "local");
   assert.deepEqual(
     g.folders.map((f) => [f.cwd, f.list.length]),
     [
       ["C:/AI/clod", 3],
-      ["C:/AI/Wren", 2],
+      ["C:/AI/notes", 2],
     ],
   );
   assert.equal(g.other, null);

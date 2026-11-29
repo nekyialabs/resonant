@@ -163,7 +163,7 @@ test("the person never sees the line: page and server both take it out", () => {
 });
 
 test("the agent is told about the line only when it comes", () => {
-  const base = { machine: "pc", agentName: "Sage", otherMachines: [], dataDir: "/d" };
+  const base = { machine: "pc", agentName: "Wren", otherMachines: [], dataDir: "/d" };
   assert.match(orientation({ ...base, keep: ["ledger"], keepNote: true }), /<clod-keep day="\.\.\." now="\.\.\.">: where today stands in Keep's Ledger/);
   assert.doesNotMatch(orientation({ ...base, keep: ["ledger"], keepNote: false }), /clod-keep/);
   assert.doesNotMatch(orientation({ ...base, keep: ["shelf"], keepNote: true }), /clod-keep/);

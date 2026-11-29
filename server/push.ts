@@ -19,7 +19,7 @@ import { agentName, withAgentName } from "./clod-settings.js";
 const keysFile = path.join(config.dataDir, "vapid.json");
 const subsFile = path.join(config.dataDir, "push-subscriptions.json");
 // Push services ask senders for a contact. A project URL keeps personal details out of it.
-const CONTACT = process.env.CLOD_PUSH_CONTACT || "https://github.com/codependentai/clod";
+const CONTACT = process.env.CLOD_PUSH_CONTACT || "https://github.com/nekyialabs/clod";
 
 /** What one device wants to hear about. Set from the bell card on that device. */
 export interface PushPrefs {

@@ -1,7 +1,9 @@
 import express, { type Express, type NextFunction, type Request, type Response } from "express";
 import fs from "node:fs";
+import path from "node:path";
 import { requireAuth } from "./auth.js";
-import { HomeStore, Invalid, MAX_FILE_BYTES, NotFound, cleanCard, type By } from "./home.js";
+import { config } from "./config.js";
+import { HomeStore, Invalid, MAX_FILE_BYTES, NotFound, ROOMS, cleanCard, type By } from "./home.js";
 import type { ElicitationAsk, McpServerInfo, PermissionRequest } from "./protocol.js";
 import type { Runner } from "./runner.js";
 import type { HearingStatus } from "./hearing.js";
@@ -22,6 +24,7 @@ import type { HearingStatus } from "./hearing.js";
 //   DELETE /api/home/notes/:id            for good, wall or earlier (a pinned note is taken down first)
 //   POST   /api/home/files                raw audio or picture body (?name=), up to 10 MB → { file }
 //   GET    /api/home/files/:id            the file
+//   GET    /api/home/rooms/:room          the picture behind the orb for that room, from data/rooms/
 //   POST   /api/home/countdowns           { label, date }; DELETE /api/home/countdowns/:id
 //   DELETE /api/home/made/:id | /api/home/circling/:id | /api/home/pins/:id
 //   GET    /api/command                   approvals, questions and MCP sign-ins waiting in every
@@ -43,6 +46,20 @@ export interface PlanLimit {
 }
 
 const YOU: By = { kind: "you" };
+
+// Room pictures are the person's own (their home, a place they like), so none come with Clod:
+// each machine reads them from data/rooms/<room>.webp (or .jpg, .jpeg, .png, .avif). A room with
+// no picture shows the mantel plain.
+const ROOM_TYPES: Record<string, string> = { ".webp": "image/webp", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".avif": "image/avif" };
+
+export function roomPicture(room: string, dir = path.join(config.dataDir, "rooms")): { file: string; mime: string } | null {
+  if (!(ROOMS as readonly string[]).includes(room)) return null;
+  for (const [ext, mime] of Object.entries(ROOM_TYPES)) {
+    const file = path.join(dir, room + ext);
+    if (fs.existsSync(file)) return { file, mime };
+  }
+  return null;
+}
 
 export function registerHome(app: Express, store: HomeStore, deps: CommandDeps): void {
   const handle =
@@ -129,6 +146,16 @@ export function registerHome(app: Express, store: HomeStore, deps: CommandDeps):
     res.setHeader("Cache-Control", "private, max-age=31536000, immutable");
     res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
     fs.createReadStream(p).pipe(res);
+  }));
+
+  app.get("/api/home/rooms/:room", requireAuth, handle((req, res) => {
+    const pic = roomPicture(String(req.params.room));
+    if (!pic) throw new NotFound("A picture for that room");
+    res.setHeader("Content-Type", pic.mime);
+    // Short, so a picture swapped in data/rooms/ shows within the hour.
+    res.setHeader("Cache-Control", "private, max-age=3600");
+    res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
+    fs.createReadStream(pic.file).pipe(res);
   }));
 
   app.post("/api/home/notes", requireAuth, handle((req, res) => {

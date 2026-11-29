@@ -13,7 +13,7 @@ export const ROUTINE_MARKS = ["done", "skipped"] as const;
 export const FLOWS = ["none", "spotting", "light", "medium", "heavy"] as const;
 export const PET_EVENTS = ["vet", "weight", "grooming", "other"] as const;
 export const PARTS = ["care", "routines", "doors", "pairs", "tally", "rules", "cycle", "pets", "weekly", "today", "shelf", "stickers"] as const;
-/** The sticker kinds, drawn on the page: Sage and Robin's own seven, then sun, flower and a cup of tea. */
+/** The sticker kinds, drawn on the page: seven picked by Keep's first two users, then sun, flower and a cup of tea. */
 export const STICKER_KINDS = ["star", "heart", "paw", "moon", "lion", "kitten", "leaf", "sun", "flower", "cup"] as const;
 /** What sits on the Shelf (things enjoyed together). */
 export const SHELF_KINDS = ["film", "series", "book", "music", "recipe", "fun"] as const;

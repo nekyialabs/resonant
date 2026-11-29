@@ -235,7 +235,7 @@ function HomeBento({ machine, machines, socket, sessions, command, onOpen, onPag
     <div className="bn">
       {/* The mantel: Claude's room, orb, face and note. */}
       <div className="tile mantel c4 r2 tl">
-        {m.room && <div className="hm-room" style={{ backgroundImage: `url(/rooms/${m.room}.webp)` }} aria-hidden="true" />}
+        {m.room && <div className="hm-room" style={{ backgroundImage: `url(${homeApi.roomUrl(m.room)})` }} aria-hidden="true" />}
         <div className="inner">
           <div className="hm-orbs">
             <div className="hm-orbwrap">

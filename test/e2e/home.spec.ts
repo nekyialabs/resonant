@@ -85,7 +85,7 @@ test("Claude's orb is a flowing light: its colours and energy show, each energy 
     return !a.equals(await canvas.screenshot());
   };
 
-  // Sage's orb: amber with lavender.
+  // Wren's orb: amber with lavender.
   await setOrb({ colors: ["amber", "lavender"], energy: "lively" });
   await expect(orb).toHaveAttribute("data-colors", "amber+lavender");
   await expect(orb).toHaveAttribute("data-energy", "lively");

@@ -141,8 +141,8 @@ test("a home session refuses send, fork, regenerate, take over and restart, and 
   assert.ok(!p.seen.some((m) => m.type === "elsewhere"));
 });
 
-test("a routine is told to wait, not let in, on a home session", async () => {
-  assert.deepEqual(await hub.sendFromServer(HOME, "wake up"), { wait: settings.NO_RESUME_MESSAGE });
+test("a routine is turned away, not let in, on a home session", async () => {
+  assert.deepEqual(await hub.sendFromServer(HOME, "wake up"), { wait: settings.NO_RESUME_MESSAGE, never: true });
   assert.equal(hub.registry.get(HOME), undefined);
 });
 

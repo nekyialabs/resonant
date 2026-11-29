@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Install Clod on a Linux machine (made for Ubuntu, headless is fine) so another Clod can reach it.
 #
-#   git clone https://github.com/codependentai/clod.git ~/clod
+#   git clone https://github.com/nekyialabs/clod.git ~/clod
 #   cd ~/clod && bash scripts/install-linux.sh
 #
 # Run it as the user who is signed in to Claude Code, not as root. It asks for sudo only

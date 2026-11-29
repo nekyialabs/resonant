@@ -408,7 +408,7 @@ img.folder-fav { border-radius: var(--r-xs); object-fit: contain; transition: fi
 .md code { font-size: 0.8em; background: var(--bg-3); color: var(--amber-bright); padding: 1px 5px; border-radius: var(--r-xs); }
 .md pre { background: var(--bg-2); border: 1px solid var(--line); border-radius: var(--r-control); padding: 12px 14px; overflow-x: auto; }
 .md pre code { background: none; padding: 0; color: var(--text); font-size: 12px; line-height: 1.6; }
-/* A quote sits on a soft paper tint (no side line: Robin's rule, no accent lines down the left of anything). */
+/* A quote sits on a soft paper tint (no side line: a design rule, no accent lines down the left of anything). */
 .md blockquote { padding: 8px 14px; border-radius: var(--r-control); background: var(--soft-fill); color: var(--text-2); }
 .md table { border-collapse: separate; border-spacing: 0; font: 13px/1.5 var(--sans); display: block; width: max-content; max-width: 100%; overflow-x: auto; border: 1px solid var(--line); border-radius: var(--r-card); }
 .md th, .md td { padding: 7px 14px; text-align: left; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }

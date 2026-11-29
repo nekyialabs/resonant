@@ -10,7 +10,7 @@ export interface SentRef {
   name: string;
   mime: string;
   bytes: number;
-  /** A picture that's already in the page (a data: URL, like one Robin attached): shown as is. */
+  /** A picture that's already in the page (a data: URL, like one you attached): shown as is. */
   src?: string;
 }
 

@@ -84,14 +84,14 @@ test("live: a turn after the last one ended gets its own wake line", () => {
 
 test("Clod's routines show as wake lines, not as the person's message", () => {
   const t = new Transcript();
-  t.add(prompt('[Clod · "Night wake" · scheduled run]\n\nLook in on Robin. If she is asleep, leave a note.'), false);
+  t.add(prompt('[Clod · "Night wake" · scheduled run]\n\nLook in on Robin. If they are asleep, leave a note.'), false);
   t.add(reply("m1", "Left a note."), false);
   const [wake] = t.items;
   assert.ok(wake.kind === "wake");
   assert.equal(wake.source, "routine");
   assert.equal(wake.name, "Night wake");
   assert.equal(wake.why, "scheduled run");
-  assert.equal(wake.prompt, "Look in on Robin. If she is asleep, leave a note.");
+  assert.equal(wake.prompt, "Look in on Robin. If they are asleep, leave a note.");
   assert.equal(t.items.some((i) => i.kind === "user"), false);
   // Live, from the echo, the same; the SDK's replay doesn't add a second.
   const live = new Transcript();
@@ -132,7 +132,7 @@ test("exports name the wake and keep its prompt", () => {
   const t = new Transcript();
   t.add(prompt('[Clod · "Night wake" · scheduled run]\n\nLook in on Robin.'), false);
   t.add(reply("m1", "Left a note."), false);
-  const meta = { title: "Night", cwd: null, agent: "Sage", verb: () => "Ran" };
+  const meta = { title: "Night", cwd: null, agent: "Wren", verb: () => "Ran" };
   assert.deepEqual(exportParts(t.items, meta)[0], { kind: "wake", title: "Night wake · scheduled run", text: "Look in on Robin.", at: Date.parse("2026-11-28T03:00:00Z") });
   assert.match(toMarkdown(t.items, meta), /### Night wake · scheduled run · .*\n\n> Look in on Robin\./);
 });

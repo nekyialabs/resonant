@@ -168,7 +168,7 @@ button.kp-env.blank:not(:disabled) .kp-env-s { color: var(--you); font-weight: 5
 .kp-grow { flex: 1 1 10rem; }
 
 /* The top of the day: slips on paper, and the agent's want in one soft amber-tinted card. No accent
-   lines down the side of a card, anywhere in Keep (Robin's rule). */
+   lines down the side of a card, anywhere in Keep (a design rule). */
 .kp-slips { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 .kp-slip { position: relative; padding: 12px 14px 8px; border-radius: 10px; background: linear-gradient(180deg, var(--paper), var(--paper-2)); color: var(--paper-ink); box-shadow: var(--paper-glow); }
 .kp-slip.seen { box-shadow: 0 0 0 1px rgba(120, 90, 40, .14); }

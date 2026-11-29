@@ -95,7 +95,11 @@ export interface Driver {
    * Send to an existing session, in this mode for this run when given. Resolves with a reason
    * to wait if it can't take a prompt now.
    */
-  sendTo(sessionId: string, text: string, mode?: PermissionMode, opts?: RunLimits): Promise<{ wait: string } | null>;
+  /**
+   * Null when the prompt went in. `wait` when the session can't take it now (the run waits and retries);
+   * with `never`, it will never take one (a home session), so the run fails at once instead of waiting.
+   */
+  sendTo(sessionId: string, text: string, mode?: PermissionMode, opts?: RunLimits): Promise<{ wait: string; never?: boolean } | null>;
   /** Something in the list changed: tell open pages. */
   changed(): void;
 }
@@ -326,6 +330,11 @@ export class Orchestrator {
         return this.log(r, reason, "started", sessionId, null);
       }
       const wait = await this.driver.sendTo(r.target.sessionId, text, r.mode ?? undefined, this.limits(r));
+      if (wait?.never) {
+        // Waiting won't help (a home session Clod never opens): fail now, not after hours of retries.
+        this.markRun(r, reason);
+        return this.log(r, reason, "failed", r.target.sessionId, wait.wait);
+      }
       if (wait) {
         // A run by hand doesn't queue: you're here, so say why and let you try again.
         if (reason === "manual") return this.log(r, reason, "skipped", r.target.sessionId, wait.wait);

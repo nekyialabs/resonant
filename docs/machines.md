@@ -26,7 +26,7 @@ Pair one way only unless you need both. A machine that holds a key to another is
 Sign in to Claude Code on it first, as your normal user (run `claude` once). Tailscale should be up (`sudo tailscale up`). Then:
 
 ```bash
-git clone https://github.com/codependentai/clod.git ~/clod
+git clone https://github.com/nekyialabs/clod.git ~/clod
 cd ~/clod
 bash scripts/install-linux.sh
 ```
@@ -53,7 +53,7 @@ Run the script again at any time. It keeps `.env` and only redoes what is missin
 Sign in to Claude Code on it first (run `claude` once). Install Tailscale and sign in. Then, in a normal PowerShell window (not as administrator):
 
 ```powershell
-git clone https://github.com/codependentai/clod.git C:\clod
+git clone https://github.com/nekyialabs/clod.git C:\clod
 cd C:\clod
 powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1
 ```

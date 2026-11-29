@@ -21,6 +21,7 @@ function setup(start = "2026-11-26T10:00:00Z") {
   const sent: { to: string; text: string; mode?: string; noFullAccess?: boolean }[] = [];
   let busy: string | null = null;
   let failNew: string | null = null;
+  let home = false;
   const driver = {
     startNew: async (cwd: string, text: string, mode?: string, limits?: { noFullAccess?: boolean }) => {
       if (failNew) throw new Error(failNew);
@@ -28,6 +29,7 @@ function setup(start = "2026-11-26T10:00:00Z") {
       return "44444444-4444-4444-8444-444444444444";
     },
     sendTo: async (sessionId: string, text: string, mode?: string, limits?: { noFullAccess?: boolean }) => {
+      if (home) return { wait: "This is a home session that runs in another app.", never: true };
       if (busy) return { wait: busy };
       sent.push({ to: sessionId, text, ...(mode ? { mode } : {}), ...(limits?.noFullAccess ? { noFullAccess: true } : {}) });
       return null;
@@ -43,6 +45,7 @@ function setup(start = "2026-11-26T10:00:00Z") {
     advance: (minutes: number) => (now = new Date(now.getTime() + minutes * 60_000)),
     setBusy: (reason: string | null) => (busy = reason),
     setFailNew: (reason: string | null) => (failNew = reason),
+    setHome: (on: boolean) => (home = on),
   };
 }
 
@@ -129,6 +132,23 @@ test("a run that waits too long is skipped", async () => {
   assert.equal(sent.length, 0);
   assert.equal(o.overview().runs[0].outcome, "skipped");
   assert.equal(o.overview().routines[0].done, true);
+});
+
+test("a run aimed at a home session fails at once instead of waiting for hours", async () => {
+  const { o, sent, advance, setHome } = setup();
+  o.create({ prompt: "Ping", target: { kind: "session", sessionId: SESSION }, schedule: { kind: "once", at: "2026-11-26T10:01:00Z" } });
+  setHome(true);
+  advance(2);
+  await o.tick();
+  assert.equal(sent.length, 0);
+  assert.equal(o.overview().runs[0].outcome, "failed");
+  assert.match(o.overview().runs[0].detail ?? "", /home session/);
+  assert.equal(o.overview().routines[0].waitingSince, null);
+  assert.equal(o.overview().routines[0].done, true);
+  // Nothing left to retry on the next tick.
+  advance(1);
+  await o.tick();
+  assert.equal(o.overview().runs.length, 1);
 });
 
 test("a timer missed by more than 12 hours is skipped, not fired late", async () => {

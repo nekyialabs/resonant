@@ -1,6 +1,6 @@
 # Install Clod on a Windows PC so you can use it from a browser, and so another Clod can pair with it.
 #
-#   git clone https://github.com/codependentai/clod.git C:\clod
+#   git clone https://github.com/nekyialabs/clod.git C:\clod
 #   cd C:\clod
 #   powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1
 #

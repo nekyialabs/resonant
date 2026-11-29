@@ -7,7 +7,7 @@ import { tmp } from "./helpers.ts";
 
 const { HomeStore, ORB_COLORS, ORB_ENERGIES, orbFromLegacy, readOrb, NOTES_PER_SIDE, EARLIER_DAYS, MAX_PINNED, isPinned, cleanCard, mergeCards } = await import("../server/home.ts");
 const { homeServer, setHomeBackend } = await import("../server/home-tools.ts");
-const { registerHome, PlanLimits, command } = await import("../server/home-routes.ts");
+const { registerHome, PlanLimits, command, roomPicture } = await import("../server/home-routes.ts");
 const auth = await import("../server/auth.ts");
 const express = (await import("express")).default;
 const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
@@ -228,7 +228,7 @@ test("every orb colour and energy goes through the mantel tool and stays", async
     return { text: res.content.map((c) => c.text).join("\n"), isError: Boolean(res.isError) };
   };
 
-  // Sage's orb: amber with lavender, then an energy in a later call. Nothing set earlier is lost.
+  // Wren's orb: amber with lavender, then an energy in a later call. Nothing set earlier is lost.
   await call({ orb_colors: ["amber", "lavender"] });
   const r = await call({ orb_energy: "lively" });
   assert.deepEqual(s.get().mantel.orb, { colors: ["amber", "lavender"], energy: "lively", color: "amber", blend: "lavender" });
@@ -401,4 +401,15 @@ test("a recording's own type, with its codecs, goes on the wall (Chrome and Safa
   assert.equal(s.saveFile("voice-note.m4a", "audio/mp4; codecs=mp4a.40.2", Buffer.from("mp4")).mime, "audio/mp4");
   assert.throws(() => s.saveFile("x", "text/html;charset=utf-8", Buffer.from("<p>")), /Only audio and pictures/);
   assert.throws(() => s.saveFile("voice-note.m4a", "audio/mp4", Buffer.alloc(0)), /empty/);
+});
+
+test("room pictures come from the machine's own folder, and only for known rooms", () => {
+  const dir = fs.mkdtempSync(path.join(tmp, "rooms-"));
+  assert.equal(roomPicture("den", dir), null, "no picture: the mantel stays plain");
+  fs.writeFileSync(path.join(dir, "den.jpg"), "jpeg");
+  fs.writeFileSync(path.join(dir, "den.webp"), "webp");
+  assert.deepEqual(roomPicture("den", dir), { file: path.join(dir, "den.webp"), mime: "image/webp" });
+  fs.writeFileSync(path.join(dir, "attic.png"), "png");
+  assert.equal(roomPicture("attic", dir), null, "not one of the rooms");
+  assert.equal(roomPicture("../den", dir), null);
 });
