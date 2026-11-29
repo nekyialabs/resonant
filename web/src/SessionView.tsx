@@ -151,6 +151,11 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
   const stick = useRef(true);
   // Where the view was last pinned to the bottom: scrolling there is the page's own doing, not the reader's.
   const pinnedAt = useRef(-1);
+  /** Follow the conversation down again from wherever the view is now. */
+  const follow = () => {
+    stick.current = true;
+    pinnedAt.current = -1;
+  };
   // Words selected in a message: a Reply button for just those words.
   const selReply = useSelectionReply(scroller);
   // Scrolled up from the bottom: show the "Latest" pill (polish #16).
@@ -585,6 +590,12 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
     el.scrollTop = el.scrollHeight;
     pinnedAt.current = el.scrollTop;
   };
+  // A scroll up whose scroll event hasn't come yet still lets go: a render in between
+  // mustn't pull the view back down. (Content shrinking leaves it at the bottom, so it stays.)
+  const stillPinned = (el: HTMLElement) => {
+    if (pinnedAt.current >= 0 && el.scrollTop < pinnedAt.current - 2 && el.scrollHeight - el.scrollTop - el.clientHeight >= 80) stick.current = false;
+    return stick.current;
+  };
   useLayoutEffect(() => {
     const el = scroller.current;
     const keep = keepInView.current;
@@ -599,9 +610,9 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
       // Messages just above it get their real height only once they're drawn, a frame later:
       // hold it in place a little longer (the size watcher below).
       if (m) holdInView.current = { uuid: keep.uuid, top: keep.top, until: Date.now() + 1000 };
-      else if (keep.restored) stick.current = true;
+      else if (keep.restored) follow();
     }
-    if (el && stick.current) pinTo(el);
+    if (el && stick.current && stillPinned(el)) pinTo(el);
   });
   // Also when the conversation grows without a render here: the streaming reply, a picture or code
   // colour arriving, or a message off screen getting its real height once it's drawn.
@@ -612,7 +623,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
       const keep = new ResizeObserver(() => {
       const hold = holdInView.current;
       if (hold && Date.now() > hold.until) holdInView.current = null;
-      if (stick.current) pinTo(el);
+      if (stick.current && stillPinned(el)) pinTo(el);
       else if (holdInView.current) {
         const m = el.querySelector<HTMLElement>(`[data-uuid="${CSS.escape(hold!.uuid)}"]`);
         if (m) el.scrollTop += m.getBoundingClientRect().top - el.getBoundingClientRect().top - hold!.top;
@@ -765,7 +776,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
       else socket.send({ type: "reload_tools", sessionId });
       return true;
     }
-    stick.current = true;
+    follow();
     // Through the outbox: saved on this device until the machine says it has it, so a reload or
     // a dropped connection can't lose it. Written offline, it goes when the machine is back.
     sendDurable(socket.machine, {
@@ -806,7 +817,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
   // Reactions, Reply, keeping a reply, Regenerate: what the conversation's messages offer.
   const regenerate = () => {
     setError("");
-    stick.current = true;
+    follow();
     socket.send({ type: "regenerate", sessionId, settings: { ...settings, mode } });
   };
   const openElsewhere = elsewhere.length > 0 && !summary?.live && !home;
@@ -1132,7 +1143,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
               type="button"
               className="jump-latest"
               onClick={() => {
-                stick.current = true;
+                follow();
                 scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: "smooth" });
               }}
             >
