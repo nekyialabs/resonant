@@ -46,3 +46,7 @@ tmp/
 !resonant.example.yaml
 !.env.example
 !examples/
+
+# Room pictures are your own (see packages/frontend/public/rooms/README.md)
+packages/frontend/public/rooms/*
+!packages/frontend/public/rooms/README.md
