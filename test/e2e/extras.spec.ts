@@ -67,6 +67,8 @@ test("a session opens where you left it, until something new comes in", async ({
     await composer(page).press("Enter");
     await expect(page.locator(".a-msg").filter({ hasText: `line 24 of row ${n}` })).toBeVisible();
   }
+  // Let the last turn finish first: while it runs, the chat follows the reply down.
+  await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
   const scroll = page.locator(".convo .scroll");
   // Read back up to the first reply, and stop there.
   await page.locator(".a-msg").filter({ hasText: "line 24 of row 1" }).first().scrollIntoViewIfNeeded();

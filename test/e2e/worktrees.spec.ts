@@ -13,7 +13,7 @@ test.describe.configure({ mode: "serial" });
 const shopFolder = () => {
   const dir = fs
     .readdirSync(os.tmpdir())
-    .filter((d) => d.startsWith("clod-e2e-"))
+    .filter((d) => d.startsWith("resonant-e2e-"))
     .map((d) => path.join(os.tmpdir(), d))
     .filter((d) => fs.existsSync(path.join(d, "shop-folder.txt")))
     .sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0];
@@ -49,7 +49,7 @@ test("New worktree: a session on its own branch, named by Claude, grouped under 
   await expect(nav.locator(".wt-tag[title=\"In a worktree: resonant/plant-labels\"]")).toBeVisible();
 
   // The chip is the worktree's branch; the card says where it came from.
-  await page.getByRole("button", { name: /^Git: clod\/plant-labels/ }).click();
+  await page.getByRole("button", { name: /^Git: resonant\/plant-labels/ }).click();
   const card = page.getByRole("dialog", { name: "resonant/plant-labels" });
   await expect(card.getByText(/Worktree of seed-shop/)).toBeVisible();
   await expect(card.getByText("no changes yet")).toBeVisible();
@@ -108,7 +108,7 @@ test("the worktree list removes one, asking first when files would be lost", asy
   await item.getByRole("button", { name: "Remove" }).click();
   await expect(item.getByText(/Removing labels-2 loses it/)).toBeVisible();
   await item.getByRole("button", { name: "Remove anyway" }).click();
-  await expect(page.getByText(/Removed labels-2 and its branch clod\/labels-2/)).toBeVisible();
+  await expect(page.getByText(/Removed labels-2 and its branch resonant\/labels-2/)).toBeVisible();
   expect(fs.existsSync(path.join(shopFolder(), ".claude", "worktrees", "labels-2"))).toBe(false);
 
   // New session starts in the repository, not in the worktree used last (which is gone).

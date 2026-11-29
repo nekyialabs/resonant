@@ -13,7 +13,7 @@ test.describe.configure({ mode: "serial" });
 const shopFolder = () => {
   const dir = fs
     .readdirSync(os.tmpdir())
-    .filter((d) => d.startsWith("clod-e2e-"))
+    .filter((d) => d.startsWith("resonant-e2e-"))
     .map((d) => path.join(os.tmpdir(), d))
     .filter((d) => fs.existsSync(path.join(d, "shop-folder.txt")))
     .sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0];
