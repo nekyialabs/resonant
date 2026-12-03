@@ -24,7 +24,7 @@ export function cleanAttachments(raw: unknown): Attachment[] {
   if (raw.length > MAX_FILES) throw new Error(`Attach up to ${MAX_FILES} files at a time.`);
   let total = 0;
   return raw.map((a: unknown) => {
-    const { kind, name, mediaType, data, voice, seconds } = (a ?? {}) as Record<string, unknown>;
+    const { kind, name, mediaType, data, voice, seconds, ranFor, micEnded, rescued } = (a ?? {}) as Record<string, unknown>;
     if (typeof data !== "string" || typeof mediaType !== "string") throw new Error("Bad attachment");
     const label = typeof name === "string" && name.trim() ? name.trim().slice(0, 200) : "file";
     let size: number;
@@ -54,7 +54,11 @@ export function cleanAttachments(raw: unknown): Attachment[] {
     const out: Attachment = { kind, name: label, mediaType: kind === "text" ? "text/plain" : mediaType, data };
     if (kind === "audio" && voice === true) {
       out.voice = true;
-      if (typeof seconds === "number" && Number.isFinite(seconds) && seconds > 0) out.seconds = Math.min(Math.round(seconds * 10) / 10, 3600);
+      const length = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.min(Math.round(v * 10) / 10, 3600) : undefined);
+      if (length(seconds)) out.seconds = length(seconds);
+      if (length(ranFor)) out.ranFor = length(ranFor);
+      if (micEnded === true) out.micEnded = true;
+      if (length(rescued) !== undefined) out.rescued = length(rescued);
     }
     return out;
   });

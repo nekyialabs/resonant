@@ -445,6 +445,37 @@ export const PICTURE_NOTE = (p: string, layout?: string | null) =>
 /** The summary of a voice message heard for its words only (the page shows it under the player). */
 export const WORDS_ONLY = "Words only. Full listening is off for voice messages on this machine.";
 
+type Take = { voice?: boolean; seconds?: number; ranFor?: number; micEnded?: boolean; rescued?: number; mediaType: string };
+
+/**
+ * What Claude should know about how a voice message was recorded, when it didn't go to plan: the
+ * microphone stopped by itself, or the file plays for less than the recorder ran (iPhones have cut
+ * recordings short). `plays` is how long this machine heard the file play, when it knows. Each
+ * such case is also written to the log, so a recording that keeps coming out short can be traced.
+ */
+export function takeLines(f: Take, plays: number | null): string[] {
+  if (!f.voice) return [];
+  const length = plays ?? f.seconds ?? null;
+  const short = f.ranFor && length !== null && f.ranFor - length > Math.max(1.5, f.ranFor * 0.1);
+  if (f.micEnded || short || f.rescued !== undefined) {
+    console.warn(
+      `[hearing] voice message: ${f.mediaType}, recorder ran ${f.ranFor ?? "?"} s, file plays ${length ?? "?"} s` +
+        `${f.micEnded ? ", microphone ended by itself" : ""}${f.rescued !== undefined ? `, browser's recording played ${f.rescued} s so the page's own copy was sent` : ""}`,
+    );
+  }
+  const lines: string[] = [];
+  if (f.micEnded) {
+    lines.push(
+      `The microphone stopped by itself${length !== null ? ` at ${clock(length)}` : ""} (a call, the screen locking, or a headset going away), so the person may have gone on talking after the recording ended. If it stops mid-sentence, say so and ask for the rest.`,
+    );
+  } else if (short) {
+    lines.push(
+      `The person recorded for ${clock(f.ranFor!)}, but this file plays for only ${clock(length!)}: the end is missing (a fault in the recording, not their choice). If it stops mid-sentence, say so and ask them to send the rest again.`,
+    );
+  }
+  return lines;
+}
+
 /** Extensions for audio sent in chat, so the saved file opens in other tools too. */
 const EXT: Record<string, string> = {
   "audio/mpeg": ".mp3", "audio/mp3": ".mp3", "audio/mp4": ".m4a", "audio/x-m4a": ".m4a", "audio/aac": ".aac",
@@ -458,7 +489,7 @@ const EXT: Record<string, string> = {
  * the words instead, with where the file is so Claude can work with it. Music and singing also
  * come with a picture of the sound, as an image Claude sees. Other files pass through.
  */
-export async function hearAttachments<A extends { kind: string; name: string; mediaType: string; data: string; voice?: boolean; seconds?: number }>(
+export async function hearAttachments<A extends { kind: string; name: string; mediaType: string; data: string } & Omit<Take, "mediaType">>(
   files: A[],
   hearing: Hearing,
   dir: string,
@@ -476,13 +507,14 @@ export async function hearAttachments<A extends { kind: string; name: string; me
     fs.mkdirSync(dir, { recursive: true });
     const saved = path.join(dir, `${crypto.randomUUID().slice(0, 12)}${ext}`);
     fs.writeFileSync(saved, Buffer.from(f.data, "base64"));
-    const { voice: _voice, seconds: _seconds, ...rest } = f;
+    const { voice: _voice, seconds: _seconds, ranFor: _ranFor, micEnded: _micEnded, rescued: _rescued, ...rest } = f;
     if (f.voice && voiceListening === "words") {
       const words = await hearing.hearWords(saved);
       if (words) {
         const length = f.seconds ? ` (${clock(f.seconds)})` : "";
         const lines = [
           `A voice message${length}, recorded by the person and sent to you in chat. Saved on this machine at ${saved}.`,
+          ...takeLines(f, null),
           `What Resonant heard (${words.model} writes down the words): ${WORDS_ONLY}`,
           ...(words.voice ? [voiceText(words.voice, null)] : []),
           wordsText(words),
@@ -498,6 +530,7 @@ export async function hearAttachments<A extends { kind: string; name: string; me
       f.voice
         ? `A voice message${length}, recorded by the person and sent to you in chat. Saved on this machine at ${saved}.`
         : `Audio file "${f.name}"${length}, sent by the person. Saved on this machine at ${saved}.`,
+      ...takeLines(f, isHeard(heard) && heard.duration ? heard.duration : null),
     ];
     const picture = isHeard(heard) && heard.picture ? heard.picture : null;
     if (picture) lines.push(PICTURE_NOTE(picture, isHeard(heard) ? heard.pictureLayout : null));
