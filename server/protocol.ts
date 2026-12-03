@@ -313,8 +313,14 @@ export interface Attachment {
   data: string;
   /** Audio recorded with the microphone in Resonant's message box, not a file picked from disk. */
   voice?: boolean;
-  /** A voice message's length in seconds, as the page recorded it. */
+  /** A voice message's length in seconds: how long the file sent plays, as the page measured it. */
   seconds?: number;
+  /** How long the recorder ran by the clock, when that's known (a recording cut short plays for less). */
+  ranFor?: number;
+  /** The microphone stopped by itself while recording (a call, the screen locking). */
+  micEnded?: boolean;
+  /** The browser's own recording came out short (it played this many seconds), so the page sent its own copy of the sound instead. */
+  rescued?: number;
 }
 
 /**

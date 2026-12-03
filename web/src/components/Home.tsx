@@ -51,7 +51,7 @@ import { ActionSheet, type SheetAction } from "./ui/ActionSheet";
 import { RowMenu } from "./ui/RowMenu";
 import { isPhone } from "../mobile";
 import { RecordingPill } from "./RecordingPill";
-import { canRecordVoice, clockOf, useVoiceRecorder } from "../voice";
+import { canRecordVoice, clockOf, takeNote, useVoiceRecorder } from "../voice";
 import "../home.css";
 import { LiquidOrb, ORB_HEX, startOrb } from "../orb-gl";
 import { agentRenamed, useAgentName, withAgent } from "../agent";
@@ -987,9 +987,11 @@ function Compose({ name, homeApi, act, full }: { name: string; homeApi: HomeApi;
   // on an iPhone it took the microphone away from the recording, which then came out empty.
   // Resonant writes down the words itself when it hears the note.
   const voice = useVoiceRecorder({
-    onDone: (file, seconds) => {
-      const ext = file.type.includes("mp4") ? "m4a" : file.type.includes("ogg") ? "ogg" : "webm";
+    onDone: (file, seconds, _peaks, take) => {
+      const ext = file.type.includes("mp4") ? "m4a" : file.type.includes("ogg") ? "ogg" : file.type.includes("wav") ? "wav" : "webm";
       setAudio({ blob: file, name: `voice-note.${ext}`, seconds });
+      const said = takeNote(take, seconds);
+      if (said) toast({ text: said, kind: "error", timeoutMs: 10_000 });
       if (sendWhenRecorded.current) setSendNow((n) => n + 1);
       sendWhenRecorded.current = false;
     },

@@ -12,7 +12,7 @@ import { isMac } from "../shortcuts";
 import { useAgentName } from "../agent";
 import type { ComposerItem } from "../workbench";
 import { isPasteAsText, PASTE_MAX_BYTES, pasteGoesAsFile, pastedName, pasteSize, byteLength } from "../pasteText";
-import { canRecordVoice, clockOf, useVoiceRecorder } from "../voice";
+import { canRecordVoice, clockOf, takeNote, useVoiceRecorder, type VoiceTake } from "../voice";
 import { isPicture, shrinkImage, sizeOf } from "../shrinkImage";
 import { RecordingPill } from "./RecordingPill";
 
@@ -92,7 +92,7 @@ interface Pending extends Attachment {
   /** Text you pasted, kept as a file because it was big: "1,204 lines · 48 KB". */
   pasted?: string;
   /** A voice message recorded here: its length in seconds, and a link to play it back. */
-  recorded?: { seconds: number; url: string; peaks?: number[] };
+  recorded?: { seconds: number; url: string; peaks?: number[]; take?: VoiceTake };
   /** Still being made ready (a big picture being made smaller): what to say meanwhile. */
   busy?: string;
   /** A picture that was made smaller: how big it was when picked. */
@@ -200,6 +200,16 @@ function forget(f: Pending) {
 }
 
 /** A recorded voice message waiting to go: play it back first, or take it off. */
+/** How a recording went, for the server (and Claude): only what's worth saying. */
+function takeFields(take: VoiceTake | undefined): Pick<Attachment, "ranFor" | "micEnded" | "rescued"> {
+  if (!take) return {};
+  return {
+    ranFor: take.ranFor,
+    ...(take.micEnded ? { micEnded: true } : {}),
+    ...(take.rescued !== undefined ? { rescued: take.rescued } : {}),
+  };
+}
+
 function VoiceChip({ file, onRemove }: { file: Pending & { recorded: { seconds: number; url: string } }; onRemove: () => void }) {
   const el = useRef<HTMLAudioElement>(null);
   const [playing, setPlaying] = useState(false);
@@ -413,11 +423,14 @@ export function Composer(props: Props) {
   const sendWhenRecorded = useRef(false);
   const [sendNow, setSendNow] = useState(0);
   const voice = useVoiceRecorder({
-    onDone: (file, seconds, peaks) => {
+    onDone: (file, seconds, peaks, take) => {
       void (async () => {
         try {
           const p = await toPending(file, agent);
-          p.recorded = { seconds, url: URL.createObjectURL(file), peaks };
+          p.recorded = { seconds, url: URL.createObjectURL(file), peaks, take };
+          // The microphone stopped by itself, or the recording came out short: say so.
+          const said = takeNote(take, seconds);
+          if (said) setNote(said);
           setFiles((prev) => (prev.length >= MAX_FILES ? (forget(p), prev) : [...prev, p]));
           if (sendWhenRecorded.current) setSendNow((n) => n + 1);
         } catch (err) {
@@ -521,7 +534,7 @@ export function Composer(props: Props) {
     const sent = props.onSend({
       text: line,
       attachments: files.flatMap(({ kind, name, mediaType, data, recorded, context }) => [
-        { kind, name, mediaType, data, ...(recorded ? { voice: true, seconds: recorded.seconds } : {}) },
+        { kind, name, mediaType, data, ...(recorded ? { voice: true, seconds: recorded.seconds, ...takeFields(recorded.take) } : {}) },
         ...(context?.extra ?? []),
       ]),
       when: working ? (when ?? "steer") : undefined,
