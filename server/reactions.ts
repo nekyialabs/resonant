@@ -140,18 +140,73 @@ export function promptText(content: unknown): string {
 
 /** Prompts Claude Code keeps as user messages that the person didn't write. */
 const INTERNAL = /^<(command-|local-command|system-reminder|bash-|task-notification)/;
+/** A routine's, timer's or watcher's prompt (orchestrator.ts promptFor): Resonant sent it, not the person. */
+const ROUTINE = /^\[(Resonant|Clod) · "/;
+/** The words in what Resonant heard of a voice message (hearing.ts wordsText), always last. */
+const HEARD_WORDS = /(?:^|\n)Words \([^\n]*?\):[ \t]*([\s\S]*)$/;
 
-/** The person's messages in a session, oldest first: their prompts, not tool results. */
+/**
+ * One of the person's messages as the react tool knows it: what they typed, or for a voice
+ * message (which reaches Claude only as what Resonant heard, hearing.ts hearAttachments) the words
+ * in it, so "their latest message" can be one, and a quote from it finds it. Empty for what the
+ * person didn't send: tool results, Claude Code's own notes, a routine's run, a restart's note.
+ */
+export function personsMessage(content: unknown): string {
+  const typed = promptText(content);
+  if (ROUTINE.test(typed) || INTERNAL.test(typed)) return "";
+  const voices: string[] = [];
+  if (Array.isArray(content) && !content.some((b) => b?.type === "tool_result")) {
+    for (const b of content as { type?: string; title?: unknown; source?: { type?: string; data?: unknown } }[]) {
+      const data = b?.type === "document" && b.source?.type === "text" && typeof b.source.data === "string" ? b.source.data : "";
+      if (!data.startsWith("A voice message")) continue;
+      const words = HEARD_WORDS.exec(data)?.[1]?.trim() ?? "";
+      // A line per stretch of talk starts with when it starts ("0:12 ..."); the quote is just the words.
+      const plain = words === "none made out." ? "" : words.replace(/^\d+:\d\d /gm, "").replace(/\s+/g, " ").trim();
+      voices.push(plain ? `(voice message) ${plain}` : "(voice message)");
+    }
+  }
+  return [typed, ...voices].filter(Boolean).join("\n\n");
+}
+
+/** The person's messages in a session, oldest first: what they typed or said, not tool results or routines' runs. */
 export async function savedPrompts(sessionId: string, cwd?: string | null): Promise<Prompt[]> {
   const all = await getSessionMessages(sessionId, cwd ? { dir: cwd } : undefined).catch(() => []);
   const out: Prompt[] = [];
   for (const m of all) {
     const raw = m as { type?: string; uuid?: string; parent_tool_use_id?: string | null; is_meta?: boolean; isCompactSummary?: boolean; message?: { content?: unknown } };
     if (raw.type !== "user" || raw.parent_tool_use_id || raw.is_meta || raw.isCompactSummary || !raw.uuid) continue;
-    const text = promptText(raw.message?.content);
-    if (!text || INTERNAL.test(text)) continue;
-    out.push({ uuid: raw.uuid, text });
+    const text = personsMessage(raw.message?.content);
+    if (text) out.push({ uuid: raw.uuid, text });
   }
+  return out;
+}
+
+/**
+ * The person's messages, oldest first: the ones Claude Code saved, with the ones this process saw
+ * go in that aren't saved as messages (one sent while Claude worked is kept as a note on the turn,
+ * not as a message of its own) put back where they came. Each goes just after the last saved
+ * message the process saw before it, not after everything saved since, so "their latest message"
+ * stays the latest.
+ */
+export function mergePrompts(saved: Prompt[], live: Prompt[]): Prompt[] {
+  const at = new Map(saved.map((p, i) => [p.uuid, i]));
+  // What goes after each saved message (-1: before them all), in the order it came.
+  const after = new Map<number, Prompt[]>();
+  let last: number | null = null;
+  const pending: Prompt[] = [];
+  for (const p of live) {
+    const i = at.get(p.uuid);
+    if (i !== undefined) {
+      // Unsaved ones seen before the first saved one this process saw go just before it.
+      if (last === null && pending.length) after.set(i - 1, [...(after.get(i - 1) ?? []), ...pending.splice(0)]);
+      last = i;
+    } else if (last === null) pending.push(p);
+    else after.set(last, [...(after.get(last) ?? []), p]);
+  }
+  // None of this process's messages are saved yet: they all came after the saved ones.
+  const out: Prompt[] = [...(after.get(-1) ?? [])];
+  saved.forEach((p, i) => out.push(p, ...(after.get(i) ?? [])));
+  out.push(...pending);
   return out;
 }
 

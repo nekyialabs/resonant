@@ -57,6 +57,8 @@ export class Hub {
   private readonly refused = new WeakSet<Runner>();
   /** Called when a page says you're there. */
   onPresence: () => void = () => {};
+  /** Called when a session carries on under a new id (after /clear), for what is aimed at it to follow. */
+  onSessionMoved: (from: string, to: string) => void = () => {};
   /** Turns running now, kept on disk so a restart can pick them up (turns.ts). */
   readonly turns: TurnStore;
   /** Turns the last restart couldn't pick up, until the session runs again: pages that open them say so. */
@@ -137,6 +139,8 @@ export class Hub {
         this.send(socket, { type: "session_started", sessionId: to, forkedFrom: from });
       }
       this.subscriptions.delete(from);
+      // Routines, timers and watchers aimed at it go on to the new id too.
+      this.onSessionMoved(from, to);
       this.broadcast({ type: "sessions_changed" });
     },
     onReaction: (sessionId, uuid, reactions) => this.publish(sessionId, { type: "reactions", sessionId, uuid, reactions }),
