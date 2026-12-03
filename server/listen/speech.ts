@@ -1,9 +1,9 @@
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { decodeAudio } from "./engine.js";
-import { SAMPLE_RATE } from "./dsp.js";
 import { download, ensurePacked, loadSherpa, RELEASES, unpacked } from "./fetch.js";
+import { ModelRunner, type Runner, type Sherpa } from "./models.js";
+import { hearingProcess } from "./process.js";
 import { measureVoice, type VoiceMeasures } from "./voice.js";
 
 // Resonant's speech to text, run on this machine with sherpa-onnx (Apache 2.0, prebuilt for Windows,
@@ -11,7 +11,9 @@ import { measureVoice, type VoiceMeasures } from "./voice.js";
 // voice-activity model (Silero VAD, MIT) finds the stretches where someone talks, and the model
 // writes each one down; the same stretches give the plain measurements of the voice (voice.ts).
 // A model comes from sherpa-onnx's GitHub releases the first time, is checked against its
-// SHA-256, and is kept in Resonant's data folder (data/hearing), like the sound model.
+// SHA-256, and is kept in Resonant's data folder (data/hearing), like the sound model. The model
+// runs in the hearing process (process.ts), which exits after a while with nothing to hear, so
+// its memory (about 2 GB for Parakeet) goes back to the system.
 //
 // Each machine picks its model in Settings › General (stored as speechModel). Unpicked, it uses
 // the recommended one, and while that downloads, the best one already here. RESONANT_SPEECH_MODEL
@@ -116,12 +118,6 @@ export const speechModelInstalled = (dataDir: string, id: string): boolean => {
 /** The language set with RESONANT_SPEECH_LANGUAGE ("en"), or "" to let the model tell. */
 const speechLanguage = () => process.env.RESONANT_SPEECH_LANGUAGE?.trim().toLowerCase() || "";
 
-/** The recognizer (a few hundred MB in memory) is let go after this long with nothing to hear. */
-const IDLE_MS = 3 * 60 * 1000;
-/** Whisper hears 30 seconds at a time; the VAD cuts longer talk into pieces shorter than that. */
-const MAX_PIECE_SECONDS = 20;
-const VAD_WINDOW = 512;
-
 interface ModelFiles {
   name: string;
   kind: "whisper" | "nemo";
@@ -134,42 +130,13 @@ interface ModelFiles {
   fellBack?: string;
 }
 
-// The little of sherpa-onnx-node that Resonant uses.
-interface SherpaResult {
-  text: string;
-  lang?: string;
-}
-interface SherpaStream {
-  acceptWaveform(w: { samples: Float32Array; sampleRate: number }): void;
-}
-interface SherpaRecognizer {
-  createStream(): SherpaStream;
-  decodeAsync(s: SherpaStream): Promise<unknown>;
-  getResult(s: SherpaStream): SherpaResult;
-}
-interface SherpaVad {
-  acceptWaveform(samples: Float32Array): void;
-  isEmpty(): boolean;
-  front(enableExternalBuffer?: boolean): { start: number; samples: Float32Array };
-  pop(): void;
-  flush(): void;
-}
-export interface Sherpa {
-  OfflineRecognizer: { createAsync(config: unknown): Promise<SherpaRecognizer> };
-  Vad: new (config: unknown, bufferSeconds: number) => SherpaVad;
-}
-
-/** Whisper sometimes writes these over music or noise; they aren't words anyone said. */
-const NOT_WORDS = /^[\s\p{P}♪♫]*$|^\s*[[(][^\])]*[\])]\s*$/u;
-
-const piece = (start: number, samples: Float32Array) => ({ start, samples: Float32Array.from(samples) });
+export type { Sherpa };
 
 export class BuiltInSpeech implements Speech {
   private readonly models = new Map<string, Promise<Omit<ModelFiles, "vad">>>();
   private vadFile: Promise<string> | null = null;
-  private recognizer: { name: string; r: Promise<SherpaRecognizer> } | null = null;
-  private idle: NodeJS.Timeout | null = null;
   private readonly sherpa: Sherpa | null;
+  private readonly runner: Runner;
   onChange: (() => void) | null = null;
 
   constructor(
@@ -178,12 +145,16 @@ export class BuiltInSpeech implements Speech {
       /** Where sherpa-onnx's asr-models release lives (tests serve their own). */
       baseUrl?: string;
       decode?: (file: string, maxSeconds: number) => Promise<Float32Array>;
+      /** A stand-in sherpa-onnx (tests), run in this process. */
       sherpa?: Sherpa | null;
+      /** What runs the model; the hearing process unless a stand-in sherpa-onnx is given. */
+      runner?: Runner;
       /** The model this machine picked in Settings ("auto", or one of SPEECH_MODELS). */
       want?: () => string | null | undefined;
     } = {},
   ) {
     this.sherpa = opts.sherpa === undefined ? loadSherpa<Sherpa>() : opts.sherpa;
+    this.runner = opts.runner ?? (opts.sherpa ? new ModelRunner(opts.sherpa) : hearingProcess);
   }
 
   /**
@@ -321,98 +292,14 @@ export class BuiltInSpeech implements Speech {
     }
   }
 
-  private load(m: ModelFiles): Promise<SherpaRecognizer> {
-    if (this.recognizer?.name === m.encoder) return this.recognizer.r;
-    const threads = Math.max(1, Math.min(4, (os.availableParallelism?.() ?? os.cpus().length) - 1));
-    const model =
-      m.kind === "nemo"
-        ? { transducer: { encoder: m.encoder, decoder: m.decoder, joiner: m.joiner }, modelType: "nemo_transducer" }
-        : { whisper: { encoder: m.encoder, decoder: m.decoder, language: speechLanguage(), task: "transcribe", tailPaddings: -1 } };
-    const r = this.sherpa!.OfflineRecognizer.createAsync({
-      // sherpa-onnx takes a NeMo model's own feature size from the model itself.
-      featConfig: { sampleRate: SAMPLE_RATE, featureDim: 80 },
-      modelConfig: { ...model, tokens: m.tokens, numThreads: threads, provider: "cpu", debug: 0 },
-    });
-    const held = { name: m.encoder, r };
-    this.recognizer = held;
-    r.catch(() => this.recognizer === held && (this.recognizer = null));
-    return r;
-  }
-
-  /** Let the recognizer go after a while with nothing to do, to give the memory back. */
-  private rest() {
-    if (this.idle) clearTimeout(this.idle);
-    this.idle = setTimeout(() => (this.recognizer = null), IDLE_MS);
-    this.idle.unref?.();
-  }
-
-  /** The stretches of the wave where someone talks, each short enough for the model. */
-  async pieces(wave: Float32Array, vadModel: string): Promise<{ start: number; samples: Float32Array }[]> {
-    const vad = new this.sherpa!.Vad(
-      {
-        sileroVad: {
-          model: vadModel,
-          threshold: 0.5,
-          minSpeechDuration: 0.25,
-          minSilenceDuration: 0.5,
-          maxSpeechDuration: MAX_PIECE_SECONDS,
-          windowSize: VAD_WINDOW,
-        },
-        sampleRate: SAMPLE_RATE,
-        numThreads: 1,
-        debug: 0,
-      },
-      MAX_PIECE_SECONDS * 3,
-    );
-    const out: { start: number; samples: Float32Array }[] = [];
-    const drain = () => {
-      while (!vad.isEmpty()) {
-        const s = vad.front(false);
-        out.push(piece(s.start, s.samples));
-        vad.pop();
-      }
-    };
-    for (let i = 0, n = 0; i < wave.length; i += VAD_WINDOW, n++) {
-      vad.acceptWaveform(wave.subarray(i, i + VAD_WINDOW));
-      drain();
-      // Let the server answer between every ten seconds or so of audio.
-      if (n % 300 === 299) await new Promise((r) => setImmediate(r));
-    }
-    vad.flush();
-    drain();
-    return out;
-  }
-
   async transcribe(file: string, maxSeconds: number): Promise<Words> {
     if (!this.sherpa) throw new Error("Resonant's speech package (sherpa-onnx) isn't installed for this machine.");
     const m = await this.ensureModel();
     const wave = await (this.opts.decode ?? decodeAudio)(file, maxSeconds);
-    if (this.idle) clearTimeout(this.idle);
-    try {
-      const rec = await this.load(m);
-      const segments: WordSegment[] = [];
-      const langs = new Map<string, number>();
-      const pieces = await this.pieces(wave, m.vad);
-      for (const p of pieces) {
-        const s = rec.createStream();
-        s.acceptWaveform({ samples: p.samples, sampleRate: SAMPLE_RATE });
-        await rec.decodeAsync(s);
-        const r = rec.getResult(s);
-        const text = (r.text ?? "").trim();
-        if (!text || NOT_WORDS.test(text)) continue;
-        const at = Math.round((p.start / SAMPLE_RATE) * 10) / 10;
-        segments.push({ at, end: Math.round((at + p.samples.length / SAMPLE_RATE) * 10) / 10, text });
-        const lang = r.lang?.replace(/[<|>]/g, "");
-        if (lang) langs.set(lang, (langs.get(lang) ?? 0) + p.samples.length);
-      }
-      const english = m.kind === "nemo" ? "en" : null;
-      const language = [...langs].sort((a, b) => b[1] - a[1])[0]?.[0] ?? english ?? (speechLanguage() || null);
-      const spans = pieces.map((p) => ({ start: p.start / SAMPLE_RATE, end: (p.start + p.samples.length) / SAMPLE_RATE }));
-      const voice = segments.length ? measureVoice(wave, spans, segments) : null;
-      return { text: segments.map((s) => s.text).join(" "), segments, language, model: m.name, voice, ...(m.fellBack ? { fellBack: m.fellBack } : {}) };
-    } finally {
-      this.rest();
-    }
+    const { segments, language: heard, spans } = await this.runner.transcribe({ ...m, language: speechLanguage() }, wave);
+    const language = heard ?? (m.kind === "nemo" ? "en" : null) ?? (speechLanguage() || null);
+    const voice = segments.length ? measureVoice(wave, spans, segments) : null;
+    return { text: segments.map((s) => s.text).join(" "), segments, language, model: m.name, voice, ...(m.fellBack ? { fellBack: m.fellBack } : {}) };
   }
 }
 

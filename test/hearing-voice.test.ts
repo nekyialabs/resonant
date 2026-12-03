@@ -272,7 +272,8 @@ test("CED names a real sound", { skip: !(ced && fs.existsSync(ced)) && "RESONANT
     const tagger = new CedTagger(tmp);
     const wave = Float32Array.from({ length: 4 * SAMPLE_RATE }, (_, i) => 0.3 * Math.sin((2 * Math.PI * 1000 * i) / SAMPLE_RATE));
     const rows = await tagger.scores(wave);
-    assert.equal(rows.length, 3);
+    // Windows start each second; the last one, a second long, is half a window.
+    assert.equal(rows.length, 4);
     const best = [...rows[0]!.keys()].sort((a, b) => rows[0]![b]! - rows[0]![a]!)[0]!;
     assert.match(LABELS[best]!.name, /Sine wave|Beep|Tone|Hum/, LABELS[best]!.name);
   } finally {
