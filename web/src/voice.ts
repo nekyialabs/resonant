@@ -28,6 +28,11 @@ function pickType(): string | undefined {
   });
 }
 
+/** A file extension for a recording's type: "audio/mp4" → "m4a". */
+export function extOf(type: string): string {
+  return type.includes("mp4") ? "m4a" : type.includes("ogg") ? "ogg" : type.includes("wav") ? "wav" : "webm";
+}
+
 /** "0:07", "12:30". */
 export function clockOf(seconds: number): string {
   const s = Math.max(0, Math.floor(seconds));
