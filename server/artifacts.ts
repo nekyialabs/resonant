@@ -41,7 +41,7 @@ const SPACE_DESCRIPTION = `See what's here right now: this machine and the other
 
 const REACT_DESCRIPTION = `React to one of the person's messages with an emoji, as in a chat app. They see it on their message in Resonant. The person can react to your replies too; you hear about those in a note with their next message.
 
-message picks which of their messages: leave it out for their latest one, "last-2" for the one before, a message id from a note, or a few words quoted from the message. remove: true takes your reaction back.`;
+message picks which of their messages: leave it out for their latest one, "last-2" for the one before, a message id from a note, or a few words quoted from the message (a voice message counts, by its words). remove: true takes your reaction back.`;
 
 export interface ReactArgs {
   emoji: string;

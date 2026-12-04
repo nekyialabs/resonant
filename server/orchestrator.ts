@@ -247,6 +247,29 @@ export class Orchestrator {
     this.changed();
   }
 
+  /**
+   * A session carries on under a new id (after /clear): it is the same conversation, so the
+   * routines, timers and watchers aimed at it follow it, each keeping its mode (Full access the
+   * person gave stays given). Returns how many moved.
+   */
+  followSession(from: string, to: string): number {
+    if (!from || !to || from === to) return 0;
+    let moved = 0;
+    for (const r of this.routines) {
+      if (r.target.kind === "session" && r.target.sessionId === from) {
+        r.target = { kind: "session", sessionId: to };
+        moved++;
+      }
+      // Claude made it there: still "made by you in this session" to Claude after the switch.
+      if (r.madeBy?.kind === "claude" && r.madeBy.sessionId === from) r.madeBy = { ...r.madeBy, sessionId: to };
+    }
+    if (moved) {
+      console.log(`[routines] ${moved} moved from session ${from} to ${to}, which it carries on as`);
+      this.changed();
+    }
+    return moved;
+  }
+
   /** Run one now, whatever its schedule says. */
   async runNow(id: string): Promise<Run | undefined> {
     const routine = this.get(id);

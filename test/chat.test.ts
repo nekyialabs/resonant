@@ -16,7 +16,7 @@ const auth = await import("../server/auth.ts");
 const { WebSocketServer, WebSocket } = await import("ws");
 const { Hub } = await import("../server/hub.ts");
 const { registerChat } = await import("../server/chat-routes.ts");
-const { cleanEmoji, findPrompt, promptText, setReaction, sessionReactions } = await import("../server/reactions.ts");
+const { cleanEmoji, findPrompt, mergePrompts, personsMessage, promptText, setReaction, sessionReactions } = await import("../server/reactions.ts");
 const { withReply, withNotes, cleanReplyTo } = await import("../server/prompt.ts");
 const { pendingNotes, replyTitle } = await import("../server/library.ts");
 const { toContextInfo, contextLine, contextReport, wantsContextLine } = await import("../server/context.ts");
@@ -62,6 +62,39 @@ test("Claude's react tool finds the person's message: latest, n back, by id, or 
   assert.equal(findPrompt(prompts, "SOUTH facing")?.uuid, "p2");
   assert.equal(findPrompt(prompts, "zucchini"), null);
   assert.equal(findPrompt([], "last"), null);
+});
+
+test("react: a voice message is one of the person's messages, a routine's run isn't (#29)", () => {
+  const voice = (data: string) => [{ type: "document", source: { type: "text", media_type: "text/plain", data }, title: "Voice message · heard" }];
+  const heard = "A voice message (0:12), recorded by the person and sent to you in chat. Saved on this machine at /d/a.m4a.\nWhat Resonant heard: Words only.";
+  assert.equal(personsMessage(voice(`${heard}\nWords (Parakeet TDT 0.6B on this machine, en; may have mistakes): Good morning, the kettle is on.`)), "(voice message) Good morning, the kettle is on.");
+  // Longer talk comes a line per stretch, each with when it starts: the quote is just the words.
+  assert.equal(personsMessage(voice(`${heard}\nWords (Parakeet TDT 0.6B on this machine; may have mistakes):\n0:00 Good morning.\n0:04 The kettle is on.`)), "(voice message) Good morning. The kettle is on.");
+  assert.equal(personsMessage(voice(`${heard}\nWords (Whisper base on this machine; may have mistakes): none made out.`)), "(voice message)");
+  // Typed words with it come first.
+  assert.equal(personsMessage([{ type: "text", text: "Listen to this" }, ...voice(`${heard}\nWords (x; may have mistakes): hello`)]), "Listen to this\n\n(voice message) hello");
+  // An audio file that isn't a voice message, a routine's run, and tool results aren't.
+  assert.equal(personsMessage(voice('Audio file "song.mp3" (3:10), sent by the person.')), "");
+  assert.equal(personsMessage('[Resonant · "Morning check" · scheduled run]\n\nSay good morning.'), "");
+  assert.equal(personsMessage('[Clod · "Morning check" · timer]\n\nSay good morning.'), "");
+  assert.equal(personsMessage([{ type: "tool_result", tool_use_id: "t", content: "ok" }]), "");
+  assert.equal(personsMessage("Plan the beds"), "Plan the beds");
+});
+
+test("react: a message sent while Claude worked stays where it came, not after everything saved since (#29)", () => {
+  const p = (uuid: string) => ({ uuid, text: uuid });
+  // s1 and s2 saved; "steer" went in mid-turn after s1 (kept as a note on the turn, never saved as a message), then s2.
+  assert.deepEqual(
+    mergePrompts([p("s1"), p("s2")], [p("s1"), p("steer"), p("s2")]).map((x) => x.uuid),
+    ["s1", "steer", "s2"],
+  );
+  assert.equal(findPrompt(mergePrompts([p("s1"), p("s2")], [p("s1"), p("steer"), p("s2")]), undefined)?.uuid, "s2");
+  // Before the first saved one this process saw, it goes just before it.
+  assert.deepEqual(mergePrompts([p("old"), p("s1")], [p("steer"), p("s1")]).map((x) => x.uuid), ["old", "steer", "s1"]);
+  // Not saved yet (the turn just started): after everything.
+  assert.deepEqual(mergePrompts([p("old")], [p("new")]).map((x) => x.uuid), ["old", "new"]);
+  assert.deepEqual(mergePrompts([p("old"), p("s1")], [p("s1"), p("new")]).map((x) => x.uuid), ["old", "s1", "new"]);
+  assert.deepEqual(mergePrompts([], []), []);
 });
 
 test("a reply quotes its message for Claude, and the page reads the quote back", () => {
