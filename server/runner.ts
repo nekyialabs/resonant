@@ -6,7 +6,7 @@ import { BackgroundTasks } from "./background.js";
 import { ARTIFACT_SERVER, artifactServer, type ReactArgs } from "./artifacts.js";
 import { RESONANT_TOOLS } from "./clod-tools.js";
 import { orientationNow, spaceReport } from "./agent-space.js";
-import { cleanEmoji, excerpt, findPrompt, promptText, savedPrompts, setReaction, type Prompt } from "./reactions.js";
+import { cleanEmoji, excerpt, findPrompt, mergePrompts, personsMessage, savedPrompts, setReaction, type Prompt } from "./reactions.js";
 import { contextLine, contextReport, rememberContext, storedContext, toContextInfo, wantsContextLine } from "./context.js";
 import { ROUTINE_SERVER, routineServer } from "./routine-tools.js";
 import { HOME_SERVER, homeServer } from "./home-tools.js";
@@ -525,9 +525,7 @@ export class Runner {
     const emoji = cleanEmoji(args.emoji);
     if (!emoji) throw new Error("That isn't an emoji Resonant can show. Send one emoji, like ❤️.");
     if (!this.sessionId) throw new Error("The session hasn't started yet.");
-    const saved = await savedPrompts(this.sessionId, this.cwd);
-    const known = new Set(saved.map((p) => p.uuid));
-    const prompts = [...saved, ...this.prompts.filter((p) => !known.has(p.uuid))];
+    const prompts = mergePrompts(await savedPrompts(this.sessionId, this.cwd), this.prompts);
     const target = findPrompt(prompts, args.message);
     if (!target) throw new Error(`Couldn't find that message${args.message ? ` ("${excerpt(args.message, 60)}")` : ""}. Leave message out for their latest one.`);
     const r = await setReaction(this.sessionId, target.uuid, "claude", emoji, !args.remove);
@@ -600,7 +598,7 @@ export class Runner {
 
   /** Show the prompt to every page watching, marked so pages can tell it from SDK replays. */
   private echo(content: string | ContentBlock[], uuid: string): void {
-    const text = promptText(content);
+    const text = personsMessage(content);
     if (text) this.prompts.push({ uuid, text });
     if (this.prompts.length > 50) this.prompts.splice(0, this.prompts.length - 50);
     const echo = { type: "user", local: true, uuid, timestamp: new Date().toISOString(), message: { role: "user", content }, parent_tool_use_id: null };
@@ -776,6 +774,8 @@ export class Runner {
           this.sessionId = sid;
           this.cleared = false;
           this.turnMessages = [];
+          // The messages before /clear stay with the old session: react can't reach them from here.
+          this.prompts.length = 0;
           this.events.onSessionSwitch(this, from, sid);
         }
         if ((message as { type: string }).type === "conversation_reset") this.cleared = true;

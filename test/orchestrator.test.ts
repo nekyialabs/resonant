@@ -290,6 +290,31 @@ test("a routine Claude set up or changed never takes Full access from the sessio
   assert.equal(sent[2].noFullAccess, undefined, "you saved it: it's yours now");
 });
 
+test("after /clear, routines, timers and watchers aimed at the session follow it, keeping Full access (#27)", async () => {
+  const { o, sent, file } = setup();
+  const NEXT = "55555555-5555-4555-8555-555555555555";
+  const OTHER = "66666666-6666-4666-8666-666666666666";
+  const target = { kind: "session", sessionId: SESSION };
+  const routine = o.create({ prompt: "Morning", mode: "bypassPermissions", target, schedule: { kind: "cron", cron: "0 9 * * *" } });
+  const timer = o.create({ prompt: "Tea", target, schedule: { kind: "once", at: "2026-11-26T12:00:00Z" } }, { kind: "claude", sessionId: SESSION });
+  const watcher = o.create({ prompt: "Welcome back", target, schedule: { kind: "when", conditions: [{ type: "back", minutes: 60 }], cooldownMinutes: 60 } });
+  const elsewhere = o.create({ prompt: "Other", target: { kind: "session", sessionId: OTHER }, schedule: { kind: "cron", cron: "0 9 * * *" } });
+  const fresh = o.create({ prompt: "New", target: { kind: "new", cwd: folder }, schedule: { kind: "cron", cron: "0 9 * * *" } });
+  assert.equal(o.followSession(SESSION, NEXT), 3);
+  for (const r of [routine, timer, watcher]) assert.deepEqual(o.get(r.id)!.target, { kind: "session", sessionId: NEXT });
+  assert.equal(o.get(routine.id)!.mode, "bypassPermissions", "the mode the person gave stays");
+  assert.equal(o.get(routine.id)!.claudeChanged, undefined, "moving it isn't Claude changing it");
+  assert.deepEqual(o.get(timer.id)!.madeBy, { kind: "claude", sessionId: NEXT });
+  assert.deepEqual(o.get(elsewhere.id)!.target, { kind: "session", sessionId: OTHER });
+  assert.deepEqual(o.get(fresh.id)!.target, { kind: "new", cwd: folder });
+  await o.runNow(routine.id);
+  assert.deepEqual([sent[0].to, sent[0].mode], [NEXT, "bypassPermissions"]);
+  assert.equal(o.followSession(SESSION, NEXT), 0, "nothing left on the old id");
+  // Saved: a restart keeps the new target.
+  const again = new Orchestrator({ startNew: async () => "x", sendTo: async () => null, changed: () => {} }, { file, timeZone: "UTC" });
+  assert.deepEqual(again.get(routine.id)!.target, { kind: "session", sessionId: NEXT });
+});
+
 test("routines survive a restart, and a cron routine shows its next run", () => {
   const { o, file } = setup();
   o.create({ name: "Morning", prompt: "Plan the day", target: { kind: "new", cwd: folder }, schedule: { kind: "cron", cron: "0 9 * * *" } });

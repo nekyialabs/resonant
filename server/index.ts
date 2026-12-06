@@ -80,6 +80,7 @@ const orchestrator = new Orchestrator({
   changed: () => hub.notifyRoutinesChanged(),
 });
 hub.onPresence = () => orchestrator.notePresence();
+hub.onSessionMoved = (from, to) => orchestrator.followSession(from, to);
 setRoutineBackend(orchestrator);
 const home = new HomeStore(
   undefined,
