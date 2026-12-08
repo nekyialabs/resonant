@@ -124,13 +124,16 @@ test("the next Resonant picks the turn up again, with a note, and puts the queue
   const saved = b.hub.turns.take();
   assert.ok(saved);
   assert.deepEqual(onFile().turns, [], "taken, so a third start wouldn't do it twice");
+  // The page is open first, as one is when it reconnects after a deploy: the stand-in Claude answers the note
+  // at once, so a page that subscribed after the pick-up could find the line already folded into its snapshot.
   const p = await b.page();
+  p.send({ type: "subscribe", sessionId: first });
+  await p.next((m) => m.type === "elsewhere" && m.sessionId === first, "the page watching the session");
   const results = await b.hub.carryOn(saved, { enabled: true });
   assert.deepEqual(
     results.map((r) => [r.sessionId, r.carried, r.queued]),
     [[first, true, 1]],
   );
-  p.send({ type: "subscribe", sessionId: first });
   // Claude reads the note; the person sees its short line.
   await p.next((m) => said(m).includes("Carrying on: the third bed is dug too."), "Claude hearing it should carry on");
   await p.next((m) => said(m).includes("You said: and then this"), "the queued message, after");
