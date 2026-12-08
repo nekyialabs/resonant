@@ -1,6 +1,8 @@
 # How Resonant is built
 
-A map for someone about to change Resonant. The README's Layout section lists every file; this page explains how the parts fit together and where a change usually goes.
+[Resonant docs](README.md) › How Resonant is built
+
+A map for someone about to change Resonant: how the parts fit together, where a change usually goes, and [every file](#every-file). To set up and run the checks, see [Contributing](../CONTRIBUTING.md).
 
 ## The big picture
 
@@ -71,6 +73,91 @@ Resonant never writes into `~/.claude` except through Claude Code itself. Its ow
 - `test/*.test.ts`: server tests with `node:test`, run on a made-up `~/.claude` and `data/` in a temp folder (`test/helpers.ts`).
 - `test/e2e/*.spec.ts`: page tests with Playwright against the built Resonant (`test/e2e/serve.mjs`), on a desktop and a phone-sized screen. They include an accessibility scan with axe and a streaming speed budget.
 - `test/e2e/perf.spec.ts`: the speed bench, run by hand with `npm run perf` (`scripts/perf.mjs`). It times named moments as a session opens (`web/src/perfMarks.ts`), pressing "Show earlier", and the page's work during a working turn, at a small and a big conversation size, and compares two runs.
-- `test/fake-claude/claude.mjs`: a stand-in Claude Code that answers from a script, so no test needs a sign-in or spends anything.
+- `test/fake-claude/claude.mjs`: a stand-in Claude Code that answers from a script ("You said: …" to anything, and it asks to run a command when the message says "permission"), so no test needs a sign-in or spends anything. Tests point Resonant at it with `RESONANT_CLAUDE_PATH`.
 
 CI (`.github/workflows/ci.yml`) runs ESLint on the changed files, then the type check, server tests, build and page tests on Linux and Windows.
+
+## Every file
+
+The main files, and what each one is for.
+
+```
+server/
+  index.ts           HTTP routes, static page, WebSocket upgrade
+  config.ts          .env and defaults
+  auth.ts            password gate and signed session cookie
+  passkeys.ts        passkey sign-in (WebAuthn) and the list in Settings › General
+  sdk.ts             the Agent SDK, loaded once: the repository's or an update (claude-code.ts)
+  claude-code.ts     where the built-in Claude Code comes from, and the checks an update passes
+  versions.ts        /api/versions: what each copy of Claude Code runs, and updating it
+  sessions.ts        lists sessions and reads history through the Agent SDK
+  transcripts.ts     reads Claude Code's JSONL transcripts
+  runner.ts          one live Claude Code session: prompt queue, steering, streaming, permissions
+  hub.ts             WebSocket routing between pages and live sessions
+  protocol.ts        message types shared with the page
+  prompt.ts          a message plus its files, as one prompt
+  models.ts          the model list and session settings
+  folders.ts         folders for New session: recent, search, browse, git branch
+  pins.ts            pinned sessions
+  usage.ts           tokens and cost per session
+  search.ts          full-text search across transcripts
+  extras.ts          /api/usage and /api/search
+  workbench.ts       side panel routes: changes, revert, files, open in editor
+  changes.ts         what a session changed, file by file, read incrementally
+  artifacts.ts       the artifact, preview, react and send_file tools every session gets
+  sent-files.ts      files Claude sent: the copies in data/sent-files and /api/sent/:id
+  reactions.ts       reactions to messages, both ways (data/reactions.json), and finding a prompt
+  regenerate.ts      the last turn, for Regenerate
+  aside.ts           /btw: a side question answered from the conversation, never added to it
+  rewind.ts          Edit from here: where a message sits, waiting rewinds, copies for Undo
+  context.ts         how full a session's context window and what fills it (data/context.json), the agent's context line and tool answer
+  chat-routes.ts     /api routes for reactions, the context gauge and keeping a reply
+  artifact-theme.ts  Resonant's colours and fonts for artifacts rendered on the server
+  preview.ts         the preview port: tickets, the dev server proxy, session folders
+  preview-check.ts   Claude's preview check: screenshot and errors from a headless browser
+  browser.ts         the shared headless browser (Playwright's, Chrome or Edge)
+  library.ts         artifact library, pins and notes for Claude (data/library)
+  library-routes.ts  /api routes for the library
+  mods.ts            mod status lines and "/" command lists
+  extensions.ts      MCP servers, skills, agents and plugins Claude Code would load, for Settings
+  mcp-info.ts        what the page may see of an MCP server's config (no secrets)
+  claude-cli.ts      runs the built-in Claude Code's `claude mcp` and `claude plugin` commands
+  surface.ts         mod panes, dialogs, widgets, placed rows, bands, tool-row drawings and themes:
+                     the only file using the SDK's internal surface protocol
+  orchestrator.ts    routines, timers and watchers: scheduling, waiting, run log
+  conditions.ts      what a watcher waits for (away, back, time window, days)
+  routines-routes.ts /api/routines
+  routine-tools.ts   the routines tools Claude gets in every session
+  clod-settings.ts   this machine's settings (data/settings.json)
+  machines.ts        paired machines: pairing, the relay to /api/m/<id>/ and /ws?machine=<id>
+  peers.ts           this machine's side: pairing codes and peer keys other machines sign in with
+  pair.ts            the `npm run pair` command
+  push.ts            web push: notifications for approvals and finished turns, and the device list
+web/src/
+  App.tsx            sign-in, sidebar, new session, routing
+  SessionView.tsx    a session: header, transcript, approvals, composer
+  transcript.ts      turns saved and live messages into things to show
+  api.ts             calls to the server (any machine)
+  components/        Composer, Timeline, ToolRow, SidePanel and its tabs, Mods, Routines, Usage,
+                     CommandPalette, NewSession, Machines and more
+  components/ui/     shared pieces: Tooltip, toast with Undo, Select, Skeleton, Empty, ActionSheet
+  settings/          the Settings dialog, one file per section (sections.tsx lists them)
+  workbench.ts       side panel state
+  mobile.ts          phone keyboard, drawer swipe, long press
+  passkeys.ts        passkey sign-in and management in the browser
+  sessionActions.ts  palette actions the open session adds (pickers, Mods section)
+  machines.ts        every machine's sessions, with offline machines' last list remembered
+  shortcuts.ts       keyboard shortcuts
+  tips.ts            paced one-time tips (one a day at most), as an explicit state machine
+  places.ts          where you were in each session, so it opens there again
+  pwa.ts             install, service worker and notifications on this device
+web/public/
+  sw.js              service worker: file cache and notifications
+  manifest.webmanifest, icons/   what a phone needs to install Resonant
+test/
+  *.test.ts          server tests
+  e2e/               page tests and the server they run against
+  fake-claude/       the stand-in Claude Code
+scripts/             installers for Linux and Windows, and the Windows logon task
+docs/                the documentation; docs/README.md lists every page
+```

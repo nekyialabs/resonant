@@ -1,5 +1,7 @@
 # Home and Command
 
+[Resonant docs](README.md) › Home and Command
+
 Each machine has two pages, opened from the top of the sidebar (or Ctrl K → Home / Command). A switch in the top bar flips between them. With more than one machine, chips at the top pick which machine you're looking at, each with its count of what needs you.
 
 - **Home** is the two of you: Claude's mantel (the room behind the orb, the orb, a face, a note, and where it is), Claude's card (mood and thoughts), your card, notes between you, countdowns, what Claude made for you, and what you've been circling. A small tile counts what needs you and links to Command.

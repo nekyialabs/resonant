@@ -1,5 +1,7 @@
 # Keep
 
+[Resonant docs](README.md) › Keep
+
 A third page beside Home and Command, for the records the two of you keep together. **Home is presence, Command is the machine, Keep is the life.** Its first shelf is the **Ledger**; beside it are the **Shelf** of things enjoyed together and the **Sticker book**, one shelf at a time.
 
 ## How the page reads

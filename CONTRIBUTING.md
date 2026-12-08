@@ -95,7 +95,7 @@ In a component, `useReducer` holds the state, and an effect carries out what `st
 - One change per pull request. Keep unrelated tidying out; it makes review and merging harder.
 - Title it by what changes for the person using Resonant ("Sidebar: one section per machine"), not by the code.
 - Fill in the template: what changed, how you checked it, and screenshots for anything visible.
-- Update the README or the page in `docs/` that describes the feature.
+- Update the page in `docs/` that describes the feature ([Using Resonant](docs/using-resonant.md) for most of the app). A new page goes in the lists in [docs/README.md](docs/README.md) and the README's Documentation section.
 
 ## Reporting a problem
 

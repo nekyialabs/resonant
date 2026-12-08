@@ -1,5 +1,7 @@
 # Hearing audio
 
+[Resonant docs](README.md) › Hearing audio
+
 Claude can't hear audio, so Resonant listens for it. Every audio file that reaches Claude is listened to on that machine first:
 
 - **Voice notes and audio files on Home.** What was heard shows under the note (an ear icon). Claude reads it with the home tool's `look`, which also gives the audio file's path on the machine (and the picture's, for music), so Claude can work with the file itself.

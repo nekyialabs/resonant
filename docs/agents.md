@@ -1,5 +1,7 @@
 # What the agent knows about Resonant
 
+[Resonant docs](README.md) › What the agent knows
+
 A session Resonant starts is Claude Code with its own system prompt, settings and CLAUDE.md files, as in the terminal. On top of that, Resonant tells the agent where it is and what it has, so it can find its way without being told each time. Nothing here runs per turn, and nothing touches `~/.claude` or any CLAUDE.md: who the agent is stays in its own files.
 
 ## Your space

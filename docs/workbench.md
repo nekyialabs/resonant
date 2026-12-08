@@ -1,5 +1,7 @@
 # The Workbench side panel
 
+[Resonant docs](README.md) › The Workbench side panel
+
 The side panel sits to the right of the conversation. Open it with the panel button in the session's header, or, on a wide screen, with the slim column of icons at the conversation's right edge that shows while the panel is closed. A dot on that column marks Diff when the session changed files and Preview when a dev server printed an address. Drag the panel's left edge to resize it; Resonant remembers the width.
 
 Its tabs, left to right:
@@ -13,7 +15,7 @@ Its tabs, left to right:
 | **Preview** | A small browser for the session's dev server, or for an HTML page in its folder. |
 | **Library** | Every kept artifact on this computer, searchable, pinned ones first. |
 
-After those come pinned artifacts and files (they show in every session), then one tab per open kept artifact, then tabs that mods add (see the Mods section in the README).
+After those come pinned artifacts and files (they show in every session), then one tab per open kept artifact, then tabs that mods add (see [Mods and plugins](using-resonant.md#mods-and-plugins)).
 
 ## Terminal
 
