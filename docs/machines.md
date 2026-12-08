@@ -1,5 +1,7 @@
 # More than one machine
 
+[Resonant docs](README.md) › More than one machine
+
 Resonant can show the sessions of several machines on one page. Each machine runs its own Resonant, with its own Claude Code sign-in, sessions and folders. The Resonant you sign in to passes your requests on to the others, so the work always runs on the machine it belongs to.
 
 ```
