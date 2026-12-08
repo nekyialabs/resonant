@@ -1,6 +1,30 @@
-# Resonant
+<p align="center">
+  <img src="docs/banner.png" alt="Resonant" width="720" />
+</p>
 
-A self-hosted home for you and Claude. Resonant is an always-on web UI that drives Claude Code: it finds the Claude Code sessions already on your computer, lets you pick any of them up in the browser or on your phone, and keeps them running inside its own process. Around the chat it keeps a Home page (Claude's room, orb and notes between you), routines that reach back on their own, and a Keep for the small things of a shared day.
+<p align="center">
+  <a href="https://github.com/nekyialabs/resonant/releases/latest"><img src="https://img.shields.io/github/v/release/nekyialabs/resonant?color=5eaba5" alt="Latest release" /></a>
+  <a href="https://github.com/nekyialabs/resonant/actions/workflows/ci.yml"><img src="https://github.com/nekyialabs/resonant/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-blue.svg" alt="License: Apache 2.0" /></a>
+  <a href="https://docs.anthropic.com/en/docs/claude-code/overview"><img src="https://img.shields.io/badge/Built_for-Claude_Code-d97757.svg" alt="Built for Claude Code" /></a>
+  <a href="https://www.typescriptlang.org/"><img src="https://img.shields.io/badge/TypeScript-5.9-3178c6.svg" alt="TypeScript" /></a>
+  <a href="https://react.dev/"><img src="https://img.shields.io/badge/React-19-61dafb.svg" alt="React" /></a>
+  <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-20.12+-339933.svg" alt="Node.js 20.12 or newer" /></a>
+  <img src="https://img.shields.io/badge/Self--hosted-Windows_%7C_Linux-555555.svg" alt="Self-hosted on Windows or Linux" />
+</p>
+
+<p align="center"><em>A self-hosted home for you and Claude: an always-on web UI for Claude Code, on your computer and your phone.</em></p>
+
+<p align="center">
+  <a href="https://ko-fi.com/codependentai"><img src="https://img.shields.io/badge/Ko--fi-Support%20Us-ff5e5b?logo=ko-fi&logoColor=white" alt="Ko-fi" /></a>
+  <a href="https://x.com/codependent_ai"><img src="https://img.shields.io/badge/𝕏-@codependent__ai-000000?logo=x&logoColor=white" alt="X/Twitter" /></a>
+  <a href="https://tiktok.com/@codependentai"><img src="https://img.shields.io/badge/TikTok-@codependentai-000000?logo=tiktok&logoColor=white" alt="TikTok" /></a>
+  <a href="https://t.me/+xSE1P_qFPgU4NDhk"><img src="https://img.shields.io/badge/Telegram-Updates-26A5E4?logo=telegram&logoColor=white" alt="Telegram" /></a>
+</p>
+
+---
+
+Resonant is an always-on web UI that drives Claude Code: it finds the Claude Code sessions already on your computer, lets you pick any of them up in the browser or on your phone, and keeps them running inside its own process. Around the chat it keeps a Home page (Claude's room, orb and notes between you), routines that reach back on their own, and a Keep for the small things of a shared day.
 
 It can also show the sessions of your other machines, each running its own Resonant (see [docs/machines.md](docs/machines.md)).
 
