@@ -6,7 +6,7 @@ A third page beside Home and Command, for the records the two of you keep togeth
 
 The Ledger is laid out as a day, not a dashboard: **today first, then the rest**. From the top: the date (step back a day with ‹), a greeting and one or two plain sentences made from what's kept (slips waiting, what's still open, the water so far, a pet's next due date within a week; never a score), any slips the agent left (**While you slept** in the morning) and the agent's want for the day, one ribbon of the seven care counts (tap one to see and log it, or **+ glass** for water) with a quiet line under it for care of your own kind (**Other care**), **Still open** (routines and unticked doors, each with a round tick; tap a name to tick it with a note or a line, or to skip a routine for the day; what's done and skipped folds under one line, in the order it happened), **How today is** (energy, wellbeing and mood; tap one to set it), the day's pages (your win and true thing on the left leaf, the agent's on the right), **This week** (the sealed question in one line), and **The rest of the Ledger**: tally, cycle, pet, rules and the 7- and 30-day counts, each one row that opens in a sheet. Desks get the same single column.
 
-## On or off, per machine; open from any of your Clods
+## On or off, per machine; open from any of your machines
 
 Each machine has its own Keep, and it's **off** until it's turned on for that machine: in **Settings › Keep** (pick the machine at the top of Settings), or with **Turn Keep on** on the Keep page. When a machine's Keep is on, that machine's sessions get the `keep` tools. Turning it off hides that Keep and those tools; nothing is deleted.
 

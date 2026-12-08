@@ -76,8 +76,12 @@ test("Ctrl+F finds words in folded work, opens the row, and steps through the ma
   await expect(find).toBeFocused();
   await expect(find).toHaveValue("north");
   await page.getByRole("button", { name: "Close find" }).click();
+  // On a slow machine too: the palette closes, and Find opens a moment later, after other renders.
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Emulation.setCPUThrottlingRate", { rate: 8 });
   await page.keyboard.press("Control+k");
   await page.getByRole("dialog").getByRole("combobox").fill("find in this");
   await page.getByRole("option", { name: /Find in this conversation/ }).click();
   await expect(find).toBeFocused();
+  await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
 });
