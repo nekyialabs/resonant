@@ -147,14 +147,20 @@ export function useFind(o: Options) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, q, at, matches, reveal.at, o.version]);
 
+  // Each ask to open focuses the box, with what was searched last selected so typing replaces it.
+  // Done once the bar is drawn, in the same commit: a later frame could come before a render that
+  // was put off (from the palette, on a slow machine), and find no box to focus.
+  const [focusAsk, setFocusAsk] = useState(0);
+  useLayoutEffect(() => {
+    if (!focusAsk) return;
+    input.current?.focus();
+    input.current?.select();
+  }, [focusAsk]);
+
   const openBar = useCallback(() => {
     if (!open) returnTo.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setOpen(true);
-    // After the bar draws: focus it, with what was searched last selected so typing replaces it.
-    requestAnimationFrame(() => {
-      input.current?.focus();
-      input.current?.select();
-    });
+    setFocusAsk((n) => n + 1);
   }, [open]);
 
   const close = useCallback(() => {
@@ -218,7 +224,8 @@ function nearest(matches: FindMatch[], root: HTMLElement | null): number {
   const top = root.getBoundingClientRect().top;
   for (let i = 0; i < matches.length; i++) {
     const m = matches[i].entry;
-    const el = root.querySelector(`[data-find-key="${CSS.escape(m.key)}"]`) ?? (m.group ? root.querySelector(`[data-find-group="${CSS.escape(m.group)}"]`) : null);
+    const el =
+      root.querySelector(`[data-find-key="${CSS.escape(m.key)}"]`) ?? (m.group ? root.querySelector(`[data-find-group="${CSS.escape(m.group)}"]`) : null);
     if (el && el.getBoundingClientRect().bottom > top + 8) return i;
   }
   return matches.length - 1;
@@ -295,7 +302,14 @@ function FindBar({
         <span className={`find-count ${has && !total && !searching ? "none" : ""}`} role="status" aria-live="polite">
           {count}
         </span>
-        <button type="button" className="btn icon xs muted" aria-label="Previous match" title="Previous match (Shift+Enter)" disabled={!total} onClick={() => onStep(-1)}>
+        <button
+          type="button"
+          className="btn icon xs muted"
+          aria-label="Previous match"
+          title="Previous match (Shift+Enter)"
+          disabled={!total}
+          onClick={() => onStep(-1)}
+        >
           <ChevronUp size={16} strokeWidth={1.75} aria-hidden="true" />
         </button>
         <button type="button" className="btn icon xs muted" aria-label="Next match" title="Next match (Enter)" disabled={!total} onClick={() => onStep(1)}>

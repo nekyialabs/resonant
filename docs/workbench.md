@@ -24,7 +24,7 @@ While a shell has focus, keys go to it (Ctrl+B, Ctrl+K, F2 and the rest), except
 Settings › Terminal, per machine:
 
 - **Terminal on this machine** (on unless switched off). Anyone signed in can open shells, which run as the account Resonant runs as. Switching it off closes the open ones.
-- **Open from other machines** (off unless switched on). Whether the Clods paired with this machine can open shells on it for whoever is signed in to them. Only someone signed in to this machine's own Resonant can switch it on; through a paired machine it can only be switched off. Switching it off closes their open screens.
+- **Open from other machines** (off unless switched on). Whether the Resonants paired with this machine can open shells on it for whoever is signed in to them. Only someone signed in to this machine's own Resonant can switch it on; through a paired machine it can only be switched off. Switching it off closes their open screens.
 - **Shell**: one of the shells found on the machine (PowerShell 7, Windows PowerShell, Command Prompt, Git Bash, WSL; or the login shell, bash, zsh, fish, sh). Not a path, so a request can't name another program.
 - **Open now**: every shell on the machine, with Close.
 

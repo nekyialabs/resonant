@@ -165,14 +165,34 @@ A session Resonant starts gets a short guide to Resonant at the end of Claude Co
 
 ## Set up
 
+The quickest way is the installer for your system. It installs Node.js and PM2 if they're missing, builds Resonant, makes a `.env` with a new password, starts Resonant under PM2 (and again after a restart), gives it an https address on your tailnet with `tailscale serve` if Tailscale is there, and prints a link to pair it with another Resonant. It's safe to run again.
+
+On Windows, in a normal (not admin) PowerShell window, as the user signed in to Claude Code:
+
 ```powershell
+git clone https://github.com/nekyialabs/resonant.git C:\resonant
+cd C:\resonant
+powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1
+```
+
+On Linux (made for Ubuntu; headless is fine), as the user signed in to Claude Code, not root:
+
+```bash
+git clone https://github.com/nekyialabs/resonant.git ~/resonant
+cd ~/resonant && bash scripts/install-linux.sh
+```
+
+Or by hand, on any system:
+
+```powershell
+git clone https://github.com/nekyialabs/resonant.git C:\resonant
 cd C:\resonant
 npm install
-copy .env.example .env     # then open .env and set APP_PASSWORD
+copy .env.example .env     # then open .env and set APP_PASSWORD (cp on macOS and Linux)
 npm run build
 ```
 
-`.env.example` lists every setting, with what it does.
+`.env.example` lists every setting, with what it does. Then run it with PM2, below.
 
 ## Run it always-on with PM2
 
