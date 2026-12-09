@@ -101,4 +101,4 @@ In a component, `useReducer` holds the state, and an effect carries out what `st
 
 Open an issue with the bug template. Include your system, how Resonant runs (PM2, `npm start`, the installer), the Claude Code version from Settings › Claude Code, and what Settings › Diagnostics shows if it's there.
 
-For a security problem, please don't open a public issue. Contact the maintainers privately instead.
+For a security problem, please don't open a public issue. Email the maintainers privately at [hello@nekyialabs.com](mailto:hello@nekyialabs.com) instead.
