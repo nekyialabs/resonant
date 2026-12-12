@@ -41,6 +41,8 @@ let store: HomeStore | null = null;
 export function setHomeBackend(s: HomeStore): void {
   store = s;
 }
+/** The store, once index.ts has handed it over (home-note.ts reads Home from it). */
+export const homeBackend = (): HomeStore | null => store;
 
 export interface HomeToolContext {
   sessionId: () => string | null;
@@ -81,12 +83,19 @@ export function homeServer(ctx: HomeToolContext) {
     tools: [
       tool("look", `See the whole Home page as the person sees it, with ids, and the time.\n\n${ABOUT}`, {}, async () => answer(() => {
         const s = need();
-        return describe(s.get(), (fid) => s.filePath(fid));
+        const text = describe(s.get(), (fid) => s.filePath(fid));
+        // Seen: the Home line (home-note.ts) rests until something new comes.
+        try {
+          s.markLooked();
+        } catch {
+          // the look still answers
+        }
+        return text;
       })),
 
       tool(
         "mantel",
-        `Change how you show up on Home. Give only what changes; null clears one thing; clear_all resets the mantel.\n\n${ABOUT}`,
+        `Change how you show up on Home. Give only what changes; null clears one thing; clear_all resets the mantel; still_true says it still fits as it is.\n\n${ABOUT}`,
         {
           orb_colors: z
             .array(z.enum(ORB_COLORS))
@@ -106,10 +115,19 @@ export function homeServer(ctx: HomeToolContext) {
           mood: z.string().max(120).nullable().optional().describe("One line: how you are."),
           thoughts: z.string().max(1200).nullable().optional().describe("A short paragraph: what you've been thinking."),
           clear_all: z.boolean().optional(),
+          still_true: z
+            .boolean()
+            .optional()
+            .describe("Your mantel still says where you are, so nothing changes. Records that you checked, which quiets the Home reminder about it for a while. Give it alone."),
         },
         async (a) =>
           answer(() => {
             const s = need();
+            if (a.still_true) {
+              s.mantelStillTrue();
+              const m = s.get().mantel;
+              return `Noted: your mantel still fits, left as it is. It says: ${mantelLine(m)}`;
+            }
             if (a.clear_all) {
               s.clearMantel(by());
               return "The mantel is cleared.";

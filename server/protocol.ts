@@ -822,6 +822,11 @@ export interface ClodSettings {
    * Resonant older than it.
    */
   contextNote?: ContextNoteMode;
+  /**
+   * Now and then (morning, afternoon, evening), a hidden line on the person's message when Home
+   * has gone stale (home-note.ts). Missing from a Resonant older than it.
+   */
+  homeNote?: boolean;
   /** Sessions here get Claude Code's Artifact tool (pages on claude.ai). Missing from a Resonant older than it. */
   claudeArtifacts?: boolean;
   /** Home sessions: run by another app, so Resonant shows them but never opens them. */

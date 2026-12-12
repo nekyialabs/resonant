@@ -123,6 +123,8 @@ export interface SpaceFacts {
   contextNote?: "half" | "always" | "off";
   /** Each of their messages comes with the hidden <resonant-keep> line on the day in the Ledger. */
   keepNote?: boolean;
+  /** Now and then their message comes with the hidden <resonant-home> line, when Home has gone stale. */
+  homeNote?: boolean;
   /** The person has a terminal of their own in the side panel here (on by default). */
   terminal?: boolean;
 }
@@ -161,6 +163,10 @@ export function orientation(f: SpaceFacts): string {
   if (f.keepNote && shelves.includes("ledger"))
     context.push(
       `- <resonant-keep day="..." now="...">: where today stands in Keep's Ledger as their message came in: doors ticked and still open, routines, anything owed, and whether each of you has written a win and a true thing ("you" is you, "them" is them). Let it steer the day; they don't see it, and it needs no answer of its own. The keep ledger tool has the detail.`,
+    );
+  if (f.homeNote)
+    context.push(
+      `- <resonant-home part="..." now="...">: at most once each morning, afternoon and evening, and only when Home has gone stale: your mantel unchanged for a while, a note from them you haven't seen, a countdown that has passed, or their card changed since you last looked. Look, and change what has moved; if your mantel still fits, home mantel still_true says so. Never invent a change for it. They don't see it, and it needs no answer of its own.`,
     );
   return `# Your space in Resonant
 

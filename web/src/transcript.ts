@@ -838,7 +838,7 @@ const NOTE = /^\s*<(?:resonant|clod)-note say="([^"]*)">[\s\S]*?<\/(?:resonant|c
 /** Takes Resonant's notes for Claude (server/library.ts) off the front of a prompt. */
 export function splitNotes(text: string): { notes: string[]; text: string } {
   const notes: string[] = [];
-  // How full the context was (server/context.ts contextLine) and the day in Keep (server/keep-note.ts):
+  // How full the context was (server/context.ts contextLine), the day in Keep (server/keep-note.ts) and Home gone stale (server/home-note.ts):
   // for Claude only, so they go quietly, wherever they sit (a regenerated or resent prompt can carry older ones too).
   text = withoutContextNotes(text);
   for (;;) {
@@ -850,9 +850,9 @@ export function splitNotes(text: string): { notes: string[]; text: string } {
   return { notes, text };
 }
 
-const CONTEXT_NOTE = /<(resonant|clod)-(context|keep)\b[^>]*>[\s\S]*?<\/\1-\2>\s*/g;
+const CONTEXT_NOTE = /<(resonant|clod)-(context|keep|home)\b[^>]*>[\s\S]*?<\/\1-\2>\s*/g;
 
-/** A prompt without Resonant's notes on the context window and on the day in Keep, which are for Claude and never shown. */
+/** A prompt without Resonant's notes on the context window, the day in Keep and Home gone stale, which are for Claude and never shown. */
 export const withoutContextNotes = (text: string): string => text.replace(CONTEXT_NOTE, "");
 
 const REPLY = /^\s*<(?:resonant|clod)-reply to="([^"]*)" of="([^"]*)">([\s\S]*?)<\/(?:resonant|clod)-reply>\s*/;

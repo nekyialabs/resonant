@@ -16,6 +16,7 @@ import { syncSession, takeNotes } from "./library.js";
 import { isMode, rememberModels, toModelOptions } from "./models.js";
 import { toContent, withNoteBlock, withNotes, withReply, type ContentBlock, type ReplyTo } from "./prompt.js";
 import { greetDoors, keepNoteNow } from "./keep-note.js";
+import { homeNoteNow } from "./home-note.js";
 import { extraPlugins, noteTerminalCommands, readModStatus, rememberAgents, rememberCommands, statusList, toAgentTypes, toCommandInfo } from "./mods.js";
 import { ModSurface } from "./surface.js";
 import { sameMcp, toMcpInfo } from "./mcp-info.js";
@@ -184,6 +185,8 @@ export class Runner {
   context: ContextInfo | null = null;
   /** Doors the person's greeting ticked since the last turn began, for the Keep line. */
   private greeted: string[] = [];
+  /** The next turn to start is one of the person's messages, so it may carry the Home line (home-note.ts). */
+  private personNext = false;
   /** Shells and Monitors running in the background (background.ts). */
   readonly background = new BackgroundTasks();
 
@@ -457,6 +460,8 @@ export class Runner {
     this.lastActivity = Date.now();
     // Typed by the person: a door whose greeting it opens with is ticked (Keep, off unless set).
     if (opts.person) this.greeted.push(...greetDoors(text));
+    // A steered message joins the running turn; only one that starts a turn carries the Home line.
+    if (opts.person && (this.status === "idle" || opts.when === "queue")) this.personNext = true;
     const content = withReply(toContent(text, opts.attachments ?? []), opts.replyTo);
     if (this.status !== "idle") {
       const id = opts.id && /^[\w-]{8,64}$/.test(opts.id) ? opts.id : crypto.randomUUID();
@@ -487,8 +492,11 @@ export class Runner {
   async begin(content: string | ContentBlock[], settings?: SessionSettings, uuid: string = crypto.randomUUID()): Promise<void> {
     this.setStatus("running");
     const notes = (await takeNotes(this.sessionId).catch(() => "")) + (wantsContextLine(contextNote(), this.context) ? contextLine(this.context) : "");
-    // Where the day stands in Keep, beside each message (keep-note.ts), with any door the person's greeting just ticked.
-    const prompt = withNoteBlock(keepNoteNow(this.greeted.splice(0)), withNotes(notes, content));
+    // Where the day stands in Keep, beside each message (keep-note.ts), with any door the person's greeting just ticked,
+    // and now and then a reminder that Home has gone stale (home-note.ts), on the person's messages only.
+    const home = this.personNext ? homeNoteNow() : "";
+    this.personNext = false;
+    const prompt = withNoteBlock([keepNoteNow(this.greeted.splice(0)), home].filter(Boolean).join("\n"), withNotes(notes, content));
     this.startTurn(prompt.content, uuid);
     if (settings) await this.applySettings(settings);
     if (prompt.before) this.input.push(prompt.before, { shouldQuery: false });

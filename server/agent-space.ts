@@ -4,6 +4,7 @@ import { config } from "./config.js";
 import { requireAuth } from "./auth.js";
 import { agentName, claudeArtifacts, contextNote, keepSettings, tellAgent, terminalSettings, voiceListening } from "./clod-settings.js";
 import { keepNoteOn } from "./keep-note.js";
+import { homeNoteOn } from "./home-note.js";
 import { worktreeTag } from "./worktrees.js";
 import { localName, pairedMachines, probe } from "./machines.js";
 import { homeGlance } from "./home-tools.js";
@@ -33,6 +34,7 @@ function orientationText(): string {
     voiceListening: voiceListening(),
     contextNote: contextNote(),
     keepNote: keepNoteOn(),
+    homeNote: homeNoteOn(),
     terminal: terminalSettings().enabled,
   });
 }
