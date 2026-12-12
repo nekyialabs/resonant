@@ -19,6 +19,7 @@ import type {
 export type { TerminalInfo, TerminalState } from "../../server/protocol";
 export type { AvailablePlugin, DiagnosticsInfo, ElicitationAsk, ExtensionsInfo, McpServerInfo, PluginInfo, SkillInfo, SkillState } from "../../server/protocol";
 export type { AgentFacts, AgentTask, AgentTypeInfo } from "../../server/protocol";
+export type { Backdrop, BackdropStrength } from "../../server/protocol";
 export type { Attachment, ContextInfo, MessageReactions, PermissionMode, PermissionRequest, QueuedMessage, ReplyTo } from "../../server/protocol";
 import type { AgentFacts, AgentTypeInfo, ContextInfo, MessageReactions } from "../../server/protocol";
 import { requestError } from "./httpError";

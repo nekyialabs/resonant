@@ -1,0 +1,56 @@
+/* A conversation's background picture (backdrop.tsx). The picture sits behind everything in the
+   conversation column; a veil in the page's own background colour keeps the words readable, a
+   little stronger down the middle where the messages are, so the picture shows most at the sides.
+   Strength: faint, soft (default), clear. Light and dark each get their own veil. */
+
+.convo.has-backdrop { isolation: isolate; }
+.backdrop { position: absolute; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+.bd-pic {
+  position: absolute;
+  inset: calc(var(--bd-blur) * -3);
+  background: center / cover no-repeat;
+  filter: blur(var(--bd-blur)) saturate(var(--bd-sat));
+  animation: bd-in 420ms var(--curve, ease) both;
+}
+.bd-veil {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--bg) var(--bd-edge), transparent) 0%,
+    color-mix(in srgb, var(--bg) var(--bd-mid), transparent) 30%,
+    color-mix(in srgb, var(--bg) var(--bd-mid), transparent) 70%,
+    color-mix(in srgb, var(--bg) var(--bd-edge), transparent) 100%
+  );
+}
+@keyframes bd-in { from { opacity: 0; } to { opacity: 1; } }
+
+.backdrop.bd-faint { --bd-edge: 78%; --bd-mid: 90%; --bd-blur: 6px; --bd-sat: 0.8; }
+.backdrop.bd-soft  { --bd-edge: 58%; --bd-mid: 80%; --bd-blur: 2px; --bd-sat: 0.9; }
+.backdrop.bd-clear { --bd-edge: 34%; --bd-mid: 66%; --bd-blur: 0px; --bd-sat: 1; }
+:root[data-theme="light"] .backdrop.bd-faint { --bd-edge: 80%; --bd-mid: 91%; }
+:root[data-theme="light"] .backdrop.bd-soft  { --bd-edge: 62%; --bd-mid: 83%; }
+:root[data-theme="light"] .backdrop.bd-clear { --bd-edge: 40%; --bd-mid: 72%; }
+
+/* On a phone the messages fill the width: one even veil. */
+@media (max-width: 640px) {
+  .bd-veil { background: color-mix(in srgb, var(--bg) var(--bd-mid), transparent); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bd-pic { animation: none; }
+}
+
+/* Session details › Background. */
+.d-bd-thumb { flex: none; width: 16px; height: 16px; border-radius: 4px; background: center / cover no-repeat var(--bg-3); box-shadow: inset 0 0 0 1px var(--line-2); }
+.d-bd-strength { padding: 2px 8px 6px 34px; }
+.d-bd-strength .seg { display: flex; width: 100%; }
+.d-bd-strength .seg button { flex: 1; }
+
+/* The transcript fades out under the composer by melting into the page colour; over a picture
+   that leaves a band, so fade the transcript itself instead. */
+.has-backdrop .composer-wrap::before { display: none; }
+.has-backdrop .scroll {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 20px, #000 calc(100% - 28px), transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 20px, #000 calc(100% - 28px), transparent 100%);
+}

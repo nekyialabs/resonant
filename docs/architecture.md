@@ -55,7 +55,7 @@ Resonant is one Node process. It serves the built page, answers `/api/...` reque
 
 ## Where things are saved
 
-Resonant never writes into `~/.claude` except through Claude Code itself. Its own state lives in `data/` next to the code, one file or folder per feature: `settings.json`, `pins.json`, `reactions.json`, `context.json`, `routines.json`, `home.json`, `passkeys.json`, `pairing.json`, `trusted-folders.json`, and the folders `library/`, `sent-files/`, `chat-audio/`, `hearing/` and `claude-code/` (a Claude Code update made from Settings). `data/` is ignored by git and kept through updates.
+Resonant never writes into `~/.claude` except through Claude Code itself. Its own state lives in `data/` next to the code, one file or folder per feature: `settings.json`, `pins.json`, `reactions.json`, `context.json`, `routines.json`, `home.json`, `passkeys.json`, `pairing.json`, `trusted-folders.json`, and the folders `library/`, `sent-files/`, `backdrops/`, `chat-audio/`, `hearing/` and `claude-code/` (a Claude Code update made from Settings). `data/` is ignored by git and kept through updates.
 
 ## The page
 
@@ -104,7 +104,8 @@ server/
   extras.ts          /api/usage and /api/search
   workbench.ts       side panel routes: changes, revert, files, open in editor
   changes.ts         what a session changed, file by file, read incrementally
-  artifacts.ts       the artifact, preview, react and send_file tools every session gets
+  artifacts.ts       the artifact, preview, react, send_file and background tools every session gets
+  backdrops.ts       each conversation's background picture (data/backdrops/); backdrop-routes.ts its /api routes
   sent-files.ts      files Claude sent: the copies in data/sent-files and /api/sent/:id
   reactions.ts       reactions to messages, both ways (data/reactions.json), and finding a prompt
   regenerate.ts      the last turn, for Regenerate

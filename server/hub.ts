@@ -19,6 +19,7 @@ import { hearAttachments, type Hearing } from "./hearing.js";
 import { queueNote } from "./library.js";
 import { carryOnNote, spell, stoppedNote, TurnStore, type SavedTurns } from "./turns.js";
 import { SessionModes } from "./session-modes.js";
+import { backdrops, type Backdrops } from "./backdrops.js";
 import { readExtras } from "./answers.js";
 import { MESSAGE_ID, absolutePaths, backupFiles, clearRewind, pendingRewind, restoreBackup, rewindPoint, saveRewind, shownPath, toState, type StoredRewind } from "./rewind.js";
 import type { Attachment, ClientMessage, ModNode, OutsideProcess, PermissionMode, RewindPreview, ServerMessage, SessionSettings } from "./protocol.js";
@@ -69,9 +70,14 @@ export class Hub {
   /** Each session's permission mode, so every page and every resume gets it back (session-modes.ts). */
   readonly modes: SessionModes;
 
+  /** Each session's background picture (backdrops.ts): every page on a session shows it. */
+  readonly backdrops: Backdrops;
+
   constructor(turns?: TurnStore, modes?: SessionModes) {
     this.turns = turns ?? new TurnStore();
     this.modes = modes ?? new SessionModes();
+    this.backdrops = backdrops();
+    this.backdrops.onChange((sessionId, backdrop) => this.publish(sessionId, { type: "backdrop", sessionId, backdrop }));
   }
 
   /**
@@ -133,6 +139,7 @@ export class Hub {
       this.turns.note(to, runner);
       // The conversation goes on under a new id: its mode goes with it.
       this.modes.set(to, runner.modeAfter ?? runner.mode);
+      this.backdrops.carry(from, to);
       // Pages on the old conversation follow it to the new one, as they do after a fork.
       for (const socket of this.subscriptions.get(from) ?? []) {
         this.subscribe(socket, to);
@@ -345,6 +352,7 @@ export class Hub {
     this.turns.freeze();
     this.registry.closeAll();
     this.modes.flush();
+    this.backdrops.flush();
   }
 
   /**
@@ -444,6 +452,7 @@ export class Hub {
       if (msg.fork) {
         const forked = await forkSession(msg.sessionId, { dir: cwd });
         runner = this.registry.create(cwd, forked.sessionId, settings);
+        this.backdrops.carry(msg.sessionId, forked.sessionId);
         this.subscribe(socket, forked.sessionId);
         this.send(socket, { type: "session_started", sessionId: forked.sessionId, forkedFrom: msg.sessionId });
       } else {
@@ -488,6 +497,8 @@ export class Hub {
           if (mode) this.send(socket, { type: "mode", sessionId: msg.sessionId, mode });
           void this.checkElsewhere(socket, msg.sessionId);
         }
+        const backdrop = this.backdrops.get(msg.sessionId);
+        if (backdrop) this.send(socket, { type: "backdrop", sessionId: msg.sessionId, backdrop });
         const stopped = !runner && this.stopped.get(msg.sessionId);
         if (stopped) this.send(socket, { type: "restart_note", sessionId: msg.sessionId, at: stopped.at, reason: stopped.reason });
         const waiting = await pendingRewind(msg.sessionId);
@@ -622,6 +633,7 @@ export class Hub {
           const started = new Promise<string>((resolve, reject) => this.serverStarts.set(runner, { resolve, reject }));
           await runner.begin(turn.content, settings);
           const id = await started;
+          this.backdrops.carry(from, id);
           for (const s of this.subscriptions.get(from) ?? []) {
             this.subscribe(s, id);
             this.send(s, { type: "session_started", sessionId: id, forkedFrom: from });
@@ -687,6 +699,7 @@ export class Hub {
         const cwd = checkDir(info.cwd);
         // A copy, so another app holding the session doesn't matter.
         const forked = await forkSession(msg.sessionId, { dir: cwd, upToMessageId: msg.uuid });
+        this.backdrops.carry(msg.sessionId, forked.sessionId);
         this.subscribe(socket, forked.sessionId);
         this.send(socket, { type: "session_started", sessionId: forked.sessionId, forkedFrom: msg.sessionId });
         this.broadcast({ type: "sessions_changed" });
@@ -1054,6 +1067,7 @@ export class Hub {
       const started = new Promise<string>((resolve, reject) => this.serverStarts.set(runner, { resolve, reject }));
       await runner.send(text, settings, { attachments, replyTo, person: true });
       const next = await started;
+      this.backdrops.carry(id, next);
       for (const s of this.subscriptions.get(id) ?? []) {
         this.subscribe(s, next);
         this.send(s, { type: "session_started", sessionId: next, forkedFrom: id });
