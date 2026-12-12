@@ -14,6 +14,8 @@ export interface Backdrop {
   mime: string;
   /** How much of the picture shows through: faint, soft (the default) or clear. */
   strength: BackdropStrength;
+  /** Which part of the picture stays in view when it's cropped to fill, in percent across and down (50, 50: the middle). */
+  position?: { x: number; y: number };
   /** Who set it. */
   by: "you" | "agent";
   at: string;

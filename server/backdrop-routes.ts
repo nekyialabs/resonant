@@ -5,13 +5,13 @@ import { requireAuth } from "./auth.js";
 import { isSessionId } from "./sessions.js";
 import { queueNote } from "./library.js";
 import { agentName } from "./clod-settings.js";
-import { BackdropError, MAX_BACKDROP_BYTES, isStrength, type Backdrops } from "./backdrops.js";
+import { BackdropError, MAX_BACKDROP_BYTES, isStrength, parsePosition, type Backdrops } from "./backdrops.js";
 
 // A conversation's background picture, from the page (Session details › Background).
 //
 //   GET    /api/sessions/:id/backdrop        {backdrop} or {backdrop: null}
 //   PUT    /api/sessions/:id/backdrop?name=  the picture's bytes (image/*): set it
-//   PATCH  /api/sessions/:id/backdrop        {strength} faint, soft or clear
+//   PATCH  /api/sessions/:id/backdrop        {strength?, position?} faint, soft or clear; {x, y} in percent
 //   DELETE /api/sessions/:id/backdrop        take it away
 //   GET    /api/backdrops/:file              the picture itself
 //
@@ -61,11 +61,16 @@ export function registerBackdrops(app: Express, store: Backdrops): void {
     "/api/sessions/:id/backdrop",
     requireAuth,
     handle((req, res) => {
+      const id = String(req.params.id);
       const strength = req.body?.strength;
-      if (!isStrength(strength)) return void res.status(400).json({ error: "How strongly? faint, soft or clear." });
-      const b = store.setStrength(String(req.params.id), strength);
-      if (!b) return void res.status(404).json({ error: "This conversation has no background picture." });
-      res.json({ backdrop: b });
+      const position = req.body?.position === undefined ? undefined : parsePosition(req.body.position);
+      if (strength !== undefined && !isStrength(strength)) return void res.status(400).json({ error: "How strongly? faint, soft or clear." });
+      if (position === null) return void res.status(400).json({ error: "Where? x and y in percent." });
+      if (strength === undefined && position === undefined) return void res.status(400).json({ error: "Nothing to change." });
+      if (!store.get(id)) return void res.status(404).json({ error: "This conversation has no background picture." });
+      if (strength) store.setStrength(id, strength);
+      if (position) store.setPosition(id, position);
+      res.json({ backdrop: store.get(id) });
     }),
   );
 

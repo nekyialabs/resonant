@@ -36,7 +36,7 @@ export const GUIDES = {
       preview: "To look at a web page, an HTML file in this folder, or an artifact before the person does: a screenshot plus its console errors. Check instead of guessing.",
       send_file: "To give the person a real file from this computer (a PDF, a picture, audio, video, a zip, a document). They can open or download it, on their phone too. Several pictures sent one after another show as a grid.",
       react: "To react to one of the person's messages with an emoji, as in a chat app. Leave message out for their latest.",
-      background: "To set a picture file from this computer as this conversation's background (softened so words stay readable), make it fainter or clearer, or take it away. When they ask, or a picture would make this conversation feel like a place; they can change it too.",
+      background: "To set a picture file from this computer as this conversation's background (softened so words stay readable), make it fainter or clearer, choose which part stays in view, or take it away. When they ask, or a picture would make this conversation feel like a place; they can change it too.",
       space:
         "When you're not sure what you have here: this machine and the others, this session (and whether its folder is a worktree or one of several tries), MCP servers and their state, skills and commands, mods, Home, Keep and routines at a glance, and where Resonant keeps files. It's worked out when you call it, so it's never stale.",
       context:

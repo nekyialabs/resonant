@@ -36,9 +36,18 @@ test("the person chooses a background picture, makes it clearer, and takes it aw
   await expect(layer).toHaveClass(/bd-clear/);
   await expect(details.getByRole("radio", { name: "Clear" })).toHaveAttribute("aria-checked", "true");
 
+  // Tap the top left of the small picture: that part stays in view.
+  const frame = details.getByRole("button", { name: /Which part of the picture stays in view: the middle/ });
+  const box = (await frame.boundingBox())!;
+  await page.mouse.click(box.x + 2, box.y + 2);
+  await expect(layer.locator(".bd-pic")).toHaveCSS("background-position", /^[0-5]% [0-5]%$/);
+  await expect(details.getByRole("button", { name: /stays in view: top left/ })).toBeVisible();
+
   // Kept by the machine: the page reads it back after a reload.
+  await page.waitForTimeout(300);
   await page.reload();
   await expect(layer).toHaveClass(/bd-clear/);
+  await expect(layer.locator(".bd-pic")).toHaveCSS("background-position", /^[0-5]% [0-5]%$/);
   // The picture itself loads.
   const src = await layer.locator(".bd-pic").getAttribute("style");
   const file = /\/api\/backdrops\/[a-f0-9]{24}/.exec(src ?? "")![0];

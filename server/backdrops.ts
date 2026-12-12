@@ -39,6 +39,22 @@ const MAX = 2000;
 
 export class BackdropError extends Error {}
 
+/** A position from the page ({x, y} in percent) or the agent ("top", "bottom left", "30% 70%"), or null. */
+export function parsePosition(raw: unknown): { x: number; y: number } | null {
+  const clamp = (n: number) => Math.round(Math.min(100, Math.max(0, n)));
+  if (raw && typeof raw === "object") {
+    const { x, y } = raw as { x?: unknown; y?: unknown };
+    return typeof x === "number" && typeof y === "number" && Number.isFinite(x) && Number.isFinite(y) ? { x: clamp(x), y: clamp(y) } : null;
+  }
+  if (typeof raw !== "string") return null;
+  const text = raw.trim().toLowerCase().replace(/centre/g, "center");
+  const pct = /^(\d{1,3}(?:\.\d+)?)%?\s+(\d{1,3}(?:\.\d+)?)%?$/.exec(text);
+  if (pct) return { x: clamp(Number(pct[1])), y: clamp(Number(pct[2])) };
+  const words = text.split(/[\s,-]+/).filter(Boolean);
+  if (!words.length || words.some((w) => !["top", "bottom", "left", "right", "center", "middle"].includes(w))) return null;
+  return { x: words.includes("left") ? 0 : words.includes("right") ? 100 : 50, y: words.includes("top") ? 0 : words.includes("bottom") ? 100 : 50 };
+}
+
 type Listener = (sessionId: string, backdrop: Backdrop | null) => void;
 
 export class Backdrops {
@@ -56,7 +72,8 @@ export class Backdrops {
       for (const [id, b] of Object.entries(saved)) {
         if (!b || typeof b.file !== "string" || !FILE_ID.test(b.file) || !isStrength(b.strength)) continue;
         if (!(Date.parse(String(b.at)) > since)) continue;
-        this.all.set(id, { file: b.file, name: String(b.name ?? "picture"), mime: String(b.mime ?? "image/jpeg"), strength: b.strength, by: b.by === "agent" ? "agent" : "you", at: String(b.at) });
+        const position = parsePosition(b.position);
+        this.all.set(id, { file: b.file, name: String(b.name ?? "picture"), mime: String(b.mime ?? "image/jpeg"), strength: b.strength, ...(position ? { position } : {}), by: b.by === "agent" ? "agent" : "you", at: String(b.at) });
       }
     } catch {
       // none yet, or unreadable: start empty
@@ -97,7 +114,7 @@ export class Backdrops {
   }
 
   /** A picture on this computer, by path: absolute, ~/…, or relative to the session's folder. */
-  async fromPath(sessionId: string, input: { path: string; cwd?: string | null; strength?: BackdropStrength; by?: "you" | "agent" }): Promise<Backdrop> {
+  async fromPath(sessionId: string, input: { path: string; cwd?: string | null; strength?: BackdropStrength; position?: { x: number; y: number }; by?: "you" | "agent" }): Promise<Backdrop> {
     const raw = input.path.trim();
     if (!raw) throw new BackdropError("Which picture? Give its path.");
     const expanded = raw === "~" || /^~[/\\]/.test(raw) ? path.join(os.homedir(), raw.slice(1)) : raw;
@@ -115,7 +132,7 @@ export class Backdrops {
     if (stat.size === 0) throw new BackdropError(`${path.basename(full)} is empty.`);
     if (stat.size > MAX_BACKDROP_BYTES) throw new BackdropError(`${path.basename(full)} is too big for a background: at most ${MAX_BACKDROP_BYTES / (1024 * 1024)} MB. Make a smaller copy first.`);
     const file = await this.store((dest) => fs.promises.copyFile(full, dest));
-    return this.put(sessionId, { file, name: cleanName(path.basename(full)) || "picture", mime, strength: input.strength ?? this.get(sessionId)?.strength ?? "soft", by: input.by ?? "agent" });
+    return this.put(sessionId, { file, name: cleanName(path.basename(full)) || "picture", mime, strength: input.strength ?? this.get(sessionId)?.strength ?? "soft", ...(input.position ? { position: input.position } : {}), by: input.by ?? "agent" });
   }
 
   /** How strongly the picture shows. Null when the session has none. */
@@ -124,6 +141,17 @@ export class Backdrops {
     if (!was) return null;
     if (was.strength === strength) return was;
     const next = { ...was, strength };
+    this.all.set(sessionId, next);
+    this.changed(sessionId, next);
+    return next;
+  }
+
+  /** Which part of the picture stays in view. Null when the session has none. */
+  setPosition(sessionId: string, position: { x: number; y: number }): Backdrop | null {
+    const was = this.all.get(sessionId);
+    if (!was) return null;
+    if (was.position?.x === position.x && was.position?.y === position.y) return was;
+    const next = { ...was, position };
     this.all.set(sessionId, next);
     this.changed(sessionId, next);
     return next;

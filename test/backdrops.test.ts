@@ -5,7 +5,7 @@ import path from "node:path";
 import type { AddressInfo } from "node:net";
 import { tmp } from "./helpers.ts";
 
-const { Backdrops, setBackdrops } = await import("../server/backdrops.ts");
+const { Backdrops, setBackdrops, parsePosition } = await import("../server/backdrops.ts");
 const { registerBackdrops } = await import("../server/backdrop-routes.ts");
 const { artifactServer } = await import("../server/artifacts.ts");
 const { pendingNotes } = await import("../server/library.ts");
@@ -166,4 +166,40 @@ test("the routes need a login, take an upload, change strength, serve the pictur
   const after2 = (await pendingNotes(A)).map((n) => n.text).join("\n");
   assert.match(after2, /took this conversation's background picture away/);
   assert.doesNotMatch(after2, /set a picture/);
+});
+
+test("a position comes from the page as percent or from the agent in words", () => {
+  assert.deepEqual(parsePosition({ x: 12.4, y: 140 }), { x: 12, y: 100 });
+  assert.deepEqual(parsePosition("top"), { x: 50, y: 0 });
+  assert.deepEqual(parsePosition("Bottom left"), { x: 0, y: 100 });
+  assert.deepEqual(parsePosition("centre"), { x: 50, y: 50 });
+  assert.deepEqual(parsePosition("30% 70%"), { x: 30, y: 70 });
+  assert.equal(parsePosition("somewhere nice"), null);
+  assert.equal(parsePosition({ x: "1", y: 2 }), null);
+  assert.equal(parsePosition(undefined), null);
+});
+
+test("the position is kept, moved by the agent and the page, and a new picture starts in the middle", async () => {
+  const dir = fs.mkdtempSync(path.join(tmp, "backdrops-pos-"));
+  const store = new Backdrops(dir);
+  setBackdrops(store);
+  await store.fromPath(A, { path: "meadow.png", cwd: folder, position: { x: 50, y: 0 } });
+  assert.deepEqual(store.get(A)?.position, { x: 50, y: 0 });
+  assert.deepEqual(store.setPosition(A, { x: 20, y: 80 })?.position, { x: 20, y: 80 });
+  store.flush();
+  assert.deepEqual(new Backdrops(dir).get(A)?.position, { x: 20, y: 80 });
+  await store.fromBytes(A, PNG, "image/png", "new.png");
+  assert.equal(store.get(A)?.position, undefined);
+  assert.equal(store.setPosition(B, { x: 1, y: 1 }), null);
+
+  const server = artifactServer({ cwd: folder, sessionId: () => A });
+  const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+  await (server.instance as unknown as { connect: (t: unknown) => Promise<void> }).connect(serverSide);
+  const client = new Client({ name: "test", version: "1.0.0" });
+  await client.connect(clientSide);
+  after(() => client.close());
+  const call = async (args: Record<string, unknown>) => (await client.callTool({ name: "background", arguments: args })) as { content: { text: string }[]; isError?: boolean };
+  assert.match((await call({ position: "bottom right" })).content[0]!.text, /100% across and 100% down/);
+  assert.deepEqual(store.get(A)?.position, { x: 100, y: 100 });
+  assert.equal((await call({ position: "over there" })).isError, true);
 });
