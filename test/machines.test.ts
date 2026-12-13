@@ -33,6 +33,10 @@ let busy = false;
 registerVersions(app, { busy: () => busy, name: () => "test-box" });
 app.get("/api/info", auth.requireAuth, (_req, res) => res.json({ hostname: "test-box", platform: "linux" }));
 registerExtras(app);
+const { Backdrops } = await import("../server/backdrops.ts");
+const { registerBackdrops } = await import("../server/backdrop-routes.ts");
+const backdropStore = new Backdrops((await import("node:fs")).mkdtempSync((await import("node:path")).join(process.env.DATA_DIR!, "..", "machine-backdrops-")));
+registerBackdrops(app, backdropStore);
 machines.registerMachines(app);
 const server = http.createServer(app);
 const wss = new WebSocketServer({ noServer: true });
@@ -138,6 +142,24 @@ test("requests to /api/m/:id/ reach that machine's API", async () => {
   // What another machine answers can never run as this page.
   assert.match(res.headers.get("content-security-policy") ?? "", /sandbox/);
   assert.equal((await owner(`/api/m/nope/search?q=otters`)).status, 404);
+});
+
+test("a session's background picture is set, moved and shown through another machine", async () => {
+  // A tiny real PNG (1×1, transparent).
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=", "base64");
+  const at = `/api/m/${machineId}/sessions/${SESSION_A}/backdrop`;
+  const put = await owner(`${at}?name=sea.png`, { method: "PUT", headers: { "content-type": "image/png" }, body: png });
+  assert.equal(put.status, 200);
+  const { backdrop } = (await put.json()) as { backdrop: { file: string } };
+  assert.equal(backdropStore.get(SESSION_A)?.file, backdrop.file);
+  const moved = await owner(at, { method: "PATCH", body: JSON.stringify({ position: { x: 10, y: 90 } }) });
+  assert.deepEqual(((await moved.json()) as { backdrop: { position: unknown } }).backdrop.position, { x: 10, y: 90 });
+  const pic = await owner(`/api/m/${machineId}/backdrops/${backdrop.file}`);
+  assert.equal(pic.status, 200);
+  assert.equal(pic.headers.get("content-type"), "image/png");
+  assert.deepEqual(Buffer.from(await pic.arrayBuffer()), png);
+  assert.equal((await owner(at, { method: "DELETE" })).status, 200);
+  assert.equal(backdropStore.get(SESSION_A), null);
 });
 
 test("a peer key opens sessions but can't manage machines or relay further", async () => {
