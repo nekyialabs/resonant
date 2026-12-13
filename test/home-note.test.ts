@@ -18,6 +18,7 @@ const { HomeStore } = await import("../server/home.ts");
 const { homeServer, setHomeBackend } = await import("../server/home-tools.ts");
 const { dayPart, homeLine, homeNoteNow, homeNoteOn, staleThings, MANTEL_STALE_HOURS } = await import("../server/home-note.ts");
 const { updateSettings, homeNoteSetting } = await import("../server/clod-settings.ts");
+const { sessionHistory } = await import("../server/sessions.ts");
 const { promptText } = await import("../server/reactions.ts");
 const { orientation } = await import("../server/agent-guide.ts");
 const { getSessionMessages } = await import("../server/sdk.ts");
@@ -226,4 +227,7 @@ test("the person's first message carries the line as its own block; the next one
   assert.match(first[0]!.text, /^<resonant-home part="(morning|afternoon|evening)" now="\d\d:\d\d">Home · Your mantel hasn't been set yet\./);
   assert.equal(first[1]!.text, "how is home?");
   assert.doesNotMatch(JSON.stringify(blocks(1)), /resonant-home/);
+  // The page, opening the conversation again, sees the person's words alone (server/hidden-notes.ts).
+  const shown = (await sessionHistory(id, work)).messages.filter((m) => m.type === "user");
+  assert.deepEqual((shown[0]!.message as { content: unknown }).content, [{ type: "text", text: "how is home?" }]);
 });

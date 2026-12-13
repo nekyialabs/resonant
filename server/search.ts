@@ -1,4 +1,5 @@
 import { listTranscripts, readJsonl, type TranscriptFile } from "./transcripts.js";
+import { withoutContextNotes } from "./hidden-notes.js";
 
 // Full-text search across every session transcript on this computer.
 // It searches what you wrote and what Claude replied (text blocks only, not tool
@@ -52,7 +53,7 @@ export function messageFromEntry(entry: any): SearchMessage | null {
       .join("\n");
   }
   // How full the context was (context.ts), the day in Keep (keep-note.ts) and Home gone stale (home-note.ts): for Claude, not something the person wrote.
-  if (entry.type === "user") text = text.replace(/<(resonant|clod)-(context|keep|home)\b[^>]*>[\s\S]*?<\/\1-\2>\s*/g, "");
+  if (entry.type === "user") text = withoutContextNotes(text);
   text = text.trim();
   if (!text) return null;
   // Command wrappers and system reminders the CLI inserts aren't conversation.
