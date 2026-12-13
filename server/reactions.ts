@@ -3,6 +3,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { config } from "./config.js";
 import { getSessionMessages } from "./sdk.js";
+import { withoutContextNotes } from "./hidden-notes.js";
 
 // Emoji reactions on messages, both ways: the person reacts to Claude's replies, and Claude
 // reacts to the person's messages with the react tool (server/artifacts.ts). Kept per
@@ -113,10 +114,7 @@ export interface Prompt {
 
 const NOTE = /^\s*<(resonant|clod)-note say="[^"]*">[\s\S]*?<\/\1-note>\s*/;
 const REPLY = /^\s*<(resonant|clod)-reply\b[^>]*>[\s\S]*?<\/\1-reply>\s*/;
-const CONTEXT = /<(resonant|clod)-(context|keep|home)\b[^>]*>[\s\S]*?<\/\1-\2>\s*/g;
-
-/** Text without Resonant's context window notes (context.ts contextLine), Keep lines (keep-note.ts) or Home lines (home-note.ts), wherever they sit. */
-export const withoutContextNotes = (text: string): string => text.replace(CONTEXT, "");
+export { withoutContextNotes };
 
 /** The person's words in a prompt, without the notes Resonant put in front. */
 export function promptText(content: unknown): string {

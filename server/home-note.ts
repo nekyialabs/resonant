@@ -10,7 +10,7 @@ import { addDays, localParts, zone } from "./keep-check.js";
 // came every message and got used; Home had nothing, and its mantel sat ten days out of date.
 //
 // It never asks for a change for its own sake: a look, or "still true" on the mantel, is enough
-// to quiet it. The person never sees it (web/src/transcript.ts and server/reactions.ts take it out).
+// to quiet it. The person never sees it (server/hidden-notes.ts and web/src/transcript.ts take it out).
 
 /** How long the mantel can go unchanged (and unchecked) before the line mentions it. */
 export const MANTEL_STALE_HOURS = 6;

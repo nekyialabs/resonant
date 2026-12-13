@@ -7,7 +7,7 @@ import { keepBackend } from "./keep-tools.js";
 // how full the context window is. It tells the agent where the day stands in the Ledger (doors
 // ticked and still open, routines, anything owed, whether each side has written a win and a true
 // thing), so it can steer the day without calling the ledger tool every turn. The person never
-// sees it (web/src/transcript.ts and server/reactions.ts take it out).
+// sees it (server/hidden-notes.ts and web/src/transcript.ts take it out).
 //
 // Only on a machine with Keep on, the Ledger shelf showing, and the note not turned off in
 // Settings › Keep. "you" is the agent and "them" the person, as in the ledger tool.

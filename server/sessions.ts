@@ -17,6 +17,7 @@ import { isNoResume } from "./clod-settings.js";
 import { worktreeTag } from "./worktrees.js";
 import type { RunnerRegistry } from "./runner.js";
 import type { SessionSummary } from "./protocol.js";
+import { forPage, withoutContextNotes } from "./hidden-notes.js";
 
 // Claude Code keeps every session as a JSONL transcript under ~/.claude/projects.
 // The Agent SDK reads those files for us; this module shapes them for the page.
@@ -34,7 +35,7 @@ export async function listAllSessions(registry: RunnerRegistry): Promise<Session
       const closedHere = registry.closedAt.get(info.sessionId) ?? 0;
       return {
         sessionId: info.sessionId,
-        title: info.customTitle || info.summary || info.firstPrompt || "Untitled session",
+        title: info.customTitle || info.summary || withoutContextNotes(info.firstPrompt ?? "").trim() || "Untitled session",
         cwd: info.cwd ?? null,
         gitBranch: info.gitBranch ?? null,
         lastModified: info.lastModified,
@@ -67,7 +68,8 @@ export async function sessionInfo(sessionId: string) {
  */
 export async function sessionHistory(sessionId: string, cwd: string | undefined, limit = 300) {
   const all = await getSessionMessages(sessionId, { dir: cwd });
-  const messages = all.slice(-limit);
+  // The hidden lines on the person's messages are for the agent, not the page (hidden-notes.ts).
+  const messages = all.slice(-limit).map(forPage);
   const subagents = await subagentHistory(sessionId, cwd, messages).catch(() => []);
   return { total: all.length, messages, subagents };
 }

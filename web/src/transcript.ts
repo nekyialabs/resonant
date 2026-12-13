@@ -850,6 +850,7 @@ export function splitNotes(text: string): { notes: string[]; text: string } {
   return { notes, text };
 }
 
+// The server takes them out before a page sees them too (server/hidden-notes.ts); a new one goes in both.
 const CONTEXT_NOTE = /<(resonant|clod)-(context|keep|home)\b[^>]*>[\s\S]*?<\/\1-\2>\s*/g;
 
 /** A prompt without Resonant's notes on the context window, the day in Keep and Home gone stale, which are for Claude and never shown. */

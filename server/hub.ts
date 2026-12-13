@@ -27,6 +27,7 @@ import { createWorktree, newTryGroup, slugify } from "./worktrees.js";
 import { suggestName } from "./worktree-routes.js";
 import { once, onceId } from "./once.js";
 import type { RunLimits } from "./orchestrator.js";
+import { forPage } from "./hidden-notes.js";
 
 /** What became of one turn a restart cut off. */
 export interface CarriedTurn {
@@ -105,7 +106,8 @@ export class Hub {
       if (message.type === "mode") this.modes.set(sessionId, this.registry.get(sessionId)?.modeAfter ?? message.mode);
       // What Command shows changed: an approval, a question, or an MCP server's state.
       if (["permission_request", "permission_resolved", "elicitation", "elicitation_resolved", "mcp_status"].includes(message.type)) this.notifyHomeChanged();
-      this.publish(sessionId, message);
+      // The hidden lines on the person's messages are for the agent, not the page (hidden-notes.ts).
+      this.publish(sessionId, message.type === "sdk" ? { ...message, message: forPage(message.message) } : message);
       if (message.type === "sdk" && this.rewinding.size) this.noteRewound(sessionId, message.message);
       // Worked out once for this machine's devices and for paired machines watching it.
       observeForPush(
@@ -477,7 +479,7 @@ export class Hub {
             type: "snapshot",
             sessionId: msg.sessionId,
             status: runner.status,
-            messages: runner.turnMessages,
+            messages: runner.turnMessages.map(forPage),
             permissions: [...runner.permissions.values()].map((p) => p.request),
             modStatus: [...runner.modStatus].map(([plugin, text]) => ({ plugin, text })),
             modPanes: runner.surface.state,
