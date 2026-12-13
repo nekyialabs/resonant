@@ -929,6 +929,7 @@ export function groupPictures<T extends Item>(items: T[]): (T | ToolItem[])[] {
 export const SEND_FILE_TOOL = "mcp__resonant__send_file";
 /** The agent asking Resonant what this machine has (server/agent-space.ts). */
 export const SPACE_TOOL = "mcp__resonant__space";
+export const BACKGROUND_TOOL = "mcp__resonant__background";
 const isShown = (item: Item): item is ToolItem => item.kind === "tool" && (item.name === ARTIFACT_TOOL || item.name === SEND_FILE_TOOL || isClaudePage(item));
 
 export interface ArtifactVersion {
@@ -1012,6 +1013,7 @@ export function toolSummary(name: string, input: unknown, cwd?: string | null): 
   // Claude Code's own worktree tools: which worktree, and whether it stayed on disk.
   if (name === "EnterWorktree") return typeof i.name === "string" ? i.name : typeof i.path === "string" ? shortPath(i.path, cwd) : "";
   if (name === "ExitWorktree") return i.action === "remove" ? "and removed it" : "kept on disk";
+  if (name === BACKGROUND_TOOL) return i.remove ? "took it away" : typeof i.picture === "string" ? shortPath(i.picture, cwd) : typeof i.strength === "string" ? i.strength : "";
   if (typeof i.file_path === "string") return shortPath(i.file_path, cwd);
   if (typeof i.notebook_path === "string") return shortPath(i.notebook_path, cwd);
   if (typeof i.command === "string") return clip(i.command.split("\n")[0]);

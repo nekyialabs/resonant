@@ -49,9 +49,11 @@ interface Props {
   theme?: { label: string; on: boolean; onToggle: () => void } | null;
   /** Export the whole conversation. */
   onExport?: (format: "md" | "html") => void;
+  /** The conversation's background picture (backdrop.tsx). */
+  backdrop?: ReactNode;
 }
 
-export function DetailsCard({ sessionId, cwd, branch, added, removed, files, items, onClose, tools, context, onJumpTime, onFind, thinkingHidden, onToggleThinking, onGit, gitNote, inWorktree, usage, onOpenUsage, mods, theme, onExport }: Props) {
+export function DetailsCard({ sessionId, cwd, branch, added, removed, files, items, onClose, tools, context, onJumpTime, onFind, thinkingHidden, onToggleThinking, onGit, gitNote, inWorktree, usage, onOpenUsage, mods, theme, onExport, backdrop }: Props) {
   const agent = useAgentName();
   const wb = useWorkbench();
   const [host, setHost] = useState("");
@@ -212,6 +214,7 @@ export function DetailsCard({ sessionId, cwd, branch, added, removed, files, ite
           </span>
         </div>
       )}
+      {backdrop}
       {mods && mods.count > 0 && (
         <button className="d-row d-phone" role="switch" aria-checked={mods.shown} onClick={mods.onToggle}>
           <Puzzle size={16} strokeWidth={1.75} aria-hidden="true" />

@@ -5,7 +5,7 @@ import { useSessionActions } from "./sessionActions";
 import { MODES } from "./components/ModePicker";
 import { SessionTitle } from "./components/SessionTitle";
 import { apiFor, newId, noteSessionMachine, type ContextInfo, type MessageReactions, type ServerMessage, type SessionSummary, type SessionUsage, Socket } from "./api";
-import type { BackgroundTask, ModStatus, OutsideProcess, PermissionMode, PermissionRequest, QueuedMessage, SessionStatus, SlashCommandInfo, AgentTypeInfo } from "../../server/protocol";
+import type { Backdrop, BackgroundTask, ModStatus, OutsideProcess, PermissionMode, PermissionRequest, QueuedMessage, SessionStatus, SlashCommandInfo, AgentTypeInfo } from "../../server/protocol";
 import { ELSEWHERE_BLOCKED, ElsewhereBanner, HOME_BLOCKED, HomeSessionBanner, MaybeElsewhereNotice } from "./components/Elsewhere";
 import { Transcript, type ReplyRef } from "./transcript";
 import { earlierDone, earlierStart, markPainted } from "./perfMarks";
@@ -58,6 +58,7 @@ import { sendDurable } from "./outbox";
 import { readSessionCopy, saveSessionCopy } from "./copies";
 import { AwayLine, CopyLine, Outgoing } from "./components/Outgoing";
 import { isUnreachable } from "./httpError";
+import { BackdropLayer, BackdropRow } from "./backdrop";
 
 interface Props {
   sessionId: string;
@@ -111,6 +112,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
   const live = useRef(new LiveStore()).current;
   // Shells, Monitors and agents running in the background.
   const [background, setBackground] = useState<BackgroundTask[]>([]);
+  const [backdrop, setBackdrop] = useState<Backdrop | null>(null);
   // How much of Claude's work shows in the conversation, on this device.
   const [toolCalls] = useToolCalls();
   const backgroundApi = useMemo(() => ({ socket, sessionId }), [socket, sessionId]);
@@ -379,6 +381,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
     setContext(null);
     setElsewhere([]);
     setBackground([]);
+    setBackdrop(null);
     setUnanswered(false);
     tries.current = 0;
   }, [sessionId]);
@@ -484,6 +487,9 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
             break;
           case "background":
             setBackground(msg.tasks);
+            break;
+          case "backdrop":
+            setBackdrop(msg.backdrop);
             break;
           case "reactions":
             setReactions((r) => ({ ...r, [msg.uuid]: msg.reactions }));
@@ -939,7 +945,8 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
 
   return (
     <Providers workbench={workbench} mods={modSites} chat={chat} agents={agentTasks.ctx} background={backgroundApi}>
-      <main className="convo">
+      <main className={backdrop ? "convo has-backdrop" : "convo"}>
+        <BackdropLayer sessionId={sessionId} backdrop={backdrop} />
         <header className="topbar">
           <MenuButton onClick={onMenu} />
           <div className="heading">
@@ -1057,6 +1064,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
             mods={mods.docked.length > 0 ? { count: mods.docked.length, shown: modsShown, onToggle: toggleMods } : null}
             theme={modTheme.theme ? { label: modTheme.theme.label, on: modTheme.on, onToggle: () => modTheme.setOn(!modTheme.on) } : null}
             onExport={exportAs}
+            backdrop={<BackdropRow sessionId={sessionId} backdrop={backdrop} onChange={setBackdrop} />}
             onClose={closeDetails}
             tools={
               <ToolsSection

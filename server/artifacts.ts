@@ -3,6 +3,7 @@ import { z } from "zod";
 import { runPreviewCheck } from "./preview-check.js";
 import { serverInstructions } from "./agent-guide.js";
 import { MAX_SENT_BYTES, SendError, formatBytes, sendFile, sentResultText } from "./sent-files.js";
+import { BackdropError, STRENGTHS, backdrops, parsePosition } from "./backdrops.js";
 
 // The artifact tool Resonant gives every session it runs. Claude calls it to put something in
 // front of the person: "show" draws it inline in the conversation once (a chart, a
@@ -22,6 +23,16 @@ export const REACT_TOOL = `mcp__${ARTIFACT_SERVER}__react`;
 export const SEND_FILE_TOOL = `mcp__${ARTIFACT_SERVER}__send_file`;
 export const SPACE_TOOL = `mcp__${ARTIFACT_SERVER}__space`;
 export const CONTEXT_TOOL = `mcp__${ARTIFACT_SERVER}__context`;
+export const BACKGROUND_TOOL = `mcp__${ARTIFACT_SERVER}__background`;
+
+const BACKGROUND_DESCRIPTION = `Set a picture as the background of this conversation in Resonant, or take it away. It fills the space behind the chat, on every page open on this session (their phone too), softened so the words stay easy to read in light and dark mode. Only this session gets it.
+
+Use it when the person asks for a background, or when a picture would make this conversation feel like a place: somewhere you're talking from, a season, a mood you share. The person can change it, make it fainter or clearer, or remove it from the session details, so don't keep swapping it on your own.
+
+picture: a picture file on this computer (PNG, JPEG, WebP, GIF or AVIF), absolute or relative to this session's folder. Resonant keeps its own copy.
+strength: how much of the picture shows: "faint", "soft" (the default) or "clear". Give it alone to change just that.
+position: which part of the picture stays in view when it's cropped to fill the space (a wide screen and a phone crop it differently): "top", "bottom", "left", "right", "center", two of them like "top left", or percent across and down like "30% 70%". A new picture starts centred. Give it alone to move the current one.
+remove: true takes the background away.`;
 
 const CONTEXT_DESCRIPTION = `How full your context window is right now, measured by Claude Code the way /context does: tokens used out of the window, where Claude Code compacts on its own and how much room is left before it does, and what's taking the room (system prompt, tools, MCP tools by server, memory files, skills, and your messages split into the person's, your replies, tool calls and tool results, with the heaviest tools). The person sees the same numbers in Resonant's context gauge.
 
@@ -177,6 +188,45 @@ export function artifactServer(
             return { content: [{ type: "text", text: await ctx.react(args) }] };
           } catch (err) {
             return { content: [{ type: "text", text: (err as Error).message || String(err) }], isError: true };
+          }
+        },
+      ),
+      tool(
+        "background",
+        BACKGROUND_DESCRIPTION,
+        {
+          picture: z.string().max(2000).optional().describe("A picture file on this computer, absolute or relative to this session's folder."),
+          strength: z.enum(STRENGTHS).optional().describe('How much of the picture shows: "faint", "soft" (default) or "clear".'),
+          position: z.string().max(40).optional().describe('Which part stays in view: "top", "bottom left", "30% 70%"… Default the middle.'),
+          remove: z.boolean().optional().describe("Take the background away."),
+        },
+        async (args) => {
+          try {
+            const sessionId = ctx.sessionId?.();
+            if (!sessionId) throw new BackdropError("This session has no id yet: try again once the turn has started.");
+            const store = backdrops();
+            if (args.remove) {
+              return { content: [{ type: "text", text: store.clear(sessionId) ? "Took the background picture away. The conversation shows Resonant's plain background again." : "This conversation has no background picture." }] };
+            }
+            const position = args.position === undefined ? undefined : parsePosition(args.position);
+            if (position === null) throw new BackdropError(`Couldn't read position "${args.position}". Use top, bottom, left, right, center, two of them, or "30% 70%".`);
+            if (args.picture) {
+              const b = await store.fromPath(sessionId, { path: args.picture, cwd: ctx.cwd, strength: args.strength, position, by: "agent" });
+              return { content: [{ type: "text", text: `Set ${b.name} as this conversation's background (${b.strength}${b.position ? `, kept in view at ${b.position.x}% ${b.position.y}%` : ""}). The person sees it behind the chat on every page open here, and can change or remove it in the session details.` }] };
+            }
+            if (args.strength || position) {
+              if (!store.get(sessionId)) throw new BackdropError("This conversation has no background picture yet: give picture too.");
+              if (args.strength) store.setStrength(sessionId, args.strength);
+              if (position) store.setPosition(sessionId, position);
+              const b = store.get(sessionId)!;
+              const how = b.strength === "faint" ? "faintly" : b.strength === "clear" ? "clearly" : "softly";
+              return { content: [{ type: "text", text: `The background now shows ${how}${b.position ? `, with ${b.position.x}% across and ${b.position.y}% down kept in view` : ""}.` }] };
+            }
+            const now = store.get(sessionId);
+            return { content: [{ type: "text", text: now ? `The background is ${now.name} (${now.strength}${now.position ? `, ${now.position.x}% ${now.position.y}% in view` : ""}), set by ${now.by === "agent" ? "you" : "the person"}. Give picture to change it, strength to soften or clear it, position to move it, or remove: true.` : "This conversation has no background picture. Give picture to set one." }] };
+          } catch (err) {
+            const text = err instanceof BackdropError ? err.message : `Couldn't set the background: ${(err as Error).message || String(err)}`;
+            return { content: [{ type: "text", text }], isError: true };
           }
         },
       ),

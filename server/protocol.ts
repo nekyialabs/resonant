@@ -2,6 +2,25 @@
 
 import type { AgentTask } from "./agent-tasks.js";
 
+/** How much of a session's background picture shows through. */
+export type BackdropStrength = "faint" | "soft" | "clear";
+
+/** A session's background picture (backdrops.ts). */
+export interface Backdrop {
+  /** The stored picture's id, served at /api/backdrops/<file>. */
+  file: string;
+  /** What it was called when it was set. */
+  name: string;
+  mime: string;
+  /** How much of the picture shows through: faint, soft (the default) or clear. */
+  strength: BackdropStrength;
+  /** Which part of the picture stays in view when it's cropped to fill, in percent across and down (50, 50: the middle). */
+  position?: { x: number; y: number };
+  /** Who set it. */
+  by: "you" | "agent";
+  at: string;
+}
+
 /** An agent Claude Code knows: built in, the person's own, the folder's, or a plugin's. */
 export interface AgentTypeInfo {
   name: string;
@@ -685,6 +704,8 @@ export type ServerMessage =
   | { type: "session_started"; sessionId: string; clientRef?: string; forkedFrom?: string; tryGroup?: string }
   /** The session's permission mode now (changed from the page, by a command, or by Claude leaving plan mode). */
   | { type: "mode"; sessionId: string; mode: PermissionMode }
+  /** The session's background picture, set or changed by the person or the agent (null: taken away). */
+  | { type: "backdrop"; sessionId: string; backdrop: Backdrop | null }
   /** Messages sent while Claude works that it hasn't taken in yet. */
   | { type: "queue"; sessionId: string; items: QueuedMessage[] }
   | { type: "sessions_changed" }
