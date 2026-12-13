@@ -113,9 +113,9 @@ export interface Prompt {
 
 const NOTE = /^\s*<(resonant|clod)-note say="[^"]*">[\s\S]*?<\/\1-note>\s*/;
 const REPLY = /^\s*<(resonant|clod)-reply\b[^>]*>[\s\S]*?<\/\1-reply>\s*/;
-const CONTEXT = /<(resonant|clod)-(context|keep)\b[^>]*>[\s\S]*?<\/\1-\2>\s*/g;
+const CONTEXT = /<(resonant|clod)-(context|keep|home)\b[^>]*>[\s\S]*?<\/\1-\2>\s*/g;
 
-/** Text without Resonant's context window notes (context.ts contextLine) or Keep lines (keep-note.ts), wherever they sit. */
+/** Text without Resonant's context window notes (context.ts contextLine), Keep lines (keep-note.ts) or Home lines (home-note.ts), wherever they sit. */
 export const withoutContextNotes = (text: string): string => text.replace(CONTEXT, "");
 
 /** The person's words in a prompt, without the notes Resonant put in front. */

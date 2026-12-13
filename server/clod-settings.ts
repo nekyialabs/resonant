@@ -10,7 +10,7 @@ import { recommendedSpeech, SPEECH_MODELS, speechModelInstalled } from "./listen
 // Settings this machine's Resonant keeps for itself, changed from Settings on the page.
 //
 //   GET   /api/settings           what's set now
-//   PATCH /api/settings           { defaults?, idleCloseMinutes?, liveWindowMinutes?, modPanes?, agentName?, tellAgent?, contextNote?, claudeArtifacts?, noResume?, voiceListening?, speechModel?, carryOn? }
+//   PATCH /api/settings           { defaults?, idleCloseMinutes?, liveWindowMinutes?, modPanes?, agentName?, tellAgent?, contextNote?, homeNote?, claudeArtifacts?, noResume?, voiceListening?, speechModel?, carryOn? }
 //   POST  /api/settings/password  { current, next }  (signed-in owner only, never a peer key)
 //
 // They live in data/settings.json and win over the matching lines in .env. Defaults are
@@ -27,6 +27,8 @@ type Stored = {
   tellAgent?: boolean;
   /** When the agent hears how full its context is. "half" unless set. */
   contextNote?: ContextNoteMode;
+  /** false: no Home line on the person's messages (home-note.ts). On unless turned off. */
+  homeNote?: boolean;
   /** true: sessions get Claude Code's own Artifact tool, for pages on claude.ai (claude-artifacts.ts). Off unless turned on. */
   claudeArtifacts?: boolean;
   noResume?: string[];
@@ -116,6 +118,9 @@ const CONTEXT_NOTES: ContextNoteMode[] = ["always", "half", "off"];
 /** When sessions here hear how full their context window is, with each message. */
 export const contextNote = (): ContextNoteMode => stored.contextNote ?? DEFAULT_CONTEXT_NOTE;
 
+/** Whether the agent here is reminded to look at Home when it has gone stale (home-note.ts). */
+export const homeNoteSetting = (): boolean => stored.homeNote !== false;
+
 const listeners = new Set<(changed: string[]) => void>();
 /** Hear about a change to the settings, such as a new agent name, with the names of the parts sent. */
 export function onSettingsChange(fn: (changed: string[]) => void): () => void {
@@ -187,6 +192,7 @@ export function currentSettings(): ClodSettings {
     agentName: agentName(),
     tellAgent: tellAgent(),
     contextNote: contextNote(),
+    homeNote: homeNoteSetting(),
     claudeArtifacts: claudeArtifacts(),
     noResume: noResume(),
     carryOn: carryOnAfterRestart(),
@@ -287,6 +293,10 @@ export function updateSettings(body: Record<string, unknown>): ClodSettings {
     if (v !== null && !CONTEXT_NOTES.includes(v as ContextNoteMode)) throw new Error('contextNote is "always", "half" or "off".');
     if (v === null || v === DEFAULT_CONTEXT_NOTE) delete next.contextNote;
     else next.contextNote = v as ContextNoteMode;
+  }
+  if (typeof body.homeNote === "boolean") {
+    if (body.homeNote) delete next.homeNote;
+    else next.homeNote = false;
   }
   if (typeof body.claudeArtifacts === "boolean") {
     if (body.claudeArtifacts) next.claudeArtifacts = true;

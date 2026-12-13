@@ -187,6 +187,19 @@ export interface Card {
   agent?: string | null;
 }
 
+/**
+ * When the agent last checked on Home, for the Home line (home-note.ts). Only the agent's own
+ * look counts (the page reading Home doesn't), and these never sync to another machine.
+ */
+export interface HomeChecks {
+  /** The agent's last look at Home (the look tool). */
+  lookedAt: string | null;
+  /** The agent said its mantel still fits, with nothing to change. */
+  stillTrueAt: string | null;
+  /** The part of the day the Home line last came in, as "YYYY-MM-DD morning". */
+  lineFor: string | null;
+}
+
 export interface HomeState {
   companion: string;
   mantel: Mantel;
@@ -197,6 +210,7 @@ export interface HomeState {
   made: Made[];
   circling: Circling[];
   pins: Pin[];
+  checks: HomeChecks;
 }
 
 export class Invalid extends Error {}
@@ -219,6 +233,7 @@ function empty(): HomeState {
     made: [],
     circling: [],
     pins: [],
+    checks: { lookedAt: null, stillTrueAt: null, lineFor: null },
   };
 }
 
@@ -377,6 +392,27 @@ export class HomeStore {
   clearMantel(by: By): void {
     this.state.mantel = { ...EMPTY_MANTEL, by, updatedAt: now() };
     this.commit();
+  }
+
+  // ── The agent's checks on Home (home-note.ts) ──
+  // Saved without telling the page: nothing it shows changes.
+
+  /** The agent looked at Home. */
+  markLooked(): void {
+    this.state.checks.lookedAt = now();
+    this.save();
+  }
+
+  /** The agent's mantel still fits: checked, with nothing to change. */
+  mantelStillTrue(): void {
+    this.state.checks.stillTrueAt = now();
+    this.save();
+  }
+
+  /** The Home line came in for this part of the day. */
+  markLine(part: string): void {
+    this.state.checks.lineFor = part;
+    this.save();
   }
 
   // ── Your card ──
@@ -799,6 +835,7 @@ export class HomeStore {
         made: Array.isArray(raw.made) ? raw.made : [],
         circling: Array.isArray(raw.circling) ? raw.circling : [],
         pins: Array.isArray(raw.pins) ? raw.pins : [],
+        checks: { ...base.checks, ...(raw.checks && typeof raw.checks === "object" ? raw.checks : {}) },
       };
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== "ENOENT") {

@@ -65,6 +65,23 @@ export function GeneralSection() {
           />
         </SettingsRow>
         <SettingsRow
+          title={`Remind ${settings?.agentName || DEFAULT_AGENT} to look at Home`}
+          hint={
+            settings && settings.homeNote === undefined
+              ? `Update ${name}'s Resonant to use this.`
+              : "At most once each morning, afternoon and evening, a hidden note on your message, only when Home has gone stale: the mantel unchanged for 6 hours, a note from you not seen yet, a countdown that has passed, or your card changed."
+          }
+        >
+          {(!settings || settings.homeNote !== undefined) && (
+            <Switch
+              checked={settings?.homeNote ?? true}
+              disabled={!settings}
+              label={`Remind ${settings?.agentName || DEFAULT_AGENT} to look at Home`}
+              onChange={(on) => void save({ homeNote: on })}
+            />
+          )}
+        </SettingsRow>
+        <SettingsRow
           title="Voice messages"
           hint={
             settings && settings.voiceListening === undefined
