@@ -49,19 +49,22 @@ class KeyStore:
         self._keys: list[Key] = []
         self._links: list[Link] = []
         self._used_dirty = 0.0
-        self._mtime: float | None = None
+        self._seen: str | None = None
         self._load()
 
     def _load(self) -> None:
-        """Read the file, if it changed since last read (the command line may have written it)."""
+        """Read the file, if it changed since last read (the command line may have written it).
+
+        Compared by content, not modification time: Windows can give two quick writes the same time.
+        """
         try:
-            mtime = self.file.stat().st_mtime
+            text = self.file.read_text(encoding="utf-8")
         except FileNotFoundError:
             return
-        if mtime == self._mtime:
+        if text == self._seen:
             return
-        self._mtime = mtime
-        raw = json.loads(self.file.read_text(encoding="utf-8"))
+        self._seen = text
+        raw = json.loads(text)
         self._keys = [Key(**k) for k in raw.get("keys", [])]
         self._links = [Link(**l) for l in raw.get("links", [])]
 
@@ -69,9 +72,10 @@ class KeyStore:
         self.file.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.file.with_suffix(".tmp")
         body = {"keys": [asdict(k) for k in self._keys], "links": [asdict(l) for l in self._links]}
-        tmp.write_text(json.dumps(body, indent=2), encoding="utf-8")
+        text = json.dumps(body, indent=2)
+        tmp.write_text(text, encoding="utf-8")
         os.replace(tmp, self.file)
-        self._mtime = self.file.stat().st_mtime
+        self._seen = text
 
     def make_link_code(self, name: str) -> tuple[str, float]:
         """A one-time code for a connect link, and when it stops working."""
