@@ -1,0 +1,1178 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Resonant Voice</title>
+    <style>
+      /* Resonant's Hearth colours: warm obsidian, amber; light theme warm paper. */
+      :root {
+        color-scheme: dark;
+        --bg: #0c0b09;
+        --bg-2: #131210;
+        --bg-3: #1a1815;
+        --surface: #211f1b;
+        --text: #e2dbd0;
+        --text-2: #a59b8e;
+        --text-3: #968e82;
+        --line: rgba(255, 255, 255, 0.06);
+        --line-2: rgba(255, 255, 255, 0.12);
+        --hover: rgba(255, 255, 255, 0.04);
+        --amber: #c9a87c;
+        --amber-wash: rgba(201, 168, 124, 0.1);
+        --amber-line: rgba(201, 168, 124, 0.35);
+        --on-amber: #1a140c;
+        --warn: #e4936a;
+        --bad: #e58a9b;
+        --good: #7fc597;
+        --other: rgba(255, 255, 255, 0.16);
+        --sans: "Inter Variable", "Inter", -apple-system, "Segoe UI", system-ui, sans-serif;
+        --mono: "JetBrains Mono", "Cascadia Code", ui-monospace, Consolas, monospace;
+        --ring: rgba(201, 168, 124, 0.55);
+      }
+      @media (prefers-color-scheme: light) {
+        :root {
+          color-scheme: light;
+          --bg: #f6f1e9;
+          --bg-2: #efe8dd;
+          --bg-3: #e8dfd1;
+          --surface: #fffcf6;
+          --text: #2b241c;
+          --text-2: #5e5245;
+          --text-3: #675b4e;
+          --line: rgba(60, 40, 20, 0.1);
+          --line-2: rgba(60, 40, 20, 0.18);
+          --hover: rgba(60, 40, 20, 0.05);
+          --amber: #8a6a3c;
+          --amber-wash: rgba(138, 106, 60, 0.1);
+          --amber-line: rgba(138, 106, 60, 0.4);
+          --on-amber: #fffaf2;
+          --warn: #97441f;
+          --bad: #a8354f;
+          --good: #2a6d43;
+          --other: rgba(60, 40, 20, 0.18);
+          --ring: rgba(138, 106, 60, 0.5);
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font: 14px/1.55 var(--sans);
+        -webkit-font-smoothing: antialiased;
+      }
+      main {
+        max-width: 60rem;
+        margin: 0 auto;
+        padding: 2.25rem 1.5rem 4rem;
+      }
+      header {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 1rem;
+        flex-wrap: wrap;
+      }
+      h1 {
+        font-size: 22px;
+        font-weight: 600;
+        margin: 0;
+        letter-spacing: -0.01em;
+      }
+      h2 {
+        font-size: 13px;
+        font-weight: 600;
+        margin: 0 0 0.6rem;
+        color: var(--text-2);
+      }
+      .quiet {
+        color: var(--text-2);
+      }
+      .faint {
+        color: var(--text-3);
+      }
+      .small {
+        font-size: 12.5px;
+      }
+      .mono {
+        font-family: var(--mono);
+        font-size: 12.5px;
+      }
+      .status {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        flex-wrap: wrap;
+      }
+      .state {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.45rem;
+        font-size: 13px;
+        color: var(--text-2);
+      }
+      .dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--text-3);
+        flex: none;
+      }
+      .dot.good {
+        background: var(--good);
+      }
+      .dot.warn {
+        background: var(--warn);
+      }
+      .dot.bad {
+        background: var(--bad);
+      }
+      .dot.amber {
+        background: var(--amber);
+      }
+      .dot.pulse {
+        animation: pulse 1.4s ease-in-out infinite;
+      }
+      @keyframes pulse {
+        50% {
+          opacity: 0.35;
+        }
+      }
+      nav {
+        display: flex;
+        gap: 1.4rem;
+        margin: 1.75rem 0 1.5rem;
+        border-bottom: 1px solid var(--line);
+      }
+      nav button {
+        all: unset;
+        cursor: pointer;
+        padding: 0.55rem 0;
+        color: var(--text-2);
+        font-size: 14px;
+        border-bottom: 2px solid transparent;
+        margin-bottom: -1px;
+      }
+      nav button:hover {
+        color: var(--text);
+      }
+      nav button[aria-selected="true"] {
+        color: var(--text);
+        border-bottom-color: var(--amber);
+      }
+      nav button:focus-visible {
+        outline: 2px solid var(--ring);
+        outline-offset: 3px;
+        border-radius: 4px;
+      }
+      nav .count {
+        color: var(--text-3);
+        margin-left: 0.3rem;
+      }
+      section {
+        margin: 0 0 2.1rem;
+      }
+      .panel {
+        background: var(--bg-2);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 1rem 1.15rem;
+      }
+      button.btn {
+        font: inherit;
+        font-size: 13px;
+        padding: 0.32rem 0.8rem;
+        border-radius: 8px;
+        border: 1px solid var(--line-2);
+        background: transparent;
+        color: var(--text);
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      button.btn:hover {
+        background: var(--hover);
+      }
+      button.btn:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      button.btn.main {
+        background: var(--amber);
+        border-color: var(--amber);
+        color: var(--on-amber);
+        font-weight: 500;
+      }
+      button.btn.danger {
+        color: var(--bad);
+        border-color: color-mix(in srgb, var(--bad) 45%, transparent);
+      }
+      button.btn.link {
+        border: 0;
+        padding: 0.1rem 0.2rem;
+        color: var(--text-2);
+      }
+      button.btn.link:hover {
+        color: var(--text);
+        background: transparent;
+      }
+      button:focus-visible,
+      input:focus-visible,
+      select:focus-visible {
+        outline: 2px solid var(--ring);
+        outline-offset: 2px;
+      }
+      input,
+      select {
+        font: inherit;
+        font-size: 13px;
+        padding: 0.32rem 0.6rem;
+        border-radius: 8px;
+        border: 1px solid var(--line-2);
+        background: var(--bg);
+        color: var(--text);
+      }
+      .row {
+        display: flex;
+        gap: 0.6rem;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+      .spread {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: 1rem;
+        flex-wrap: wrap;
+      }
+      /* Card memory */
+      .bar {
+        display: flex;
+        height: 10px;
+        border-radius: 999px;
+        overflow: hidden;
+        background: var(--bg-3);
+        margin: 0.75rem 0 0.5rem;
+      }
+      .bar span {
+        display: block;
+        height: 100%;
+      }
+      .bar .models {
+        background: var(--amber);
+      }
+      .bar .other {
+        background: var(--other);
+      }
+      .legend {
+        display: flex;
+        gap: 1.1rem;
+        flex-wrap: wrap;
+        font-size: 12.5px;
+        color: var(--text-2);
+      }
+      .legend i {
+        display: inline-block;
+        width: 8px;
+        height: 8px;
+        border-radius: 2px;
+        margin-right: 0.4rem;
+        vertical-align: 0;
+      }
+      .spark {
+        width: 100%;
+        height: 72px;
+        display: block;
+        margin-top: 1rem;
+      }
+      .axis {
+        display: flex;
+        justify-content: space-between;
+        font-size: 11.5px;
+        color: var(--text-3);
+        margin-top: 0.2rem;
+      }
+      /* Tables */
+      table {
+        width: 100%;
+        border-collapse: collapse;
+      }
+      th {
+        font-weight: 500;
+        font-size: 12px;
+        color: var(--text-3);
+        text-align: left;
+        padding: 0 0.75rem 0.45rem 0;
+        white-space: nowrap;
+      }
+      td {
+        padding: 0.55rem 0.75rem 0.55rem 0;
+        border-top: 1px solid var(--line);
+        vertical-align: top;
+      }
+      td.num,
+      th.num {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+      }
+      tr.change td {
+        color: var(--text-2);
+      }
+      .where {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.45rem;
+      }
+      /* Machines */
+      .machine {
+        padding: 1rem 0;
+        border-top: 1px solid var(--line);
+      }
+      .machine:first-child {
+        border-top: 0;
+        padding-top: 0.2rem;
+      }
+      .machine .name {
+        font-size: 15px;
+        font-weight: 600;
+      }
+      .machine .facts {
+        margin-top: 0.2rem;
+        font-size: 13px;
+        color: var(--text-2);
+      }
+      .machine .note {
+        margin-top: 0.55rem;
+        font-size: 13px;
+        padding: 0.5rem 0.7rem;
+        border-radius: 8px;
+        background: var(--amber-wash);
+        color: var(--text);
+      }
+      .machine .confirm {
+        margin-top: 0.6rem;
+        font-size: 13px;
+      }
+      .linkbox {
+        margin-top: 0.9rem;
+        padding: 0.75rem 0.85rem;
+        border-radius: 8px;
+        background: var(--bg-3);
+      }
+      .linkbox .mono {
+        word-break: break-all;
+        display: block;
+        margin-bottom: 0.5rem;
+      }
+      .empty {
+        color: var(--text-2);
+        padding: 0.4rem 0;
+      }
+      /* Day */
+      .day {
+        display: flex;
+        gap: 2.2rem;
+        flex-wrap: wrap;
+      }
+      .day div b {
+        display: block;
+        font-size: 20px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+      }
+      .day div span {
+        font-size: 12.5px;
+        color: var(--text-2);
+      }
+      /* Log */
+      .log {
+        background: var(--bg-2);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 0.7rem 0.9rem;
+        height: 60vh;
+        overflow: auto;
+        font-family: var(--mono);
+        font-size: 12px;
+        line-height: 1.6;
+      }
+      .log div {
+        display: grid;
+        grid-template-columns: 6.6rem 4.6rem 1fr;
+      }
+      .log div.faint {
+        display: block;
+      }
+      .log .msg {
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+      .log time {
+        color: var(--text-3);
+      }
+      .log .lv {
+        color: var(--text-3);
+      }
+      .log .warning .lv {
+        color: var(--warn);
+      }
+      .log .error .lv,
+      .log .critical .lv {
+        color: var(--bad);
+      }
+      .log .src {
+        color: var(--text-3);
+        margin-right: 0.6rem;
+      }
+      .tools {
+        display: flex;
+        gap: 1rem;
+        align-items: center;
+        flex-wrap: wrap;
+        margin-bottom: 0.8rem;
+        font-size: 13px;
+      }
+      .tools label {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.4rem;
+        color: var(--text-2);
+      }
+      .seg {
+        display: inline-flex;
+        border: 1px solid var(--line-2);
+        border-radius: 8px;
+        overflow: hidden;
+      }
+      .seg button {
+        all: unset;
+        cursor: pointer;
+        padding: 0.28rem 0.7rem;
+        font-size: 13px;
+        color: var(--text-2);
+      }
+      .seg button[aria-pressed="true"] {
+        background: var(--bg-3);
+        color: var(--text);
+      }
+      .seg button:focus-visible {
+        outline: 2px solid var(--ring);
+        outline-offset: -2px;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      @media (max-width: 640px) {
+        main {
+          padding: 1.5rem 1rem 3rem;
+        }
+        .hide-narrow {
+          display: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div>
+          <h1>Resonant Voice</h1>
+          <div class="quiet small" id="sub">{{name}} &middot; version {{version}}</div>
+        </div>
+        <div class="status">
+          <span class="state" id="state"><span class="dot"></span><span>Looking&hellip;</span></span>
+          <button class="btn" id="pause" hidden></button>
+        </div>
+      </header>
+
+      <nav role="tablist">
+        <button role="tab" data-tab="overview" aria-selected="true">Overview</button>
+        <button role="tab" data-tab="machines" aria-selected="false">Machines<span class="count" id="mcount"></span></button>
+        <button role="tab" data-tab="activity" aria-selected="false">Activity</button>
+        <button role="tab" data-tab="log" aria-selected="false">Log</button>
+      </nav>
+
+      <div id="tab-overview" role="tabpanel">
+        <section>
+          <h2>Graphics card</h2>
+          <div class="panel">
+            <div class="spread"><span id="cardname">&nbsp;</span><span class="quiet small" id="cardsum"></span></div>
+            <div class="bar" id="bar" hidden><span class="models"></span><span class="other"></span></div>
+            <div class="legend" id="legend"></div>
+            <svg class="spark" id="spark" viewBox="0 0 600 72" preserveAspectRatio="none" aria-label="Graphics memory in use over the last hour" hidden></svg>
+            <div class="axis" id="axis" hidden><span id="axis-from">an hour ago</span><span>now</span></div>
+          </div>
+        </section>
+        <section>
+          <h2>Models</h2>
+          <table>
+            <thead>
+              <tr>
+                <th>Job</th>
+                <th>Model</th>
+                <th>Where</th>
+                <th class="num">Size</th>
+              </tr>
+            </thead>
+            <tbody id="models"></tbody>
+          </table>
+          <p class="quiet small" id="pausenote" hidden>Paused: the card is free, and machines hear voice notes on their own until you resume.</p>
+        </section>
+        <section>
+          <h2>Last 24 hours</h2>
+          <div class="day" id="day"></div>
+        </section>
+        <section>
+          <h2>Speaking voices</h2>
+          <div id="voices" class="quiet"></div>
+        </section>
+        <section>
+          <h2>Address</h2>
+          <div class="row"><span class="mono" id="address"></span><button class="btn link" id="copyaddr">Copy</button></div>
+          <p class="quiet small" style="margin: 0.35rem 0 0">
+            Other machines reach the voice server here, with their own key. This page opens only on this machine.
+          </p>
+        </section>
+      </div>
+
+      <div id="tab-machines" role="tabpanel" hidden>
+        <section>
+          <div class="panel" id="machines"></div>
+        </section>
+        <section>
+          <h2>Connect a machine</h2>
+          <div class="row">
+            <input id="newname" placeholder="Name, e.g. VPS" aria-label="Machine name" maxlength="60" />
+            <button class="btn main" id="connect">Make a connect link</button>
+          </div>
+          <div class="linkbox" id="linkbox" hidden>
+            <span class="mono" id="link"></span>
+            <div class="row"><button class="btn" id="copylink">Copy link</button><span class="quiet small" id="until"></span></div>
+          </div>
+        </section>
+        <section>
+          <h2>Key rotation</h2>
+          <div class="row">
+            <label for="rotate" class="quiet">Give each machine a new key every</label>
+            <select id="rotate"></select>
+          </div>
+          <p class="quiet small" style="margin: 0.45rem 0 0; max-width: 42rem">
+            A machine takes its new key by itself at its next check, with nothing to paste. Its old key keeps working until the new one is used, so nothing is
+            lost on the way. Rotate key does it now for one machine; Revoke stops a key at once.
+          </p>
+        </section>
+      </div>
+
+      <div id="tab-activity" role="tabpanel" hidden>
+        <div class="tools">
+          <label
+            >Machine
+            <select id="amachine">
+              <option value="">All</option>
+            </select></label
+          >
+          <div class="seg" role="group" aria-label="Show">
+            <button aria-pressed="true" data-show="all">Everything</button>
+            <button aria-pressed="false" data-show="problems">Problems</button>
+            <button aria-pressed="false" data-show="changes">Changes</button>
+          </div>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th>Machine</th>
+              <th>What</th>
+              <th class="num hide-narrow">Length</th>
+              <th class="num">Took</th>
+              <th>Result</th>
+            </tr>
+          </thead>
+          <tbody id="activity"></tbody>
+        </table>
+        <p class="empty" id="noactivity" hidden>Nothing yet.</p>
+      </div>
+
+      <div id="tab-log" role="tabpanel" hidden>
+        <div class="tools">
+          <div class="seg" role="group" aria-label="Lines">
+            <button aria-pressed="true" data-level="all">All</button>
+            <button aria-pressed="false" data-level="warn">Warnings and errors</button>
+          </div>
+          <label><input type="checkbox" id="follow" checked /> Keep at the newest</label>
+          <button class="btn" id="copylog">Copy</button>
+        </div>
+        <div class="log" id="log" aria-live="off"></div>
+        <p class="quiet small" style="margin-top: 0.5rem">
+          The last 1,000 lines since the server started. The full log is PM2's: <span class="mono">pm2 logs resonant-voice</span>.
+        </p>
+      </div>
+    </main>
+
+    <script>
+      "use strict";
+      const $ = (id) => document.getElementById(id);
+      const el = (tag, props, ...kids) => {
+        const n = Object.assign(document.createElement(tag), props || {});
+        for (const k of kids) if (k != null && k !== false) n.append(k);
+        return n;
+      };
+      const post = (p, b) =>
+        fetch(p, { method: "POST", headers: { "content-type": "application/json", "x-resonant-voice": "page" }, body: JSON.stringify(b || {}) }).then((r) =>
+          r.json(),
+        );
+      const gb = (mb) => (mb / 1024).toFixed(1);
+      const plural = (n, one, many) => `${n.toLocaleString()} ${n === 1 ? one : many || one + "s"}`;
+      const secs = (ms) => (ms == null ? "" : ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(ms < 10000 ? 1 : 0)} s`);
+      const clock = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+      const dayname = (t) =>
+        new Date(t * 1000).toLocaleDateString([], {
+          day: "numeric",
+          month: "short",
+          year: new Date(t * 1000).getFullYear() === new Date().getFullYear() ? undefined : "numeric",
+        });
+      function ago(t, now) {
+        if (!t) return "never";
+        const m = Math.round(((now || Date.now() / 1000) - t) / 60);
+        if (m < 1) return "just now";
+        if (m < 60) return `${m} min ago`;
+        if (m < 1440) return `${Math.round(m / 60)} h ago`;
+        return `${Math.round(m / 1440)} days ago`;
+      }
+      function span(s) {
+        const m = Math.floor(s / 60),
+          h = Math.floor(m / 60),
+          d = Math.floor(h / 24);
+        if (d) return `${d} d ${h % 24} h`;
+        if (h) return `${h} h ${m % 60} min`;
+        return `${m} min`;
+      }
+      const JOB = { words: "Words", sounds: "Sounds", tone: "Voice tone", voice: "Speaking" };
+      const WHERE = {
+        card: ["On the card", "good"],
+        processor: ["On the processor", "good"],
+        parked: ["Parked in memory", "amber"],
+        off: ["Not loaded", ""],
+        loading: ["Loading onto the card", "amber pulse"],
+      };
+      const WHAT = { listen: "Heard a voice note", words: "Words", sounds: "Sounds", tone: "Voice tone", speech: "Spoke" };
+      const CODES = {
+        paused: "Paused",
+        no_room: "No room on the card",
+        no_model: "Model off",
+        bad_audio: "Couldn't read the audio",
+        speech_failed: "Speaking failed",
+        too_long: "Too long",
+        no_text: "No text",
+        unknown_voice: "Unknown voice",
+        bad_parts: "Bad request",
+        bad_format: "Bad request",
+        invalid_api_key: "Key refused",
+      };
+      const CHANGE = {
+        connected: (i) => `Connected`,
+        disconnected: () => "Disconnected itself",
+        revoked: () => "Key revoked",
+        "rotation asked": () => "Asked to take a new key",
+        "key rotated": () => "Took its new key",
+        "link made": () => "Connect link made",
+        renamed: (i) => `Renamed (was ${i.was})`,
+        "rotation set": (i) => (i.days ? `New keys every ${i.days} days` : "Keys no longer rotate"),
+        paused: () => "Paused",
+        resumed: () => "Resumed",
+        refused: (i) => `Refused a request (${i.why || "unknown key"})`,
+      };
+
+      let S = null,
+        tab = "overview",
+        show = "all",
+        level = "all";
+      const confirmOpen = new Set();
+
+      /* ---------- Overview ---------- */
+      // Voice notes come as one listen each (Resonant), or as words alone (other tools): count both.
+      function heardOf(d) {
+        const a = d.by_what.listen,
+          b = d.by_what.words;
+        if (!a || !b) return a || b || null;
+        const ok = a.ok + b.ok;
+        return { n: a.n + b.n, ok, problems: a.problems + b.problems, avg_ms: ok ? Math.round(((a.avg_ms || 0) * a.ok + (b.avg_ms || 0) * b.ok) / ok) : null };
+      }
+      const days = (s) => {
+        const n = Math.floor(s / 86400);
+        return n < 1 ? "less than a day" : plural(n, "day");
+      };
+      function drawState() {
+        const s = S;
+        const q = s.queue;
+        let label, tone;
+        if (s.paused) {
+          label = "Paused";
+          tone = "warn";
+        } else if (q && q.busy) {
+          label = q.waiting ? `Working, ${q.waiting} waiting` : "Working";
+          tone = "amber pulse";
+        } else {
+          label = "Running";
+          tone = "good";
+        }
+        $("state").replaceChildren(el("span", { className: `dot ${tone}` }), el("span", { textContent: `${label} · up ${span(s.now - s.started_at)}` }));
+        $("pause").hidden = false;
+        $("pause").textContent = s.paused ? "Resume" : "Pause";
+        $("pause").title = s.paused ? "Load the models again" : "Free the whole card (for a game, or another model). Machines hear on their own meanwhile.";
+        $("mcount").textContent = s.machines.length ? String(s.machines.length) : "";
+
+        const c = s.card;
+        if (c) {
+          const models = Math.min(s.memory.models_mb, c.used_mb),
+            other = Math.max(0, c.used_mb - models),
+            free = Math.max(0, c.total_mb - c.used_mb);
+          $("cardname").textContent = c.name;
+          $("cardsum").textContent = `${gb(c.used_mb)} of ${gb(c.total_mb)} GB in use`;
+          $("bar").hidden = false;
+          $("bar").children[0].style.width = `${(100 * models) / c.total_mb}%`;
+          $("bar").children[1].style.width = `${(100 * other) / c.total_mb}%`;
+          $("legend").replaceChildren(
+            el("span", {}, el("i", { style: "background:var(--amber)" }), `Models ${gb(models)} GB (up to ${gb(s.memory.budget_mb)} allowed)`),
+            el("span", {}, el("i", { style: "background:var(--other)" }), `Other programs ${gb(other)} GB`),
+            el("span", {}, el("i", { style: "background:var(--bg-3);box-shadow:inset 0 0 0 1px var(--line-2)" }), `Free ${gb(free)} GB`),
+          );
+          drawSpark(s.card_history, c.total_mb);
+        } else {
+          $("cardname").textContent = "No NVIDIA graphics card found";
+          $("cardsum").textContent = "";
+          $("bar").hidden = true;
+          $("legend").replaceChildren(el("span", { textContent: `Models: ${gb(s.memory.models_mb)} of ${gb(s.memory.budget_mb)} GB allowed` }));
+        }
+
+        $("models").replaceChildren(
+          ...(s.models.length
+            ? s.models.map((m) => {
+                const [w, t] = WHERE[m.where] || [m.where, ""];
+                return el(
+                  "tr",
+                  {},
+                  el("td", { textContent: JOB[m.job] || m.job }),
+                  el("td", { textContent: m.label }),
+                  el("td", {}, el("span", { className: "where" }, el("span", { className: `dot ${t}` }), w)),
+                  el("td", { className: "num quiet", textContent: m.on_processor ? "—" : `${gb(m.size_mb)} GB` }),
+                );
+              })
+            : [el("tr", {}, el("td", { colSpan: 4, className: "quiet", textContent: "No models are set up yet." }))]),
+        );
+        $("pausenote").hidden = !s.paused;
+
+        const d = s.day,
+          notes = heardOf(d),
+          spoken = d.by_what.speech;
+        const figure = (n, one, many, w) =>
+          el(
+            "div",
+            {},
+            el("b", { textContent: n.toLocaleString() }),
+            el("span", { textContent: n === 1 ? one : many }),
+            w && w.avg_ms != null ? el("span", { className: "faint", style: "display:block", textContent: `${secs(w.avg_ms)} on average` }) : null,
+          );
+        $("day").replaceChildren(
+          figure(notes ? notes.n : 0, "voice note heard", "voice notes heard", notes),
+          figure(spoken ? spoken.n : 0, "reply spoken", "replies spoken", spoken),
+          el(
+            "div",
+            {},
+            el("b", { textContent: d.problems.toLocaleString(), style: d.problems ? "color:var(--warn)" : "" }),
+            el("span", { textContent: d.problems === 1 ? "problem" : "problems" }),
+            d.problems
+              ? el(
+                  "span",
+                  { style: "display:block" },
+                  el("button", {
+                    className: "btn link",
+                    style: "padding:0",
+                    textContent: "See them",
+                    onclick: () => {
+                      showOnly("problems");
+                      choose("activity");
+                    },
+                  }),
+                )
+              : null,
+          ),
+        );
+
+        $("voices").replaceChildren(
+          ...(s.voices.length
+            ? s.voices.map((v, i) =>
+                el("span", {}, i ? ", " : "", el("span", { style: "color:var(--text)", textContent: v.label }), v.default ? " (default)" : ""),
+              )
+            : ["None set up. Add one with resonant-voice add-voice."]),
+        );
+        $("address").textContent = s.address;
+      }
+
+      function drawSpark(points, total) {
+        const svg = $("spark");
+        if (!points || points.length < 2) {
+          svg.setAttribute("hidden", "");
+          $("axis").hidden = true;
+          return;
+        }
+        svg.removeAttribute("hidden");
+        $("axis").hidden = false;
+        const t0 = points[0][0],
+          t1 = points[points.length - 1][0],
+          span = Math.max(1, t1 - t0);
+        const x = (t) => ((t - t0) / span) * 600,
+          y = (mb) => 70 - (mb / total) * 66;
+        const line = points.map((p) => `${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`).join(" ");
+        const ns = "http://www.w3.org/2000/svg";
+        const mk = (tag, attrs) => {
+          const n = document.createElementNS(ns, tag);
+          for (const k in attrs) n.setAttribute(k, attrs[k]);
+          return n;
+        };
+        svg.replaceChildren(
+          mk("line", { x1: 0, x2: 600, y1: y(total), y2: y(total), stroke: "var(--line-2)", "stroke-dasharray": "3 4", "vector-effect": "non-scaling-stroke" }),
+          mk("polygon", { points: `0,70 ${line} 600,70`, fill: "var(--amber-wash)" }),
+          mk("polyline", {
+            points: line,
+            fill: "none",
+            stroke: "var(--amber)",
+            "stroke-width": 1.5,
+            "vector-effect": "non-scaling-stroke",
+            "stroke-linejoin": "round",
+          }),
+        );
+        $("axis-from").textContent = span >= 3000 ? "an hour ago" : `${Math.max(1, Math.round(span / 60))} min ago`;
+      }
+
+      /* ---------- Machines ---------- */
+      function machineNote(m) {
+        if (m.new_key_out) return "A new key is on its way to this machine. Its old key works until the new one is first used.";
+        if (m.rotate_waiting)
+          return m.rotate_asked_at
+            ? `Waiting for ${m.name} to take a new key. It does at its next check (Resonant needs to be up to date for this).`
+            : `This key is older than the rotation age. ${m.name} takes a new one at its next check (Resonant needs to be up to date for this).`;
+        return null;
+      }
+      function drawMachines() {
+        const s = S,
+          box = $("machines");
+        if (!s.machines.length) {
+          box.replaceChildren(
+            el("p", {
+              className: "empty",
+              style: "margin:0",
+              textContent:
+                "No machine is connected yet. Make a connect link below and paste it into Resonant on that machine: Settings › Hearing › Voice server.",
+            }),
+          );
+          return;
+        }
+        if (box.querySelector("input:focus")) return; // don't redraw under someone renaming
+        box.replaceChildren(
+          ...s.machines.map((m) => {
+            const d = m.day;
+            const facts = [`Last used ${ago(m.last_used_at, s.now)}`, `connected ${dayname(m.created_at)}`];
+            facts.push(`key ${days(s.now - m.key_made_at)} old`);
+            if (m.rotate_due_at && !m.rotate_waiting) facts.push(`next new key ${dayname(m.rotate_due_at)}`);
+            let today = "Nothing asked in the last day";
+            if (d) {
+              const notes = heardOf(d),
+                spoken = d.by_what.speech,
+                bits = [];
+              if (notes) bits.push(`${plural(notes.n, "voice note")}${notes.avg_ms != null ? ` (${secs(notes.avg_ms)} on average)` : ""}`);
+              if (spoken) bits.push(`${plural(spoken.n, "reply", "replies")} spoken${spoken.avg_ms != null ? ` (${secs(spoken.avg_ms)} on average)` : ""}`);
+              const other = d.requests - (notes ? notes.n : 0) - (spoken ? spoken.n : 0);
+              if (other) bits.push(plural(other, "other request"));
+              today = `Last day: ${bits.join(", ")}${d.problems ? `; ${plural(d.problems, "problem")}` : ""}`;
+            }
+            const note = machineNote(m);
+            const rotate = el("button", { className: "btn", textContent: "Rotate key", disabled: m.rotate_waiting || m.new_key_out });
+            rotate.onclick = async () => {
+              rotate.disabled = true;
+              await post("/rotate", { id: m.id });
+              refresh();
+            };
+            const revoke = el("button", { className: "btn danger", textContent: "Revoke" });
+            revoke.onclick = () => {
+              confirmOpen.add(m.id);
+              drawMachines();
+            };
+            const rename = el("button", { className: "btn link", textContent: "Rename" });
+            const nameEl = el("span", { className: "name", textContent: m.name });
+            rename.onclick = () => {
+              const input = el("input", { value: m.name, maxLength: 60, "aria-label": "New name" });
+              const save = async () => {
+                const v = input.value.trim();
+                if (v && v !== m.name) await post("/rename", { id: m.id, name: v });
+                input.blur();
+                refresh();
+              };
+              input.onkeydown = (e) => {
+                if (e.key === "Enter") save();
+                if (e.key === "Escape") {
+                  input.blur();
+                  drawMachines();
+                }
+              };
+              input.onblur = () => setTimeout(drawMachines, 150);
+              nameEl.replaceWith(
+                el(
+                  "span",
+                  { className: "row" },
+                  input,
+                  el("button", {
+                    className: "btn",
+                    textContent: "Save",
+                    onmousedown: (e) => {
+                      e.preventDefault();
+                      save();
+                    },
+                  }),
+                ),
+              );
+              rename.hidden = true;
+              input.focus();
+              input.select();
+            };
+            let confirm = null;
+            if (confirmOpen.has(m.id)) {
+              const yes = el("button", { className: "btn danger", textContent: `Revoke ${m.name}'s key` });
+              yes.onclick = async () => {
+                yes.disabled = true;
+                await post("/revoke", { id: m.id });
+                confirmOpen.delete(m.id);
+                $("newname").value = m.name;
+                refresh();
+              };
+              const no = el("button", {
+                className: "btn link",
+                textContent: "Cancel",
+                onclick: () => {
+                  confirmOpen.delete(m.id);
+                  drawMachines();
+                },
+              });
+              confirm = el(
+                "div",
+                { className: "confirm row" },
+                el("span", { textContent: "It stops working at once, and that machine hears on its own until it connects again with a new link." }),
+                yes,
+                no,
+              );
+            }
+            return el(
+              "div",
+              { className: "machine" },
+              el("div", { className: "spread" }, el("span", { className: "row" }, nameEl, rename), el("span", { className: "row" }, rotate, revoke)),
+              el("div", { className: "facts", textContent: facts.join(" · ") }),
+              el("div", { className: "facts", textContent: today }),
+              note && el("div", { className: "note", textContent: note }),
+              confirm,
+            );
+          }),
+        );
+      }
+      function drawRotate() {
+        const sel = $("rotate");
+        if (document.activeElement === sel) return;
+        sel.replaceChildren(
+          ...S.rotate_choices.map((d) => el("option", { value: d, textContent: d ? `${d} days` : "never (keys don't rotate)", selected: d === S.rotate_days })),
+        );
+      }
+      $("rotate").onchange = async (e) => {
+        await post("/settings", { rotate_days: Number(e.target.value) });
+        refresh();
+      };
+      $("connect").onclick = async () => {
+        const r = await post("/connect", { name: $("newname").value || "A machine" });
+        $("link").textContent = r.link;
+        $("until").textContent = `Works once, until ${r.until}. Paste it into Resonant on that machine: Settings › Hearing › Voice server.`;
+        $("copylink").textContent = "Copy link";
+        $("linkbox").hidden = false;
+      };
+      $("copylink").onclick = () => navigator.clipboard.writeText($("link").textContent).then(() => ($("copylink").textContent = "Copied"));
+      $("copyaddr").onclick = () => navigator.clipboard.writeText($("address").textContent).then(() => ($("copyaddr").textContent = "Copied"));
+
+      /* ---------- Activity ---------- */
+      let items = [],
+        lastItem = 0;
+      async function loadActivity() {
+        const r = await fetch(`/activity?after=${lastItem}&limit=500`).then((r) => r.json());
+        if (r.items.length) {
+          items = r.items
+            .concat(items)
+            .sort((a, b) => b.t - a.t || b.id - a.id)
+            .slice(0, 2000);
+          lastItem = Math.max(lastItem, ...r.items.map((i) => i.id));
+        }
+        drawActivity();
+      }
+      function result(i) {
+        if (i.kind === "event") return "";
+        if (i.status >= 400) return CODES[i.code] || `Failed (${i.status})`;
+        if (i.missing && i.missing.length) return `OK, without ${i.missing.map((p) => (JOB[p] || p).toLowerCase()).join(" and ")}`;
+        return "OK";
+      }
+      function drawActivity() {
+        const who = $("amachine").value;
+        const names = [...new Set(items.filter((i) => i.machine).map((i) => i.machine))].sort();
+        const sel = $("amachine");
+        if (document.activeElement !== sel) {
+          const cur = sel.value;
+          sel.replaceChildren(
+            el("option", { value: "", textContent: "All" }),
+            ...names.map((n) => el("option", { value: n, textContent: n, selected: n === cur })),
+          );
+        }
+        const shown = items.filter(
+          (i) =>
+            (!who || i.machine === who) &&
+            (show === "all" ||
+              (show === "changes" ? i.kind === "event" : i.kind === "request" ? i.status >= 400 || (i.missing && i.missing.length) : i.what === "refused")),
+        );
+        $("noactivity").hidden = shown.length > 0;
+        $("noactivity").textContent = items.length ? "Nothing matches." : "Nothing yet. Requests from connected machines show here.";
+        let lastDay = "";
+        const rows = [];
+        for (const i of shown.slice(0, 400)) {
+          const day = new Date(i.t * 1000).toDateString();
+          if (day !== lastDay) {
+            if (lastDay || day !== new Date().toDateString())
+              rows.push(el("tr", {}, el("td", { colSpan: 6, className: "faint small", style: "padding-top:1rem", textContent: dayname(i.t) })));
+            lastDay = day;
+          }
+          if (i.kind === "event") {
+            rows.push(
+              el(
+                "tr",
+                { className: "change" },
+                el("td", { className: "mono faint", textContent: clock(i.t) }),
+                el("td", { textContent: i.machine || "—" }),
+                el("td", { colSpan: 4, textContent: (CHANGE[i.what] || (() => i.what))(i) }),
+              ),
+            );
+            continue;
+          }
+          const bad = i.status >= 400,
+            partial = !bad && i.missing && i.missing.length;
+          const len = i.audio_s != null ? `${i.audio_s.toFixed(1)} s` : i.chars != null ? plural(i.chars, "char") : "";
+          rows.push(
+            el(
+              "tr",
+              {},
+              el("td", { className: "mono faint", textContent: clock(i.t) }),
+              el("td", { textContent: i.machine }),
+              el("td", { textContent: WHAT[i.what] || i.what }),
+              el("td", { className: "num quiet hide-narrow", textContent: len }),
+              el("td", { className: "num quiet", textContent: secs(i.ms) }),
+              el("td", { textContent: result(i), style: bad ? "color:var(--bad)" : partial ? "color:var(--warn)" : "color:var(--text-2)" }),
+            ),
+          );
+        }
+        $("activity").replaceChildren(...rows);
+      }
+      $("amachine").onchange = drawActivity;
+      function showOnly(what) {
+        show = what;
+        document.querySelectorAll("[data-show]").forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.show === what)));
+      }
+      document.querySelectorAll("[data-show]").forEach(
+        (b) =>
+          (b.onclick = () => {
+            showOnly(b.dataset.show);
+            drawActivity();
+          }),
+      );
+
+      /* ---------- Log ---------- */
+      let lines = [],
+        lastLine = 0;
+      async function loadLog() {
+        const r = await fetch(`/logs?after=${lastLine}&limit=1000`).then((r) => r.json());
+        if (!r.lines.length) return;
+        lines = lines.concat(r.lines).slice(-1000);
+        lastLine = lines[lines.length - 1].id;
+        drawLog();
+      }
+      function drawLog() {
+        const box = $("log");
+        const shown = level === "all" ? lines : lines.filter((l) => l.level !== "info" && l.level !== "debug");
+        box.replaceChildren(
+          ...(shown.length
+            ? shown.map((l) =>
+                el(
+                  "div",
+                  { className: l.level },
+                  el("time", { textContent: clock(l.t) }),
+                  el("span", { className: "lv", textContent: l.level === "info" ? "" : l.level }),
+                  el("span", { className: "msg" }, l.source === "server" ? "" : el("span", { className: "src", textContent: l.source }), l.msg),
+                ),
+              )
+            : [el("div", { className: "faint", textContent: "No lines yet." })]),
+        );
+        if ($("follow").checked) box.scrollTop = box.scrollHeight;
+      }
+      document.querySelectorAll("[data-level]").forEach(
+        (b) =>
+          (b.onclick = () => {
+            level = b.dataset.level;
+            document.querySelectorAll("[data-level]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+            drawLog();
+          }),
+      );
+      $("log").addEventListener("scroll", () => {
+        const b = $("log");
+        $("follow").checked = b.scrollHeight - b.scrollTop - b.clientHeight < 24;
+      });
+      $("copylog").onclick = () =>
+        navigator.clipboard
+          .writeText(lines.map((l) => `${new Date(l.t * 1000).toISOString()} ${l.level.toUpperCase()} ${l.msg}`).join("\n"))
+          .then(() => ($("copylog").textContent = "Copied"));
+
+      /* ---------- Tabs and refresh ---------- */
+      function choose(name) {
+        tab = name;
+        document.querySelectorAll("[role=tab]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === name)));
+        for (const t of ["overview", "machines", "activity", "log"]) $(`tab-${t}`).hidden = t !== name;
+        if (location.hash !== `#${name}`) history.replaceState(null, "", `#${name}`);
+        tick();
+      }
+      document.querySelectorAll("[role=tab]").forEach((b) => (b.onclick = () => choose(b.dataset.tab)));
+      $("pause").onclick = async () => {
+        const pausing = !S.paused;
+        $("pause").disabled = true;
+        $("pause").textContent = pausing ? "Pausing…" : "Loading the models…";
+        await post(pausing ? "/pause" : "/resume");
+        $("pause").disabled = false;
+        refresh();
+      };
+      async function refresh() {
+        try {
+          S = await fetch("/state").then((r) => r.json());
+        } catch {
+          $("state").replaceChildren(el("span", { className: "dot bad" }), el("span", { textContent: "Not answering" }));
+          return;
+        }
+        drawState();
+        drawMachines();
+        drawRotate();
+      }
+      async function tick() {
+        if (document.hidden) return;
+        await refresh();
+        if (tab === "activity") await loadActivity();
+        if (tab === "log") await loadLog();
+      }
+      choose(["overview", "machines", "activity", "log"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "overview");
+      window.addEventListener("hashchange", () => {
+        const h = location.hash.slice(1);
+        if (h !== tab && ["overview", "machines", "activity", "log"].includes(h)) choose(h);
+      });
+      setInterval(tick, 3000);
+      document.addEventListener("visibilitychange", tick);
+    </script>
+  </body>
+</html>

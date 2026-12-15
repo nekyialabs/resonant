@@ -5,17 +5,19 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import time
 from pathlib import Path
 
 import uvicorn
 
-from .api import create_api
+from .api import CardCache, create_api
 from .config import Config
 from .jobs import JobQueue
 from .keeper import Keeper
 from .keys import KeyStore
 from .models import VoiceModel, stand_ins
 from .speech import Voices
+from .watch import Activity, CardWatch, LogRing, attach_log
 
 log = logging.getLogger("resonant_voice")
 
@@ -87,6 +89,17 @@ class Parts:
         self.keeper = Keeper(choose_models(config) if models is None else models, config.memory_mb)
         self.queue = JobQueue()
         self.voices = Voices(config.data_dir / "voices", config.env.get("RESONANT_VOICE_DEFAULT_VOICE"))
+        self.started = time.time()
+        self.activity = Activity(config.data_dir / "activity.jsonl")
+        self.logs = LogRing()
+        self.card = CardCache()
+        self.watch = CardWatch(self.card.get)
+
+        def rotated(key):
+            log.info("%s now uses its new key", key.name)
+            self.activity.event("key rotated", key.name, key.id)
+
+        self.keys.on_rotated = rotated
 
 
 async def serve(config: Config) -> None:
@@ -95,17 +108,25 @@ async def serve(config: Config) -> None:
     # Windows without developer mode can't make links in the download cache; copies are fine.
     os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
     parts = Parts(config)
+    attach_log(parts.logs, "", "uvicorn")
     problems = await asyncio.to_thread(parts.keeper.warm)
     for p in problems:
         log.warning("couldn't load %s", p)
     if not parts.keeper.models:
         log.warning("no models installed yet: every request will say so")
-    api = create_api(config, parts.keys, parts.keeper, parts.queue, parts.voices)
-    page = create_page(config, parts.keys, parts.keeper)
+    api = create_api(config, parts.keys, parts.keeper, parts.queue, parts.voices, activity=parts.activity, card=parts.card)
+    page = create_page(config, parts.keys, parts.keeper, queue=parts.queue, voices=parts.voices, activity=parts.activity,
+                       logs=parts.logs, card=parts.card, watch=parts.watch, started=parts.started)
     servers = [
         uvicorn.Server(uvicorn.Config(api, host=config.host, port=config.port, log_level="info", access_log=False)),
         uvicorn.Server(uvicorn.Config(page, host="127.0.0.1", port=config.page_port, log_level="warning", access_log=False)),
     ]
+    # uvicorn sets up its own loggers when its config is made: hear them from here on.
+    attach_log(parts.logs, "uvicorn")
+    watching = asyncio.ensure_future(parts.watch.run(parts.keeper.used_mb))
     log.info("API on http://%s:%d (other machines: %s); page on http://localhost:%d",
              config.host, config.port, config.address(), config.page_port)
-    await asyncio.gather(*(s.serve() for s in servers))
+    try:
+        await asyncio.gather(*(s.serve() for s in servers))
+    finally:
+        watching.cancel()

@@ -16,6 +16,10 @@ import { TAG_HOP_SECONDS, TAG_WINDOW_SECONDS } from "./models.js";
 // The connection lives in data/voice-server.json: the server's address, the key it gave this
 // machine (rvk_...), and whether to use it. It's made by pasting a connect link from the voice
 // server's page (Settings › Hearing › Voice server), never by typing a key.
+//
+// Keys rotate by themselves: when a health check says "rotate" (the key is old, or someone pressed
+// Rotate key on the voice server's page), this machine asks for a new key (/v1/rotate), keeps it,
+// and uses it at once. The voice server keeps the old key working until the new one is first used.
 
 /** A quick check before each recording; a server that doesn't answer in this long is off. */
 const HEALTH_MS = 1500;
@@ -154,6 +158,7 @@ export class VoiceServer {
   private link: VoiceServerLink | null;
   private checked: { at: number; state: Promise<VoiceServerState> } | null = null;
   private readonly heard = new Map<string, { at: number; job: Promise<Heard> }>();
+  private rotating: Promise<void> | null = null;
   /** The last state found, for the page. */
   last: (VoiceServerState & { at: string }) | null = null;
   /** How long the voice server gets to hear a recording this long (tests set it shorter). */
@@ -277,7 +282,15 @@ export class VoiceServer {
         });
         if (res.status === 401 || res.status === 403) return { state: "refused", why: await errorOf(res) };
         if (!res.ok) return { state: "off", why: await errorOf(res) };
-        const h = (await res.json()) as { paused?: boolean; name?: string; jobs?: string[]; card?: { name?: string } | null; version?: string };
+        const h = (await res.json()) as {
+          paused?: boolean;
+          name?: string;
+          jobs?: string[];
+          card?: { name?: string } | null;
+          version?: string;
+          rotate?: boolean;
+        };
+        if (h.rotate === true && this.link === link) void this.rotateKey(link);
         if (h.paused) return { state: "paused" };
         if (typeof h.name === "string" && h.name && this.link === link && link.server !== h.name) {
           link.server = h.name;
@@ -296,6 +309,36 @@ export class VoiceServer {
     this.checked = { at: Date.now(), state };
     void state.then((s) => this.checked?.state === state && (this.last = { ...s, at: new Date().toISOString() }));
     return state;
+  }
+
+  /**
+   * Take a new key from the voice server (it asked, in a health check). One at a time; a failure
+   * changes nothing here, and the next check asks again. The old key works on the voice server
+   * until the new one is first used, so a new key lost on the way locks nobody out.
+   */
+  rotateKey(link: VoiceServerLink): Promise<void> {
+    if (this.rotating) return this.rotating;
+    this.rotating = (async () => {
+      try {
+        const res = await fetch(`${link.url}/v1/rotate`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${link.key}` },
+          signal: AbortSignal.timeout(5000),
+        });
+        if (!res.ok) return;
+        const body = (await res.json().catch(() => ({}))) as { key?: unknown };
+        if (typeof body.key !== "string" || !body.key.startsWith("rvk_") || this.link !== link) return;
+        link.key = body.key;
+        this.write();
+        // Use it once now, so the voice server retires the old key.
+        await fetch(`${link.url}/v1/health`, { headers: { Authorization: `Bearer ${link.key}` }, signal: AbortSignal.timeout(5000) }).catch(() => undefined);
+      } catch {
+        // Not now; the next check asks again.
+      } finally {
+        this.rotating = null;
+      }
+    })();
+    return this.rotating;
   }
 
   /**
