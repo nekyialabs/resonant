@@ -6,6 +6,8 @@ import path from "node:path";
 import { Worker } from "node:worker_threads";
 import { SAMPLE_RATE } from "./dsp.js";
 import type { GivenScores, ListenOptions } from "./core.js";
+import type { HeardOn } from "./models.js";
+import { whereHeard } from "./remote.js";
 import { CedTagger, SOUND_MODEL, TAG_HOP_SECONDS, TAG_WINDOW_SECONDS } from "./tagger.js";
 
 // Resonant's own ears: the CED sound model through sherpa-onnx (tagger.ts), or YAMNet in a worker
@@ -217,8 +219,13 @@ export class BuiltInEars {
     const model = ced ? null : await this.ensureModel();
     const wave = await this.decode(file, maxSeconds);
     let given: GivenScores | undefined;
+    let heardOn: HeardOn | null = null;
     if (ced) {
-      given = { scores: await this.tagger.scores(wave), window: TAG_WINDOW_SECONDS, hop: TAG_HOP_SECONDS, model: `${SOUND_MODEL.label} (AudioSet, 521 sounds)` };
+      const scores = await this.tagger.scores(wave);
+      // A voice server may have named them (remote.ts), with a model of its own.
+      const where = whereHeard(scores);
+      heardOn = where?.heardOn ?? null;
+      given = { scores, window: TAG_WINDOW_SECONDS, hop: TAG_HOP_SECONDS, model: `${where?.model ?? SOUND_MODEL.label} (AudioSet, 521 sounds)` };
     }
     const w = this.thread(model);
     if (this.idle) clearTimeout(this.idle);
@@ -233,7 +240,7 @@ export class BuiltInEars {
       }, LISTEN_TIMEOUT_MS);
       timer.unref?.();
       this.pending.set(id, {
-        resolve: (l) => (clearTimeout(timer), resolve(l)),
+        resolve: (l) => (clearTimeout(timer), resolve(heardOn && l.raw && typeof l.raw === "object" ? { ...l, raw: { ...l.raw, heard_on: heardOn } } : l)),
         reject: (e) => (clearTimeout(timer), reject(e)),
       });
       w.postMessage({ id, wave, opts, given }, [wave.buffer as ArrayBuffer]);

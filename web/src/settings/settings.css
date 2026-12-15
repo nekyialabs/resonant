@@ -222,6 +222,15 @@
 .st-orientation pre { margin: 0; max-height: 26rem; overflow: auto; padding: 12px 14px; border-radius: var(--r-control); background: var(--input); border: 1px solid var(--line); font: 12px/1.6 var(--mono); color: var(--text-2); white-space: pre-wrap; word-break: break-word; }
 .st-card > .st-orientation { border-top: 0; }
 
+/* Settings › Hearing › Voice server */
+.st-group.vs-connect { gap: 10px; }
+.vs-status { align-items: flex-start; }
+.vs-status .conn { margin-top: 6px; }
+.vs-line { font-size: 14px; line-height: 1.5; color: var(--text); }
+.vs-status .mv-sub { white-space: normal; overflow-wrap: anywhere; }
+.vs-acts { gap: 8px; }
+.vs-gap { flex: 1; }
+
 /* Home sessions (Settings › General) */
 .st-home-row .st-row-hint code { font: 11px var(--mono); color: var(--text-3); overflow-wrap: anywhere; }
 .st-home-pick .select.st-home-add { flex: 1; min-width: 0; }
@@ -267,6 +276,7 @@
   .st-row-ctl > .seg span { justify-content: center; width: 100%; }
   .st-lead { font-size: 14px; }
   .mv-pair { flex-direction: column; }
+  .st-row.vs-acts { flex-wrap: nowrap; }
 
   /* The list */
   .st-list .st-card > * + * { border-top: 0; }

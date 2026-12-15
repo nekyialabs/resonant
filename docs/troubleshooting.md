@@ -54,7 +54,7 @@ If the words Resonant writes down don't match what you said, a different speech 
 npm run try-speech -- data/chat-audio/<your voice message>
 ```
 
-and pick the model that got it right in Settings › General › Speech to text. See [Tuning it to your voice](hearing.md#tuning-it-to-your-voice). If Resonant can't hear audio at all, Command shows why when you hover "Can't hear audio yet" on the Claude Code tile; the first start downloads the models, so give it a few minutes.
+and pick the model that got it right in Settings › Hearing › Speech to text. See [Tuning it to your voice](hearing.md#tuning-it-to-your-voice). If Resonant can't hear audio at all, Command shows why when you hover "Can't hear audio yet" on the Claude Code tile; the first start downloads the models, so give it a few minutes.
 
 ## Resonant stopped when I closed an app
 

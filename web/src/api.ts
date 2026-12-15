@@ -15,6 +15,7 @@ import type {
   TerminalInfo,
   TerminalState,
   VersionInfo,
+  VoiceServerInfo,
 } from "../../server/protocol";
 export type { TerminalInfo, TerminalState } from "../../server/protocol";
 export type { AvailablePlugin, DiagnosticsInfo, ElicitationAsk, ExtensionsInfo, McpServerInfo, PluginInfo, SkillInfo, SkillState } from "../../server/protocol";
@@ -25,7 +26,7 @@ import type { AgentFacts, AgentTypeInfo, ContextInfo, MessageReactions } from ".
 import { requestError } from "./httpError";
 export { isUnreachable } from "./httpError";
 
-export type { ClodSettings, ClaudeUpdateJob, ClientMessage, MachineInfo, ServerMessage, SessionSummary, VersionInfo };
+export type { ClodSettings, ClaudeUpdateJob, ClientMessage, MachineInfo, ServerMessage, SessionSummary, VersionInfo, VoiceServerInfo };
 
 /** This machine. Other machines are reached through it, under /api/m/<id>/. */
 export const LOCAL = "local";
@@ -74,6 +75,12 @@ export function apiFor(machine: string) {
     /** builtin: a newer SDK installed beside Resonant (force: even if mod panes may break). repo: back to the repository's. */
     updateClaude: (target: "cli" | "builtin" | "repo", force = false) =>
       fetch(`${base}/versions/update`, post(force ? { target, force } : { target })).then((r) => json<{ job: ClaudeUpdateJob }>(r)),
+    /** Settings › Hearing › Voice server: what's connected (check: ask it now). */
+    voiceServer: (check = false) => fetch(`${base}/voice-server${check ? "?check=1" : ""}`).then((r) => json<VoiceServerInfo>(r)),
+    connectVoiceServer: (link: string) => fetch(`${base}/voice-server/connect`, post({ link })).then((r) => json<VoiceServerInfo>(r)),
+    setVoiceServerOn: (on: boolean) => fetch(`${base}/voice-server`, { ...post({ on }), method: "PATCH" }).then((r) => json<VoiceServerInfo>(r)),
+    testVoiceServer: () => fetch(`${base}/voice-server/test`, post({})).then((r) => json<{ ok: boolean; message: string; ms?: number; info: VoiceServerInfo }>(r)),
+    disconnectVoiceServer: () => fetch(`${base}/voice-server`, { method: "DELETE" }).then((r) => json<VoiceServerInfo>(r)),
     sessions: () => fetch(`${base}/sessions`).then((r) => json<{ sessions: SessionSummary[] }>(r)),
     setArchived: (id: string, archived: boolean) =>
       fetch(`${base}/sessions/${encodeURIComponent(id)}/archive`, post({ archived })).then((r) => json<{ ok: true }>(r)),

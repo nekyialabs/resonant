@@ -3,6 +3,8 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { BuiltInEars } from "./listen/engine.js";
+import type { HeardOn, Runner as ModelRunner } from "./listen/models.js";
+import { CedTagger } from "./listen/tagger.js";
 import { PICTURE_LAYOUT } from "./listen/picture.js";
 import { LAUGHTER, type Moment } from "./listen/moments.js";
 import { BuiltInSpeech, type Speech, type Words } from "./listen/speech.js";
@@ -50,6 +52,8 @@ export interface Heard {
   words?: Words | null;
   /** Why the talk couldn't be written down. */
   wordsError?: string | null;
+  /** Where the sounds were named, when a voice server is connected (listen/remote.ts). */
+  heardOn?: HeardOn | null;
   heardAt: string;
 }
 
@@ -119,6 +123,7 @@ export function fromListen(raw: unknown): Heard {
     tempo: typeof music?.tempo_bpm === "number" ? Math.round(music.tempo_bpm) : null,
     key: music?.key && (music.key.confidence ?? 1) >= 0.6 ? `${music.key.tonic} ${music.key.mode}` : null,
     words: fromSpeech(r.speech),
+    ...(r.heard_on && typeof r.heard_on === "object" ? { heardOn: { server: typeof r.heard_on.server === "string" ? r.heard_on.server : null, ...(typeof r.heard_on.why === "string" ? { why: r.heard_on.why } : {}) } } : {}),
     heardAt: new Date().toISOString(),
   };
 }
@@ -189,14 +194,37 @@ export function voiceText(v: VoiceMeasures, moments: Moment[] | null): string {
   return `Voice (measured, not interpreted): ${bits.join("; ")}.`;
 }
 
+/**
+ * Where it was heard, when a voice server is connected: "Heard on valevault's graphics card." or
+ * "Heard here; the voice server didn't answer." Null without one.
+ */
+export function placeText(sounds?: HeardOn | null, words?: HeardOn | null): string | null {
+  const a = sounds ?? words;
+  const b = words ?? sounds;
+  if (!a || !b) return null;
+  if (Boolean(a.server) === Boolean(b.server)) return a.server ? `Heard on ${a.server}.` : `Heard here; ${b.why ?? a.why ?? "the voice server didn't answer"}.`;
+  return a.server ? `Sounds heard on ${a.server}; words heard here (${b.why}).` : `Words heard on ${b.server}; sounds heard here (${a.why}).`;
+}
+
+/** How the voice sounded, from a voice server's tone model, or why it wasn't heard. Null without a voice server. */
+export function toneText(w: Words): string | null {
+  if (w.tone) return `How it sounded (${w.tone.model}${w.heardOn?.server ? ` on ${w.heardOn.server}` : ""}; observations, not verdicts): ${w.tone.text}`;
+  if (w.toneMissing) return `Tone not heard: ${w.toneMissing}.`;
+  return null;
+}
+
 /** What Claude reads about an audio file. */
 export function heardText(h: HearResult): string {
   if (!isHeard(h)) return `Resonant couldn't listen to it: ${h.error}`;
   const sounds = h.soundModel ?? "a sound model";
   const how = h.words ? `${sounds} names the sounds, and ${h.words.model} writes down the words` : `${sounds}; it names sounds`;
   const lines = [`What Resonant heard (${how}): ${h.summary}`];
+  const place = placeText(h.heardOn, h.words?.heardOn);
+  if (place) lines.push(place);
   const talk = h.words && !sung(h) && h.words.voice ? h.words.voice : null;
   if (talk) lines.push(voiceText(talk, h.moments ?? null));
+  const tone = h.words && !sung(h) ? toneText(h.words) : null;
+  if (tone) lines.push(tone);
   if (h.moments) {
     const voice = h.moments.filter((m) => m.from === "voice");
     const room = h.moments.filter((m) => m.from === "room");
@@ -227,7 +255,7 @@ const MAX_WORDS_CHARS = 20_000;
 
 /** What was said, for Claude: one line, or a line per stretch of talk with when it starts. Always last in heardText. */
 export function wordsText(w: Words, sung = false): string {
-  const head = `Words (${w.model} on this machine${w.language ? `, ${w.language}` : ""}${sung ? "; sung, so less sure" : ""}${w.fellBack ? `; ${w.fellBack}` : ""}; may have mistakes):`;
+  const head = `Words (${w.model} on ${w.heardOn?.server ?? "this machine"}${w.language ? `, ${w.language}` : ""}${sung ? "; sung, so less sure" : ""}${w.fellBack ? `; ${w.fellBack}` : ""}; may have mistakes):`;
   if (!w.segments.length) return `${head} none made out.`;
   const body = w.segments.length === 1 ? ` ${w.segments[0]!.text}` : "\n" + w.segments.map((s) => `${clock(s.at)} ${s.text}`).join("\n");
   return head + (body.length > MAX_WORDS_CHARS ? `${body.slice(0, MAX_WORDS_CHARS)} … (cut here)` : body);
@@ -241,9 +269,9 @@ export interface Ears {
   listen(file: string, maxSeconds: number): Promise<{ raw: unknown; draw: (out: string) => Promise<boolean>; layout: string | null }>;
 }
 
-/** Resonant's own: YAMNet in a worker thread (server/listen). */
-export function builtInEars(dataDir: string): Ears {
-  const ears = new BuiltInEars(dataDir);
+/** Resonant's own: CED or YAMNet (server/listen). `runner` runs CED: the hearing process unless given (a voice server in front of it). */
+export function builtInEars(dataDir: string, runner?: ModelRunner): Ears {
+  const ears = new BuiltInEars(dataDir, runner ? new CedTagger(dataDir, { runner }) : undefined);
   return {
     locate: () => ears.locate(),
     async listen(file, maxSeconds) {
@@ -298,14 +326,14 @@ export function hearMusicEars(command: string, exec: Runner = run): Ears {
 }
 
 /** Resonant's own ears (the model lives in dataDir/hearing), unless HEAR_MUSIC names a hear-music. */
-export function defaultEars(dataDir: string): Ears {
+export function defaultEars(dataDir: string, runner?: ModelRunner): Ears {
   const custom = process.env.HEAR_MUSIC?.trim();
-  return custom ? hearMusicEars(custom) : builtInEars(dataDir);
+  return custom ? hearMusicEars(custom) : builtInEars(dataDir, runner);
 }
 
 /** Resonant's own speech to text (the model lives in dataDir/hearing); `want` is the model this machine picked in Settings. */
-export function defaultSpeech(dataDir: string, want?: () => string | null): Speech {
-  return new BuiltInSpeech(dataDir, { want });
+export function defaultSpeech(dataDir: string, want?: () => string | null, runner?: ModelRunner): Speech {
+  return new BuiltInSpeech(dataDir, { want, runner });
 }
 
 export class Hearing {
@@ -493,7 +521,7 @@ export async function hearAttachments<A extends { kind: string; name: string; me
   files: A[],
   hearing: Hearing,
   dir: string,
-  /** How voice messages are heard on this machine (Settings › General): just the words, or in full. */
+  /** How voice messages are heard on this machine (Settings › Hearing): just the words, or in full. */
   voiceListening: "words" | "full" = "full",
 ): Promise<A[]> {
   if (!files.some((f) => f.kind === "audio")) return files;
@@ -516,7 +544,9 @@ export async function hearAttachments<A extends { kind: string; name: string; me
           `A voice message${length}, recorded by the person and sent to you in chat. Saved on this machine at ${saved}.`,
           ...takeLines(f, null),
           `What Resonant heard (${words.model} writes down the words): ${WORDS_ONLY}`,
+          ...[placeText(null, words.heardOn)].filter((l): l is string => Boolean(l)),
           ...(words.voice ? [voiceText(words.voice, null)] : []),
+          ...[toneText(words)].filter((l): l is string => Boolean(l)),
           wordsText(words),
         ];
         out.push({ ...(rest as A), kind: "text", mediaType: "text/plain", name: `${f.name} · heard`, data: lines.join("\n") });

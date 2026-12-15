@@ -52,6 +52,9 @@ import { registerRoutines } from "./routines-routes.js";
 import { setRoutineBackend } from "./routine-tools.js";
 import { HomeStore, type Note } from "./home.js";
 import { defaultEars, defaultSpeech, Hearing } from "./hearing.js";
+import { hearingProcess } from "./listen/process.js";
+import { VoiceServerRunner } from "./listen/remote.js";
+import { registerVoiceServer, voiceServer } from "./voice-server-routes.js";
 import { setHomeBackend } from "./home-tools.js";
 import { PlanLimits, registerHome } from "./home-routes.js";
 import { KeepStore } from "./keep.js";
@@ -109,7 +112,10 @@ const keep = new KeepStore(undefined, () => hub.notifyKeepChanged());
 setKeepBackend(keep);
 // Claude can't hear audio, so Resonant listens: voice notes on Home and audio sent in chat. Sounds
 // are named, and what's said is written down.
-const hearing = new Hearing(defaultEars(config.dataDir), defaultSpeech(config.dataDir, speechModel));
+// A voice server (Settings › Hearing) hears first when one is connected and on; this machine's
+// hearing process stays behind it for every miss.
+const hearingRunner = new VoiceServerRunner(hearingProcess, voiceServer);
+const hearing = new Hearing(defaultEars(config.dataDir, hearingRunner), defaultSpeech(config.dataDir, speechModel, hearingRunner));
 hub.hearing = hearing;
 setSpeechStatus(() => {
   const w = hearing.known?.words;
@@ -285,6 +291,7 @@ app.get("/api/models", requireAuth, async (_req, res, next) => {
 registerExtras(app);
 registerMachines(app);
 registerSettings(app);
+registerVoiceServer(app);
 registerAgentSpace(app);
 registerVersions(app, { busy: () => hub.registry.all().some((r) => r.status !== "idle"), name: localName });
 // Notifications for sessions on paired machines reach your devices through this one.

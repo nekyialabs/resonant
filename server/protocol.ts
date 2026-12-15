@@ -1040,3 +1040,23 @@ export interface TerminalState {
   platform: string;
   terminals: TerminalInfo[];
 }
+
+/**
+ * This machine's voice server (Settings › Hearing › Voice server): a Resonant Voice on another
+ * machine's graphics card that hears voice notes first, with this machine's own hearing behind it.
+ * The key never leaves the machine. Missing from a Resonant older than it.
+ */
+export interface VoiceServerInfo {
+  connected: boolean;
+  /** What the voice server calls itself ("valevault"). */
+  server?: string;
+  url?: string;
+  /** The name the voice server knows this machine by. */
+  keyName?: string;
+  /** Hear on it when it's on. */
+  on?: boolean;
+  connectedAt?: string;
+  lastUsed?: string | null;
+  /** The last check: on (with what it offers), paused, off (didn't answer) or refused (the key no longer works). */
+  status?: { state: "on" | "paused" | "off" | "refused"; jobs?: string[]; card?: string | null; why?: string; at: string } | null;
+}

@@ -31,7 +31,7 @@ Resonant writes its `data/` files while it runs. Change things through Resonant'
 npm run try-speech -- data/chat-audio/<one of their voice messages>
 ```
 
-It writes the recording down with every speech model already on the machine, plus the recommended one, side by side with how long each took. Name models to try others (`tiny`, `base`, `small`, `small.en`, `turbo`, `parakeet`), for example `npm run try-speech -- <file> small.en turbo`; models not on the machine download first. `--all` tries every one (a few GB the first time). Show the person the results, and let them pick in Settings › General › Speech to text. More in [Hearing audio](hearing.md#tuning-it-to-your-voice).
+It writes the recording down with every speech model already on the machine, plus the recommended one, side by side with how long each took. Name models to try others (`tiny`, `base`, `small`, `small.en`, `turbo`, `parakeet`), for example `npm run try-speech -- <file> small.en turbo`; models not on the machine download first. `--all` tries every one (a few GB the first time). Show the person the results, and let them pick in Settings › Hearing › Speech to text. More in [Hearing audio](hearing.md#tuning-it-to-your-voice).
 
 **Pair another machine.** On the machine to be reached, `npm run pair` prints a link that works once, for 10 minutes. The person pastes it into Settings › Machines on their main Resonant. `npm run pair -- list` and `npm run pair -- revoke <id>` manage who holds a key. See [More than one machine](machines.md).
 
