@@ -102,3 +102,37 @@ def test_card_reading_never_holds_up_a_request():
             break
         time.sleep(0.02)
     assert cache.get()["used_mb"] == 2000
+
+
+def test_rotate_a_key_through_the_api(api, parts, key):
+    me = parts.keys.keys()[0]
+    assert api.get("/v1/health", headers=key).json()["rotate"] is False
+    parts.keys.ask_rotate(me.id)
+    assert api.get("/v1/health", headers=key).json()["rotate"] is True
+    new = api.post("/v1/rotate", headers=key).json()["key"]
+    fresh = {"Authorization": f"Bearer {new}"}
+    assert api.get("/v1/health", headers=fresh).json()["rotate"] is False
+    assert api.get("/v1/health", headers=key).status_code == 401, "the old key is retired"
+    assert [i["what"] for i in parts.activity.items() if i["kind"] == "event"][:2] == ["refused", "key rotated"]
+
+
+def test_requests_are_noted_for_the_page_without_what_was_said(api, parts, key, wav, tmp_path):
+    from .test_speech import make_clip
+
+    parts.voices.add("calm", make_clip(tmp_path / "c.wav"), "Words.")
+    assert api.post("/v1/audio/listen", files={"file": ("n.wav", wav)}, headers=key).status_code == 200
+    r = api.post("/v1/audio/speech", json={"input": "A private line to say."}, headers=key)
+    assert r.status_code == 200
+    api.get("/v1/health", headers={"Authorization": "Bearer rvk_wrong"})
+    parts.keeper.pause()
+    assert api.post("/v1/audio/listen", files={"file": ("n.wav", wav)}, headers=key).status_code == 503
+    items = parts.activity.items()
+    paused, refused, spoke, heard = items[0], items[1], items[2], items[3]
+    assert heard["what"] == "listen" and heard["machine"] == "VPS" and heard["status"] == 200 and heard["audio_s"] == 3.0
+    assert spoke["what"] == "speech" and spoke["chars"] == 22 and spoke["audio_s"] > 0
+    assert refused["kind"] == "event" and refused["what"] == "refused" and refused["why"] == "unknown key"
+    assert paused["status"] == 503 and paused["code"] == "paused"
+    stored = (parts.config.data_dir / "activity.jsonl").read_text()
+    assert "private line" not in stored and "hello" not in stored
+    day = parts.activity.summary()["total"]
+    assert day["requests"] == 3 and day["problems"] == 1 and day["by_what"]["listen"]["n"] == 2

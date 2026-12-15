@@ -20,13 +20,16 @@ def parts(tmp_path):
 
 @pytest.fixture
 def api(parts):
-    with TestClient(create_api(parts.config, parts.keys, parts.keeper, parts.queue, parts.voices)) as c:
+    with TestClient(create_api(parts.config, parts.keys, parts.keeper, parts.queue, parts.voices,
+                               activity=parts.activity, card=parts.card)) as c:
         yield c
 
 
 @pytest.fixture
 def page(parts):
-    with TestClient(create_page(parts.config, parts.keys, parts.keeper), base_url="http://localhost:7871") as c:
+    page = create_page(parts.config, parts.keys, parts.keeper, queue=parts.queue, voices=parts.voices,
+                       activity=parts.activity, logs=parts.logs, card=parts.card, watch=parts.watch, started=parts.started)
+    with TestClient(page, base_url="http://localhost:7871") as c:
         yield c
 
 

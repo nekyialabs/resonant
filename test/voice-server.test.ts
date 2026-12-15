@@ -27,6 +27,11 @@ const stand = {
   health: 0,
   listens: 0,
   disconnects: 0,
+  /** Keys the voice server wants replaced (its health check says "rotate"). */
+  rotateAsk: new Set<string>(),
+  /** A new key handed out, and the old key it replaces once it's first used. */
+  pending: new Map<string, string>(),
+  rotations: 0,
   lastParts: "",
   lastBody: Buffer.alloc(0),
 };
@@ -52,6 +57,20 @@ const voice = http.createServer((req, res) => {
       return json(res, 200, { key: secret, name, server: "studio-pc", url: "https://studio-pc.your-tailnet.ts.net:8443" });
     }
     if (!stand.keys.has(key)) return refuse(res, 401, "invalid_api_key", "a voice server key is needed (Authorization: Bearer rvk_...)");
+    const old = stand.pending.get(key);
+    if (old) {
+      // The new key's first use: the old one stops working.
+      stand.pending.delete(key);
+      stand.keys.delete(old);
+    }
+    if (req.url === "/v1/rotate" && req.method === "POST") {
+      stand.rotations++;
+      const fresh = `rvk_${Math.random().toString(36).slice(2)}`;
+      stand.keys.add(fresh);
+      stand.pending.set(fresh, key);
+      stand.rotateAsk.delete(key);
+      return json(res, 200, { key: fresh, name: "VPS" });
+    }
     if (req.url === "/v1/health") {
       stand.health++;
       const paused = stand.mode === "paused";
@@ -63,6 +82,7 @@ const voice = http.createServer((req, res) => {
           version: "0.1.0",
           jobs: ["words", "sounds", "tone"],
           card: { name: "NVIDIA GeForce RTX 5060 Ti" },
+          ...(stand.rotateAsk.has(key) ? { rotate: true } : {}),
         });
       if (stand.mode === "slow-health") setTimeout(answer, 150);
       else answer();
@@ -339,6 +359,30 @@ test("a key the voice server forgot is noticed, and the note is heard here", asy
   assert.equal(w.heardOn?.server, null);
   assert.match(w.heardOn?.why ?? "", /doesn't know this machine's key/);
   assert.equal(v.last?.state, "refused");
+});
+
+test("asked to rotate, this machine takes a new key by itself, keeps it, and the old key stops working", async () => {
+  reset();
+  const v = await connected("rotate");
+  const file = (v as unknown as { file: string }).file;
+  const oldKey = JSON.parse(fs.readFileSync(file, "utf8")).key as string;
+  const before = stand.rotations;
+  // Not asked: nothing changes.
+  await v.check(true);
+  assert.equal(stand.rotations, before);
+  stand.rotateAsk.add(oldKey);
+  assert.equal((await v.check(true)).state, "on");
+  for (let i = 0; i < 100 && JSON.parse(fs.readFileSync(file, "utf8")).key === oldKey; i++) await new Promise((r) => setTimeout(r, 20));
+  const newKey = JSON.parse(fs.readFileSync(file, "utf8")).key as string;
+  assert.notEqual(newKey, oldKey);
+  assert.match(newKey, /^rvk_/);
+  assert.equal(stand.rotations, before + 1);
+  for (let i = 0; i < 100 && stand.keys.has(oldKey); i++) await new Promise((r) => setTimeout(r, 20));
+  assert.equal(stand.keys.has(oldKey), false, "the new key was used at once, so the old one is retired");
+  assert.equal((await v.check(true)).state, "on");
+  assert.equal(stand.rotations, before + 1, "asked once, rotated once");
+  // A restart reads the new key back.
+  assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).key, newKey);
 });
 
 test("the speech model reports what the voice server used, and measures the voice from its spans", async () => {

@@ -34,6 +34,7 @@ Speaking takes about 6.4 GB more while it works, so the tone model is moved off 
 | `POST /v1/audio/listen`         | One upload, any of the three (`parts=words,sounds,tone`). One part failing doesn't lose the others.                                                                             |
 | `POST /v1/audio/speech`         | Text to speech, in OpenAI's shape: JSON `{"input": "...", "voice": "default", "response_format": "mp3"}` (or `wav`), up to 4000 characters. Gives back the audio (24 kHz mono). |
 | `GET /v1/voices`                | The voices set up on this machine, and which is the default.                                                                                                                    |
+| `POST /v1/rotate`               | A new key for the calling machine (when its health check says `"rotate": true`). The old key works until the new one is first used.                                             |
 | `POST /v1/connect`              | Trade a connect link's code for a key (the only call without a key).                                                                                                            |
 | `POST /v1/disconnect`           | A machine gives its own key back.                                                                                                                                               |
 
@@ -54,15 +55,24 @@ Only make a voice from someone's recording with their consent. The first voice a
 
 ## Connecting a machine
 
-1. On the PC, open the page at <http://localhost:7871> and press **Connect a machine** (or run `resonant-voice connect "VPS"`). You get a link that works once, for 10 minutes.
+1. On the PC, open the page at <http://localhost:7871>, go to **Machines** and press **Make a connect link** (or run `resonant-voice connect "VPS"`). You get a link that works once, for 10 minutes.
 2. Paste it into Resonant on the other machine: Settings > Hearing > Voice server.
-3. That machine now has its own key. The page lists it, with when it was last used, and **Disconnect** takes the key away at once.
+3. That machine now has its own key. The page lists it, with when it was last used and what it asked for, and **Revoke** takes the key away at once.
 
 The PC keeps only a fingerprint (SHA-256) of each key.
 
+**Keys rotate by themselves.** Each machine gets a new key every 90 days (or 30, 180, 365, or never: a setting on the Machines tab), and **Rotate key** does it now for one machine. Nothing is pasted: the machine's next health check says `"rotate": true`, it asks for a new key (`POST /v1/rotate`) and keeps it. Its old key keeps working until the new one is first used, so a new key lost on the way locks nobody out. A Resonant from before this change never takes a new key; the page says it's waiting, and the old key goes on working.
+
 ## The page
 
-<http://localhost:7871> opens only on the PC itself. It shows the card, which models are loaded and where, and the connected machines, with **Connect a machine**, **Disconnect**, and **Pause**. Pause lets every model go so the whole card is free (for a game, or another model); connected machines hear on their own until **Resume**.
+<http://localhost:7871> opens only on the PC itself, and every change on it needs the page's own header, so another website can't press its buttons.
+
+- **Overview**: running or paused (and for how long), the graphics card's memory now and over the last hour, which models are loaded and where, the last day's voice notes and spoken replies with their usual times and any problems, the voices, and the address other machines use.
+- **Machines**: each connected machine, when it connected, its key's age, when it was last used and what it asked for in the last day, with **Rotate key**, **Revoke** and **Rename**; **Make a connect link**; how often keys rotate.
+- **Activity**: each request (who, what, how long the audio or text was, how long it took, how it went) and each change (connected, key rotated, revoked, paused, a refused key), newest first, by machine, or problems or changes only. It's kept in `data/activity.jsonl` (the newest 5,000), so it outlives a restart. It holds what was asked and how long it took, never the audio, the words heard or the text spoken.
+- **Log**: the server's last 1,000 log lines, all or warnings and errors only. The full log is PM2's (`pm2 logs resonant-voice`).
+
+**Pause** (top right) lets every model go so the whole card is free (for a game, or another model); connected machines hear on their own until **Resume**.
 
 ## Sharing the card
 

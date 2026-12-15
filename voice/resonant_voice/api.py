@@ -26,6 +26,7 @@ from .keeper import Keeper, NoModel, NoRoom, Paused
 from .keys import Key, KeyStore
 from .models import JOBS, Job
 from .speech import MAX_CHARS, VoiceError, Voices, encode, join, pieces
+from .watch import Activity
 
 log = logging.getLogger("resonant_voice")
 
@@ -80,10 +81,21 @@ class CardCache:
 #: Seconds after the last speech before voice tone is put back on the card.
 RESTORE_AFTER = 5.0
 
+#: The requests the page's Activity lists, by what they asked for.
+RECORDED = {
+    "/v1/audio/listen": "listen",
+    "/v1/audio/transcriptions": "words",
+    "/v1/audio/sounds": "sounds",
+    "/v1/audio/tone": "tone",
+    "/v1/audio/speech": "speech",
+}
+
 
 def create_api(config: Config, keys: KeyStore, keeper: Keeper, queue: JobQueue, voices: Voices | None = None,
-               restore_after: float = RESTORE_AFTER) -> FastAPI:
+               restore_after: float = RESTORE_AFTER, activity: Activity | None = None,
+               card: CardCache | None = None) -> FastAPI:
     voices = voices or Voices(config.data_dir / "voices", config.env.get("RESONANT_VOICE_DEFAULT_VOICE"))
+    activity = activity or Activity(None)
     speaking = {"now": 0, "turn": 0}
     background: set[asyncio.Task] = set()
 
@@ -106,28 +118,56 @@ def create_api(config: Config, keys: KeyStore, keeper: Keeper, queue: JobQueue, 
             background.add(task)
             task.add_done_callback(background.discard)
     app = FastAPI(title="Resonant Voice", version=__version__, docs_url=None, redoc_url=None)
-    card = CardCache()
+    card = card or CardCache()
     card.get()  # first reading starts now, not on the first health check
 
     @app.exception_handler(Refused)
-    async def refused(_: Request, e: Refused):
+    async def refused(request: Request, e: Refused):
+        request.state.code = e.code
         return _error(e.status, e.code, e.message)
+
+    @app.middleware("http")
+    async def watch(request: Request, call_next):
+        """Note each request for the page's Activity: who, what, how long, how it went."""
+        started = time.monotonic()
+        response = await call_next(request)
+        try:
+            st = request.state
+            what = RECORDED.get(request.url.path)
+            key: Key | None = getattr(st, "key", None)
+            if getattr(st, "refused", False):
+                activity.event("refused", path=request.url.path, why=getattr(st, "refused_why", None))
+            elif key and what:
+                activity.request(
+                    key.name, key.id, what, (time.monotonic() - started) * 1000, response.status_code,
+                    getattr(st, "code", None), audio_s=getattr(st, "audio_s", None), chars=getattr(st, "chars", None),
+                    missing=getattr(st, "missing", None),
+                )
+        except Exception:  # the page's history mustn't break an answer
+            log.exception("couldn't note a request")
+        return response
 
     def caller(request: Request) -> Key:
         auth = request.headers.get("authorization", "")
         secret = auth[7:].strip() if auth.lower().startswith("bearer ") else None
         key = keys.check(secret)
         if not key:
-            log.warning("refused %s %s: %s", request.method, request.url.path, "unknown key" if secret else "no key")
+            why = "unknown key" if secret else "no key"
+            log.warning("refused %s %s: %s", request.method, request.url.path, why)
+            request.state.refused, request.state.refused_why = True, why
             raise Refused(401, "invalid_api_key", "a voice server key is needed (Authorization: Bearer rvk_...)")
+        request.state.key = key
         return key
 
-    async def heard(file: UploadFile):
+    async def heard(file: UploadFile, request: Request | None = None):
         raw = await file.read(MAX_BYTES + 1)
         try:
-            return await asyncio.to_thread(decode, raw)
+            wave = await asyncio.to_thread(decode, raw)
         except AudioError as e:
             raise Refused(400, "bad_audio", str(e))
+        if request is not None:
+            request.state.audio_s = round(len(wave) / SAMPLE_RATE, 2)
+        return wave
 
     async def do(job: Job, wave, priority: int = QUICK, **opts: Any) -> dict[str, Any]:
         try:
@@ -164,16 +204,30 @@ def create_api(config: Config, keys: KeyStore, keeper: Keeper, queue: JobQueue, 
             raise Refused(400, "bad_link", "this connect link is used up or too old; make a new one on the voice server's page")
         key, secret = traded
         log.info("connected %s", key.name)
+        activity.event("connected", key.name, key.id)
         return {"key": secret, "name": key.name, "server": config.name, "url": config.address()}
 
     @app.post("/v1/disconnect")
     async def disconnect(me: Key = Depends(caller)):
         """A machine gives its own key back (Resonant's Disconnect)."""
         keys.revoke(me.id)
+        log.info("%s disconnected itself", me.name)
+        activity.event("disconnected", me.name, me.id)
         return {"ok": True}
 
+    @app.post("/v1/rotate")
+    async def rotate(me: Key = Depends(caller)):
+        """A new key for the calling machine (when its health check says "rotate"). The old key
+        keeps working until the new one is first used."""
+        try:
+            secret = keys.rotate(me)
+        except LookupError:
+            raise Refused(401, "invalid_api_key", "this key was revoked")
+        log.info("handed %s a new key", me.name)
+        return {"key": secret, "name": me.name}
+
     @app.get("/v1/health")
-    async def health(_: Key = Depends(caller)):
+    async def health(me: Key = Depends(caller)):
         return {
             "ok": not keeper.paused,
             "paused": keeper.paused,
@@ -184,6 +238,7 @@ def create_api(config: Config, keys: KeyStore, keeper: Keeper, queue: JobQueue, 
             "memory": {"budget_mb": keeper.memory_mb, "models_mb": keeper.used_mb()},
             "models": [{**m.info(), "where": "loading" if m in keeper.loading else m.where} for m in keeper.models],
             "queue": {"waiting": queue.waiting, "busy": queue.busy},
+            "rotate": keys.should_rotate(me),
         }
 
     @app.get("/v1/models")
@@ -195,13 +250,14 @@ def create_api(config: Config, keys: KeyStore, keeper: Keeper, queue: JobQueue, 
 
     @app.post("/v1/audio/transcriptions")
     async def transcriptions(
+        request: Request,
         file: UploadFile = File(...),
         model: str | None = Form(None),
         language: str | None = Form(None),
         response_format: str = Form("json"),
         _: Key = Depends(caller),
     ):
-        wave = await heard(file)
+        wave = await heard(file, request)
         words = await do("words", wave, language=language)
         if response_format == "text":
             return PlainTextResponse(words["text"])
@@ -220,15 +276,16 @@ def create_api(config: Config, keys: KeyStore, keeper: Keeper, queue: JobQueue, 
         return {"text": words["text"]}
 
     @app.post("/v1/audio/sounds")
-    async def sounds(file: UploadFile = File(...), _: Key = Depends(caller)):
-        return await do("sounds", await heard(file))
+    async def sounds(request: Request, file: UploadFile = File(...), _: Key = Depends(caller)):
+        return await do("sounds", await heard(file, request))
 
     @app.post("/v1/audio/tone")
-    async def tone(file: UploadFile = File(...), _: Key = Depends(caller)):
-        return await do("tone", await heard(file), SLOW)
+    async def tone(request: Request, file: UploadFile = File(...), _: Key = Depends(caller)):
+        return await do("tone", await heard(file, request), SLOW)
 
     @app.post("/v1/audio/listen")
     async def listen(
+        request: Request,
         file: UploadFile = File(...),
         parts: str = Form("words,sounds,tone"),
         language: str | None = Form(None),
@@ -239,7 +296,7 @@ def create_api(config: Config, keys: KeyStore, keeper: Keeper, queue: JobQueue, 
         unknown = [p for p in want if p not in ("words", "sounds", "tone")]
         if unknown or not want:
             raise Refused(400, "bad_parts", "parts is any of words, sounds, tone")
-        wave = await heard(file)
+        wave = await heard(file, request)
         if keeper.paused:
             raise Refused(503, "paused", "the voice server is paused")
 
@@ -259,6 +316,8 @@ def create_api(config: Config, keys: KeyStore, keeper: Keeper, queue: JobQueue, 
             if err:
                 errors[name] = err
         out["errors"] = errors
+        if errors:
+            request.state.missing = sorted(errors)
         log.info("heard %.1f s for %s in %.1f s%s", out["duration"], me.name, time.monotonic() - started,
                  f" (not: {', '.join(errors)})" if errors else "")
         return out
@@ -268,9 +327,10 @@ def create_api(config: Config, keys: KeyStore, keeper: Keeper, queue: JobQueue, 
         return {"voices": [v.info() for v in voices.all()], "default": voices.default_id()}
 
     @app.post("/v1/audio/speech")
-    async def speech(body: SpeechBody, me: Key = Depends(caller)):
+    async def speech(body: SpeechBody, request: Request, me: Key = Depends(caller)):
         started = time.monotonic()
         text = body.input or ""
+        request.state.chars = len(text)
         if not text.strip():
             raise Refused(400, "no_text", "there's nothing to say (input is empty)")
         if len(text) > MAX_CHARS:
@@ -314,6 +374,7 @@ def create_api(config: Config, keys: KeyStore, keeper: Keeper, queue: JobQueue, 
         whole = join(waves, rate)
         data, media = await asyncio.to_thread(encode, whole, rate, fmt)
         seconds = len(whole) / rate
+        request.state.audio_s = round(seconds, 2)
         log.info("spoke %d characters (%.1f s of speech) for %s in %.1f s", len(text), seconds, me.name, time.monotonic() - started)
         return Response(data, media_type=media, headers={"X-Audio-Seconds": f"{seconds:.2f}", "X-Voice": voice.id})
 
