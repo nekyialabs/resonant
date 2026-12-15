@@ -41,7 +41,7 @@ export interface Written {
 
 /** Where a recording was heard, when a voice server is connected: on it, or here, and why. */
 export interface HeardOn {
-  /** "valevault's graphics card", or null when this machine heard it. */
+  /** "studio-pc's graphics card", or null when this machine heard it. */
   server: string | null;
   /** Why this machine heard it instead ("the voice server didn't answer"). */
   why?: string;

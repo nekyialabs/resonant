@@ -28,10 +28,10 @@ const HEARD_CACHE_MS = 2 * 60 * 1000;
 const HEARD_CACHE_MAX = 8;
 
 export interface VoiceServerLink {
-  /** Where it is: "https://valevault.tail365a79.ts.net:8443". */
+  /** Where it is: "https://studio-pc.your-tailnet.ts.net:8443". */
   url: string;
   key: string;
-  /** What it calls itself ("valevault"). */
+  /** What it calls itself ("studio-pc"). */
   server: string;
   /** The name it knows this machine by ("VPS"). */
   keyName: string;
@@ -314,7 +314,7 @@ export class VoiceServer {
     return { ok: true, ms, message: `Heard a test sound on ${this.place(s)} in ${(ms / 1000).toFixed(1)} s.${jobs}` };
   }
 
-  /** Where it hears, for the agent: "valevault's graphics card". */
+  /** Where it hears, for the agent: "studio-pc's graphics card". */
   private place(s: VoiceServerState): string {
     const name = this.link?.server ?? "the voice server";
     return s.state === "on" && s.card ? `${name}'s graphics card` : `${name}'s voice server`;

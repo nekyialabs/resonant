@@ -24,16 +24,16 @@ const voice = http.createServer((req, res) => {
       if (!codes.delete(code)) return send(400, { error: { message: "this connect link is used up or too old; make a new one on the voice server's page", code: "bad_link" } });
       const secret = `rvk_${Math.random().toString(36).slice(2)}`;
       keys.add(secret);
-      return send(200, { key: secret, name, server: "valevault" });
+      return send(200, { key: secret, name, server: "studio-pc" });
     }
     if (!keys.has(key)) return send(401, { error: { message: "a voice server key is needed", code: "invalid_api_key" } });
-    if (req.url === "/v1/health") return send(200, { ok: true, paused: false, name: "valevault", jobs: ["words", "sounds", "tone"], card: { name: "RTX 5060 Ti" } });
+    if (req.url === "/v1/health") return send(200, { ok: true, paused: false, name: "studio-pc", jobs: ["words", "sounds", "tone"], card: { name: "RTX 5060 Ti" } });
     if (req.url === "/v1/disconnect") {
       disconnects++;
       keys.delete(key);
       return send(200, { ok: true });
     }
-    if (req.url === "/v1/audio/listen") return send(200, { duration: 1, heard_on: "valevault", words: null, sounds: null, tone: null, errors: {} });
+    if (req.url === "/v1/audio/listen") return send(200, { duration: 1, heard_on: "studio-pc", words: null, sounds: null, tone: null, errors: {} });
     send(404, { error: { message: "no such endpoint" } });
   });
 });
@@ -61,20 +61,20 @@ test("connect a voice server with its link, test it, switch it off, and disconne
     codes.add("E2ECODE1234");
     await link.fill(`${origin}/connect/E2ECODE1234`);
     await page.getByRole("button", { name: "Connect", exact: true }).click();
-    await expect(page.getByRole("status").filter({ hasText: "Connected to valevault: words, sounds and tone. Not used yet." })).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "Connected to studio-pc: words, sounds and tone. Not used yet." })).toBeVisible();
     await expect(page.getByText(`${origin} · knows this machine as`)).toBeVisible();
 
     await page.getByRole("button", { name: "Test" }).click();
-    await expect(page.getByText(/^Heard a test sound on valevault's graphics card in \d+\.\d s\. It offers words, sounds and tone\.$/)).toBeVisible();
+    await expect(page.getByText(/^Heard a test sound on studio-pc's graphics card in \d+\.\d s\. It offers words, sounds and tone\.$/)).toBeVisible();
 
     const toggle = page.getByRole("switch", { name: "Hear on the voice server when it's on" });
     await expect(toggle).toBeChecked();
     await toggle.locator("..").click();
-    await expect(page.getByText("Connected to valevault, but switched off: voice messages are heard here.")).toBeVisible();
+    await expect(page.getByText("Connected to studio-pc, but switched off: voice messages are heard here.")).toBeVisible();
 
     await page.getByRole("button", { name: "Disconnect" }).click();
     await page.getByRole("button", { name: "Disconnect" }).click();
-    await expect(page.getByText("Disconnected from valevault. Voice messages are heard here.")).toBeVisible();
+    await expect(page.getByText("Disconnected from studio-pc. Voice messages are heard here.")).toBeVisible();
     await expect(link).toBeVisible();
     expect(disconnects).toBe(1);
   } finally {

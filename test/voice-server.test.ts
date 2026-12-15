@@ -49,7 +49,7 @@ const voice = http.createServer((req, res) => {
       if (!stand.codes.delete(code)) return refuse(res, 400, "bad_link", "this connect link is used up or too old; make a new one on the voice server's page");
       const secret = `rvk_${Math.random().toString(36).slice(2)}`;
       stand.keys.add(secret);
-      return json(res, 200, { key: secret, name, server: "valevault", url: "https://valevault.example.ts.net:8443" });
+      return json(res, 200, { key: secret, name, server: "studio-pc", url: "https://studio-pc.your-tailnet.ts.net:8443" });
     }
     if (!stand.keys.has(key)) return refuse(res, 401, "invalid_api_key", "a voice server key is needed (Authorization: Bearer rvk_...)");
     if (req.url === "/v1/health") {
@@ -58,7 +58,7 @@ const voice = http.createServer((req, res) => {
       return json(res, 200, {
         ok: !paused,
         paused,
-        name: "valevault",
+        name: "studio-pc",
         version: "0.1.0",
         jobs: ["words", "sounds", "tone"],
         card: { name: "NVIDIA GeForce RTX 5060 Ti" },
@@ -77,7 +77,7 @@ const voice = http.createServer((req, res) => {
       const answer = () =>
         json(res, 200, {
           duration: 4,
-          heard_on: "valevault",
+          heard_on: "studio-pc",
           words:
             stand.mode === "no-words"
               ? null
@@ -156,8 +156,8 @@ const connected = async (name = "vs") => {
 };
 
 test("a connect link is the voice server's address and a code; a key never needs typing", () => {
-  assert.deepEqual(parseConnectLink("https://valevault.tail365a79.ts.net:8443/connect/AbC-12_xyz"), {
-    origin: "https://valevault.tail365a79.ts.net:8443",
+  assert.deepEqual(parseConnectLink("https://studio-pc.your-tailnet.ts.net:8443/connect/AbC-12_xyz"), {
+    origin: "https://studio-pc.your-tailnet.ts.net:8443",
     code: "AbC-12_xyz",
   });
   assert.deepEqual(parseConnectLink("  http://127.0.0.1:7870/connect/K7QXM2PD/ "), { origin: "http://127.0.0.1:7870", code: "K7QXM2PD" });
@@ -175,12 +175,12 @@ test("connecting trades the link for a key, keeps it on this machine only, and a
   assert.deepEqual(state, { state: "on", jobs: ["words", "sounds", "tone"], card: "NVIDIA GeForce RTX 5060 Ti", version: "0.1.0" });
   const kept = JSON.parse(fs.readFileSync(file, "utf8"));
   assert.match(kept.key, /^rvk_/);
-  assert.equal(kept.server, "valevault");
+  assert.equal(kept.server, "studio-pc");
   assert.equal(kept.keyName, "VPS");
   if (process.platform !== "win32") assert.equal(fs.statSync(file).mode & 0o777, 0o600);
   assert.equal("key" in v.connection!, false, "the page is never given the key");
   // A restart reads it back.
-  assert.equal(new VoiceServer(file).connection?.server, "valevault");
+  assert.equal(new VoiceServer(file).connection?.server, "studio-pc");
   await assert.rejects(
     () => new VoiceServer(path.join(tmp, "data", "other.json")).connect(`${origin}/connect/K7QXM2PD`, "VPS"),
     /said no: this connect link is used up/,
@@ -214,7 +214,7 @@ test("with the voice server on, a note is uploaded once and its words, sounds an
     { at: 2, end: 3.4, text: "love" },
   ]);
   assert.equal(written.model, "Cohere Transcribe 2");
-  assert.deepEqual(written.heardOn, { server: "valevault's graphics card" });
+  assert.deepEqual(written.heardOn, { server: "studio-pc's graphics card" });
   assert.deepEqual(written.tone, { text: "A soft, unhurried voice that brightens near the end.", model: "MOSS-Audio 4B" });
   assert.equal(written.toneMissing, null);
   assert.ok(v.connection?.lastUsed, "last used is kept for the page");
@@ -256,7 +256,7 @@ test("paused, slow, or missing a part: whatever it can't do is heard here, and t
 
   reset("no-tone");
   const t = await new VoiceServerRunner(local, await connected()).transcribe(files, note());
-  assert.equal(t.heardOn?.server, "valevault's graphics card");
+  assert.equal(t.heardOn?.server, "studio-pc's graphics card");
   assert.equal(t.tone, null);
   assert.equal(t.toneMissing, "the voice server couldn't (no room on the card)");
 
@@ -310,8 +310,8 @@ test("the speech model reports what the voice server used, and measures the voic
     assert.equal(w.model, "Cohere Transcribe 2");
     assert.equal(w.text, "hello there love");
     assert.equal(w.voice?.wordsPerMinute !== null, true);
-    assert.match(wordsText(w), /^Words \(Cohere Transcribe 2 on valevault's graphics card, en; may have mistakes\):/);
-    assert.match(toneText(w)!, /^How it sounded \(MOSS-Audio 4B on valevault's graphics card; observations, not verdicts\): A soft, unhurried voice/);
+    assert.match(wordsText(w), /^Words \(Cohere Transcribe 2 on studio-pc's graphics card, en; may have mistakes\):/);
+    assert.match(toneText(w)!, /^How it sounded \(MOSS-Audio 4B on studio-pc's graphics card; observations, not verdicts\): A soft, unhurried voice/);
   } finally {
     if (was === undefined) delete process.env.RESONANT_SPEECH_MODEL;
     else process.env.RESONANT_SPEECH_MODEL = was;
@@ -319,11 +319,11 @@ test("the speech model reports what the voice server used, and measures the voic
 });
 
 test("what the agent reads says where it was heard, and how it sounded or why not", () => {
-  assert.equal(placeText({ server: "valevault's graphics card" }, { server: "valevault's graphics card" }), "Heard on valevault's graphics card.");
+  assert.equal(placeText({ server: "studio-pc's graphics card" }, { server: "studio-pc's graphics card" }), "Heard on studio-pc's graphics card.");
   assert.equal(placeText(null, { server: null, why: "the voice server didn't answer" }), "Heard here; the voice server didn't answer.");
   assert.equal(
-    placeText({ server: "valevault's graphics card" }, { server: null, why: "x" }),
-    "Sounds heard on valevault's graphics card; words heard here (x).",
+    placeText({ server: "studio-pc's graphics card" }, { server: null, why: "x" }),
+    "Sounds heard on studio-pc's graphics card; words heard here (x).",
   );
   assert.equal(placeText(null, null), null, "no voice server, no line");
 
@@ -410,13 +410,13 @@ test("Settings › Hearing › Voice server: connect with a link, test, switch o
     assert.equal(res.status, 200, text);
     assert.doesNotMatch(text, /rvk_/, "the key stays on the machine");
     const info = JSON.parse(text);
-    assert.equal(info.server, "valevault");
+    assert.equal(info.server, "studio-pc");
     assert.equal(info.on, true);
     assert.deepEqual(info.status.jobs, ["words", "sounds", "tone"]);
 
     const tested = (await (await call("/api/voice-server/test", "POST", {})).json()) as { ok: boolean; message: string };
     assert.equal(tested.ok, true);
-    assert.match(tested.message, /^Heard a test sound on valevault's graphics card in \d+\.\d s\. It offers words, sounds and tone\.$/);
+    assert.match(tested.message, /^Heard a test sound on studio-pc's graphics card in \d+\.\d s\. It offers words, sounds and tone\.$/);
     assert.equal(stand.lastParts, "words,sounds");
 
     assert.equal(((await (await call("/api/voice-server", "PATCH", { on: false })).json()) as { on: boolean }).on, false);
@@ -425,7 +425,7 @@ test("Settings › Hearing › Voice server: connect with a link, test, switch o
     stand.mode = "paused";
     const paused = (await (await call("/api/voice-server/test", "POST", {})).json()) as { ok: boolean; message: string };
     assert.equal(paused.ok, false);
-    assert.equal(paused.message, "valevault is paused. Voice notes are heard here until it resumes.");
+    assert.equal(paused.message, "studio-pc is paused. Voice notes are heard here until it resumes.");
 
     assert.deepEqual(await (await call("/api/voice-server", "DELETE")).json(), { connected: false });
   } finally {

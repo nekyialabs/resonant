@@ -65,7 +65,7 @@ export function HearingSection() {
 const JOB_NAMES: Record<string, string> = { words: "words", sounds: "sounds", tone: "tone", voice: "speaking" };
 const listOf = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}` : (xs[0] ?? ""));
 
-/** The status line: "Connected to valevault: words, sounds and tone. Last used 2 min ago." */
+/** The status line: "Connected to studio-pc: words, sounds and tone. Last used 2 min ago." */
 export function voiceServerLine(v: VoiceServerInfo): string {
   const name = v.server ?? "the voice server";
   const s = v.status;

@@ -1048,7 +1048,7 @@ export interface TerminalState {
  */
 export interface VoiceServerInfo {
   connected: boolean;
-  /** What the voice server calls itself ("valevault"). */
+  /** What the voice server calls itself ("studio-pc"). */
   server?: string;
   url?: string;
   /** The name the voice server knows this machine by. */

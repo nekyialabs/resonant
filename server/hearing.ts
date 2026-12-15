@@ -195,7 +195,7 @@ export function voiceText(v: VoiceMeasures, moments: Moment[] | null): string {
 }
 
 /**
- * Where it was heard, when a voice server is connected: "Heard on valevault's graphics card." or
+ * Where it was heard, when a voice server is connected: "Heard on studio-pc's graphics card." or
  * "Heard here; the voice server didn't answer." Null without one.
  */
 export function placeText(sounds?: HeardOn | null, words?: HeardOn | null): string | null {
