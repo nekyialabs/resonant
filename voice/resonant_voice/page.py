@@ -60,7 +60,7 @@ def create_page(config: Config, keys: KeyStore, keeper: Keeper) -> FastAPI:
             "paused": keeper.paused,
             "card": await asyncio.to_thread(card.get),
             "memory": {"budget_mb": keeper.memory_mb, "models_mb": keeper.used_mb()},
-            "models": [m.info() for m in keeper.models],
+            "models": [{**m.info(), "where": "loading" if m in keeper.loading else m.where} for m in keeper.models],
             "machines": [
                 {"id": k.id, "name": k.name, "created_at": k.created_at, "last_used_at": k.last_used_at} for k in keys.keys()
             ],
@@ -114,7 +114,7 @@ button.main{background:var(--accent);border-color:var(--accent);color:var(--bg)}
 const $=id=>document.getElementById(id);
 const post=(p,b)=>fetch(p,{method:'POST',headers:{'content-type':'application/json','x-resonant-voice':'page'},body:JSON.stringify(b||{})}).then(r=>r.json());
 const ago=t=>{if(!t)return'not used yet';const m=Math.round((Date.now()/1000-t)/60);return m<1?'used just now':m<60?`used ${m} min ago`:m<1440?`used ${Math.round(m/60)} h ago`:`used ${Math.round(m/1440)} days ago`};
-const where={card:'on the card',processor:'on the processor',parked:'parked in memory',off:'not loaded'};
+const where={card:'on the card',processor:'on the processor',parked:'parked in memory',off:'not loaded',loading:'loading onto the card'};
 async function draw(){const s=await fetch('/state').then(r=>r.json());
  $('card').textContent=s.card?`${s.card.name}: ${(s.card.used_mb/1024).toFixed(1)} of ${(s.card.total_mb/1024).toFixed(1)} GB in use. Models: ${(s.memory.models_mb/1024).toFixed(1)} of ${(s.memory.budget_mb/1024).toFixed(1)} GB allowed.`:'No NVIDIA card found.';
  $('models').replaceChildren(...s.models.map(m=>{const li=document.createElement('li');li.innerHTML='<span></span><span class="quiet"></span>';li.children[0].textContent=`${m.label} (${m.job})`;li.children[1].textContent=where[m.where]||m.where;return li}));
