@@ -6,12 +6,12 @@ Voice models on your own graphics card, served to your own machines with keys. R
 
 No model ships with Resonant or with this server. Each is downloaded once, from its makers' own release, onto the machine that runs the server, and each keeps its own licence (about 11 GB in all).
 
-| Job | Model | Made by | Licence |
-| --- | --- | --- | --- |
-| Words | [Cohere Transcribe 2](https://huggingface.co/CohereLabs/cohere-transcribe-2.0) (2B; or [Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano) for a smaller card): 14 languages, keeps the "um"s | Cohere | Apache 2.0 |
-| Where the talking is | [Silero VAD](https://github.com/snakers4/silero-vad) | Silero | MIT |
-| Sounds and ambience | [CED](https://github.com/RicherMans/CED) base (or small), trained on AudioSet, from [sherpa-onnx's releases](https://github.com/k2-fsa/sherpa-onnx/releases/tag/audio-tagging-models) | Dinkel et al. (Xiaomi) | Apache 2.0 |
-| Voice tone | [MOSS-Audio 4B Instruct](https://huggingface.co/OpenMOSS-Team/MOSS-Audio-4B-Instruct) ([code](https://github.com/OpenMOSS/MOSS-Audio)), at 4 bits: says how a voice sounds, in words | OpenMOSS | Apache 2.0 |
+| Job                  | Model                                                                                                                                                                                                          | Made by                | Licence    |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- | ---------- |
+| Words                | [Cohere Transcribe 2](https://huggingface.co/CohereLabs/cohere-transcribe-2.0) (2B; or [Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano) for a smaller card): 14 languages, keeps the "um"s | Cohere                 | Apache 2.0 |
+| Where the talking is | [Silero VAD](https://github.com/snakers4/silero-vad)                                                                                                                                                           | Silero                 | MIT        |
+| Sounds and ambience  | [CED](https://github.com/RicherMans/CED) base (or small), trained on AudioSet, from [sherpa-onnx's releases](https://github.com/k2-fsa/sherpa-onnx/releases/tag/audio-tagging-models)                          | Dinkel et al. (Xiaomi) | Apache 2.0 |
+| Voice tone           | [MOSS-Audio 4B Instruct](https://huggingface.co/OpenMOSS-Team/MOSS-Audio-4B-Instruct) ([code](https://github.com/OpenMOSS/MOSS-Audio)), at 4 bits: says how a voice sounds, in words                           | OpenMOSS               | Apache 2.0 |
 
 Silero and CED run with [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache 2.0), as in Resonant; Cohere and MOSS-Audio with [PyTorch](https://pytorch.org) (BSD) and [Transformers](https://github.com/huggingface/transformers) (Apache 2.0). It hears the way Resonant does on its own: talk cut into pieces of at most 20 seconds by Silero, sounds in 2-second windows a second apart, a quiet recording turned up before the sound model hears it.
 
@@ -21,16 +21,16 @@ On an RTX 5060 Ti (16 GB), the three together use about 12.5 GB at the busiest m
 
 ## What it serves
 
-| Endpoint | What it does |
-| --- | --- |
-| `GET /v1/health` | Up or paused, what's loaded, graphics memory in use. |
-| `GET /v1/models` | The models it offers, by job. |
+| Endpoint                        | What it does                                                                                                                                    |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/health`                | Up or paused, what's loaded, graphics memory in use.                                                                                            |
+| `GET /v1/models`                | The models it offers, by job.                                                                                                                   |
 | `POST /v1/audio/transcriptions` | Words with times, in OpenAI's shape (`json`, `text`, `verbose_json`). Any tool that speaks OpenAI's API works with the address and key changed. |
-| `POST /v1/audio/sounds` | Sound names with scores, in 2-second windows a second apart. |
-| `POST /v1/audio/tone` | How the voice sounds, in a few plain sentences. |
-| `POST /v1/audio/listen` | One upload, any of the three (`parts=words,sounds,tone`). One part failing doesn't lose the others. |
-| `POST /v1/connect` | Trade a connect link's code for a key (the only call without a key). |
-| `POST /v1/disconnect` | A machine gives its own key back. |
+| `POST /v1/audio/sounds`         | Sound names with scores, in 2-second windows a second apart.                                                                                    |
+| `POST /v1/audio/tone`           | How the voice sounds, in a few plain sentences.                                                                                                 |
+| `POST /v1/audio/listen`         | One upload, any of the three (`parts=words,sounds,tone`). One part failing doesn't lose the others.                                             |
+| `POST /v1/connect`              | Trade a connect link's code for a key (the only call without a key).                                                                            |
+| `POST /v1/disconnect`           | A machine gives its own key back.                                                                                                               |
 
 Every other call needs `Authorization: Bearer rvk_...`. Audio can be WAV, FLAC, OGG or MP3 (more with ffmpeg on the machine), up to 15 minutes and 100 MB. Recordings are heard in memory; nothing is written to disk, and the log holds no words.
 
@@ -66,20 +66,20 @@ tailscale serve --bg --https=8443 http://127.0.0.1:7870
 
 Elsewhere (or without a card), `pip install -e "./voice[models]"` and `RESONANT_VOICE_DEVICE=cpu` work, slowly.
 
-| Setting (environment or `voice/.env`) | Default | |
-| --- | --- | --- |
-| `RESONANT_VOICE_PORT` | 7870 | The API, on this machine only. Publish it to your tailnet with `tailscale serve --bg --https=8443 http://127.0.0.1:7870`. |
-| `RESONANT_VOICE_PAGE_PORT` | 7871 | The page. Never publish it. |
-| `RESONANT_VOICE_URL` | this machine's Tailscale name, port 8443 | The address put in connect links. |
-| `RESONANT_VOICE_MEMORY_MB` | 13000 | The most graphics memory the models may use together. |
-| `RESONANT_VOICE_DATA` | `data` | Where keys (and later models) are kept. |
-| `RESONANT_VOICE_NAME` | the host name | How it names itself to clients. |
-| `RESONANT_VOICE_WORDS` | `cohere` | `cohere`, `cohere-nano` or `off`. |
-| `RESONANT_VOICE_SOUNDS` | `ced-base` | `ced-base`, `ced-small` or `off`. |
-| `RESONANT_VOICE_TONE` | `moss` once installed | `moss` (4-bit), `moss-16` (full size, about 13 GB) or `off`. |
-| `RESONANT_VOICE_DEVICE` | `cuda` | `cpu` to run without a card. |
-| `RESONANT_VOICE_HF_CACHE` | `data/models/hf` | Where Hugging Face models are kept. |
-| `RESONANT_VOICE_STANDIN` | off | `1` serves stand-in models, to try it out without a card. |
+| Setting (environment or `voice/.env`) | Default                                  |                                                                                                                           |
+| ------------------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `RESONANT_VOICE_PORT`                 | 7870                                     | The API, on this machine only. Publish it to your tailnet with `tailscale serve --bg --https=8443 http://127.0.0.1:7870`. |
+| `RESONANT_VOICE_PAGE_PORT`            | 7871                                     | The page. Never publish it.                                                                                               |
+| `RESONANT_VOICE_URL`                  | this machine's Tailscale name, port 8443 | The address put in connect links.                                                                                         |
+| `RESONANT_VOICE_MEMORY_MB`            | 13000                                    | The most graphics memory the models may use together.                                                                     |
+| `RESONANT_VOICE_DATA`                 | `data`                                   | Where keys (and later models) are kept.                                                                                   |
+| `RESONANT_VOICE_NAME`                 | the host name                            | How it names itself to clients.                                                                                           |
+| `RESONANT_VOICE_WORDS`                | `cohere`                                 | `cohere`, `cohere-nano` or `off`.                                                                                         |
+| `RESONANT_VOICE_SOUNDS`               | `ced-base`                               | `ced-base`, `ced-small` or `off`.                                                                                         |
+| `RESONANT_VOICE_TONE`                 | `moss` once installed                    | `moss` (4-bit), `moss-16` (full size, about 13 GB) or `off`.                                                              |
+| `RESONANT_VOICE_DEVICE`               | `cuda`                                   | `cpu` to run without a card.                                                                                              |
+| `RESONANT_VOICE_HF_CACHE`             | `data/models/hf`                         | Where Hugging Face models are kept.                                                                                       |
+| `RESONANT_VOICE_STANDIN`              | off                                      | `1` serves stand-in models, to try it out without a card.                                                                 |
 
 Command line: `resonant-voice serve`, `connect NAME`, `machines`, `disconnect NAME`.
 
