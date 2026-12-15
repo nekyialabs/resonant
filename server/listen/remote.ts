@@ -25,8 +25,10 @@ const HEALTH_MS = 1500;
  * little longer then costs one note a few seconds at most, once per HEALTH_CACHE_MS.
  */
 const HEALTH_COLD_MS = 4000;
-/** How long a check is believed, either way, so a sleeping PC costs nothing per note. */
+/** How long a check is believed, so notes in a row don't each ask. */
 const HEALTH_CACHE_MS = 30_000;
+/** A note looks again at an "off" older than this, rather than giving up on the voice server. */
+const RECHECK_OFF_MS = 2000;
 /** The voice server gets this long, plus half the recording's length, to hear it. */
 const LISTEN_BASE_MS = 10_000;
 /** One upload's answer is kept this long, for the other calls on the same recording. */
@@ -139,7 +141,8 @@ function unreachable(e: unknown): string {
   const code = cause?.code ?? cause?.errors?.[0]?.code;
   if (code === "ECONNREFUSED") return "nothing is listening at its address";
   if (code === "ENOTFOUND" || code === "EAI_AGAIN") return "its address can't be found";
-  return (err?.message || "it couldn't be reached").slice(0, 200);
+  const said = (cause as { message?: string } | undefined)?.message;
+  return (said ? `${err?.message}: ${said}` : err?.message || "it couldn't be reached").slice(0, 200);
 }
 
 /** This machine's connection to a voice server, and asking it to hear. */
@@ -351,23 +354,29 @@ export class VoiceServer {
   private async ask(wave: Float32Array): Promise<Heard> {
     const link = this.link;
     if (!link?.on) return { ok: false, why: "no voice server is on", toneMissing: "the voice server is off" };
-    const s = await this.check();
+    let s = await this.check();
+    // An "off" from a while ago isn't trusted with a note: look again (a cold first try over a
+    // tailnet can miss while a route is found). Only a check made just now is taken as it is.
+    if (s.state === "off" && this.checked && Date.now() - this.checked.at > RECHECK_OFF_MS) s = await this.check(true);
     if (s.state === "paused") return { ok: false, why: "the voice server is paused", toneMissing: "the voice server is paused" };
     if (s.state === "refused") return { ok: false, why: "the voice server doesn't know this machine's key any more", toneMissing: "the voice server is off" };
-    if (s.state === "off") return { ok: false, why: "the voice server didn't answer", toneMissing: "the voice server is off" };
+    if (s.state === "off") return { ok: false, why: `the voice server didn't answer (${s.why})`, toneMissing: "the voice server is off" };
     const seconds = wave.length / SAMPLE_RATE;
     const form = new FormData();
     form.append("file", new Blob([new Uint8Array(toWav(wave))], { type: "audio/wav" }), "note.wav");
     form.append("parts", "words,sounds,tone");
     const lang = process.env.RESONANT_SPEECH_LANGUAGE?.trim().toLowerCase();
     if (lang) form.append("language", lang);
-    try {
-      const res = await fetch(`${link.url}/v1/audio/listen`, {
+    const send = () =>
+      fetch(`${link.url}/v1/audio/listen`, {
         method: "POST",
         headers: { Authorization: `Bearer ${link.key}` },
         body: form,
         signal: AbortSignal.timeout(this.timeLimit(seconds)),
       });
+    try {
+      // A dropped connection (not a slow answer) gets one more try before this machine hears it.
+      const res = await send().catch((e: Error) => (e?.name === "TimeoutError" ? Promise.reject(e) : send()));
       if (res.status === 401 || res.status === 403) {
         const why = await errorOf(res);
         const refused: VoiceServerState = { state: "refused", why };
@@ -402,7 +411,7 @@ export class VoiceServer {
       }
       return {
         ok: false,
-        why: slow ? "the voice server took too long" : "the voice server didn't answer",
+        why: slow ? "the voice server took too long" : `the voice server didn't answer (${unreachable(e)})`,
         toneMissing: slow ? "the voice server took too long" : "the voice server is off",
       };
     }

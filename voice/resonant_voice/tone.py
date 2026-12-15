@@ -49,6 +49,18 @@ def plain(text: str) -> str:
     return " ".join(kept[:3])
 
 
+TONE_SECONDS = 30
+SAMPLE_RATE = 16000
+
+
+def listen_window(wave: np.ndarray) -> np.ndarray:
+    """How a voice sounds shows in half a minute; a four-minute note would only make the tone
+    model slow and hungry. From where the talking starts, at most TONE_SECONDS."""
+    loud = np.flatnonzero(np.abs(wave) > 0.02)
+    start = max(0, int(loud[0]) - SAMPLE_RATE // 4) if len(loud) else 0
+    return wave[start : start + TONE_SECONDS * SAMPLE_RATE]
+
+
 class MossTone(VoiceModel):
     job = "tone"
     id = "moss-audio-4b"
@@ -116,7 +128,7 @@ class MossTone(VoiceModel):
                 raise RuntimeError("the voice tone helper stopped")
             job = self._next
             self._next += 1
-            data = np.ascontiguousarray(wave, dtype=np.float32)
+            data = np.ascontiguousarray(listen_window(wave), dtype=np.float32)
             self.proc.stdin.write(json.dumps({"id": job, "samples": len(data)}).encode() + b"\n")
             self.proc.stdin.write(data.tobytes())
             self.proc.stdin.flush()
