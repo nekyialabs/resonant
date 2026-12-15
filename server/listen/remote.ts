@@ -269,7 +269,7 @@ export class VoiceServer {
       try {
         const res = await fetch(`${link.url}/v1/health`, {
           headers: { Authorization: `Bearer ${link.key}` },
-          signal: AbortSignal.timeout(this.healthLimit(warm)),
+          signal: AbortSignal.timeout(Math.ceil(this.healthLimit(warm))),
         });
         if (res.status === 401 || res.status === 403) return { state: "refused", why: await errorOf(res) };
         if (!res.ok) return { state: "off", why: await errorOf(res) };
@@ -372,7 +372,7 @@ export class VoiceServer {
         method: "POST",
         headers: { Authorization: `Bearer ${link.key}` },
         body: form,
-        signal: AbortSignal.timeout(this.timeLimit(seconds)),
+        signal: AbortSignal.timeout(Math.ceil(this.timeLimit(seconds))), // a timer takes whole milliseconds
       });
     try {
       // A dropped connection (not a slow answer) gets one more try before this machine hears it.
