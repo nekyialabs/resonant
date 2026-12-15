@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { House, X } from "lucide-react";
 import { api, apiFor, LOCAL, type SessionSummary } from "../api";
-import type { ContextNoteMode, SpeechModelChoice, VoiceListening } from "../../../server/protocol";
+import type { ContextNoteMode } from "../../../server/protocol";
 import { Select, type SelectOption } from "../components/ui/Select";
 import { folderName } from "../folders";
 import { ago } from "../time";
@@ -80,43 +80,6 @@ export function GeneralSection() {
               onChange={(on) => void save({ homeNote: on })}
             />
           )}
-        </SettingsRow>
-        <SettingsRow
-          title="Voice messages"
-          hint={
-            settings && settings.voiceListening === undefined
-              ? `Update ${name}'s Resonant to use this.`
-              : "Just the words is quicker, and still measures the voice. Full listening also names the sounds, from the voice and the room around it. Attached audio is always heard in full."
-          }
-        >
-          <Select
-            className="align-end"
-            label="Voice messages"
-            disabled={!settings || settings.voiceListening === undefined}
-            value={settings?.voiceListening ?? "words"}
-            onChange={(v) => void save({ voiceListening: v as VoiceListening })}
-            options={[
-              { value: "words", label: "Just the words" },
-              { value: "full", label: "Full listening" },
-            ]}
-          />
-        </SettingsRow>
-        <SettingsRow
-          title="Speech to text"
-          hint={
-            settings && settings.speechModel === undefined
-              ? `Update ${name}'s Resonant to use this.`
-              : speechHint(settings?.speechModels ?? [], settings?.speechStatus ?? null)
-          }
-        >
-          <Select
-            className="align-end"
-            label="Speech to text model"
-            disabled={!settings || settings.speechModel === undefined}
-            value={settings?.speechModel ?? "auto"}
-            onChange={(v) => void save({ speechModel: v })}
-            options={speechOptions(settings?.speechModels ?? [])}
-          />
         </SettingsRow>
         <SettingsRow
           title="claude.ai artifacts"
@@ -421,23 +384,4 @@ function HomeSessionsGroup({ machine, ids, onSave }: { machine: string; ids: str
       </div>
     </section>
   );
-}
-
-/** The speech models a machine offers, best available first. */
-function speechOptions(models: SpeechModelChoice[]): SelectOption[] {
-  const rec = models.find((m) => m.recommended);
-  return [
-    { value: "auto", label: rec ? `Best available (${rec.label})` : "Best available" },
-    ...models.map((m) => ({
-      value: m.id,
-      label: `${m.label}${m.english ? " (English)" : ""}`,
-      sub: m.installed ? "on this machine" : `${m.mb} MB`,
-    })),
-  ];
-}
-
-function speechHint(models: SpeechModelChoice[], status: string | null): string {
-  const rec = models.find((m) => m.recommended);
-  const about = rec ? `${rec.label} gets the most words right${rec.english ? " in English" : ""}, accents included.` : "";
-  return status ? `${about} Now: ${status}.`.trim() : about || "Which model writes down what's said.";
 }

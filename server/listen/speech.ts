@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { decodeAudio } from "./engine.js";
 import { download, ensurePacked, loadSherpa, RELEASES, unpacked } from "./fetch.js";
-import { ModelRunner, type Runner, type Sherpa } from "./models.js";
+import { ModelRunner, type HeardOn, type Runner, type Sherpa, type Tone } from "./models.js";
 import { hearingProcess } from "./process.js";
 import { measureVoice, type VoiceMeasures } from "./voice.js";
 
@@ -40,6 +40,12 @@ export interface Words {
   voice?: VoiceMeasures | null;
   /** Why a smaller model wrote this one down instead of the one chosen. */
   fellBack?: string | null;
+  /** Where it was heard, when a voice server is connected: on it, or here and why. */
+  heardOn?: HeardOn | null;
+  /** How the voice sounded, from the voice server's tone model. */
+  tone?: Tone | null;
+  /** Why there's no tone, when a voice server is connected but gave none. */
+  toneMissing?: string | null;
 }
 
 /** What turns speech into words. Swappable in tests. */
@@ -296,10 +302,21 @@ export class BuiltInSpeech implements Speech {
     if (!this.sherpa) throw new Error("Resonant's speech package (sherpa-onnx) isn't installed for this machine.");
     const m = await this.ensureModel();
     const wave = await (this.opts.decode ?? decodeAudio)(file, maxSeconds);
-    const { segments, language: heard, spans } = await this.runner.transcribe({ ...m, language: speechLanguage() }, wave);
-    const language = heard ?? (m.kind === "nemo" ? "en" : null) ?? (speechLanguage() || null);
+    const written = await this.runner.transcribe({ ...m, language: speechLanguage() }, wave);
+    const { segments, language: heard, spans } = written;
+    // A voice server (remote.ts) says which model it used; this machine's model is m.
+    const remote = Boolean(written.heardOn?.server);
+    const language = heard ?? (!remote && m.kind === "nemo" ? "en" : null) ?? (speechLanguage() || null);
     const voice = segments.length ? measureVoice(wave, spans, segments) : null;
-    return { text: segments.map((s) => s.text).join(" "), segments, language, model: m.name, voice, ...(m.fellBack ? { fellBack: m.fellBack } : {}) };
+    return {
+      text: segments.map((s) => s.text).join(" "),
+      segments,
+      language,
+      model: remote ? (written.model ?? m.name) : m.name,
+      voice,
+      ...(m.fellBack && !remote ? { fellBack: m.fellBack } : {}),
+      ...(written.heardOn ? { heardOn: written.heardOn, tone: written.tone ?? null, toneMissing: written.toneMissing ?? null } : {}),
+    };
   }
 }
 

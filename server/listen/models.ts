@@ -29,6 +29,28 @@ export interface Written {
   language: string | null;
   /** Where talk was found (seconds), for the voice measures. */
   spans: { start: number; end: number }[];
+  /** What wrote it down, when a voice server did (its model's name). */
+  model?: string;
+  /** Where it was heard, when a voice server is connected (remote.ts). */
+  heardOn?: HeardOn;
+  /** How the voice sounded, from the voice server's tone model. */
+  tone?: Tone | null;
+  /** Why there's no tone, when a voice server is connected but gave none. */
+  toneMissing?: string | null;
+}
+
+/** Where a recording was heard, when a voice server is connected: on it, or here, and why. */
+export interface HeardOn {
+  /** "studio-pc's graphics card", or null when this machine heard it. */
+  server: string | null;
+  /** Why this machine heard it instead ("the voice server didn't answer"). */
+  why?: string;
+}
+
+/** How a voice sounded, in a few plain sentences, and what said so. */
+export interface Tone {
+  text: string;
+  model: string;
 }
 
 /** What runs the models: here (ModelRunner) or in the hearing process (HearingProcess). */

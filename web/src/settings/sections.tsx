@@ -1,5 +1,5 @@
 import { createContext, useContext, type ComponentType } from "react";
-import { Bell, BookMarked, Bot, CalendarClock, ChartColumn, Palette, Plug, Puzzle, Server, SlidersHorizontal, Sparkles, SquareTerminal, Stethoscope, WandSparkles, type LucideIcon } from "lucide-react";
+import { AudioLines, Bell, BookMarked, Bot, CalendarClock, ChartColumn, Palette, Plug, Puzzle, Server, SlidersHorizontal, Sparkles, SquareTerminal, Stethoscope, WandSparkles, type LucideIcon } from "lucide-react";
 import type { MachineInfo } from "../api";
 import { AppearanceSection } from "./Appearance";
 import { DeviceSection } from "./Device";
@@ -8,6 +8,7 @@ import { ClaudeCodeSection } from "./ClaudeCode";
 import { DefaultsSection } from "./Defaults";
 import { DiagnosticsSection } from "./Diagnostics";
 import { GeneralSection } from "./General";
+import { HearingSection } from "./Hearing";
 import { McpSection } from "./McpSection";
 import { PluginsSection } from "./PluginsSection";
 import { SkillsSection } from "./SkillsSection";
@@ -46,6 +47,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
   { id: "terminal", label: "Terminal", Icon: SquareTerminal, group: "machine", Component: TerminalSection },
   { id: "keep", label: "Keep", Icon: BookMarked, group: "machine", Component: KeepSection },
   { id: "usage", label: "Usage", Icon: ChartColumn, group: "machine", Component: UsageSection },
+  { id: "hearing", label: "Hearing", Icon: AudioLines, group: "machine", Component: HearingSection },
   { id: "general", label: "General", Icon: SlidersHorizontal, group: "machine", Component: GeneralSection },
   { id: "diagnostics", label: "Diagnostics", Icon: Stethoscope, group: "machine", Component: DiagnosticsSection },
   { id: "machines", label: "Machines", Icon: Server, group: "clod", Component: MachinesSection, attention: machinesNeedAttention },

@@ -68,10 +68,10 @@ test("a blocked microphone says how to allow it", async ({ page, context }) => {
   await expect(page.getByRole("group", { name: "Recording a voice message" })).toHaveCount(0);
 });
 
-test("Settings › General chooses how voice messages are heard on a machine", async ({ page }) => {
+test("Settings › Hearing chooses how voice messages are heard on a machine", async ({ page }) => {
   await signIn(page);
   await page.keyboard.press("Control+,");
-  await page.getByRole("button", { name: "General" }).first().click();
+  await page.getByRole("button", { name: "Hearing" }).first().click();
   const pick = page.getByRole("button", { name: "Voice messages" });
   await expect(pick).toContainText("Just the words");
   await pick.click();

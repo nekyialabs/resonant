@@ -10,7 +10,7 @@ import { BuiltInSpeech, recommendedSpeech, SPEECH_MODELS, speechModelInstalled }
 //
 // Writes one recording down with each model, side by side, with how long each took, so you can
 // see which one understands your voice best: your accent, how fast you talk, the words you use.
-// Then pick it in Settings › General › Speech to text, on the machine that hears your voice
+// Then pick it in Settings › Hearing › Speech to text, on the machine that hears your voice
 // messages. Your own voice message is the best sample: Resonant keeps them in data/chat-audio/.
 // Run it from Resonant's folder; Resonant can keep running meanwhile. Nothing leaves the machine.
 
@@ -54,5 +54,5 @@ for (const id of ids) {
     console.log(`== ${m.label}: ${(e as Error).message}\n`);
   }
 }
-console.log("Pick the one that got your words right in Settings › General › Speech to text.");
+console.log("Pick the one that got your words right in Settings › Hearing › Speech to text.");
 process.exit(0);
