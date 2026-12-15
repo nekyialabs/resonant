@@ -22,7 +22,7 @@ from .models import VoiceModel
 
 WEIGHTS = "OpenMOSS-Team/MOSS-Audio-4B-Instruct"
 LOAD_TIMEOUT = 300
-JOB_TIMEOUT = 120
+JOB_TIMEOUT = 45  # half a minute of voice takes a few seconds; past this the helper is stuck
 # Sentences that guess at who someone is rather than how they sound.
 GUESSES = re.compile(
     r"\b(personality|accent|native|years? old|middle-aged|elderly|young (man|woman|adult)|age[ds]?\b|gender|diagnos|disorder|depress|anxiety|introvert|extrovert|confiden|shy\b)",
@@ -57,7 +57,9 @@ def listen_window(wave: np.ndarray) -> np.ndarray:
     """How a voice sounds shows in half a minute; a four-minute note would only make the tone
     model slow and hungry. From where the talking starts, at most TONE_SECONDS."""
     loud = np.flatnonzero(np.abs(wave) > 0.02)
-    start = max(0, int(loud[0]) - SAMPLE_RATE // 4) if len(loud) else 0
+    if not len(loud):
+        return wave[:0]  # nothing loud enough to be a voice
+    start = max(0, int(loud[0]) - SAMPLE_RATE // 4)
     return wave[start : start + TONE_SECONDS * SAMPLE_RATE]
 
 
@@ -126,9 +128,11 @@ class MossTone(VoiceModel):
             if not self.proc or self.proc.poll() is not None:
                 self.where = "off"
                 raise RuntimeError("the voice tone helper stopped")
+            data = np.ascontiguousarray(listen_window(wave), dtype=np.float32)
+            if len(data) < SAMPLE_RATE // 2:
+                raise RuntimeError("there's no voice in it to hear")
             job = self._next
             self._next += 1
-            data = np.ascontiguousarray(listen_window(wave), dtype=np.float32)
             self.proc.stdin.write(json.dumps({"id": job, "samples": len(data)}).encode() + b"\n")
             self.proc.stdin.write(data.tobytes())
             self.proc.stdin.flush()
