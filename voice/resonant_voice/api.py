@@ -14,7 +14,7 @@ import time
 from typing import Any
 
 from fastapi import Depends, FastAPI, File, Form, Request, UploadFile
-from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response
 from pydantic import BaseModel
 
 from . import __version__
@@ -24,9 +24,10 @@ from .config import Config
 from .jobs import QUICK, SLOW, JobQueue
 from .keeper import Keeper, NoModel, NoRoom, Paused
 from .keys import Key, KeyStore
+from .models import JOBS, Job
+from .speech import MAX_CHARS, VoiceError, Voices, encode, join, pieces
 
 log = logging.getLogger("resonant_voice")
-from .models import JOBS, Job
 
 
 class Refused(Exception):
@@ -42,6 +43,14 @@ def _error(status: int, code: str, message: str) -> JSONResponse:
 class ConnectBody(BaseModel):
     code: str
     name: str | None = None
+
+
+class SpeechBody(BaseModel):
+    """OpenAI's shape; model and speed are taken and left alone."""
+
+    input: str = ""
+    voice: str | None = "default"
+    response_format: str | None = "mp3"
 
 
 class CardCache:
@@ -68,7 +77,8 @@ class CardCache:
         return self.value
 
 
-def create_api(config: Config, keys: KeyStore, keeper: Keeper, queue: JobQueue) -> FastAPI:
+def create_api(config: Config, keys: KeyStore, keeper: Keeper, queue: JobQueue, voices: Voices | None = None) -> FastAPI:
+    voices = voices or Voices(config.data_dir / "voices", config.env.get("RESONANT_VOICE_DEFAULT_VOICE"))
     app = FastAPI(title="Resonant Voice", version=__version__, docs_url=None, redoc_url=None)
     card = CardCache()
     card.get()  # first reading starts now, not on the first health check
@@ -226,5 +236,55 @@ def create_api(config: Config, keys: KeyStore, keeper: Keeper, queue: JobQueue) 
         log.info("heard %.1f s for %s in %.1f s%s", out["duration"], me.name, time.monotonic() - started,
                  f" (not: {', '.join(errors)})" if errors else "")
         return out
+
+    @app.get("/v1/voices")
+    async def list_voices(_: Key = Depends(caller)):
+        return {"voices": [v.info() for v in voices.all()], "default": voices.default_id()}
+
+    @app.post("/v1/audio/speech")
+    async def speech(body: SpeechBody, me: Key = Depends(caller)):
+        started = time.monotonic()
+        text = body.input or ""
+        if not text.strip():
+            raise Refused(400, "no_text", "there's nothing to say (input is empty)")
+        if len(text) > MAX_CHARS:
+            raise Refused(413, "too_long", f"input is {len(text)} characters; at most {MAX_CHARS} at a time")
+        fmt = (body.response_format or "mp3").lower()
+        if fmt not in ("mp3", "wav"):
+            raise Refused(400, "bad_format", "response_format is mp3 or wav")
+        try:
+            model = keeper.for_job("voice")
+        except NoModel:
+            raise Refused(503, "no_model", "speaking is off on this voice server")
+        if keeper.paused:
+            raise Refused(503, "paused", "the voice server is paused")
+        try:
+            voice = voices.get(body.voice)
+        except VoiceError as e:
+            raise Refused(e.status, e.code, e.message)
+        said = pieces(text)
+        if not said:
+            raise Refused(400, "no_text", "there are no words in it to say")
+        waves, rate = [], 24000
+        # A piece at a time, each on the card's turn, so a voice note waiting is heard in between.
+        for piece in said:
+            def work(piece=piece):
+                return keeper.ready(model).speak(piece, voice)
+
+            try:
+                wave, rate = await queue.run(work, SLOW)
+            except Paused as e:
+                raise Refused(503, "paused", str(e))
+            except NoRoom as e:
+                raise Refused(503, "no_room", str(e))
+            except RuntimeError as e:
+                log.warning("speaking failed for %s: %s", me.name, e)
+                raise Refused(500, "speech_failed", str(e)[:300] or "speaking failed")
+            waves.append(wave)
+        whole = join(waves, rate)
+        data, media = await asyncio.to_thread(encode, whole, rate, fmt)
+        seconds = len(whole) / rate
+        log.info("spoke %d characters (%.1f s of speech) for %s in %.1f s", len(text), seconds, me.name, time.monotonic() - started)
+        return Response(data, media_type=media, headers={"X-Audio-Seconds": f"{seconds:.2f}", "X-Voice": voice.id})
 
     return app

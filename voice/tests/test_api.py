@@ -23,9 +23,9 @@ def test_connect_with_a_link(api, parts):
 
 def test_health_and_models(api, key):
     h = api.get("/v1/health", headers=key).json()
-    assert h["ok"] and h["jobs"] == ["words", "sounds", "tone"] and h["memory"]["budget_mb"] == 4000
+    assert h["ok"] and h["jobs"] == ["words", "sounds", "tone", "voice"] and h["memory"]["budget_mb"] == 4000
     ids = [m["id"] for m in api.get("/v1/models", headers=key).json()["data"]]
-    assert ids == ["stand-in-words", "stand-in-sounds", "stand-in-tone"]
+    assert ids == ["stand-in-words", "stand-in-sounds", "stand-in-tone", "stand-in-voice"]
 
 
 def test_transcriptions_in_openais_shapes(api, key, wav):

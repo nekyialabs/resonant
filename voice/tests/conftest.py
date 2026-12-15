@@ -20,7 +20,7 @@ def parts(tmp_path):
 
 @pytest.fixture
 def api(parts):
-    with TestClient(create_api(parts.config, parts.keys, parts.keeper, parts.queue)) as c:
+    with TestClient(create_api(parts.config, parts.keys, parts.keeper, parts.queue, parts.voices)) as c:
         yield c
 
 

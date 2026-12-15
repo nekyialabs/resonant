@@ -3,13 +3,14 @@
 #   cd voice
 #   powershell -ExecutionPolicy Bypass -File install.ps1
 #
-# It makes two private Pythons (3.12, fetched by uv; the system's Python is left alone):
-#   .venv       the server, Cohere Transcribe 2 (words) and CED (sounds)
-#   .venv-tone  MOSS-Audio (voice tone), which needs an older transformers
+# It makes three private Pythons (3.12, fetched by uv; the system's Python is left alone):
+#   .venv         the server, Cohere Transcribe 2 (words) and CED (sounds)
+#   .venv-tone    MOSS-Audio (voice tone), which needs an older transformers
+#   .venv-speech  Qwen3-TTS (speaking), which needs another older transformers
 # and writes .env with where they are. Models download the first time the server starts,
-# from their makers' own releases (about 14 GB in all). -NoTone skips voice tone.
-# -HfCache <folder> reuses Hugging Face downloads already on this machine.
-param([switch]$NoTone, [string]$HfCache = "")
+# from their makers' own releases (about 18 GB in all). -NoTone skips voice tone, -NoSpeech
+# skips speaking. -HfCache <folder> reuses Hugging Face downloads already on this machine.
+param([switch]$NoTone, [switch]$NoSpeech, [string]$HfCache = "")
 
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
@@ -56,12 +57,25 @@ if (-not $NoTone) {
   $envLines += "RESONANT_VOICE_TONE_PYTHON=$tpy"
   $envLines += "RESONANT_VOICE_MOSS_CODE=$(Join-Path $PSScriptRoot 'vendor\MOSS-Audio')"
 }
+if (-not $NoSpeech) {
+  Step "Speaking's Python (.venv-speech)"
+  uv venv --python 3.12 --allow-existing .venv-speech
+  $spy = Join-Path $PSScriptRoot ".venv-speech\Scripts\python.exe"
+  uv pip install --python $spy torch torchaudio --index-url $TorchIndex
+  & $spy -c "import torch;print(f'torch=={torch.__version__}')" | Set-Content -Encoding ascii constraints-speech.txt
+  # qwen-tts without its demo's web toolkit (gradio): only what speaking needs.
+  uv pip install --python $spy -c constraints-speech.txt --no-deps "qwen-tts==0.1.1"
+  uv pip install --python $spy -c constraints-speech.txt "transformers==4.57.3" "accelerate==1.12.0" `
+    librosa soundfile sox onnxruntime einops numpy huggingface_hub
+  & $spy -c "from qwen_tts import Qwen3TTSModel;print('qwen-tts ready')"
+  $envLines += "RESONANT_VOICE_SPEECH_PYTHON=$spy"
+}
 if ($HfCache) { $envLines += "RESONANT_VOICE_HF_CACHE=$HfCache" }
 
 Step "Settings (.env)"
 $keep = @()
 if (Test-Path .env) {
-  $keep = Get-Content .env | Where-Object { $_ -notmatch '^(RESONANT_VOICE_TONE_PYTHON|RESONANT_VOICE_MOSS_CODE|RESONANT_VOICE_HF_CACHE)=' }
+  $keep = Get-Content .env | Where-Object { $_ -notmatch '^(RESONANT_VOICE_TONE_PYTHON|RESONANT_VOICE_MOSS_CODE|RESONANT_VOICE_SPEECH_PYTHON|RESONANT_VOICE_HF_CACHE)=' }
 }
 ($keep + $envLines) | Set-Content -Encoding utf8 .env
 Get-Content .env
@@ -70,3 +84,6 @@ Step "Done"
 Write-Host "Start it:      pm2 start ecosystem.config.cjs; pm2 save"
 Write-Host "Other machines: tailscale serve --bg --https=8443 http://127.0.0.1:7870"
 Write-Host "The page:      http://localhost:7871"
+if (-not $NoSpeech) {
+  Write-Host "A voice:       .venv\Scripts\resonant-voice add-voice NAME clip.wav --text `"its exact words`" --default"
+}

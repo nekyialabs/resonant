@@ -4,7 +4,7 @@ Each model does one job:
   words   speech to text, with times, and where the talking is (spans)
   sounds  sound names with scores, in windows (2 s long, 1 s apart, as Resonant hears)
   tone    how the voice sounds, in a few plain sentences
-  voice   text to speech (later)
+  voice   text to speech, in a voice cloned from one reference clip (speech.py)
 
 A model says how much graphics memory it needs (size_mb) and where it runs. The keeper
 (keeper.py) loads it onto the card when a job needs it, parks it in ordinary memory when
@@ -152,5 +152,24 @@ class StandInTone(VoiceModel):
         return {"model": self.label, "description": "A steady voice at an even pace."}
 
 
+class StandInVoice(VoiceModel):
+    """Speaks a hum, a tenth of a second per character. Counts what it was asked to say."""
+
+    job = "voice"
+    id = "stand-in-voice"
+    label = "Stand-in voice"
+    size_mb = 200
+    rate = 24000
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.said: list[tuple[str, str]] = []
+
+    def speak(self, text: str, voice: Any) -> tuple[np.ndarray, int]:
+        self.said.append((text, voice.id))
+        t = np.arange(int(len(text) * 0.1 * self.rate)) / self.rate
+        return (0.2 * np.sin(2 * np.pi * 180 * t)).astype(np.float32), self.rate
+
+
 def stand_ins() -> list[VoiceModel]:
-    return [StandInWords(), StandInSounds(), StandInTone()]
+    return [StandInWords(), StandInSounds(), StandInTone(), StandInVoice()]

@@ -15,6 +15,7 @@ from .jobs import JobQueue
 from .keeper import Keeper
 from .keys import KeyStore
 from .models import VoiceModel, stand_ins
+from .speech import Voices
 
 log = logging.getLogger("resonant_voice")
 
@@ -27,6 +28,9 @@ def choose_models(config: Config) -> list[VoiceModel]:
     RESONANT_VOICE_TONE    moss (the default, when RESONANT_VOICE_TONE_PYTHON is set), moss-16 (full size), or off
     RESONANT_VOICE_TONE_PYTHON  the Python of MOSS-Audio's own environment (install.ps1 makes it)
     RESONANT_VOICE_MOSS_CODE    a clone of github.com/OpenMOSS/MOSS-Audio
+    RESONANT_VOICE_SPEECH  qwen (the default, when RESONANT_VOICE_SPEECH_PYTHON is set) or off
+    RESONANT_VOICE_SPEECH_PYTHON  the Python of Qwen3-TTS's own environment (install.ps1 makes it)
+    RESONANT_VOICE_SPEECH_WEIGHTS a Qwen3-TTS-12Hz-1.7B-Base folder already on this machine (optional)
     RESONANT_VOICE_DEVICE  cuda (the default) or cpu
     RESONANT_VOICE_STANDIN=1    stand-ins instead, to try the server out without models
     """
@@ -62,6 +66,17 @@ def choose_models(config: Config) -> list[VoiceModel]:
             raise ValueError("voice tone needs RESONANT_VOICE_TONE_PYTHON and RESONANT_VOICE_MOSS_CODE (install.ps1 sets both)")
         weights = e.get("RESONANT_VOICE_MOSS_WEIGHTS")
         chosen.append(MossTone(tone_python, Path(e["RESONANT_VOICE_MOSS_CODE"]), Path(weights) if weights else None, models_dir, 16 if tone == "moss-16" else 4))
+    speech_python = e.get("RESONANT_VOICE_SPEECH_PYTHON")
+    speech = e.get("RESONANT_VOICE_SPEECH", "qwen" if speech_python else "off").lower()
+    if speech != "off":
+        from .speech import QwenVoice
+
+        if speech != "qwen":
+            raise ValueError("RESONANT_VOICE_SPEECH is qwen or off")
+        if not speech_python:
+            raise ValueError("speech needs RESONANT_VOICE_SPEECH_PYTHON (install.ps1 sets it)")
+        weights = e.get("RESONANT_VOICE_SPEECH_WEIGHTS")
+        chosen.append(QwenVoice(speech_python, Path(weights) if weights else None, models_dir, device=device))
     return chosen
 
 
@@ -71,6 +86,7 @@ class Parts:
         self.keys = KeyStore(config.data_dir / "keys.json")
         self.keeper = Keeper(choose_models(config) if models is None else models, config.memory_mb)
         self.queue = JobQueue()
+        self.voices = Voices(config.data_dir / "voices", config.env.get("RESONANT_VOICE_DEFAULT_VOICE"))
 
 
 async def serve(config: Config) -> None:
@@ -84,7 +100,7 @@ async def serve(config: Config) -> None:
         log.warning("couldn't load %s", p)
     if not parts.keeper.models:
         log.warning("no models installed yet: every request will say so")
-    api = create_api(config, parts.keys, parts.keeper, parts.queue)
+    api = create_api(config, parts.keys, parts.keeper, parts.queue, parts.voices)
     page = create_page(config, parts.keys, parts.keeper)
     servers = [
         uvicorn.Server(uvicorn.Config(api, host=config.host, port=config.port, log_level="info", access_log=False)),
