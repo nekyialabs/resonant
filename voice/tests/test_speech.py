@@ -148,3 +148,28 @@ def test_speaking_parks_the_tone_model(parts):
         k.ready(k.for_job(job))
     k.ready(k.for_job("voice"))
     assert k.for_job("tone").where == "parked" and k.for_job("voice").where == "card"
+
+
+def test_tone_comes_back_after_speaking(parts, tmp_path):
+    import time
+
+    from fastapi.testclient import TestClient
+
+    from resonant_voice.api import create_api
+
+    parts.voices.add("calm", make_clip(tmp_path / "c.wav"), "Words.")
+    k = parts.keeper
+    k.memory_mb = 3800  # words + sounds + tone fill it
+    k.warm()
+    assert k.wanted == [k.for_job("tone")]
+    app = create_api(parts.config, parts.keys, k, parts.queue, parts.voices, restore_after=0.1)
+    code, _ = parts.keys.make_link_code("VPS")
+    _, secret = parts.keys.trade(code)
+    with TestClient(app) as c:
+        r = c.post("/v1/audio/speech", json={"input": "Hello."}, headers={"Authorization": f"Bearer {secret}"})
+        assert r.status_code == 200
+        for _ in range(50):
+            if k.for_job("tone").where == "card":
+                break
+            time.sleep(0.05)
+        assert k.for_job("tone").where == "card" and k.for_job("voice").where == "parked"

@@ -13,6 +13,8 @@ from typing import Any, Callable
 
 QUICK = 0
 SLOW = 1
+#: Putting the card back as it was (after speaking): only when nothing else waits.
+BACKGROUND = 2
 
 
 class JobQueue:

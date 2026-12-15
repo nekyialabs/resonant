@@ -20,7 +20,7 @@ Voice tone is kept to plain observations: at most three sentences about energy, 
 
 On an RTX 5060 Ti (16 GB), the three hearing models together hold about 11 GB of graphics memory once loaded. A 30-second voice note comes back with words, sounds and tone in about 5 seconds.
 
-Speaking takes about 6.4 GB more while it works, so the tone model is parked while it speaks (and the other way round). It is slower than real time on that card (about 0.6x): a reply of a few sentences takes about half a minute. Long text is cut at sentence ends and spoken a piece at a time, so a voice note sent meanwhile is heard in between.
+Speaking takes about 6.4 GB more while it works, so the tone model is moved off the card while it speaks, and put back in the background a few seconds after (bringing it back takes about half a minute; speech comes back from ordinary memory in a few seconds). It is slower than real time on that card (about 0.6x): a reply of a few sentences takes about half a minute. Long text is cut at sentence ends and spoken a piece at a time, so a voice note sent meanwhile is heard in between.
 
 ## What it serves
 
@@ -68,6 +68,7 @@ The PC keeps only a fingerprint (SHA-256) of each key.
 
 - One program and one queue: the card does one job at a time, quick ones (words, sounds) before slow ones (tone, and each piece of speech).
 - A memory budget (`RESONANT_VOICE_MEMORY_MB`, 13000 by default). Speech and sounds stay loaded; when another model needs room, the least recently used one is parked in ordinary memory, not thrown away.
+- After speaking, voice tone is put back on the card in the background (5 seconds after the last speech), so the next voice note's tone doesn't wait for it. Words and sounds go on being heard while it loads.
 - Pause frees everything.
 
 ## Installing it (Windows, NVIDIA card)

@@ -21,7 +21,7 @@ from . import __version__
 from .audio import MAX_BYTES, SAMPLE_RATE, AudioError, decode
 from .card import card_info
 from .config import Config
-from .jobs import QUICK, SLOW, JobQueue
+from .jobs import BACKGROUND, QUICK, SLOW, JobQueue
 from .keeper import Keeper, NoModel, NoRoom, Paused
 from .keys import Key, KeyStore
 from .models import JOBS, Job
@@ -77,8 +77,34 @@ class CardCache:
         return self.value
 
 
-def create_api(config: Config, keys: KeyStore, keeper: Keeper, queue: JobQueue, voices: Voices | None = None) -> FastAPI:
+#: Seconds after the last speech before voice tone is put back on the card.
+RESTORE_AFTER = 5.0
+
+
+def create_api(config: Config, keys: KeyStore, keeper: Keeper, queue: JobQueue, voices: Voices | None = None,
+               restore_after: float = RESTORE_AFTER) -> FastAPI:
     voices = voices or Voices(config.data_dir / "voices", config.env.get("RESONANT_VOICE_DEFAULT_VOICE"))
+    speaking = {"now": 0, "turn": 0}
+    background: set[asyncio.Task] = set()
+
+    async def restore_later(turn: int) -> None:
+        """Once speaking has stopped for a moment, put back what it moved off the card (voice
+        tone), so the next voice note's tone isn't left waiting for it."""
+        await asyncio.sleep(restore_after)
+        if speaking["now"] or speaking["turn"] != turn:
+            return  # more speech since: the last one to finish does this
+        marked = await queue.run(keeper.restore_start, BACKGROUND)
+        for m in marked:
+            log.info("putting %s back on the card", m.label)
+            await asyncio.to_thread(keeper.restore_finish, m)
+
+    def after_speaking() -> None:
+        speaking["now"] -= 1
+        speaking["turn"] += 1
+        if not speaking["now"] and keeper.wanted:
+            task = asyncio.create_task(restore_later(speaking["turn"]))
+            background.add(task)
+            task.add_done_callback(background.discard)
     app = FastAPI(title="Resonant Voice", version=__version__, docs_url=None, redoc_url=None)
     card = CardCache()
     card.get()  # first reading starts now, not on the first health check
@@ -156,7 +182,7 @@ def create_api(config: Config, keys: KeyStore, keeper: Keeper, queue: JobQueue, 
             "jobs": [j for j in JOBS if keeper.has(j)],
             "card": card.get(),
             "memory": {"budget_mb": keeper.memory_mb, "models_mb": keeper.used_mb()},
-            "models": [m.info() for m in keeper.models],
+            "models": [{**m.info(), "where": "loading" if m in keeper.loading else m.where} for m in keeper.models],
             "queue": {"waiting": queue.waiting, "busy": queue.busy},
         }
 
@@ -266,21 +292,25 @@ def create_api(config: Config, keys: KeyStore, keeper: Keeper, queue: JobQueue, 
         if not said:
             raise Refused(400, "no_text", "there are no words in it to say")
         waves, rate = [], 24000
-        # A piece at a time, each on the card's turn, so a voice note waiting is heard in between.
-        for piece in said:
-            def work(piece=piece):
-                return keeper.ready(model).speak(piece, voice)
+        speaking["now"] += 1
+        try:
+            # A piece at a time, each on the card's turn, so a voice note waiting is heard in between.
+            for piece in said:
+                def work(piece=piece):
+                    return keeper.ready(model).speak(piece, voice)
 
-            try:
-                wave, rate = await queue.run(work, SLOW)
-            except Paused as e:
-                raise Refused(503, "paused", str(e))
-            except NoRoom as e:
-                raise Refused(503, "no_room", str(e))
-            except RuntimeError as e:
-                log.warning("speaking failed for %s: %s", me.name, e)
-                raise Refused(500, "speech_failed", str(e)[:300] or "speaking failed")
-            waves.append(wave)
+                try:
+                    wave, rate = await queue.run(work, SLOW)
+                except Paused as e:
+                    raise Refused(503, "paused", str(e))
+                except NoRoom as e:
+                    raise Refused(503, "no_room", str(e))
+                except RuntimeError as e:
+                    log.warning("speaking failed for %s: %s", me.name, e)
+                    raise Refused(500, "speech_failed", str(e)[:300] or "speaking failed")
+                waves.append(wave)
+        finally:
+            after_speaking()
         whole = join(waves, rate)
         data, media = await asyncio.to_thread(encode, whole, rate, fmt)
         seconds = len(whole) / rate
