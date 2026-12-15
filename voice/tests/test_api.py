@@ -77,3 +77,28 @@ def test_other_sample_rates(api, key):
 def test_a_machine_can_give_its_key_back(api, key):
     assert api.post("/v1/disconnect", headers=key).json() == {"ok": True}
     assert api.get("/v1/health", headers=key).status_code == 401
+
+
+def test_card_reading_never_holds_up_a_request():
+    import threading
+    import time
+
+    from resonant_voice.api import CardCache
+
+    gate = threading.Event()
+
+    def slow():
+        gate.wait(5)
+        return {"name": "Card", "total_mb": 16000, "used_mb": 2000}
+
+    cache = CardCache(read=slow)
+    started = time.monotonic()
+    assert cache.get() is None  # nothing yet, and no waiting for it
+    assert cache.get() is None
+    assert time.monotonic() - started < 0.5
+    gate.set()
+    for _ in range(50):
+        if cache.value:
+            break
+        time.sleep(0.02)
+    assert cache.get()["used_mb"] == 2000

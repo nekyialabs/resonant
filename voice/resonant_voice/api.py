@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import html
+import threading
 import time
 from typing import Any
 
@@ -41,22 +42,33 @@ class ConnectBody(BaseModel):
 
 
 class CardCache:
-    """nvidia-smi takes a moment; ask at most every 10 seconds."""
+    """nvidia-smi can take a second or more on Windows, so it never runs inside a request:
+    a health check gets the last reading at once, and a fresh one is fetched behind it
+    (at most every 10 seconds)."""
 
-    def __init__(self) -> None:
-        self.at = 0.0
+    def __init__(self, read=card_info) -> None:
+        self.read = read
+        self.at = float("-inf")
         self.value: dict[str, Any] | None = None
+        self._busy = threading.Lock()
+
+    def _refresh(self) -> None:
+        try:
+            self.value = self.read()
+        finally:
+            self.at = time.monotonic()
+            self._busy.release()
 
     def get(self) -> dict[str, Any] | None:
-        if time.monotonic() - self.at > 10:
-            self.value = card_info()
-            self.at = time.monotonic()
+        if time.monotonic() - self.at > 10 and self._busy.acquire(blocking=False):
+            threading.Thread(target=self._refresh, daemon=True).start()
         return self.value
 
 
 def create_api(config: Config, keys: KeyStore, keeper: Keeper, queue: JobQueue) -> FastAPI:
     app = FastAPI(title="Resonant Voice", version=__version__, docs_url=None, redoc_url=None)
     card = CardCache()
+    card.get()  # first reading starts now, not on the first health check
 
     @app.exception_handler(Refused)
     async def refused(_: Request, e: Refused):
