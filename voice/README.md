@@ -15,7 +15,7 @@ No model ships with Resonant or with this server. Each is downloaded once, from 
 
 Silero and CED run with [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache 2.0), as in Resonant; Cohere and MOSS-Audio with [PyTorch](https://pytorch.org) (BSD) and [Transformers](https://github.com/huggingface/transformers) (Apache 2.0). It hears the way Resonant does on its own: talk cut into pieces of at most 20 seconds by Silero, sounds in 2-second windows a second apart, a quiet recording turned up before the sound model hears it.
 
-Voice tone is kept to plain observations: at most three sentences about energy, mood, pace and tone, with sentences that guess at age, accent, personality or health left out. The agent knows the person, and reads the rest itself.
+Voice tone is kept to plain observations: at most three sentences about energy, mood, pace and tone, with sentences that guess at age, accent, personality or health left out. It listens to at most half a minute, from where the talking starts, so a long note stays quick. The agent knows the person, and reads the rest itself.
 
 On an RTX 5060 Ti (16 GB), the three together hold about 11 GB of graphics memory once loaded. A 30-second voice note comes back with words, sounds and tone in about 5 seconds.
 

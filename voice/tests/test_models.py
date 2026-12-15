@@ -44,6 +44,17 @@ def test_tone_helper_round_trip(tmp_path):
     assert tone.where == "off" and tone.proc is None
 
 
+def test_tone_hears_at_most_half_a_minute_from_where_the_talking_starts(tmp_path):
+    from resonant_voice.tone import listen_window
+
+    wave = np.zeros(240 * 16000, dtype=np.float32)
+    wave[5 * 16000 :] = 0.3  # quiet for five seconds, then talking for nearly four minutes
+    got = listen_window(wave)
+    assert len(got) == 30 * 16000
+    assert abs(got[0]) < 0.01 and got[16000 // 4] == np.float32(0.3), "starts a quarter second before the talking"
+    assert len(listen_window(np.zeros(16000, dtype=np.float32))) == 16000
+
+
 def test_quiet_recordings_are_turned_up_for_the_sound_model():
     t = np.arange(16000) / 16000
     quiet = (0.008 * np.sin(2 * np.pi * 300 * t)).astype(np.float32)  # about -42 dBFS

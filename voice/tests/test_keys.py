@@ -29,3 +29,15 @@ def test_disconnect_and_other_writers(tmp_path):
     assert b.check(secret)
     assert b.revoke("Laptop")
     assert a.check(secret) is None
+
+
+def test_each_keys_first_use_is_written(tmp_path):
+    t = [1000.0]
+    store = KeyStore(tmp_path / "keys.json", now=lambda: t[0])
+    _, a = store.trade(store.make_link_code("PC")[0])
+    _, b = store.trade(store.make_link_code("VPS")[0])
+    store.check(a)
+    t[0] += 5
+    store.check(b)  # seconds after another key's use: still written
+    seen = {k.name: k.last_used_at for k in KeyStore(tmp_path / "keys.json").keys()}
+    assert seen == {"PC": 1000.0, "VPS": 1005.0}

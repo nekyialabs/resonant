@@ -19,7 +19,7 @@ const express = (await import("express")).default;
 const auth = await import("../server/auth.ts");
 const { registerVoiceServer } = await import("../server/voice-server-routes.ts");
 
-type Mode = "on" | "paused" | "slow" | "no-tone" | "no-words";
+type Mode = "on" | "paused" | "slow" | "slow-health" | "no-tone" | "no-words";
 const stand = {
   mode: "on" as Mode,
   codes: new Set(["K7QXM2PD"]),
@@ -55,14 +55,18 @@ const voice = http.createServer((req, res) => {
     if (req.url === "/v1/health") {
       stand.health++;
       const paused = stand.mode === "paused";
-      return json(res, 200, {
-        ok: !paused,
-        paused,
-        name: "studio-pc",
-        version: "0.1.0",
-        jobs: ["words", "sounds", "tone"],
-        card: { name: "NVIDIA GeForce RTX 5060 Ti" },
-      });
+      const answer = () =>
+        json(res, 200, {
+          ok: !paused,
+          paused,
+          name: "studio-pc",
+          version: "0.1.0",
+          jobs: ["words", "sounds", "tone"],
+          card: { name: "NVIDIA GeForce RTX 5060 Ti" },
+        });
+      if (stand.mode === "slow-health") setTimeout(answer, 150);
+      else answer();
+      return;
     }
     if (req.url === "/v1/disconnect") {
       stand.disconnects++;
@@ -220,7 +224,7 @@ test("with the voice server on, a note is uploaded once and its words, sounds an
   assert.ok(v.connection?.lastUsed, "last used is kept for the page");
 });
 
-test("with the voice server off, the note is heard here and the agent is told why; a sleeping PC is checked once per 30 seconds", async () => {
+test("with the voice server off, the note is heard here and the agent is told why; notes in a row don't each ask again", async () => {
   reset();
   const v = await connected();
   // The PC goes to sleep: nothing listens at its address any more.
@@ -228,7 +232,8 @@ test("with the voice server off, the note is heard here and the agent is told wh
   const runner = new VoiceServerRunner(local, v);
   const a = await runner.transcribe(files, note());
   assert.deepEqual(a.segments, [{ at: 0, end: 1, text: "heard here" }]);
-  assert.deepEqual(a.heardOn, { server: null, why: "the voice server didn't answer" });
+  assert.equal(a.heardOn?.server, null);
+  assert.match(a.heardOn?.why ?? "", /^the voice server didn't answer \(.+\)$/, "with the reason it couldn't be reached");
   assert.equal(a.tone, null);
   assert.equal(a.toneMissing, "the voice server is off");
   assert.equal(v.last?.state, "off");
@@ -237,6 +242,32 @@ test("with the voice server off, the note is heard here and the agent is told wh
   await runner.transcribe(files, note());
   assert.equal(local.transcribes, 3);
   assert.equal(v.last, checks, "later notes didn't ask again");
+});
+
+test("an 'off' from a while ago is looked at again before a note gives up on the voice server", async () => {
+  reset();
+  const v = await connected();
+  const link = (v as unknown as { link: { url: string } }).link;
+  const real = link.url;
+  link.url = "http://127.0.0.1:9";
+  assert.equal((await v.check(true)).state, "off");
+  link.url = real; // the PC is back
+  (v as unknown as { checked: { at: number } }).checked.at -= 5000;
+  const runner = new VoiceServerRunner(local, v);
+  const w = await runner.transcribe(files, note());
+  assert.equal(w.heardOn?.server, "studio-pc's graphics card");
+  assert.equal(local.transcribes, 0);
+});
+
+test("a first check gets longer to answer than later ones, so a slow first route over the tailnet isn't taken for off", async () => {
+  reset("slow-health");
+  const code = `CODE${Math.random().toString(36).slice(2, 10)}`;
+  stand.codes.add(code);
+  const v = new VoiceServer(path.join(tmp, "data", `cold-${n++}.json`));
+  v.healthLimit = (warm) => (warm ? 50 : 1000);
+  assert.equal((await v.connect(`${origin}/connect/${code}`, "VPS")).state, "on", "cold: waited for the slow answer");
+  assert.equal((await v.check(true)).state, "off", "warm: a slow answer is off");
+  assert.equal((await v.check(true)).state, "on", "off last time: cold again");
 });
 
 test("paused, slow, or missing a part: whatever it can't do is heard here, and the rest still comes from it", async () => {
