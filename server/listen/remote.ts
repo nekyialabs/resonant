@@ -19,6 +19,12 @@ import { TAG_HOP_SECONDS, TAG_WINDOW_SECONDS } from "./models.js";
 
 /** A quick check before each recording; a server that doesn't answer in this long is off. */
 const HEALTH_MS = 1500;
+/**
+ * The same check when it hasn't answered lately (just connected, or off last time). A first call
+ * over a tailnet can be slow: finding a direct route, a relay, a fresh TLS handshake. Waiting a
+ * little longer then costs one note a few seconds at most, once per HEALTH_CACHE_MS.
+ */
+const HEALTH_COLD_MS = 4000;
 /** How long a check is believed, either way, so a sleeping PC costs nothing per note. */
 const HEALTH_CACHE_MS = 30_000;
 /** The voice server gets this long, plus half the recording's length, to hear it. */
@@ -145,6 +151,8 @@ export class VoiceServer {
   last: (VoiceServerState & { at: string }) | null = null;
   /** How long the voice server gets to hear a recording this long (tests set it shorter). */
   timeLimit = (seconds: number) => LISTEN_BASE_MS + seconds * 500;
+  /** How long the health check waits: short once it has answered, longer from cold (tests set it shorter). */
+  healthLimit = (warm: boolean) => (warm ? HEALTH_MS : HEALTH_COLD_MS);
 
   constructor(private readonly file: string) {
     this.link = this.read();
@@ -248,14 +256,18 @@ export class VoiceServer {
     this.write();
   }
 
-  /** Is it there? Asked at most every 30 seconds unless `fresh`; answered within 1.5 seconds. */
+  /** Is it there? Asked at most every 30 seconds unless `fresh`; answered within 1.5 seconds (4 from cold). */
   check(fresh = false): Promise<VoiceServerState> {
     const link = this.link;
     if (!link) return Promise.resolve({ state: "off", why: "no voice server is connected" });
     if (!fresh && this.checked && Date.now() - this.checked.at < HEALTH_CACHE_MS) return this.checked.state;
+    const warm = this.last?.state === "on" || this.last?.state === "paused";
     const state = (async (): Promise<VoiceServerState> => {
       try {
-        const res = await fetch(`${link.url}/v1/health`, { headers: { Authorization: `Bearer ${link.key}` }, signal: AbortSignal.timeout(HEALTH_MS) });
+        const res = await fetch(`${link.url}/v1/health`, {
+          headers: { Authorization: `Bearer ${link.key}` },
+          signal: AbortSignal.timeout(this.healthLimit(warm)),
+        });
         if (res.status === 401 || res.status === 403) return { state: "refused", why: await errorOf(res) };
         if (!res.ok) return { state: "off", why: await errorOf(res) };
         const h = (await res.json()) as { paused?: boolean; name?: string; jobs?: string[]; card?: { name?: string } | null; version?: string };

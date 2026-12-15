@@ -19,7 +19,7 @@ const express = (await import("express")).default;
 const auth = await import("../server/auth.ts");
 const { registerVoiceServer } = await import("../server/voice-server-routes.ts");
 
-type Mode = "on" | "paused" | "slow" | "no-tone" | "no-words";
+type Mode = "on" | "paused" | "slow" | "slow-health" | "no-tone" | "no-words";
 const stand = {
   mode: "on" as Mode,
   codes: new Set(["K7QXM2PD"]),
@@ -55,7 +55,7 @@ const voice = http.createServer((req, res) => {
     if (req.url === "/v1/health") {
       stand.health++;
       const paused = stand.mode === "paused";
-      return json(res, 200, {
+      const answer = () => json(res, 200, {
         ok: !paused,
         paused,
         name: "studio-pc",
@@ -63,6 +63,9 @@ const voice = http.createServer((req, res) => {
         jobs: ["words", "sounds", "tone"],
         card: { name: "NVIDIA GeForce RTX 5060 Ti" },
       });
+      if (stand.mode === "slow-health") setTimeout(answer, 150);
+      else answer();
+      return;
     }
     if (req.url === "/v1/disconnect") {
       stand.disconnects++;
@@ -237,6 +240,17 @@ test("with the voice server off, the note is heard here and the agent is told wh
   await runner.transcribe(files, note());
   assert.equal(local.transcribes, 3);
   assert.equal(v.last, checks, "later notes didn't ask again");
+});
+
+test("a first check gets longer to answer than later ones, so a slow first route over the tailnet isn't taken for off", async () => {
+  reset("slow-health");
+  const code = `CODE${Math.random().toString(36).slice(2, 10)}`;
+  stand.codes.add(code);
+  const v = new VoiceServer(path.join(tmp, "data", `cold-${n++}.json`));
+  v.healthLimit = (warm) => (warm ? 50 : 1000);
+  assert.equal((await v.connect(`${origin}/connect/${code}`, "VPS")).state, "on", "cold: waited for the slow answer");
+  assert.equal((await v.check(true)).state, "off", "warm: a slow answer is off");
+  assert.equal((await v.check(true)).state, "on", "off last time: cold again");
 });
 
 test("paused, slow, or missing a part: whatever it can't do is heard here, and the rest still comes from it", async () => {
