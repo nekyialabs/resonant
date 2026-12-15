@@ -8,10 +8,13 @@ the whole card is free; clients then hear on their own until Resume.
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 
 from .models import Job, VoiceModel
+
+log = logging.getLogger("resonant_voice")
 
 
 class Paused(RuntimeError):
@@ -78,7 +81,9 @@ class Keeper:
             if not m.pinned and not m.on_processor and self.used_mb() + m.size_mb > self.memory_mb:
                 continue
             try:
+                started = time.monotonic()
                 self.ready(m)
+                log.info("%s: %s on %s (%.0f s)", m.job, m.label, m.where, time.monotonic() - started)
             except Exception as e:  # a missing model mustn't stop the rest
                 problems.append(f"{m.label}: {e}")
         return problems

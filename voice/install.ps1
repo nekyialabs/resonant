@@ -7,7 +7,7 @@
 #   .venv       the server, Cohere Transcribe 2 (words) and CED (sounds)
 #   .venv-tone  MOSS-Audio (voice tone), which needs an older transformers
 # and writes .env with where they are. Models download the first time the server starts,
-# from their makers' own releases (about 11 GB in all). -NoTone skips voice tone.
+# from their makers' own releases (about 14 GB in all). -NoTone skips voice tone.
 # -HfCache <folder> reuses Hugging Face downloads already on this machine.
 param([switch]$NoTone, [string]$HfCache = "")
 

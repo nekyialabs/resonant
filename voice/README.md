@@ -4,7 +4,7 @@ Voice models on your own graphics card, served to your own machines with keys. R
 
 ## The models
 
-No model ships with Resonant or with this server. Each is downloaded once, from its makers' own release, onto the machine that runs the server, and each keeps its own licence (about 11 GB in all).
+No model ships with Resonant or with this server. Each is downloaded once, from its makers' own release, onto the machine that runs the server, and each keeps its own licence (about 14 GB in all).
 
 | Job                  | Model                                                                                                                                                                                                          | Made by                | Licence    |
 | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- | ---------- |
@@ -17,7 +17,7 @@ Silero and CED run with [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Ap
 
 Voice tone is kept to plain observations: at most three sentences about energy, mood, pace and tone, with sentences that guess at age, accent, personality or health left out. The agent knows the person, and reads the rest itself.
 
-On an RTX 5060 Ti (16 GB), the three together use about 12.5 GB at the busiest moment. Words run at about 50 times real time, sounds over 200 times, and tone takes about 3 seconds a note.
+On an RTX 5060 Ti (16 GB), the three together hold about 11 GB of graphics memory once loaded. A 30-second voice note comes back with words, sounds and tone in about 5 seconds.
 
 ## What it serves
 

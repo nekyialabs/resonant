@@ -21,6 +21,14 @@ def test_tone_words_stay_plain():
     assert got == "The speaker sounds tired and slightly hesitant. The voice is soft and breathy. The speaker speaks slowly."
 
 
+def test_tone_drops_character_guesses_and_he_or_she():
+    got = plain(
+        "His speech is quick and bright. The speaker seems introverted. She is not fully confident. "
+        "Someone asked her to repeat it. The pace picks up near the end. Her delivery is warm."
+    )
+    assert got == "The speech is quick and bright. The pace picks up near the end. The delivery is warm."
+
+
 def test_tone_helper_round_trip(tmp_path):
     tone = MossTone(sys.executable, tmp_path, tmp_path, tmp_path, worker=HERE / "fake_tone_worker.py")
     tone.load()

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 from pathlib import Path
 
 import uvicorn
@@ -75,6 +76,8 @@ class Parts:
 async def serve(config: Config) -> None:
     from .page import create_page
 
+    # Windows without developer mode can't make links in the download cache; copies are fine.
+    os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
     parts = Parts(config)
     problems = await asyncio.to_thread(parts.keeper.warm)
     for p in problems:

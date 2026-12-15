@@ -25,21 +25,28 @@ LOAD_TIMEOUT = 300
 JOB_TIMEOUT = 120
 # Sentences that guess at who someone is rather than how they sound.
 GUESSES = re.compile(
-    r"\b(personality|accent|native|years? old|middle-aged|elderly|young (man|woman|adult)|age[ds]?\b|gender|diagnos|disorder|depress|anxiety)",
+    r"\b(personality|accent|native|years? old|middle-aged|elderly|young (man|woman|adult)|age[ds]?\b|gender|diagnos|disorder|depress|anxiety|introvert|extrovert|confiden|shy\b)",
     re.I,
 )
+PRONOUN = re.compile(r"\b(she|he|her|his|him|hers|herself|himself)\b", re.I)
+
+
+def _neutral(s: str) -> str:
+    """Says it of "the speaker", or the voice, never he or she."""
+    s = re.sub(r"\b(She|He)(?='s\b| \w+)", "The speaker", s)
+    s = re.sub(r"\b(she|he)(?='s\b| \w+)", "the speaker", s)
+    s = re.sub(r"\b(Her|His) (?=\w)", "The ", s)
+    s = re.sub(r"\bhis (?=\w)", "the ", s)  # lower-case "her" may be "heard her": left, so dropped below
+    return s
 
 
 def plain(text: str) -> str:
     """At most three sentences of observation, said of "the speaker"."""
     text = re.sub(r"\s+", " ", text).strip()
     sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", text) if s.strip()]
-    kept = [s for s in sentences if not GUESSES.search(s)][:3]
-    out = " ".join(kept)
-    out = re.sub(r"\b(?:[Hh]er|[Hh]is) voice\b", lambda m: "The voice" if m.group(0)[0].isupper() else "the voice", out)
-    out = re.sub(r"\b(She|He) (?=\w+s\b)", "The speaker ", out)
-    out = re.sub(r"\b(she|he) (?=\w+s\b)", "the speaker ", out)
-    return out
+    kept = [_neutral(s) for s in sentences if not GUESSES.search(s)]
+    kept = [s for s in kept if not PRONOUN.search(s)]  # anything still gendered goes
+    return " ".join(kept[:3])
 
 
 class MossTone(VoiceModel):
