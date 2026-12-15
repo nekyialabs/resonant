@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import html
+import logging
 import threading
 import time
 from typing import Any
@@ -23,6 +24,8 @@ from .config import Config
 from .jobs import QUICK, SLOW, JobQueue
 from .keeper import Keeper, NoModel, NoRoom, Paused
 from .keys import Key, KeyStore
+
+log = logging.getLogger("resonant_voice")
 from .models import JOBS, Job
 
 
@@ -79,6 +82,7 @@ def create_api(config: Config, keys: KeyStore, keeper: Keeper, queue: JobQueue) 
         secret = auth[7:].strip() if auth.lower().startswith("bearer ") else None
         key = keys.check(secret)
         if not key:
+            log.warning("refused %s %s: %s", request.method, request.url.path, "unknown key" if secret else "no key")
             raise Refused(401, "invalid_api_key", "a voice server key is needed (Authorization: Bearer rvk_...)")
         return key
 
@@ -123,6 +127,7 @@ def create_api(config: Config, keys: KeyStore, keeper: Keeper, queue: JobQueue) 
             await asyncio.sleep(0.5)
             raise Refused(400, "bad_link", "this connect link is used up or too old; make a new one on the voice server's page")
         key, secret = traded
+        log.info("connected %s", key.name)
         return {"key": secret, "name": key.name, "server": config.name, "url": config.address()}
 
     @app.post("/v1/disconnect")
@@ -191,8 +196,9 @@ def create_api(config: Config, keys: KeyStore, keeper: Keeper, queue: JobQueue) 
         file: UploadFile = File(...),
         parts: str = Form("words,sounds,tone"),
         language: str | None = Form(None),
-        _: Key = Depends(caller),
+        me: Key = Depends(caller),
     ):
+        started = time.monotonic()
         want = [p.strip() for p in parts.split(",") if p.strip()]
         unknown = [p for p in want if p not in ("words", "sounds", "tone")]
         if unknown or not want:
@@ -217,6 +223,8 @@ def create_api(config: Config, keys: KeyStore, keeper: Keeper, queue: JobQueue) 
             if err:
                 errors[name] = err
         out["errors"] = errors
+        log.info("heard %.1f s for %s in %.1f s%s", out["duration"], me.name, time.monotonic() - started,
+                 f" (not: {', '.join(errors)})" if errors else "")
         return out
 
     return app

@@ -48,7 +48,6 @@ class KeyStore:
         self._lock = threading.Lock()
         self._keys: list[Key] = []
         self._links: list[Link] = []
-        self._used_dirty = 0.0
         self._seen: str | None = None
         self._load()
 
@@ -115,11 +114,13 @@ class KeyStore:
             self._load()
             key = next((k for k in self._keys if secrets.compare_digest(k.hash, h)), None)
             if key:
-                key.last_used_at = self.now()
-                # Write the "last used" time at most once a minute.
-                if self.now() - self._used_dirty > 60:
-                    self._used_dirty = self.now()
+                # Write the "last used" time at most once a minute per key, and always the
+                # first time, so a key that has been used never reads "never".
+                if key.last_used_at is None or self.now() - key.last_used_at > 60:
+                    key.last_used_at = self.now()
                     self._save()
+                else:
+                    key.last_used_at = self.now()
             return key
 
     def keys(self) -> list[Key]:
