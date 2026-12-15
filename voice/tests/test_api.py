@@ -11,10 +11,10 @@ def test_needs_a_key(api, wav):
 
 def test_connect_with_a_link(api, parts):
     code, _ = parts.keys.make_link_code("VPS")
-    r = api.post("/v1/connect", json={"code": code, "name": "Simon's VPS"})
+    r = api.post("/v1/connect", json={"code": code, "name": "Home server"})
     assert r.status_code == 200
     body = r.json()
-    assert body["key"].startswith("rvk_") and body["name"] == "Simon's VPS" and body["server"] == "pc"
+    assert body["key"].startswith("rvk_") and body["name"] == "Home server" and body["server"] == "pc"
     assert api.get("/v1/health", headers={"Authorization": f"Bearer {body['key']}"}).json()["ok"]
     again = api.post("/v1/connect", json={"code": code})
     assert again.status_code == 400 and again.json()["error"]["code"] == "bad_link"

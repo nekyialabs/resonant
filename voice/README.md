@@ -2,9 +2,21 @@
 
 Voice models on your own graphics card, served to your own machines with keys. Resonant uses it to hear voice notes: when the PC with the card is on, a Resonant elsewhere (a VPS, say) sends each note to it and gets back the words, the sounds around them and how the voice sounded. When the PC is off, paused or slow, Resonant hears the note itself, as it always has.
 
-Design: [Resonant Voice: a voice suite on the PC](https://claude.ai/artifact/AhSKP5yVwwaJY1xNdPzHQk).
-
 > Work in progress. This first part is the server itself: keys, connect links, the page, the queue and the memory keeper. The real models (words, sounds, voice tone) come next; until then `RESONANT_VOICE_STANDIN=1` serves stand-ins, to try it out.
+
+## The models
+
+No model ships with Resonant or with this server. Each is downloaded once, from its makers' own release, onto the machine that runs the server, and each keeps its own licence. The plan for the first version:
+
+| Job | Model | Made by | Licence |
+| --- | --- | --- | --- |
+| Words | [Parakeet TDT 0.6B v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2), the model Resonant already uses on the processor | NVIDIA | CC BY 4.0 |
+| Words (alternative) | [Cohere Transcribe 2](https://docs.cohere.com/docs/transcribe): fewer mistakes, 14 languages | Cohere | Apache 2.0 |
+| Where the talking is | [Silero VAD](https://github.com/snakers4/silero-vad) | Silero | MIT |
+| Sounds and ambience | [CED](https://github.com/RicherMans/CED), trained on AudioSet | Dinkel et al. (Xiaomi) | Apache 2.0 |
+| Voice tone | [MOSS-Audio 4B Instruct](https://github.com/OpenMOSS/MOSS-Audio): says how a voice sounds, in words | OpenMOSS | Apache 2.0 |
+
+Parakeet, Silero and CED run with [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache 2.0), as in Resonant; the others with [PyTorch](https://pytorch.org) (BSD). Voice tone is worded as plain observations, not verdicts: the agent knows the person, and reads it itself. Which words model is the default is decided once both have been tried on real voice notes.
 
 ## What it serves
 
