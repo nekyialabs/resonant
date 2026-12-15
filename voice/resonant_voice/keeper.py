@@ -69,14 +69,18 @@ class Keeper:
             min(movable, key=lambda m: m.last_used).park()
 
     def warm(self) -> list[str]:
-        """Load the pinned models at start. Gives back what couldn't load, and why."""
+        """Load the pinned models at start, then any other that fits without moving one.
+        Gives back what couldn't load, and why."""
         problems = []
-        for m in self.models:
-            if m.pinned:
-                try:
-                    self.ready(m)
-                except Exception as e:  # a missing model mustn't stop the rest
-                    problems.append(f"{m.label}: {e}")
+        pinned = [m for m in self.models if m.pinned]
+        others = [m for m in self.models if not m.pinned]
+        for m in pinned + others:
+            if not m.pinned and not m.on_processor and self.used_mb() + m.size_mb > self.memory_mb:
+                continue
+            try:
+                self.ready(m)
+            except Exception as e:  # a missing model mustn't stop the rest
+                problems.append(f"{m.label}: {e}")
         return problems
 
     def pause(self) -> None:

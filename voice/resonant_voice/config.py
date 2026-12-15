@@ -8,6 +8,9 @@ RESONANT_VOICE_URL        the address other machines use, put in connect links
                           (default: this machine's Tailscale name, port 8443)
 RESONANT_VOICE_MEMORY_MB  the most graphics memory the models may use together (default 13000)
 RESONANT_VOICE_NAME       how this machine names itself to clients (default: its host name)
+
+The models (server.py): RESONANT_VOICE_WORDS, RESONANT_VOICE_SOUNDS, RESONANT_VOICE_TONE,
+RESONANT_VOICE_TONE_PYTHON, RESONANT_VOICE_MOSS_CODE, RESONANT_VOICE_DEVICE.
 """
 
 from __future__ import annotations
@@ -24,7 +27,7 @@ def _read_env_file(path: Path) -> dict[str, str]:
     out: dict[str, str] = {}
     if not path.is_file():
         return out
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
         line = line.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
@@ -54,11 +57,14 @@ class Config:
     public_url: str | None = None
     memory_mb: int = 13000
     name: str = field(default_factory=socket.gethostname)
+    #: Every setting read (environment over .env), for the model choices in server.py.
+    env: dict[str, str] = field(default_factory=dict)
 
     @classmethod
     def load(cls, env: dict[str, str] | None = None, env_file: Path | None = Path(".env")) -> "Config":
         e = {**(_read_env_file(env_file) if env_file else {}), **(env if env is not None else os.environ)}
         c = cls()
+        c.env = dict(e)
         if e.get("RESONANT_VOICE_DATA"):
             c.data_dir = Path(e["RESONANT_VOICE_DATA"])
         if e.get("RESONANT_VOICE_PORT"):

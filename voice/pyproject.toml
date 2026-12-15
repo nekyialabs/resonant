@@ -15,9 +15,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# The models themselves (step 2 and 3 of the build). Installed by install.ps1 with the
-# graphics-card build of PyTorch; tests run without them, on stand-in models.
-models = []
+# The words and sounds models. install.ps1 installs these with the graphics-card builds of
+# PyTorch and sherpa-onnx (from their own indexes); tests run without them, on stand-ins.
+models = ["transformers>=5.27,<6", "huggingface_hub>=0.30", "accelerate>=1.0", "sherpa-onnx>=2.0.4"]
 test = ["pytest>=8", "httpx>=0.27"]
 
 [project.scripts]

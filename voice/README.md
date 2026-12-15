@@ -2,21 +2,22 @@
 
 Voice models on your own graphics card, served to your own machines with keys. Resonant uses it to hear voice notes: when the PC with the card is on, a Resonant elsewhere (a VPS, say) sends each note to it and gets back the words, the sounds around them and how the voice sounded. When the PC is off, paused or slow, Resonant hears the note itself, as it always has.
 
-> Work in progress. This first part is the server itself: keys, connect links, the page, the queue and the memory keeper. The real models (words, sounds, voice tone) come next; until then `RESONANT_VOICE_STANDIN=1` serves stand-ins, to try it out.
-
 ## The models
 
-No model ships with Resonant or with this server. Each is downloaded once, from its makers' own release, onto the machine that runs the server, and each keeps its own licence. The plan for the first version:
+No model ships with Resonant or with this server. Each is downloaded once, from its makers' own release, onto the machine that runs the server, and each keeps its own licence (about 11 GB in all).
 
 | Job | Model | Made by | Licence |
 | --- | --- | --- | --- |
-| Words | [Parakeet TDT 0.6B v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2), the model Resonant already uses on the processor | NVIDIA | CC BY 4.0 |
-| Words (alternative) | [Cohere Transcribe 2](https://docs.cohere.com/docs/transcribe): fewer mistakes, 14 languages | Cohere | Apache 2.0 |
+| Words | [Cohere Transcribe 2](https://huggingface.co/CohereLabs/cohere-transcribe-2.0) (2B; or [Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano) for a smaller card): 14 languages, keeps the "um"s | Cohere | Apache 2.0 |
 | Where the talking is | [Silero VAD](https://github.com/snakers4/silero-vad) | Silero | MIT |
-| Sounds and ambience | [CED](https://github.com/RicherMans/CED), trained on AudioSet | Dinkel et al. (Xiaomi) | Apache 2.0 |
-| Voice tone | [MOSS-Audio 4B Instruct](https://github.com/OpenMOSS/MOSS-Audio): says how a voice sounds, in words | OpenMOSS | Apache 2.0 |
+| Sounds and ambience | [CED](https://github.com/RicherMans/CED) base (or small), trained on AudioSet, from [sherpa-onnx's releases](https://github.com/k2-fsa/sherpa-onnx/releases/tag/audio-tagging-models) | Dinkel et al. (Xiaomi) | Apache 2.0 |
+| Voice tone | [MOSS-Audio 4B Instruct](https://huggingface.co/OpenMOSS-Team/MOSS-Audio-4B-Instruct) ([code](https://github.com/OpenMOSS/MOSS-Audio)), at 4 bits: says how a voice sounds, in words | OpenMOSS | Apache 2.0 |
 
-Parakeet, Silero and CED run with [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache 2.0), as in Resonant; the others with [PyTorch](https://pytorch.org) (BSD). Voice tone is worded as plain observations, not verdicts: the agent knows the person, and reads it itself. Which words model is the default is decided once both have been tried on real voice notes.
+Silero and CED run with [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache 2.0), as in Resonant; Cohere and MOSS-Audio with [PyTorch](https://pytorch.org) (BSD) and [Transformers](https://github.com/huggingface/transformers) (Apache 2.0). It hears the way Resonant does on its own: talk cut into pieces of at most 20 seconds by Silero, sounds in 2-second windows a second apart, a quiet recording turned up before the sound model hears it.
+
+Voice tone is kept to plain observations: at most three sentences about energy, mood, pace and tone, with sentences that guess at age, accent, personality or health left out. The agent knows the person, and reads the rest itself.
+
+On an RTX 5060 Ti (16 GB), the three together use about 12.5 GB at the busiest moment. Words run at about 50 times real time, sounds over 200 times, and tone takes about 3 seconds a note.
 
 ## What it serves
 
@@ -51,14 +52,19 @@ The PC keeps only a fingerprint (SHA-256) of each key.
 - A memory budget (`RESONANT_VOICE_MEMORY_MB`, 13000 by default). Speech and sounds stay loaded; when another model needs room, the least recently used one is parked in ordinary memory, not thrown away.
 - Pause frees everything.
 
-## Running it
-
-Python 3.11 to 3.13 (3.12 recommended).
+## Installing it (Windows, NVIDIA card)
 
 ```
-pip install -e ./voice
-resonant-voice serve
+cd voice
+powershell -ExecutionPolicy Bypass -File install.ps1
+pm2 start ecosystem.config.cjs
+pm2 save
+tailscale serve --bg --https=8443 http://127.0.0.1:7870
 ```
+
+`install.ps1` makes two private Pythons (3.12, with [uv](https://github.com/astral-sh/uv); your own Python is left alone): `.venv` for the server, words and sounds, and `.venv-tone` for voice tone, which needs an older Transformers. It installs PyTorch for CUDA 13 (RTX 50 cards need it) and sherpa-onnx's CUDA build, and writes `.env`. The models download the first time the server starts. `-NoTone` leaves voice tone out; `-HfCache <folder>` reuses Hugging Face downloads already on the machine.
+
+Elsewhere (or without a card), `pip install -e "./voice[models]"` and `RESONANT_VOICE_DEVICE=cpu` work, slowly.
 
 | Setting (environment or `voice/.env`) | Default | |
 | --- | --- | --- |
@@ -68,6 +74,11 @@ resonant-voice serve
 | `RESONANT_VOICE_MEMORY_MB` | 13000 | The most graphics memory the models may use together. |
 | `RESONANT_VOICE_DATA` | `data` | Where keys (and later models) are kept. |
 | `RESONANT_VOICE_NAME` | the host name | How it names itself to clients. |
+| `RESONANT_VOICE_WORDS` | `cohere` | `cohere`, `cohere-nano` or `off`. |
+| `RESONANT_VOICE_SOUNDS` | `ced-base` | `ced-base`, `ced-small` or `off`. |
+| `RESONANT_VOICE_TONE` | `moss` once installed | `moss` (4-bit), `moss-16` (full size, about 13 GB) or `off`. |
+| `RESONANT_VOICE_DEVICE` | `cuda` | `cpu` to run without a card. |
+| `RESONANT_VOICE_HF_CACHE` | `data/models/hf` | Where Hugging Face models are kept. |
 | `RESONANT_VOICE_STANDIN` | off | `1` serves stand-in models, to try it out without a card. |
 
 Command line: `resonant-voice serve`, `connect NAME`, `machines`, `disconnect NAME`.
