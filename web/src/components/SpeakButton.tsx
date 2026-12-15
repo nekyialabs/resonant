@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { LoaderCircle, Pause, Play } from "lucide-react";
 import { useAgentName } from "../agent";
+import { sessionApiBase } from "../api";
 import { useWorkbench } from "../workbench";
 
 // Listen to a reply in the agent's own voice. The first press asks Resonant to speak it (the
@@ -14,30 +15,33 @@ let current: { audio: HTMLAudioElement; stop: () => void } | null = null;
 // Whether this machine can speak at all (Settings › Hearing › Speaking: a voice server with a
 // voice, or ElevenLabs), asked once a minute at most and shared by every message, so the button
 // only shows when pressing it can work.
-let ready: { at: number; job: Promise<boolean> } | null = null;
+// Asked of the machine the session runs on, which speaks it (and whose Settings › Hearing › Speaking
+// applies), so a session on another machine is spoken there.
+const ready = new Map<string, { at: number; job: Promise<boolean> }>();
 /** Ask again next time: the speaking choice just changed. */
 export function forgetSpeechReady(): void {
-  ready = null;
+  ready.clear();
 }
-function speechReady(): Promise<boolean> {
-  if (ready && Date.now() - ready.at < 60_000) return ready.job;
-  const job = fetch("/api/speak")
+function speechReady(base: string): Promise<boolean> {
+  const kept = ready.get(base);
+  if (kept && Date.now() - kept.at < 60_000) return kept.job;
+  const job = fetch(`${base}/speak`)
     .then((r) => (r.ok ? (r.json() as Promise<{ ready: boolean }>) : { ready: false }))
     .then((r) => Boolean(r.ready))
     .catch(() => false);
-  ready = { at: Date.now(), job };
+  ready.set(base, { at: Date.now(), job });
   return job;
 }
 
-function useSpeechReady(): boolean {
+function useSpeechReady(base: string): boolean {
   const [ok, setOk] = useState(false);
   useEffect(() => {
     let live = true;
-    void speechReady().then((v) => live && setOk(v));
+    void speechReady(base).then((v) => live && setOk(v));
     return () => {
       live = false;
     };
-  }, []);
+  }, [base]);
   return ok;
 }
 
@@ -65,7 +69,8 @@ export function SpeakButton({ uuid, text }: { uuid?: string; text: string }) {
   const audio = useRef<HTMLAudioElement | null>(null);
   const url = useRef<string | null>(null);
   const words = spokenText(text);
-  const canSpeak = useSpeechReady();
+  const base = sessionId ? sessionApiBase(sessionId) : "/api";
+  const canSpeak = useSpeechReady(base);
 
   useEffect(
     () => () => {
@@ -96,7 +101,7 @@ export function SpeakButton({ uuid, text }: { uuid?: string; text: string }) {
     if (audio.current) return play(audio.current);
     setState("making");
     try {
-      const r = await fetch("/api/speak", {
+      const r = await fetch(`${base}/speak`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ sessionId, uuid, text: words }),
