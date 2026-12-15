@@ -61,12 +61,12 @@ def test_voices_on_disk(tmp_path):
     with pytest.raises(Exception) as e:
         v.get("default")
     assert e.value.code == "no_voice"
-    v.add("simon", make_clip(tmp_path / "a.wav", rate=44100), "Exact words.", "Simon")
+    v.add("river", make_clip(tmp_path / "a.wav", rate=44100), "Exact words.", "River")
     v.add("other", make_clip(tmp_path / "b.wav"), "More words.")
-    assert [x.id for x in v.all()] == ["other", "simon"] and v.default_id() == "other"
-    v.set_default("simon")
-    assert v.get("default").id == "simon" and v.get(None).label == "Simon"
-    assert (tmp_path / "voices" / "simon" / "reference.txt").read_text().strip() == "Exact words."
+    assert [x.id for x in v.all()] == ["other", "river"] and v.default_id() == "other"
+    v.set_default("river")
+    assert v.get("default").id == "river" and v.get(None).label == "River"
+    assert (tmp_path / "voices" / "river" / "reference.txt").read_text().strip() == "Exact words."
     for bad in ("nobody", "../keys"):
         with pytest.raises(Exception) as e:
             v.get(bad)
