@@ -56,6 +56,18 @@ Which model wrote the words, and which described the voice, is named in what the
 
 **What the agent reads.** One more line says where it was heard ("Heard on studio-pc's graphics card." or "Heard here; the voice server didn't answer."), the words name the model and where it ran, and next to the voice measures comes "How it sounded (…; observations, not verdicts): …", or "Tone not heard: the voice server is off." Without a voice server connected, the agent reads exactly what it did before.
 
+## Your agent's voice: Play and voice notes
+
+Resonant can also speak. Under each of the agent's replies, **Play** (the first button) reads it aloud in the agent's voice, with a bar and the time left; press it again to pause. The agent can send you a **voice note** too, with its `voice_note` tool: a short recording that shows in the conversation as a "Voice note" card, plays in place (on a phone too) and downloads.
+
+Who speaks is one choice, in Settings › Hearing › Speaking, and both Play and voice notes use it:
+
+- **Voice server** (the default): the voice set up on your [voice server](#a-voice-server-on-a-graphics-card). It's free and stays on your own computers. The voice server's README says how to give it a voice, cloned from a short clip of a voice you have the right to use.
+- **ElevenLabs**: your own ElevenLabs account. Paste an API key (from elevenlabs.io: Developers, then API keys), the voice's ID (open the voice under Voices and copy it) and pick a model. The key stays in `data/speaking.json` on that machine; the page is only told one is saved. Speech uses your ElevenLabs credits.
+- **Off**: no Play button, and the agent's voice notes say speaking is off.
+
+**Try the voice** plays a short line, so you can hear it before a reply. Each reply is made once and kept in `data/speech/` (the newest 400), so a second Play, or Play on your phone later, starts at once. The Play button only shows when the choice can work: a voice server that's answering and has a voice, or ElevenLabs with a key and a voice ID. Replies longer than about 4,000 characters are read up to the last sentence that fits.
+
 ## Tuning it to your voice
 
 Speech models differ most on accents, and on how fast and how casually someone talks. To find the one that understands you, record a voice message in Resonant (or take any recording of you talking), and in Resonant's folder on that machine run:

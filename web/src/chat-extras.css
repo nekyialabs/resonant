@@ -198,3 +198,13 @@ button.ctx-line[aria-expanded="true"] .ctx-chev { transform: rotate(90deg); }
 .wake-toggle svg { color: inherit; transition: transform 150ms; }
 .wake-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
 .wake-prompt { align-self: stretch; max-height: 16rem; overflow: auto; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--bg-2); font-size: 13px; line-height: 1.5; color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* ---- Listen: a reply in the agent's own voice ---- */
+.btn.icon.speak-btn.wide { width: auto; gap: 7px; padding: 0 9px 0 7px; border-radius: var(--r-pill); background: var(--bg-2); color: var(--text-2); }
+.speak-bar { position: relative; width: 64px; height: 3px; border-radius: 2px; background: var(--line-2); overflow: hidden; }
+.speak-bar > span { position: absolute; inset: 0 auto 0 0; background: var(--text-2); border-radius: 2px; transition: width 250ms linear; }
+.speak-time { font: 11px var(--mono); font-variant-numeric: tabular-nums; color: var(--text-3); }
+.speak-btn.failed { color: var(--danger, var(--text-3)); }
+/* While it's being made or heard, the row stays in sight. */
+.msg-tools:has(.speak-btn.making, .speak-btn.playing, .speak-btn.paused) { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .speak-bar > span { transition: none; } }

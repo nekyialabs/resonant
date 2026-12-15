@@ -162,7 +162,7 @@ The gear at the bottom of the sidebar (`Ctrl ,`) opens Settings. On a phone it's
 | Terminal | On or off, open from other machines, which shell, the shells open now |
 | Keep | Turn Keep on for this machine, its shelves, export and import |
 | Usage | Tokens and estimated cost on this machine |
-| Hearing | Voice messages (just the words or full listening), the speech to text model, and a voice server on a graphics card that hears them first ([Hearing audio](hearing.md#a-voice-server-on-a-graphics-card)) |
+| Hearing | Voice messages (just the words or full listening), the speech to text model, a voice server on a graphics card that hears them first ([Hearing audio](hearing.md#a-voice-server-on-a-graphics-card)), and Speaking: who reads replies aloud and speaks the agent's voice notes (voice server, ElevenLabs or off; [Your agent's voice](hearing.md#your-agents-voice-play-and-voice-notes)) |
 | General | The agent's name, when the agent is told how full its context is, claude.ai artifacts, when idle sessions close, how long a session counts as maybe open in a terminal, the time zone, what the agent is told about Resonant, the password and passkeys |
 | Diagnostics | How Resonant last stopped and what a restart picked up, the Claude Code sessions running now (with Stop), versions, errors the page reported, and the server's log, with **Copy report** for a bug report |
 

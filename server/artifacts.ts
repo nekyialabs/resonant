@@ -4,6 +4,11 @@ import { runPreviewCheck } from "./preview-check.js";
 import { serverInstructions } from "./agent-guide.js";
 import { MAX_SENT_BYTES, SendError, formatBytes, sendFile, sentResultText } from "./sent-files.js";
 import { BackdropError, STRENGTHS, backdrops, parsePosition } from "./backdrops.js";
+import { MAX_SPOKEN_CHARS, speech } from "./speak.js";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { randomBytes } from "node:crypto";
 
 // The artifact tool Resonant gives every session it runs. Claude calls it to put something in
 // front of the person: "show" draws it inline in the conversation once (a chart, a
@@ -21,6 +26,7 @@ export const ARTIFACT_TOOL = `mcp__${ARTIFACT_SERVER}__artifact`;
 export const PREVIEW_TOOL = `mcp__${ARTIFACT_SERVER}__preview`;
 export const REACT_TOOL = `mcp__${ARTIFACT_SERVER}__react`;
 export const SEND_FILE_TOOL = `mcp__${ARTIFACT_SERVER}__send_file`;
+export const VOICE_NOTE_TOOL = `mcp__${ARTIFACT_SERVER}__voice_note`;
 export const SPACE_TOOL = `mcp__${ARTIFACT_SERVER}__space`;
 export const CONTEXT_TOOL = `mcp__${ARTIFACT_SERVER}__context`;
 export const BACKGROUND_TOOL = `mcp__${ARTIFACT_SERVER}__background`;
@@ -47,6 +53,15 @@ To send several pictures together, call it once per picture, one right after ano
 path: the file, absolute or relative to this session's folder. A folder can't be sent: zip it first. At most ${formatBytes(MAX_SENT_BYTES)}. Resonant keeps its own copy, so later changes to the file don't change what they got.
 name: what to call it, if not its own file name.
 note: one line shown with it, in your voice, if it needs one.`;
+
+const VOICE_NOTE_DESCRIPTION = `Send the person a voice note in your own voice: the words you give, spoken by the voice they chose for you in Settings › Hearing › Speaking (their own voice server, or ElevenLabs), as a short recording in the conversation. They play it in place, on their phone too, and can download it.
+
+Use it when a spoken note fits better than text: a goodnight, a hello when they wake, something tender or playful, or when they ask to hear you. Write the words the way you'd say them out loud: no markdown, lists, links or code. Keep it under a minute or two; longer notes take a while to make. If speaking is off or not set up, it says so: tell them in words instead.
+
+text: what you say, at most ${MAX_SPOKEN_CHARS} characters.
+note: one line shown with it, if it needs one.
+
+If no voice server with a voice is connected, it says so and nothing is sent.`;
 
 const SPACE_DESCRIPTION = `See what's here right now: this machine and the other machines Resonant can reach (and whether they're up), this session (folder, mode, model), every MCP server with its state and tool count, your skills and commands and the plugins and mods that added theirs, Home and routines at a glance, and where Resonant keeps its files. Call it when you're not sure what you have, or before telling the person something can't be done here.`;
 
@@ -89,6 +104,8 @@ export function artifactServer(
     react?: (args: ReactArgs) => Promise<string>;
     sessionId?: () => string | null;
     sentRoot?: string;
+    /** Words to audio for voice_note; the voice server's voice by default (tests pass their own). */
+    speak?: (text: string) => Promise<Buffer>;
     /** The space tool's answer, from the running session. */
     space?: () => Promise<string>;
     /** The context tool's answer, from the running session. */
@@ -171,6 +188,26 @@ export function artifactServer(
           } catch (err) {
             const text = err instanceof SendError ? err.message : `Couldn't send it: ${(err as Error).message || String(err)}`;
             return { content: [{ type: "text", text }], isError: true };
+          }
+        },
+      ),
+      tool(
+        "voice_note",
+        VOICE_NOTE_DESCRIPTION,
+        {
+          text: z.string().min(1).max(MAX_SPOKEN_CHARS).describe("What you say, written the way you'd say it."),
+          note: z.string().max(300).optional().describe("One line shown with the voice note."),
+        },
+        async (args) => {
+          const tmp = path.join(os.tmpdir(), `resonant-voice-note-${randomBytes(6).toString("hex")}.mp3`);
+          try {
+            await fs.promises.writeFile(tmp, await (ctx.speak ?? speech)(args.text));
+            const f = await sendFile({ path: tmp, name: "voice-note.mp3", cwd: ctx.cwd, sessionId: ctx.sessionId?.() ?? null }, ctx.sentRoot);
+            return { content: [{ type: "text", text: sentResultText(f) }] };
+          } catch (err) {
+            return { content: [{ type: "text", text: `Couldn't send the voice note: ${(err as Error).message || String(err)}` }], isError: true };
+          } finally {
+            void fs.promises.rm(tmp, { force: true }).catch(() => {});
           }
         },
       ),

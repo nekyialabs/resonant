@@ -118,6 +118,14 @@ const voice = http.createServer((req, res) => {
       else answer();
       return;
     }
+    if (req.url === "/v1/audio/speech") {
+      stand.lastBody = body;
+      if (stand.mode === "paused") return refuse(res, 503, "paused", "the voice server is paused");
+      const { input } = JSON.parse(body.toString()) as { input: string };
+      if (!input.trim()) return refuse(res, 400, "no_text", "there's no text to say");
+      res.writeHead(200, { "content-type": "audio/mpeg", "x-audio-seconds": "1.5" });
+      return res.end(Buffer.from(`ID3 ${input}`));
+    }
     refuse(res, 404, "not_found", "no such endpoint");
   });
 });
@@ -472,4 +480,19 @@ test("Settings › Hearing › Voice server: connect with a link, test, switch o
   } finally {
     server.close();
   }
+});
+
+test("speaking: the words go to the voice server and its audio comes back; a pause says why", async () => {
+  reset();
+  const v = await connected();
+  const audio = await v.speak("Hello, love.");
+  assert.equal(audio.toString(), "ID3 Hello, love.");
+  assert.deepEqual(JSON.parse(stand.lastBody.toString()), { input: "Hello, love.", voice: "default", response_format: "mp3" });
+  stand.mode = "paused";
+  await assert.rejects(v.speak("Hello."), /studio-pc couldn't speak it: the voice server is paused/);
+  reset();
+  // Hearing switched off here doesn't silence the voice: speaking is chosen on its own.
+  v.setOn(false);
+  assert.equal((await v.speak("Hello.")).toString(), "ID3 Hello.");
+  await assert.rejects(new VoiceServer(path.join(tmp, "data", "never.json")).speak("Hello."), /No voice server is connected/);
 });

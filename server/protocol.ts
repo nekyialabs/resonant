@@ -1060,3 +1060,14 @@ export interface VoiceServerInfo {
   /** The last check: on (with what it offers), paused, off (didn't answer) or refused (the key no longer works). */
   status?: { state: "on" | "paused" | "off" | "refused"; jobs?: string[]; card?: string | null; why?: string; at: string } | null;
 }
+
+/** Who speaks the agent's words (Play under a reply, and its voice notes): Settings › Hearing › Speaking. */
+export type SpeakingChoice = "off" | "voice-server" | "elevenlabs";
+
+export interface SpeakingInfo {
+  choice: SpeakingChoice;
+  /** ElevenLabs, with the person's own account. The key never comes back to the page. */
+  elevenlabs: { hasKey: boolean; voiceId: string; model: string };
+  /** The models offered for ElevenLabs, best first. */
+  elevenlabsModels: { id: string; label: string }[];
+}

@@ -928,10 +928,13 @@ export function groupPictures<T extends Item>(items: T[]): (T | ToolItem[])[] {
 
 /** A file Claude sent the person (server/sent-files.ts); it shows like an artifact. */
 export const SEND_FILE_TOOL = "mcp__resonant__send_file";
+export const VOICE_NOTE_TOOL = "mcp__resonant__voice_note";
+/** Tools whose result is a file card in the conversation. */
+export const isSentFile = (name: string) => name === SEND_FILE_TOOL || name === VOICE_NOTE_TOOL;
 /** The agent asking Resonant what this machine has (server/agent-space.ts). */
 export const SPACE_TOOL = "mcp__resonant__space";
 export const BACKGROUND_TOOL = "mcp__resonant__background";
-const isShown = (item: Item): item is ToolItem => item.kind === "tool" && (item.name === ARTIFACT_TOOL || item.name === SEND_FILE_TOOL || isClaudePage(item));
+const isShown = (item: Item): item is ToolItem => item.kind === "tool" && (item.name === ARTIFACT_TOOL || isSentFile(item.name) || isClaudePage(item));
 
 export interface ArtifactVersion {
   id: string;

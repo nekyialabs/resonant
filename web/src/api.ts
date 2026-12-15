@@ -16,6 +16,7 @@ import type {
   TerminalState,
   VersionInfo,
   VoiceServerInfo,
+  SpeakingInfo,
 } from "../../server/protocol";
 export type { TerminalInfo, TerminalState } from "../../server/protocol";
 export type { AvailablePlugin, DiagnosticsInfo, ElicitationAsk, ExtensionsInfo, McpServerInfo, PluginInfo, SkillInfo, SkillState } from "../../server/protocol";
@@ -26,7 +27,7 @@ import type { AgentFacts, AgentTypeInfo, ContextInfo, MessageReactions } from ".
 import { requestError } from "./httpError";
 export { isUnreachable } from "./httpError";
 
-export type { ClodSettings, ClaudeUpdateJob, ClientMessage, MachineInfo, ServerMessage, SessionSummary, VersionInfo, VoiceServerInfo };
+export type { ClodSettings, ClaudeUpdateJob, ClientMessage, MachineInfo, ServerMessage, SessionSummary, SpeakingInfo, VersionInfo, VoiceServerInfo };
 
 /** This machine. Other machines are reached through it, under /api/m/<id>/. */
 export const LOCAL = "local";
@@ -81,6 +82,16 @@ export function apiFor(machine: string) {
     setVoiceServerOn: (on: boolean) => fetch(`${base}/voice-server`, { ...post({ on }), method: "PATCH" }).then((r) => json<VoiceServerInfo>(r)),
     testVoiceServer: () => fetch(`${base}/voice-server/test`, post({})).then((r) => json<{ ok: boolean; message: string; ms?: number; info: VoiceServerInfo }>(r)),
     disconnectVoiceServer: () => fetch(`${base}/voice-server`, { method: "DELETE" }).then((r) => json<VoiceServerInfo>(r)),
+    /** Settings › Hearing › Speaking: who speaks the agent's words (the ElevenLabs key never comes back). */
+    speaking: () => fetch(`${base}/speaking`).then((r) => json<SpeakingInfo>(r)),
+    setSpeaking: (patch: { choice?: SpeakingInfo["choice"]; elevenlabs?: { key?: string; voiceId?: string; model?: string } }) =>
+      fetch(`${base}/speaking`, { ...post(patch), method: "PATCH" }).then((r) => json<SpeakingInfo>(r)),
+    /** Some words in the chosen voice, as audio. */
+    speak: async (text: string) => {
+      const r = await fetch(`${base}/speak`, post({ text }));
+      if (!r.ok) throw new Error(((await r.json().catch(() => null)) as { error?: string } | null)?.error || `HTTP ${r.status}`);
+      return r.blob();
+    },
     sessions: () => fetch(`${base}/sessions`).then((r) => json<{ sessions: SessionSummary[] }>(r)),
     setArchived: (id: string, archived: boolean) =>
       fetch(`${base}/sessions/${encodeURIComponent(id)}/archive`, post({ archived })).then((r) => json<{ ok: true }>(r)),

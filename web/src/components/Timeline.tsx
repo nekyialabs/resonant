@@ -3,7 +3,7 @@ import { HeardWords } from "./HeardWords";
 import { AudioLines, Check, ChevronRight, Copy, Ear, FileDiff, FileText, Mic, Pin, ShieldAlert, Sparkles } from "lucide-react";
 import { subagentLabel } from "./Approval";
 import type { PermissionRequest } from "../../../server/protocol";
-import { SEND_FILE_TOOL, formatDuration, isArtifact, isClaudePage, modelName, revOf, toBlocks, toolSummary, type HeardFile, type TimelineBlock as Block, type Item, type ToolItem } from "../transcript";
+import { isSentFile, formatDuration, isArtifact, isClaudePage, modelName, revOf, toBlocks, toolSummary, type HeardFile, type TimelineBlock as Block, type Item, type ToolItem } from "../transcript";
 import { ArtifactBlock, ClaudePageBlock } from "./Artifacts";
 import { AttachedPictures, AudioPlayer, SentFileBlock, SentPictures } from "./SentFile";
 import { sessionApiBase } from "../api";
@@ -15,11 +15,12 @@ import type { BackgroundTask } from "../../../server/protocol";
 import { AgentBackLine } from "./AgentRow";
 import { WakeLine } from "./WakeLine";
 import { OPEN_AGENT_EVENT } from "../agents";
-import { CompactRow, KeepReplyButton, MoreButton, MsgTime, PromptLinkButton, ReactButton, ReactionChips, RegenerateButton, ReplyButton, ReplyQuote } from "./MessageActions";
+import { CompactRow, MoreButton, MsgTime, ReactButton, ReactionChips, ReplyButton, ReplyQuote } from "./MessageActions";
+import { SpeakButton } from "./SpeakButton";
 import { useWorkbench } from "../workbench";
 import { pinKey } from "../workbenchApi";
 import { useAgentName } from "../agent";
-import { EditFromHereButton, ForkHereButton } from "./Rewind";
+import { EditFromHereButton } from "./Rewind";
 import { useFindReveal } from "./FindBar";
 
 interface Props {
@@ -185,13 +186,11 @@ const BlockView = memo(function BlockView({ block, cwd, latestTodoId, onOpenDiff
         {block.edits.length > 0 && <ChangedFiles edits={block.edits} onOpen={onOpenDiff} />}
         <ReactionChips uuid={block.item.uuid} text={block.item.text} align="start" />
         <div className="msg-tools">
+          <SpeakButton uuid={block.item.uuid} text={block.item.text} />
           <CopyButton text={block.item.text} />
           <ReactButton uuid={block.item.uuid} text={block.item.text} align="start" />
           <ReplyButton uuid={block.item.uuid} text={block.item.text} role="assistant" />
-          <PinButton uuid={block.item.uuid} text={block.item.text} role="assistant" />
-          <KeepReplyButton uuid={block.item.uuid} text={block.item.text} />
-          <ForkHereButton uuid={block.item.uuid} />
-          {last && <RegenerateButton changedFiles={block.edits.length > 0} />}
+          <PinButton uuid={block.item.uuid} text={block.item.text} role="assistant" onlyWhenOn />
           <MoreButton uuid={block.item.uuid} text={block.item.text} role="assistant" last={last} changedFiles={block.edits.length > 0} />
           <MsgTime at={block.item.at} />
         </div>
@@ -200,7 +199,7 @@ const BlockView = memo(function BlockView({ block, cwd, latestTodoId, onOpenDiff
   }
   const item = block.item;
   if (block.pictures) return <SentPictures tools={block.pictures} />;
-  if (item.kind === "tool" && item.name === SEND_FILE_TOOL) return <SentFileBlock tool={item} />;
+  if (item.kind === "tool" && isSentFile(item.name)) return <SentFileBlock tool={item} />;
   if (item.kind === "tool" && isClaudePage(item)) return <ClaudePageBlock tool={item} />;
   if (isArtifact(item)) return <ArtifactBlock tool={item} />;
   switch (item.kind) {
@@ -228,8 +227,7 @@ const BlockView = memo(function BlockView({ block, cwd, latestTodoId, onOpenDiff
               <ReplyButton uuid={item.uuid} text={item.text} role="user" />
               <EditFromHereButton uuid={item.uuid} text={item.text} />
               <CopyButton text={item.text} />
-              <PromptLinkButton text={item.text} />
-              <PinButton uuid={item.uuid} text={item.text} role="user" />
+              <PinButton uuid={item.uuid} text={item.text} role="user" onlyWhenOn />
               <MoreButton uuid={item.uuid} text={item.text} role="user" />
             </div>
           )}
@@ -369,11 +367,13 @@ function ChangedFiles({ edits, onOpen }: { edits: ToolItem[]; onOpen: () => void
 }
 
 /** Pins a message to this conversation's list in the side panel's Library tab. */
-function PinButton({ uuid, text, role }: { uuid?: string; text: string; role: "user" | "assistant" }) {
+function PinButton({ uuid, text, role, onlyWhenOn }: { uuid?: string; text: string; role: "user" | "assistant"; onlyWhenOn?: boolean }) {
   const wb = useWorkbench();
   if (!wb || !uuid) return null;
   const pin = { kind: "message", sessionId: wb.sessionId, uuid, text: excerpt(text), role } as const;
   const on = wb.isPinned(pinKey(pin));
+  // Pin and Unpin live in the ⋯ menu; the row shows the pin only while the message is pinned.
+  if (onlyWhenOn && !on) return null;
   return (
     <button
       className={`btn icon xs muted msg-pin ${on ? "on" : ""}`}

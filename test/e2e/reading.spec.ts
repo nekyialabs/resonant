@@ -115,7 +115,8 @@ test("a prompt link opens New session with the prompt written in, and sends noth
     await expect(mine).toBeVisible({ timeout: 1500 });
   }).toPass({ timeout: 15_000 });
   await mine.hover();
-  await mine.getByRole("button", { name: "Copy as a prompt link" }).click();
+  await mine.getByRole("button", { name: "More" }).click();
+  await page.getByRole("menuitem", { name: "Copy as a prompt link" }).click();
   const copied = await page.evaluate(() => navigator.clipboard.readText());
   const url = new URL(copied);
   expect(url.pathname).toBe("/new");

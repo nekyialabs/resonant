@@ -19,7 +19,7 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import type { ToolItem } from "../transcript";
+import { VOICE_NOTE_TOOL, type ToolItem } from "../transcript";
 import { sessionApiBase } from "../api";
 import { useWorkbench } from "../workbench";
 import { isTouch } from "../mobile";
@@ -35,12 +35,13 @@ export function SentFileBlock({ tool }: { tool: ToolItem }) {
   const base = wb ? sessionApiBase(wb.sessionId) : "/api";
   const file = sentOf(tool);
   const note = typeof tool.input.note === "string" && tool.input.note.trim() ? tool.input.note.trim() : null;
-  const asked = typeof tool.input.name === "string" && tool.input.name ? tool.input.name : String(tool.input.path ?? "a file").split(/[\\/]/).pop();
+  const spoken = tool.name === VOICE_NOTE_TOOL;
+  const asked = spoken ? "the voice note" : typeof tool.input.name === "string" && tool.input.name ? tool.input.name : String(tool.input.path ?? "a file").split(/[\\/]/).pop();
   if (!tool.result) {
     return (
       <div className="mini-card sent-pending">
-        <FileIcon mime="" size={14} />
-        <span className="n shine">Sending {asked}…</span>
+        <FileIcon mime={spoken ? "audio/mpeg" : ""} size={14} />
+        <span className="n shine">{spoken ? "Recording a voice note…" : `Sending ${asked}…`}</span>
       </div>
     );
   }
@@ -53,10 +54,11 @@ export function SentFileBlock({ tool }: { tool: ToolItem }) {
       </div>
     );
   }
-  return <SentFile file={file} base={base} note={note} />;
+  return <SentFile file={file} base={base} note={note} label={spoken ? "Voice note" : undefined} />;
 }
 
-export function SentFile({ file, base, note }: { file: SentRef; base: string; note?: string | null }) {
+/** label: what the card calls it, when not the file's own name (a voice note). */
+export function SentFile({ file, base, note, label }: { file: SentRef; base: string; note?: string | null; label?: string }) {
   const [viewing, setViewing] = useState(false);
   const kind = kindOf(file.mime);
   const url = sentUrl(base, file);
@@ -96,7 +98,7 @@ export function SentFile({ file, base, note }: { file: SentRef; base: string; no
       </figure>
     );
   } else if (kind === "audio") {
-    body = <AudioPlayer file={file} url={url} save={save} />;
+    body = <AudioPlayer file={file} url={url} save={save} label={label} />;
   } else {
     // A PDF opens in the viewer on a computer and in its own tab on a phone, where the
     // phone's own PDF reader is better than anything a page can draw.
@@ -198,7 +200,22 @@ export function AttachedPictures({ images }: { images: string[] }) {
 }
 
 /** A song or a voice memo: one slim row with Resonant's own play button and a waveform to seek on. */
-export function AudioPlayer({ file, url, save = null, className = "", seconds }: { file: SentRef; url: string; save?: React.ReactNode; className?: string; seconds?: number }) {
+export function AudioPlayer({
+  file,
+  url,
+  save = null,
+  className = "",
+  seconds,
+  label,
+}: {
+  file: SentRef;
+  url: string;
+  save?: React.ReactNode;
+  className?: string;
+  seconds?: number;
+  label?: string;
+}) {
+  const shown = label ?? file.name;
   const el = useRef<HTMLAudioElement>(null);
   const [playing, setPlaying] = useState(false);
   const [rawDur, setDur] = useState<number | null>(null);
@@ -227,7 +244,7 @@ export function AudioPlayer({ file, url, save = null, className = "", seconds }:
     <div className={`sent-audio ${className} ${playing ? "on" : ""}`}>
       <button
         className="play"
-        aria-label={playing ? `Pause ${file.name}` : `Play ${file.name}`}
+        aria-label={playing ? `Pause ${shown}` : `Play ${shown}`}
         disabled={failed}
         onClick={() => {
           const a = el.current;
@@ -240,14 +257,14 @@ export function AudioPlayer({ file, url, save = null, className = "", seconds }:
       </button>
       <span className="mid">
         <span className="top">
-          <b title={file.bytes ? `${file.name} · ${formatBytes(file.bytes)}` : file.name}>{file.name}</b>
+          <b title={file.bytes ? `${shown} · ${formatBytes(file.bytes)}` : shown}>{shown}</b>
           <span className="d">{failed ? "Can't play here" : known ? (pos > 0 ? `${fmtTime(pos)} / ${fmtTime(dur!)}` : fmtTime(dur!)) : "–:––"}</span>
         </span>
         <span
           className="wave"
           role="slider"
           tabIndex={0}
-          aria-label={`Position in ${file.name}`}
+          aria-label={`Position in ${shown}`}
           aria-valuemin={0}
           aria-valuemax={known ? Math.round(dur!) : 0}
           aria-valuenow={Math.round(pos)}

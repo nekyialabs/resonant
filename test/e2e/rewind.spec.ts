@@ -75,7 +75,8 @@ test("Fork from here opens a copy of the conversation up to that reply", async (
   await open(page);
   const reply = page.locator(".a-msg", { hasText: "Three beds, south facing." });
   await reply.hover();
-  await reply.getByRole("button", { name: "Fork from here" }).click();
+  await reply.getByRole("button", { name: "More" }).click();
+  await page.getByRole("menuitem", { name: "Fork from here" }).click();
   await expect(page.locator(".u-bub", { hasText: "write beds.md five beds" })).toHaveCount(0);
   await expect(page.getByText("Three beds, south facing.")).toBeVisible();
   await expect(

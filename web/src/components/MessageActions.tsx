@@ -1,9 +1,10 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowRight, BookmarkPlus, Check, CircleAlert, CornerUpLeft, Ellipsis, GitBranch, Link2, Minimize2, Pin, RefreshCw, Reply, SmilePlus } from "lucide-react";
+import { ArrowRight, BookmarkPlus, CircleAlert, CornerUpLeft, Ellipsis, GitBranch, Link2, Minimize2, Pin, RefreshCw, Reply, SmilePlus } from "lucide-react";
 import { promptLink } from "../promptLink";
 import type { MessageReactions } from "../api";
 import type { CompactItem, ReplyRef } from "../transcript";
 import { ActionSheet, type SheetAction } from "./ui/ActionSheet";
+import { RowMenu } from "./ui/RowMenu";
 import { useWorkbench } from "../workbench";
 import { pinKey } from "../workbenchApi";
 import { useAgentName } from "../agent";
@@ -186,71 +187,6 @@ export function ReplyButton({ uuid, text, role }: { uuid?: string; text: string;
   );
 }
 
-/** Copy a link that opens New session with this message written in (one of your own messages). */
-export function PromptLinkButton({ text }: { text: string }) {
-  const wb = useWorkbench();
-  const [done, setDone] = useState(false);
-  if (!text.trim()) return null;
-  const copy = () =>
-    navigator.clipboard
-      ?.writeText(promptLink(text, wb?.cwd))
-      .then(() => {
-        setDone(true);
-        setTimeout(() => setDone(false), 1500);
-      })
-      .catch(() => {});
-  return (
-    <button
-      type="button"
-      className="btn icon xs muted desk-only"
-      aria-label={done ? "Prompt link copied" : "Copy as a prompt link"}
-      data-tip={done ? "Copied. The link opens New session with this written in" : "Copy as a prompt link: it fills in New session and never sends"}
-      onClick={copy}
-    >
-      {done ? <Check size={14} strokeWidth={1.75} aria-hidden="true" /> : <Link2 size={14} strokeWidth={1.75} aria-hidden="true" />}
-    </button>
-  );
-}
-
-export function KeepReplyButton({ uuid, text }: { uuid?: string; text: string }) {
-  const chat = useChatActions();
-  if (!chat || !uuid) return null;
-  return (
-    <button type="button" className="btn icon xs muted desk-only" aria-label="Keep as a document" data-tip="Keep as a document beside the chat" onClick={() => chat.keep(uuid, text)}>
-      <BookmarkPlus size={14} strokeWidth={1.75} aria-hidden="true" />
-    </button>
-  );
-}
-
-/** Regenerate asks once: the reply it replaces is gone from the conversation afterwards. */
-export function RegenerateButton({ changedFiles }: { changedFiles: boolean }) {
-  const chat = useChatActions();
-  const [asking, setAsking] = useState(false);
-  const wrap = useRef<HTMLSpanElement>(null);
-  useEffect(() => {
-    if (!asking) return;
-    wrap.current?.querySelector<HTMLElement>(".regen-pop .primary")?.focus();
-    const onDown = (e: PointerEvent) => !wrap.current?.contains(e.target as Node) && setAsking(false);
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setAsking(false);
-    document.addEventListener("pointerdown", onDown);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("pointerdown", onDown);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [asking]);
-  if (!chat?.regenerate) return null;
-  const run = chat.regenerate;
-  return (
-    <span className="react-wrap desk-only" ref={wrap}>
-      <button type="button" className="btn icon xs muted" aria-label="Regenerate" aria-expanded={asking} data-tip="Regenerate this reply" onClick={() => setAsking(!asking)}>
-        <RefreshCw size={14} strokeWidth={1.75} aria-hidden="true" />
-      </button>
-      {asking && <RegenerateAsk changedFiles={changedFiles} onCancel={() => setAsking(false)} onRun={() => (setAsking(false), run())} />}
-    </span>
-  );
-}
-
 function RegenerateAsk({ changedFiles, onCancel, onRun }: { changedFiles: boolean; onCancel: () => void; onRun: () => void }) {
   const agent = useAgentName();
   return (
@@ -272,13 +208,14 @@ function RegenerateAsk({ changedFiles, onCancel, onRun }: { changedFiles: boolea
   );
 }
 
-/** On a phone: what doesn't fit in the row (keep, regenerate, pin), in an action sheet. */
+/** ⋯ under a message: what doesn't need to be in the row. A small menu with a mouse, a sheet on a phone. */
 export function MoreButton({ uuid, text, role, last, changedFiles }: { uuid?: string; text: string; role: "user" | "assistant"; last?: boolean; changedFiles?: boolean }) {
   const agent = useAgentName();
   const chat = useChatActions();
   const wb = useWorkbench();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState<null | "sheet" | { x: number; y: number }>(null);
   const [asking, setAsking] = useState(false);
+  const touch = useRef(false);
   if (!chat || !uuid) return null;
   const pin = wb ? ({ kind: "message", sessionId: wb.sessionId, uuid, text: text.slice(0, 280), role } as const) : null;
   const pinned = pin ? wb!.isPinned(pinKey(pin)) : false;
@@ -287,18 +224,36 @@ export function MoreButton({ uuid, text, role, last, changedFiles }: { uuid?: st
   if (role === "assistant") actions.push({ label: "Keep as a document", Icon: BookmarkPlus, run: () => chat.keep(uuid, text) });
   if (role === "user" && text.trim())
     actions.push({ label: "Copy as a prompt link", Icon: Link2, run: () => void navigator.clipboard?.writeText(promptLink(text, wb?.cwd)).catch(() => {}) });
-  if (role === "assistant" && last && chat.regenerate) actions.push({ label: "Regenerate", Icon: RefreshCw, run: () => setAsking(true) });
   if (role === "assistant" && chat.forkAt) {
     const fork = chat.forkAt;
     actions.push({ label: "Fork from here", Icon: GitBranch, run: () => fork(uuid) });
   }
+  if (role === "assistant" && last && chat.regenerate) actions.push({ label: "Regenerate", Icon: RefreshCw, run: () => setAsking(true) });
+  if (!actions.length) return null;
   const run = chat.regenerate;
+  const title = role === "assistant" ? `${agent}'s message` : "Your message";
   return (
-    <span className="react-wrap touch-only">
-      <button type="button" className="btn icon xs muted" aria-label="More" onClick={() => setOpen(true)}>
+    <span className="react-wrap more-wrap">
+      <button
+        type="button"
+        className="btn icon xs muted"
+        aria-label="More"
+        aria-haspopup="menu"
+        aria-expanded={Boolean(open)}
+        data-tip="More"
+        onPointerDown={(e) => (touch.current = e.pointerType === "touch")}
+        onClick={(e) => {
+          // A finger or a narrow screen gets the sheet; a mouse or a keyboard gets a small menu by the button,
+          // even on a laptop with a touch screen.
+          if (touch.current || window.innerWidth < 640) return setOpen("sheet");
+          const r = e.currentTarget.getBoundingClientRect();
+          setOpen({ x: r.left, y: r.bottom + 4 });
+        }}
+      >
         <Ellipsis size={14} strokeWidth={1.75} aria-hidden="true" />
       </button>
-      {open && <ActionSheet title={role === "assistant" ? `${agent}'s message` : "Your message"} subtitle={quoteOf(text, 80)} actions={actions} onClose={() => setOpen(false)} />}
+      {open === "sheet" && <ActionSheet title={title} subtitle={quoteOf(text, 80)} actions={actions} onClose={() => setOpen(null)} />}
+      {open && open !== "sheet" && <RowMenu title={title} at={open} actions={actions} onClose={() => setOpen(null)} />}
       {asking && run && <RegenerateAsk changedFiles={Boolean(changedFiles)} onCancel={() => setAsking(false)} onRun={() => (setAsking(false), run())} />}
     </span>
   );
