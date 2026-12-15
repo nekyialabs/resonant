@@ -1,5 +1,7 @@
-import { useEffect, useState } from "react";
-import { apiFor, type VoiceServerInfo } from "../api";
+import { useEffect, useRef, useState } from "react";
+import { apiFor, type SpeakingInfo, type VoiceServerInfo } from "../api";
+import { useAgentName } from "../agent";
+import { forgetSpeechReady } from "../components/SpeakButton";
 import type { RequestError } from "../httpError";
 import type { SpeechModelChoice, VoiceListening } from "../../../server/protocol";
 import { Select, type SelectOption } from "../components/ui/Select";
@@ -58,7 +60,181 @@ export function HearingSection() {
       </SettingsGroup>
       <SavedNote saved={saved} error={error} />
       <VoiceServerGroup machine={machine} machineName={name} />
+      <SpeakingGroup machine={machine} machineName={name} />
     </>
+  );
+}
+
+const CHOICE_HINTS: Record<SpeakingInfo["choice"], (agent: string) => string> = {
+  off: (agent) => `No Play button under replies, and ${agent} can't send voice notes.`,
+  "voice-server": (agent) => `${agent}'s voice comes from the voice set up on your voice server. Free, and it stays on your computers.`,
+  elevenlabs: () => "Uses your own ElevenLabs account: its voices, your key, your credits.",
+};
+
+/**
+ * Who speaks the agent's words: Play under a reply, and the voice notes the agent sends. One
+ * choice for both: off, the voice server, or ElevenLabs with the person's own key and voice.
+ */
+function SpeakingGroup({ machine, machineName }: { machine: string; machineName: string }) {
+  const agent = useAgentName();
+  const [info, setInfo] = useState<SpeakingInfo | null>(null);
+  const [old, setOld] = useState(false);
+  const [key, setKey] = useState("");
+  const [voiceId, setVoiceId] = useState("");
+  const [busy, setBusy] = useState<"" | "save" | "try">("");
+  const [error, setError] = useState("");
+  const [saved, setSaved] = useState(false);
+  const sample = useRef<HTMLAudioElement | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    setInfo(null);
+    setOld(false);
+    setError("");
+    apiFor(machine)
+      .speaking()
+      .then((v) => {
+        if (cancelled) return;
+        setInfo(v);
+        setVoiceId(v.elevenlabs.voiceId);
+      })
+      .catch((err: RequestError) => {
+        if (cancelled) return;
+        if (err.status === 404) setOld(true);
+        else setError(err.message);
+      });
+    return () => {
+      cancelled = true;
+      sample.current?.pause();
+    };
+  }, [machine]);
+
+  const save = async (patch: Parameters<ReturnType<typeof apiFor>["setSpeaking"]>[0]) => {
+    setBusy("save");
+    setError("");
+    setSaved(false);
+    try {
+      const v = await apiFor(machine).setSpeaking(patch);
+      setInfo(v);
+      setVoiceId(v.elevenlabs.voiceId);
+      forgetSpeechReady();
+      setSaved(true);
+      setTimeout(() => setSaved(false), 1500);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const tryIt = async () => {
+    setBusy("try");
+    setError("");
+    try {
+      const blob = await apiFor(machine).speak(`Hello, it's ${agent}. This is how I sound when you press play.`);
+      sample.current?.pause();
+      const a = new Audio(URL.createObjectURL(blob));
+      a.onended = () => URL.revokeObjectURL(a.src);
+      sample.current = a;
+      await a.play();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  if (old) {
+    return (
+      <SettingsGroup title="Speaking">
+        <SettingsRow title="Speaking" hint={`Update ${machineName}'s Resonant to use this.`} />
+      </SettingsGroup>
+    );
+  }
+
+  const choice = info?.choice ?? "voice-server";
+  const el = info?.elevenlabs;
+  const ready = choice === "voice-server" || (choice === "elevenlabs" && el?.hasKey && el.voiceId);
+  return (
+    <section className="st-group">
+      <h3 className="st-group-h">Speaking</h3>
+      <p className="st-note">
+        How {agent} sounds when you press Play under a reply, and in the voice notes {agent} sends you. Set on {machineName}.
+      </p>
+      <div className="st-card">
+        <SettingsRow title="Voice" hint={CHOICE_HINTS[choice](agent)}>
+          <Select
+            className="align-end"
+            label="Who speaks"
+            disabled={!info || busy !== ""}
+            value={choice}
+            onChange={(v) => void save({ choice: v as SpeakingInfo["choice"] })}
+            options={[
+              { value: "voice-server", label: "Voice server" },
+              { value: "elevenlabs", label: "ElevenLabs" },
+              { value: "off", label: "Off" },
+            ]}
+          />
+        </SettingsRow>
+        {choice === "elevenlabs" && el && (
+          <>
+            <SettingsRow
+              title="API key"
+              hint={el.hasKey ? `Saved on ${machineName}. Type a new one to replace it.` : "From elevenlabs.io: Developers, then API keys. It stays on this machine."}
+            >
+              <input
+                className="field mono"
+                type="password"
+                aria-label="ElevenLabs API key"
+                placeholder={el.hasKey ? "•••••••• saved" : "sk_…"}
+                autoComplete="off"
+                spellCheck={false}
+                value={key}
+                onChange={(e) => setKey(e.target.value)}
+                onBlur={() => key.trim() && void save({ elevenlabs: { key: key.trim() } }).then(() => setKey(""))}
+                onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+              />
+              {el.hasKey && !key && (
+                <button type="button" className="btn sm muted" disabled={busy !== ""} onClick={() => void save({ elevenlabs: { key: "" } })}>
+                  Forget
+                </button>
+              )}
+            </SettingsRow>
+            <SettingsRow title="Voice id" hint="In ElevenLabs, open the voice under Voices and copy its ID.">
+              <input
+                className="field mono"
+                aria-label="ElevenLabs voice id"
+                placeholder="21m00Tcm4TlvDq8ikWAM"
+                autoComplete="off"
+                spellCheck={false}
+                value={voiceId}
+                onChange={(e) => setVoiceId(e.target.value)}
+                onBlur={() => voiceId.trim() !== el.voiceId && void save({ elevenlabs: { voiceId: voiceId.trim() } })}
+                onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+              />
+            </SettingsRow>
+            <SettingsRow title="Model">
+              <Select
+                className="align-end"
+                label="ElevenLabs model"
+                disabled={busy !== ""}
+                value={el.model}
+                onChange={(v) => void save({ elevenlabs: { model: v } })}
+                options={(info?.elevenlabsModels ?? []).map((m) => ({ value: m.id, label: m.label }))}
+              />
+            </SettingsRow>
+          </>
+        )}
+        {choice !== "off" && (
+          <div className="st-row vs-acts">
+            <button type="button" className="btn sm" disabled={!ready || busy !== ""} onClick={() => void tryIt()}>
+              {busy === "try" ? "Making it…" : "Try the voice"}
+            </button>
+          </div>
+        )}
+      </div>
+      <SavedNote saved={saved} error={error} />
+    </section>
   );
 }
 

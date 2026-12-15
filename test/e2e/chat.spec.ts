@@ -60,7 +60,8 @@ test("react, reply, regenerate: the conversation's extras", async ({ page }) => 
   // Regenerate the last reply: it comes again, once.
   const last = page.locator(".a-msg").last();
   await last.hover();
-  await last.getByRole("button", { name: "Regenerate" }).click();
+  await last.getByRole("button", { name: "More" }).click();
+  await page.getByRole("menuitem", { name: "Regenerate" }).click();
   await page.locator(".regen-pop").getByRole("button", { name: "Regenerate" }).click();
   await expect(page.locator(".u-msg").filter({ hasText: "Why those names?" })).toHaveCount(1);
   await expect(page.locator(".a-msg").last()).toContainText("Why those names?");

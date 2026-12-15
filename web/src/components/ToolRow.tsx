@@ -3,7 +3,7 @@ import { BookOpen, Bot, Brain, ChevronRight, Compass, Eye, FilePlus, FolderGit2,
 import type { BackgroundTask } from "../../../server/protocol";
 import { BackgroundOutput } from "./BackgroundStrip";
 import { clock } from "../agents";
-import { ARTIFACT_TOOL, BACKGROUND_TOOL, EDIT_TOOLS, formatDuration, PREVIEW_TOOL, SEND_FILE_TOOL, SPACE_TOOL, groupPictures, isClaudePage, toolSummary, type Blocked, type Item, type ToolItem } from "../transcript";
+import { ARTIFACT_TOOL, BACKGROUND_TOOL, EDIT_TOOLS, formatDuration, PREVIEW_TOOL, isSentFile, SPACE_TOOL, groupPictures, isClaudePage, toolSummary, type Blocked, type Item, type ToolItem } from "../transcript";
 import { ArtifactBlock, ClaudePageBlock } from "./Artifacts";
 import { SentFileBlock, SentPictures } from "./SentFile";
 import { DiffView, diffForTool } from "./DiffView";
@@ -127,7 +127,7 @@ export function WorkList({ items, cwd, latestTodoId, live }: { items: Item[]; cw
           case "tool":
             if (item.name === "TodoWrite" && item.id === latestTodoId) return <PlanCard key={item.key} todos={item.input.todos} />;
             if (item.name === ARTIFACT_TOOL) return <ArtifactBlock key={item.key} tool={item} />;
-            if (item.name === SEND_FILE_TOOL) return <SentFileBlock key={item.key} tool={item} />;
+            if (isSentFile(item.name)) return <SentFileBlock key={item.key} tool={item} />;
             if (isClaudePage(item)) return <ClaudePageBlock key={item.key} tool={item} />;
             if (AGENT_TOOLS.has(item.name))
               return (

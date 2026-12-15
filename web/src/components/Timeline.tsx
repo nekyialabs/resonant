@@ -3,7 +3,7 @@ import { HeardWords } from "./HeardWords";
 import { AudioLines, Check, ChevronRight, Copy, Ear, FileDiff, FileText, Mic, Pin, ShieldAlert, Sparkles } from "lucide-react";
 import { subagentLabel } from "./Approval";
 import type { PermissionRequest } from "../../../server/protocol";
-import { SEND_FILE_TOOL, formatDuration, isArtifact, isClaudePage, modelName, revOf, toBlocks, toolSummary, type HeardFile, type TimelineBlock as Block, type Item, type ToolItem } from "../transcript";
+import { isSentFile, formatDuration, isArtifact, isClaudePage, modelName, revOf, toBlocks, toolSummary, type HeardFile, type TimelineBlock as Block, type Item, type ToolItem } from "../transcript";
 import { ArtifactBlock, ClaudePageBlock } from "./Artifacts";
 import { AttachedPictures, AudioPlayer, SentFileBlock, SentPictures } from "./SentFile";
 import { sessionApiBase } from "../api";
@@ -199,7 +199,7 @@ const BlockView = memo(function BlockView({ block, cwd, latestTodoId, onOpenDiff
   }
   const item = block.item;
   if (block.pictures) return <SentPictures tools={block.pictures} />;
-  if (item.kind === "tool" && item.name === SEND_FILE_TOOL) return <SentFileBlock tool={item} />;
+  if (item.kind === "tool" && isSentFile(item.name)) return <SentFileBlock tool={item} />;
   if (item.kind === "tool" && isClaudePage(item)) return <ClaudePageBlock tool={item} />;
   if (isArtifact(item)) return <ArtifactBlock tool={item} />;
   switch (item.kind) {

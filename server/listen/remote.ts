@@ -146,6 +146,10 @@ function unreachable(e: unknown): string {
 }
 
 /** This machine's connection to a voice server, and asking it to hear. */
+/** Speaking runs at a little over half real time on a mid-range card: a few seconds to start, then ~15 characters a second. */
+const SPEAK_BASE_MS = 20_000;
+const SPEAK_MS_PER_CHAR = 250;
+
 export class VoiceServer {
   private link: VoiceServerLink | null;
   private checked: { at: number; state: Promise<VoiceServerState> } | null = null;
@@ -327,6 +331,29 @@ export class VoiceServer {
     const ms = Date.now() - started;
     const jobs = s.jobs.length ? ` It offers ${listOf(s.jobs)}.` : "";
     return { ok: true, ms, message: `Heard a test sound on ${this.place(s)} in ${(ms / 1000).toFixed(1)} s.${jobs}` };
+  }
+
+  /**
+   * Say some words in a voice on the voice server (its "voice" job). Resolves to the audio, or
+   * throws with a plain reason: not connected, paused, no voice set up there.
+   */
+  async speak(input: string, voice = "default", format: "mp3" | "wav" = "mp3"): Promise<Buffer> {
+    const link = this.link;
+    if (!link) throw new Error("No voice server is connected.");
+    // Not held back by "Hear on the voice server": speaking has its own choice (Settings › Hearing › Speaking).
+    let res: Response;
+    try {
+      res = await fetch(`${link.url}/v1/audio/speech`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${link.key}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ input, voice, response_format: format }),
+        signal: AbortSignal.timeout(SPEAK_BASE_MS + input.length * SPEAK_MS_PER_CHAR),
+      });
+    } catch (e) {
+      throw new Error(`${link.server} didn't answer: ${unreachable(e)}.`, { cause: e });
+    }
+    if (!res.ok) throw new Error(`${link.server} couldn't speak it: ${await errorOf(res)}`);
+    return Buffer.from(await res.arrayBuffer());
   }
 
   /** Where it hears, for the agent: "studio-pc's graphics card". */

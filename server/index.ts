@@ -55,6 +55,7 @@ import { defaultEars, defaultSpeech, Hearing } from "./hearing.js";
 import { hearingProcess } from "./listen/process.js";
 import { VoiceServerRunner } from "./listen/remote.js";
 import { registerVoiceServer, voiceServer } from "./voice-server-routes.js";
+import { registerSpeak } from "./speak.js";
 import { setHomeBackend } from "./home-tools.js";
 import { PlanLimits, registerHome } from "./home-routes.js";
 import { KeepStore } from "./keep.js";
@@ -292,6 +293,7 @@ registerExtras(app);
 registerMachines(app);
 registerSettings(app);
 registerVoiceServer(app);
+registerSpeak(app);
 registerAgentSpace(app);
 registerVersions(app, { busy: () => hub.registry.all().some((r) => r.status !== "idle"), name: localName });
 // Notifications for sessions on paired machines reach your devices through this one.

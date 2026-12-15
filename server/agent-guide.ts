@@ -34,6 +34,7 @@ export const GUIDES = {
       artifact:
         'To show something you made. mode "show": once, inline above your reply (a chart, diagram, table, quick mockup). mode "keep": a card that opens beside the chat, with a new version each time you call again with the same id (a plan, a doc, a page). Use Resonant\'s theme variables, not your own colours.',
       preview: "To look at a web page, an HTML file in this folder, or an artifact before the person does: a screenshot plus its console errors. Check instead of guessing.",
+      voice_note: "To send the person a voice note in your own voice (the voice they chose in Settings › Hearing › Speaking): a goodnight, a hello, something better heard than read, or when they ask to hear you. Write it the way you'd say it.",
       send_file: "To give the person a real file from this computer (a PDF, a picture, audio, video, a zip, a document). They can open or download it, on their phone too. Several pictures sent one after another show as a grid.",
       react: "To react to one of the person's messages with an emoji, as in a chat app. Leave message out for their latest.",
       background: "To set a picture file from this computer as this conversation's background (softened so words stay readable), make it fainter or clearer, choose which part stays in view, or take it away. When they ask, or a picture would make this conversation feel like a place; they can change it too.",
@@ -212,7 +213,7 @@ function reachFor(f: SpaceFacts, shelves: string[]): string {
           `- To publish a page on claude.ai, or open a claude.ai/artifact/ link: Claude Code's Artifact tool, only when they ask for claude.ai or a link to share. It opens in the side panel too, as a copy.`,
         ]
       : []),
-    `- To give them a real file: mcp__resonant__send_file.`,
+    `- To give them a real file: mcp__resonant__send_file. To say something in your own voice: mcp__resonant__voice_note.`,
     `- To check a page or an artifact before they see it: mcp__resonant__preview.`,
     `- To react to their message: mcp__resonant__react.`,
     `- To set or take away this conversation's background picture: mcp__resonant__background.`,

@@ -135,24 +135,6 @@ export function EditFromHereButton({ uuid, text }: { uuid?: string; text: string
   );
 }
 
-/** On a reply: carry on from here in a copy of the conversation. */
-export function ForkHereButton({ uuid }: { uuid?: string }) {
-  const chat = useChatActions();
-  if (!chat?.forkAt || !uuid) return null;
-  const run = chat.forkAt;
-  return (
-    <button
-      type="button"
-      className="btn icon xs muted desk-only"
-      aria-label="Fork from here"
-      data-tip="Fork from here: a new session with the conversation up to this reply"
-      onClick={() => run(uuid)}
-    >
-      <GitBranch size={14} strokeWidth={1.75} aria-hidden="true" />
-    </button>
-  );
-}
-
 /** Ask before going back: what goes, which files, and the two ways (T3 Code's layout). */
 export function RewindDialog({
   ask,

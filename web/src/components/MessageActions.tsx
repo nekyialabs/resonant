@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowRight, BookmarkPlus, Check, CircleAlert, CornerUpLeft, Ellipsis, GitBranch, Link2, Minimize2, Pin, RefreshCw, Reply, SmilePlus } from "lucide-react";
+import { ArrowRight, BookmarkPlus, CircleAlert, CornerUpLeft, Ellipsis, GitBranch, Link2, Minimize2, Pin, RefreshCw, Reply, SmilePlus } from "lucide-react";
 import { promptLink } from "../promptLink";
 import type { MessageReactions } from "../api";
 import type { CompactItem, ReplyRef } from "../transcript";
@@ -184,71 +184,6 @@ export function ReplyButton({ uuid, text, role }: { uuid?: string; text: string;
     <button type="button" className="btn icon xs muted" aria-label="Reply" data-tip="Reply to this message" onClick={() => chat.reply({ uuid, role, text: quoteOf(text) })}>
       <Reply size={14} strokeWidth={1.75} aria-hidden="true" />
     </button>
-  );
-}
-
-/** Copy a link that opens New session with this message written in (one of your own messages). */
-export function PromptLinkButton({ text }: { text: string }) {
-  const wb = useWorkbench();
-  const [done, setDone] = useState(false);
-  if (!text.trim()) return null;
-  const copy = () =>
-    navigator.clipboard
-      ?.writeText(promptLink(text, wb?.cwd))
-      .then(() => {
-        setDone(true);
-        setTimeout(() => setDone(false), 1500);
-      })
-      .catch(() => {});
-  return (
-    <button
-      type="button"
-      className="btn icon xs muted desk-only"
-      aria-label={done ? "Prompt link copied" : "Copy as a prompt link"}
-      data-tip={done ? "Copied. The link opens New session with this written in" : "Copy as a prompt link: it fills in New session and never sends"}
-      onClick={copy}
-    >
-      {done ? <Check size={14} strokeWidth={1.75} aria-hidden="true" /> : <Link2 size={14} strokeWidth={1.75} aria-hidden="true" />}
-    </button>
-  );
-}
-
-export function KeepReplyButton({ uuid, text }: { uuid?: string; text: string }) {
-  const chat = useChatActions();
-  if (!chat || !uuid) return null;
-  return (
-    <button type="button" className="btn icon xs muted desk-only" aria-label="Keep as a document" data-tip="Keep as a document beside the chat" onClick={() => chat.keep(uuid, text)}>
-      <BookmarkPlus size={14} strokeWidth={1.75} aria-hidden="true" />
-    </button>
-  );
-}
-
-/** Regenerate asks once: the reply it replaces is gone from the conversation afterwards. */
-export function RegenerateButton({ changedFiles }: { changedFiles: boolean }) {
-  const chat = useChatActions();
-  const [asking, setAsking] = useState(false);
-  const wrap = useRef<HTMLSpanElement>(null);
-  useEffect(() => {
-    if (!asking) return;
-    wrap.current?.querySelector<HTMLElement>(".regen-pop .primary")?.focus();
-    const onDown = (e: PointerEvent) => !wrap.current?.contains(e.target as Node) && setAsking(false);
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setAsking(false);
-    document.addEventListener("pointerdown", onDown);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("pointerdown", onDown);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [asking]);
-  if (!chat?.regenerate) return null;
-  const run = chat.regenerate;
-  return (
-    <span className="react-wrap desk-only" ref={wrap}>
-      <button type="button" className="btn icon xs muted" aria-label="Regenerate" aria-expanded={asking} data-tip="Regenerate this reply" onClick={() => setAsking(!asking)}>
-        <RefreshCw size={14} strokeWidth={1.75} aria-hidden="true" />
-      </button>
-      {asking && <RegenerateAsk changedFiles={changedFiles} onCancel={() => setAsking(false)} onRun={() => (setAsking(false), run())} />}
-    </span>
   );
 }
 
