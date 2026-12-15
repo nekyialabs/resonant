@@ -113,6 +113,12 @@ def create_api(config: Config, keys: KeyStore, keeper: Keeper, queue: JobQueue) 
         key, secret = traded
         return {"key": secret, "name": key.name, "server": config.name, "url": config.address()}
 
+    @app.post("/v1/disconnect")
+    async def disconnect(me: Key = Depends(caller)):
+        """A machine gives its own key back (Resonant's Disconnect)."""
+        keys.revoke(me.id)
+        return {"ok": True}
+
     @app.get("/v1/health")
     async def health(_: Key = Depends(caller)):
         return {

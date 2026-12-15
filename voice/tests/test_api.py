@@ -72,3 +72,8 @@ def test_other_sample_rates(api, key):
     sf.write(buf, np.stack([np.sin(2 * np.pi * 440 * t)] * 2, axis=1) * 0.3, 44100, format="FLAC")
     v = api.post("/v1/audio/transcriptions", files={"file": ("a.flac", buf.getvalue())}, data={"response_format": "verbose_json"}, headers=key).json()
     assert v["duration"] == 1.0 and v["text"] == "hello"
+
+
+def test_a_machine_can_give_its_key_back(api, key):
+    assert api.post("/v1/disconnect", headers=key).json() == {"ok": True}
+    assert api.get("/v1/health", headers=key).status_code == 401

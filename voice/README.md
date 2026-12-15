@@ -17,6 +17,7 @@ Design: [Resonant Voice: a voice suite on the PC](https://claude.ai/artifact/AhS
 | `POST /v1/audio/tone` | How the voice sounds, in a few plain sentences. |
 | `POST /v1/audio/listen` | One upload, any of the three (`parts=words,sounds,tone`). One part failing doesn't lose the others. |
 | `POST /v1/connect` | Trade a connect link's code for a key (the only call without a key). |
+| `POST /v1/disconnect` | A machine gives its own key back. |
 
 Every other call needs `Authorization: Bearer rvk_...`. Audio can be WAV, FLAC, OGG or MP3 (more with ffmpeg on the machine), up to 15 minutes and 100 MB. Recordings are heard in memory; nothing is written to disk, and the log holds no words.
 
