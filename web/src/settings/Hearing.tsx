@@ -151,8 +151,9 @@ function VoiceServerGroup({ machine, machineName }: { machine: string; machineNa
 
   const intro = (
     <p className="st-note">
-      A voice server is Resonant Voice running on a computer with a graphics card. It hears {machineName}'s voice messages first, quicker, and says how the
-      voice sounded. When it's off or slow, {machineName} hears them itself, as it does now.
+      Optional. {machineName} hears voice messages itself with Resonant's built-in hearing, and that needs nothing more. If you run Resonant Voice on a computer
+      with a graphics card, connect it here: it hears them first, quicker, and says how the voice sounded. When it's off or slow, {machineName} hears them
+      itself, as it does now.
     </p>
   );
 

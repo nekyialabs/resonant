@@ -33,6 +33,8 @@ The listening is built into Resonant (`server/listen/`), with nothing extra to i
 
 ## A voice server on a graphics card
 
+**This is optional.** Resonant's built-in hearing, described above, is the default: it runs on any machine Resonant runs on and needs nothing extra. Most setups never need a voice server. If you can't run one, or don't want to, leave Settings › Hearing › Voice server empty and nothing changes.
+
 A machine can hand its listening to a voice server: [Resonant Voice](../voice/README.md), running on a computer with a graphics card (a home PC, say) and reached over your tailnet with a key. It hears each recording quicker, with the same kinds of models, and adds **how the voice sounded** (its tone model's observations, a few plain sentences). Resonant on a VPS is the usual case: its own processor still works, the PC just does it better.
 
 **The models it uses.** None of them come with Resonant: the voice server downloads its own onto the computer it runs on, and Resonant only sends it recordings and reads back what it heard. They are the same kinds of model Resonant uses on its own, so a note reads the same either way, plus one Resonant can't run without a graphics card:

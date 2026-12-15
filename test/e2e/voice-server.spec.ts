@@ -21,13 +21,15 @@ const voice = http.createServer((req, res) => {
     const key = (req.headers.authorization ?? "").replace(/^Bearer /, "");
     if (req.url === "/v1/connect") {
       const { code, name } = JSON.parse(Buffer.concat(chunks).toString()) as { code: string; name: string };
-      if (!codes.delete(code)) return send(400, { error: { message: "this connect link is used up or too old; make a new one on the voice server's page", code: "bad_link" } });
+      if (!codes.delete(code))
+        return send(400, { error: { message: "this connect link is used up or too old; make a new one on the voice server's page", code: "bad_link" } });
       const secret = `rvk_${Math.random().toString(36).slice(2)}`;
       keys.add(secret);
       return send(200, { key: secret, name, server: "studio-pc" });
     }
     if (!keys.has(key)) return send(401, { error: { message: "a voice server key is needed", code: "invalid_api_key" } });
-    if (req.url === "/v1/health") return send(200, { ok: true, paused: false, name: "studio-pc", jobs: ["words", "sounds", "tone"], card: { name: "RTX 5060 Ti" } });
+    if (req.url === "/v1/health")
+      return send(200, { ok: true, paused: false, name: "studio-pc", jobs: ["words", "sounds", "tone"], card: { name: "RTX 5060 Ti" } });
     if (req.url === "/v1/disconnect") {
       disconnects++;
       keys.delete(key);
@@ -64,7 +66,7 @@ test("connect a voice server with its link, test it, switch it off, and disconne
     await expect(page.getByRole("status").filter({ hasText: "Connected to studio-pc: words, sounds and tone. Not used yet." })).toBeVisible();
     await expect(page.getByText(`${origin} · knows this machine as`)).toBeVisible();
 
-    await page.getByRole("button", { name: "Test" }).click();
+    await page.getByRole("button", { name: "Test", exact: true }).click();
     await expect(page.getByText(/^Heard a test sound on studio-pc's graphics card in \d+\.\d s\. It offers words, sounds and tone\.$/)).toBeVisible();
 
     const toggle = page.getByRole("switch", { name: "Hear on the voice server when it's on" });
@@ -72,8 +74,8 @@ test("connect a voice server with its link, test it, switch it off, and disconne
     await toggle.locator("..").click();
     await expect(page.getByText("Connected to studio-pc, but switched off: voice messages are heard here.")).toBeVisible();
 
-    await page.getByRole("button", { name: "Disconnect" }).click();
-    await page.getByRole("button", { name: "Disconnect" }).click();
+    await page.getByRole("button", { name: "Disconnect", exact: true }).click();
+    await page.getByRole("button", { name: "Disconnect", exact: true }).click();
     await expect(page.getByText("Disconnected from studio-pc. Voice messages are heard here.")).toBeVisible();
     await expect(link).toBeVisible();
     expect(disconnects).toBe(1);
