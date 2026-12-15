@@ -9,9 +9,9 @@ const keep = '<resonant-keep day="2026-12-13" now="12:02">Owed: nothing open.</r
 const context = '<resonant-context percent="60">Your context window is 60% full.</resonant-context>\n\n';
 
 test("a message saved with the lines as their own blocks keeps only the person's words", () => {
-  const msg = { type: "user", uuid: "u1", message: { role: "user", content: [{ type: "text", text: `${keep}\n${home}` }, { type: "text", text: "Good morning sir~" }] } };
+  const msg = { type: "user", uuid: "u1", message: { role: "user", content: [{ type: "text", text: `${keep}\n${home}` }, { type: "text", text: "Good morning" }] } };
   const out = forPage(msg);
-  assert.deepEqual(out.message.content, [{ type: "text", text: "Good morning sir~" }]);
+  assert.deepEqual(out.message.content, [{ type: "text", text: "Good morning" }]);
   assert.equal(out.uuid, "u1");
   // The saved message itself is left alone: the agent still reads it.
   assert.match(msg.message.content[0]!.text, /resonant-home/);
