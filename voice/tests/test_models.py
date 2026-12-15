@@ -72,11 +72,15 @@ def test_model_choices(tmp_path):
     assert models() == ["cohere", "ced-base"]
     assert models(RESONANT_VOICE_WORDS="cohere-nano", RESONANT_VOICE_SOUNDS="ced-small") == ["cohere-nano", "ced-small"]
     assert models(RESONANT_VOICE_WORDS="off", RESONANT_VOICE_SOUNDS="off", RESONANT_VOICE_TONE_PYTHON="py", RESONANT_VOICE_MOSS_CODE="c") == ["moss-audio-4b"]
-    assert models(RESONANT_VOICE_STANDIN="1") == ["stand-in-words", "stand-in-sounds", "stand-in-tone"]
+    assert models(RESONANT_VOICE_STANDIN="1") == ["stand-in-words", "stand-in-sounds", "stand-in-tone", "stand-in-voice"]
+    assert models(RESONANT_VOICE_WORDS="off", RESONANT_VOICE_SOUNDS="off", RESONANT_VOICE_SPEECH_PYTHON="py") == ["qwen3-tts-1.7b"]
+    assert models(RESONANT_VOICE_WORDS="off", RESONANT_VOICE_SOUNDS="off", RESONANT_VOICE_SPEECH_PYTHON="py", RESONANT_VOICE_SPEECH="off") == []
     with pytest.raises(ValueError):
         models(RESONANT_VOICE_WORDS="whisper")
     with pytest.raises(ValueError):
         models(RESONANT_VOICE_TONE="moss")
+    with pytest.raises(ValueError):
+        models(RESONANT_VOICE_SPEECH="qwen")
 
 
 MODELS = os.environ.get("RESONANT_VOICE_TEST_MODELS")

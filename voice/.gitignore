@@ -6,3 +6,4 @@ __pycache__/
 vendor/
 constraints*.txt
 .venv-tone/
+.venv-speech/
