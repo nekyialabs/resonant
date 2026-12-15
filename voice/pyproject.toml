@@ -1,0 +1,34 @@
+[project]
+name = "resonant-voice"
+version = "0.1.0"
+description = "Voice models on your own graphics card, served to your machines with keys. Built for Resonant."
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.11,<3.14"
+dependencies = [
+  "fastapi>=0.115",
+  "uvicorn>=0.30",
+  "python-multipart>=0.0.9",
+  "numpy>=1.26",
+  "scipy>=1.11",
+  "soundfile>=0.12",
+]
+
+[project.optional-dependencies]
+# The words and sounds models. install.ps1 installs these with the graphics-card builds of
+# PyTorch and sherpa-onnx (from their own indexes); tests run without them, on stand-ins.
+models = ["transformers>=5.27,<6", "huggingface_hub>=0.30", "accelerate>=1.0", "sherpa-onnx>=2.0.4"]
+test = ["pytest>=8", "httpx>=0.27"]
+
+[project.scripts]
+resonant-voice = "resonant_voice.__main__:main"
+
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["resonant_voice"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

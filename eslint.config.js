@@ -30,7 +30,7 @@ export default tseslint.config(
   },
   // The server, scripts and tests run in Node.
   {
-    files: ["server/**/*.ts", "test/**/*.{ts,mjs}", "scripts/**/*.{js,mjs}", "*.{js,mjs,cjs,ts}"],
+    files: ["server/**/*.ts", "test/**/*.{ts,mjs}", "scripts/**/*.{js,mjs}", "*.{js,mjs,cjs,ts}", "voice/*.cjs"],
     languageOptions: { globals: { ...globals.node } },
   },
   // The page runs in the browser, with React.

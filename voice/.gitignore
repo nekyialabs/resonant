@@ -1,0 +1,8 @@
+data/
+.env
+__pycache__/
+*.egg-info/
+.venv/
+vendor/
+constraints*.txt
+.venv-tone/
