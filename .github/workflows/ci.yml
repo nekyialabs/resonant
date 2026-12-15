@@ -2,6 +2,7 @@
 # tests, build, and the page tests in a real browser (including the accessibility scan and the
 # streaming speed budget). The page tests use a stand-in Claude Code (test/fake-claude), so no
 # sign-in or API key is needed here.
+# The voice server (voice/, Python) has its own tests, on stand-in models, on both too.
 #
 # The same steps run on Linux and on Windows: Resonant runs on Windows PCs and Linux servers,
 # and Windows-only slips (backslash paths, line endings, how programs start) only show there.
@@ -120,3 +121,24 @@ jobs:
             playwright-report/
             test-results/
           retention-days: 7
+
+  voice:
+    name: voice server (${{ matrix.os == 'windows-latest' && 'Windows' || 'Linux' }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+        working-directory: voice
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # Stand-in models only: no graphics card or model downloads here.
+      - run: python -m pip install -e ".[test]"
+      - run: python -m pytest -q

@@ -1,0 +1,97 @@
+# Resonant Voice
+
+Voice models on your own graphics card, served to your own machines with keys. Resonant uses it to hear voice notes: when the PC with the card is on, a Resonant elsewhere (a VPS, say) sends each note to it and gets back the words, the sounds around them and how the voice sounded. When the PC is off, paused or slow, Resonant hears the note itself, as it always has.
+
+## The models
+
+No model ships with Resonant or with this server. Each is downloaded once, from its makers' own release, onto the machine that runs the server, and each keeps its own licence (about 14 GB in all).
+
+| Job                  | Model                                                                                                                                                                                                          | Made by                | Licence    |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- | ---------- |
+| Words                | [Cohere Transcribe 2](https://huggingface.co/CohereLabs/cohere-transcribe-2.0) (2B; or [Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano) for a smaller card): 14 languages, keeps the "um"s | Cohere                 | Apache 2.0 |
+| Where the talking is | [Silero VAD](https://github.com/snakers4/silero-vad)                                                                                                                                                           | Silero                 | MIT        |
+| Sounds and ambience  | [CED](https://github.com/RicherMans/CED) base (or small), trained on AudioSet, from [sherpa-onnx's releases](https://github.com/k2-fsa/sherpa-onnx/releases/tag/audio-tagging-models)                          | Dinkel et al. (Xiaomi) | Apache 2.0 |
+| Voice tone           | [MOSS-Audio 4B Instruct](https://huggingface.co/OpenMOSS-Team/MOSS-Audio-4B-Instruct) ([code](https://github.com/OpenMOSS/MOSS-Audio)), at 4 bits: says how a voice sounds, in words                           | OpenMOSS               | Apache 2.0 |
+
+Silero and CED run with [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache 2.0), as in Resonant; Cohere and MOSS-Audio with [PyTorch](https://pytorch.org) (BSD) and [Transformers](https://github.com/huggingface/transformers) (Apache 2.0). It hears the way Resonant does on its own: talk cut into pieces of at most 20 seconds by Silero, sounds in 2-second windows a second apart, a quiet recording turned up before the sound model hears it.
+
+Voice tone is kept to plain observations: at most three sentences about energy, mood, pace and tone, with sentences that guess at age, accent, personality or health left out. The agent knows the person, and reads the rest itself.
+
+On an RTX 5060 Ti (16 GB), the three together hold about 11 GB of graphics memory once loaded. A 30-second voice note comes back with words, sounds and tone in about 5 seconds.
+
+## What it serves
+
+| Endpoint                        | What it does                                                                                                                                    |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/health`                | Up or paused, what's loaded, graphics memory in use.                                                                                            |
+| `GET /v1/models`                | The models it offers, by job.                                                                                                                   |
+| `POST /v1/audio/transcriptions` | Words with times, in OpenAI's shape (`json`, `text`, `verbose_json`). Any tool that speaks OpenAI's API works with the address and key changed. |
+| `POST /v1/audio/sounds`         | Sound names with scores, in 2-second windows a second apart.                                                                                    |
+| `POST /v1/audio/tone`           | How the voice sounds, in a few plain sentences.                                                                                                 |
+| `POST /v1/audio/listen`         | One upload, any of the three (`parts=words,sounds,tone`). One part failing doesn't lose the others.                                             |
+| `POST /v1/connect`              | Trade a connect link's code for a key (the only call without a key).                                                                            |
+| `POST /v1/disconnect`           | A machine gives its own key back.                                                                                                               |
+
+Every other call needs `Authorization: Bearer rvk_...`. Audio can be WAV, FLAC, OGG or MP3 (more with ffmpeg on the machine), up to 15 minutes and 100 MB. Recordings are heard in memory; nothing is written to disk, and the log holds no words.
+
+## Connecting a machine
+
+1. On the PC, open the page at <http://localhost:7871> and press **Connect a machine** (or run `resonant-voice connect "VPS"`). You get a link that works once, for 10 minutes.
+2. Paste it into Resonant on the other machine: Settings > Hearing > Voice server.
+3. That machine now has its own key. The page lists it, with when it was last used, and **Disconnect** takes the key away at once.
+
+The PC keeps only a fingerprint (SHA-256) of each key.
+
+## The page
+
+<http://localhost:7871> opens only on the PC itself. It shows the card, which models are loaded and where, and the connected machines, with **Connect a machine**, **Disconnect**, and **Pause**. Pause lets every model go so the whole card is free (for a game, or another model); connected machines hear on their own until **Resume**.
+
+## Sharing the card
+
+- One program and one queue: the card does one job at a time, quick ones (words, sounds) before slow ones (tone).
+- A memory budget (`RESONANT_VOICE_MEMORY_MB`, 13000 by default). Speech and sounds stay loaded; when another model needs room, the least recently used one is parked in ordinary memory, not thrown away.
+- Pause frees everything.
+
+## Installing it (Windows, NVIDIA card)
+
+```
+cd voice
+powershell -ExecutionPolicy Bypass -File install.ps1
+pm2 start ecosystem.config.cjs
+pm2 save
+tailscale serve --bg --https=8443 http://127.0.0.1:7870
+```
+
+`install.ps1` makes two private Pythons (3.12, with [uv](https://github.com/astral-sh/uv); your own Python is left alone): `.venv` for the server, words and sounds, and `.venv-tone` for voice tone, which needs an older Transformers. It installs PyTorch for CUDA 13 (RTX 50 cards need it) and sherpa-onnx's CUDA build, and writes `.env`. The models download the first time the server starts. `-NoTone` leaves voice tone out; `-HfCache <folder>` reuses Hugging Face downloads already on the machine.
+
+Elsewhere (or without a card), `pip install -e "./voice[models]"` and `RESONANT_VOICE_DEVICE=cpu` work, slowly.
+
+| Setting (environment or `voice/.env`) | Default                                  |                                                                                                                           |
+| ------------------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `RESONANT_VOICE_PORT`                 | 7870                                     | The API, on this machine only. Publish it to your tailnet with `tailscale serve --bg --https=8443 http://127.0.0.1:7870`. |
+| `RESONANT_VOICE_PAGE_PORT`            | 7871                                     | The page. Never publish it.                                                                                               |
+| `RESONANT_VOICE_URL`                  | this machine's Tailscale name, port 8443 | The address put in connect links.                                                                                         |
+| `RESONANT_VOICE_MEMORY_MB`            | 13000                                    | The most graphics memory the models may use together.                                                                     |
+| `RESONANT_VOICE_DATA`                 | `data`                                   | Where keys (and later models) are kept.                                                                                   |
+| `RESONANT_VOICE_NAME`                 | the host name                            | How it names itself to clients.                                                                                           |
+| `RESONANT_VOICE_WORDS`                | `cohere`                                 | `cohere`, `cohere-nano` or `off`.                                                                                         |
+| `RESONANT_VOICE_SOUNDS`               | `ced-base`                               | `ced-base`, `ced-small` or `off`.                                                                                         |
+| `RESONANT_VOICE_TONE`                 | `moss` once installed                    | `moss` (4-bit), `moss-16` (full size, about 13 GB) or `off`.                                                              |
+| `RESONANT_VOICE_DEVICE`               | `cuda`                                   | `cpu` to run without a card.                                                                                              |
+| `RESONANT_VOICE_HF_CACHE`             | `data/models/hf`                         | Where Hugging Face models are kept.                                                                                       |
+| `RESONANT_VOICE_STANDIN`              | off                                      | `1` serves stand-in models, to try it out without a card.                                                                 |
+
+Command line: `resonant-voice serve`, `connect NAME`, `machines`, `disconnect NAME`.
+
+## Tests
+
+```
+pip install -e "./voice[test]"
+cd voice && python -m pytest
+```
+
+They use stand-in models, so they need no graphics card.
+
+## Licence
+
+Apache 2.0, like Resonant.

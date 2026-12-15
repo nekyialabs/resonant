@@ -1,0 +1,79 @@
+from resonant_voice.audio import to_wav
+
+from .conftest import tone_wave
+
+
+def test_needs_a_key(api, wav):
+    assert api.get("/v1/health").status_code == 401
+    r = api.post("/v1/audio/transcriptions", files={"file": ("a.wav", wav)}, headers={"Authorization": "Bearer rvk_wrong"})
+    assert r.status_code == 401 and r.json()["error"]["code"] == "invalid_api_key"
+
+
+def test_connect_with_a_link(api, parts):
+    code, _ = parts.keys.make_link_code("VPS")
+    r = api.post("/v1/connect", json={"code": code, "name": "Home server"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["key"].startswith("rvk_") and body["name"] == "Home server" and body["server"] == "pc"
+    assert api.get("/v1/health", headers={"Authorization": f"Bearer {body['key']}"}).json()["ok"]
+    again = api.post("/v1/connect", json={"code": code})
+    assert again.status_code == 400 and again.json()["error"]["code"] == "bad_link"
+    assert "Voice server" in api.get(f"/connect/{code}").text
+
+
+def test_health_and_models(api, key):
+    h = api.get("/v1/health", headers=key).json()
+    assert h["ok"] and h["jobs"] == ["words", "sounds", "tone"] and h["memory"]["budget_mb"] == 4000
+    ids = [m["id"] for m in api.get("/v1/models", headers=key).json()["data"]]
+    assert ids == ["stand-in-words", "stand-in-sounds", "stand-in-tone"]
+
+
+def test_transcriptions_in_openais_shapes(api, key, wav):
+    f = {"file": ("note.wav", wav, "audio/wav")}
+    assert api.post("/v1/audio/transcriptions", files=f, headers=key).json() == {"text": "hello hello"}
+    assert api.post("/v1/audio/transcriptions", files=f, data={"response_format": "text"}, headers=key).text == "hello hello"
+    v = api.post("/v1/audio/transcriptions", files=f, data={"response_format": "verbose_json"}, headers=key).json()
+    assert v["duration"] == 3.0 and len(v["segments"]) == 2 and v["segments"][1]["id"] == 1
+    assert v["spans"][0]["start"] == 0.0 and v["spans"][1]["start"] == 2.0
+
+
+def test_listen_gives_every_part(api, key, wav):
+    r = api.post("/v1/audio/listen", files={"file": ("n.wav", wav)}, headers=key).json()
+    assert r["words"]["text"] == "hello hello"
+    assert r["sounds"]["window"] == 2.0 and [row["at"] for row in r["sounds"]["rows"]] == [0.0, 1.0, 2.0]
+    assert r["tone"]["description"] and r["errors"] == {} and r["heard_on"] == "pc"
+    only = api.post("/v1/audio/listen", files={"file": ("n.wav", wav)}, data={"parts": "words"}, headers=key).json()
+    assert "sounds" not in only and only["words"]
+
+
+def test_one_part_failing_keeps_the_others(api, key, parts, wav):
+    parts.keeper.memory_mb = 1000  # no room for the tone model
+    r = api.post("/v1/audio/listen", files={"file": ("n.wav", wav)}, headers=key).json()
+    assert r["words"] and r["sounds"] and r["tone"] is None and "3500 MB" in r["errors"]["tone"]
+
+
+def test_paused_and_bad_audio(api, key, parts, wav):
+    bad = api.post("/v1/audio/sounds", files={"file": ("n.wav", b"not audio")}, headers=key)
+    assert bad.status_code == 400 and bad.json()["error"]["code"] == "bad_audio"
+    parts.keeper.pause()
+    r = api.post("/v1/audio/listen", files={"file": ("n.wav", wav)}, headers=key)
+    assert r.status_code == 503 and r.json()["error"]["code"] == "paused"
+    assert api.get("/v1/health", headers=key).json()["paused"]
+
+
+def test_other_sample_rates(api, key):
+    import io
+
+    import numpy as np
+    import soundfile as sf
+
+    buf = io.BytesIO()
+    t = np.arange(44100) / 44100
+    sf.write(buf, np.stack([np.sin(2 * np.pi * 440 * t)] * 2, axis=1) * 0.3, 44100, format="FLAC")
+    v = api.post("/v1/audio/transcriptions", files={"file": ("a.flac", buf.getvalue())}, data={"response_format": "verbose_json"}, headers=key).json()
+    assert v["duration"] == 1.0 and v["text"] == "hello"
+
+
+def test_a_machine_can_give_its_key_back(api, key):
+    assert api.post("/v1/disconnect", headers=key).json() == {"ok": True}
+    assert api.get("/v1/health", headers=key).status_code == 401
