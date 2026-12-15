@@ -681,6 +681,7 @@
         renamed: (i) => `Renamed (was ${i.was})`,
         "rotation set": (i) => (i.days ? `New keys every ${i.days} days` : "Keys no longer rotate"),
         paused: () => "Paused",
+        "link refused": () => "Connect link refused (unknown, used or too old)",
         resumed: () => "Resumed",
         refused: (i) => `Refused a request (${i.why || "unknown key"})`,
       };
@@ -1031,7 +1032,11 @@
           (i) =>
             (!who || i.machine === who) &&
             (show === "all" ||
-              (show === "changes" ? i.kind === "event" : i.kind === "request" ? i.status >= 400 || (i.missing && i.missing.length) : i.what === "refused")),
+              (show === "changes"
+                ? i.kind === "event"
+                : i.kind === "request"
+                  ? i.status >= 400 || (i.missing && i.missing.length)
+                  : i.what === "refused" || i.what === "link refused")),
         );
         $("noactivity").hidden = shown.length > 0;
         $("noactivity").textContent = items.length ? "Nothing matches." : "Nothing yet. Requests from connected machines show here.";

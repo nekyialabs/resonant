@@ -200,6 +200,9 @@ def create_api(config: Config, keys: KeyStore, keeper: Keeper, queue: JobQueue, 
     async def connect(body: ConnectBody):
         traded = keys.trade(body.code, body.name)
         if not traded:
+            # Seen on the page's Activity and Log, so a failed connect can be traced (never the code).
+            log.warning("refused a connect link%s: it was unknown, used or too old", f" from {body.name}" if body.name else "")
+            activity.event("link refused", " ".join((body.name or "").split())[:60] or None)
             await asyncio.sleep(0.5)
             raise Refused(400, "bad_link", "this connect link is used up or too old; make a new one on the voice server's page")
         key, secret = traded
