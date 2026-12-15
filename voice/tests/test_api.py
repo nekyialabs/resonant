@@ -16,8 +16,10 @@ def test_connect_with_a_link(api, parts):
     body = r.json()
     assert body["key"].startswith("rvk_") and body["name"] == "Home server" and body["server"] == "pc"
     assert api.get("/v1/health", headers={"Authorization": f"Bearer {body['key']}"}).json()["ok"]
-    again = api.post("/v1/connect", json={"code": code})
+    again = api.post("/v1/connect", json={"code": code, "name": "Laptop"})
     assert again.status_code == 400 and again.json()["error"]["code"] == "bad_link"
+    refused = parts.activity.items()[0]
+    assert refused["what"] == "link refused" and refused["machine"] == "Laptop" and code not in str(refused)
     assert "Voice server" in api.get(f"/connect/{code}").text
 
 
