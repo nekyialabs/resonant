@@ -67,8 +67,16 @@ def ensure_unpacked(dir: Path, url: str, sha256: str, inside: str, files: list[s
 
 
 def hf_snapshot(repo: str, models_dir: Path, revision: str | None = None) -> Path:
-    """A Hugging Face model, downloaded once into data/models/hf (or RESONANT_VOICE_HF_CACHE)."""
+    """A Hugging Face model, downloaded once into data/models/hf (or RESONANT_VOICE_HF_CACHE).
+    If the Hub can't be reached, a copy already here is used, so starting needs no network."""
     from huggingface_hub import snapshot_download
 
     cache = os.environ.get("RESONANT_VOICE_HF_CACHE") or str(models_dir / "hf")
-    return Path(snapshot_download(repo, revision=revision, cache_dir=cache))
+    try:
+        return Path(snapshot_download(repo, revision=revision, cache_dir=cache))
+    except Exception:
+        try:
+            return Path(snapshot_download(repo, revision=revision, cache_dir=cache, local_files_only=True))
+        except Exception:
+            pass
+        raise
