@@ -34,11 +34,12 @@ def test_tone_helper_round_trip(tmp_path):
     tone.load()
     try:
         assert tone.where == "card"
-        r = tone.run(np.zeros(16000, dtype=np.float32))
+        r = tone.run(np.full(16000, 0.3, dtype=np.float32))
         assert r["description"] == "The voice is soft and the speaker speaks slowly over 16000 samples. The pace is even. The pitch is low."
-        with pytest.raises(RuntimeError, match="nothing to hear"):
-            tone.run(np.zeros(0, dtype=np.float32))
-        assert tone.run(np.ones(10, dtype=np.float32))["description"].endswith("The pitch is low.")
+        for quiet in (np.zeros(0, dtype=np.float32), np.zeros(16000 * 5, dtype=np.float32), np.ones(10, dtype=np.float32)):
+            with pytest.raises(RuntimeError, match="no voice in it"):
+                tone.run(quiet)  # silence or a blip: the tone model isn't asked
+        assert tone.run(np.full(16000, 0.3, dtype=np.float32))["description"].endswith("The pitch is low."), "still answering after those"
     finally:
         tone.park()
     assert tone.where == "off" and tone.proc is None
@@ -52,7 +53,7 @@ def test_tone_hears_at_most_half_a_minute_from_where_the_talking_starts(tmp_path
     got = listen_window(wave)
     assert len(got) == 30 * 16000
     assert abs(got[0]) < 0.01 and got[16000 // 4] == np.float32(0.3), "starts a quarter second before the talking"
-    assert len(listen_window(np.zeros(16000, dtype=np.float32))) == 16000
+    assert len(listen_window(np.zeros(16000, dtype=np.float32))) == 0, "silence: nothing for the tone model"
 
 
 def test_quiet_recordings_are_turned_up_for_the_sound_model():

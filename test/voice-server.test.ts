@@ -244,6 +244,16 @@ test("with the voice server off, the note is heard here and the agent is told wh
   assert.equal(v.last, checks, "later notes didn't ask again");
 });
 
+test("a note whose length isn't whole seconds is heard on the voice server too", async () => {
+  reset();
+  const v = await connected();
+  const runner = new VoiceServerRunner(local, v);
+  const wave = note(5).subarray(0, 69144); // 4.3215 s: a time limit of 12160.75 ms
+  const w = await runner.transcribe(files, wave);
+  assert.equal(w.heardOn?.server, "studio-pc's graphics card");
+  assert.equal(local.transcribes, 0);
+});
+
 test("an 'off' from a while ago is looked at again before a note gives up on the voice server", async () => {
   reset();
   const v = await connected();

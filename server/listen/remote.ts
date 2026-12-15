@@ -31,7 +31,7 @@ const HEALTH_CACHE_MS = 30_000;
 const RECHECK_OFF_MS = 2000;
 /** The voice server gets this long, plus half the recording's length, to hear it. */
 const LISTEN_BASE_MS = 10_000;
-/** One upload's answer is kept this long, for the other calls on the same recording. */
+/** One upload's answer is kept this long after it comes, for the other calls on the same recording. */
 const HEARD_CACHE_MS = 2 * 60 * 1000;
 const HEARD_CACHE_MAX = 8;
 
@@ -269,7 +269,7 @@ export class VoiceServer {
       try {
         const res = await fetch(`${link.url}/v1/health`, {
           headers: { Authorization: `Bearer ${link.key}` },
-          signal: AbortSignal.timeout(this.healthLimit(warm)),
+          signal: AbortSignal.timeout(Math.ceil(this.healthLimit(warm))),
         });
         if (res.status === 401 || res.status === 403) return { state: "refused", why: await errorOf(res) };
         if (!res.ok) return { state: "off", why: await errorOf(res) };
@@ -346,7 +346,11 @@ export class VoiceServer {
     const kept = this.heard.get(id);
     if (kept) return kept.job;
     const job = this.ask(wave);
-    this.heard.set(id, { at: now, job });
+    const entry = { at: now, job };
+    this.heard.set(id, entry);
+    // Kept from when the answer came, not when it was asked: a long note can take a while, and
+    // the words call that follows the sounds call must still find it rather than upload again.
+    void job.then(() => (entry.at = Date.now()));
     while (this.heard.size > HEARD_CACHE_MAX) this.heard.delete(this.heard.keys().next().value!);
     return job;
   }
@@ -372,7 +376,7 @@ export class VoiceServer {
         method: "POST",
         headers: { Authorization: `Bearer ${link.key}` },
         body: form,
-        signal: AbortSignal.timeout(this.timeLimit(seconds)),
+        signal: AbortSignal.timeout(Math.ceil(this.timeLimit(seconds))), // a timer takes whole milliseconds
       });
     try {
       // A dropped connection (not a slow answer) gets one more try before this machine hears it.
@@ -392,7 +396,7 @@ export class VoiceServer {
         return {
           ok: false,
           why: paused ? "the voice server is paused" : `the voice server couldn't (${why})`,
-          toneMissing: paused ? "the voice server is paused" : "the voice server is off",
+          toneMissing: paused ? "the voice server is paused" : `the voice server couldn't (${why})`,
         };
       }
       const listened = (await res.json()) as Listened;
