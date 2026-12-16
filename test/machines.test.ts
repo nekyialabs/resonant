@@ -83,6 +83,13 @@ const cookie = login.headers.get("set-cookie")!.split(";")[0]!;
 const owner = (p: string, init: RequestInit = {}) =>
   fetch(base + p, { ...init, headers: { cookie, "content-type": "application/json", ...(init.headers as object) } });
 
+test("relayed requests get time for slow work: files and speaking a long reply", () => {
+  assert.equal(machines.relayTimeout(["sessions"], "GET"), 60_000);
+  assert.equal(machines.relayTimeout(["sent", "x"], "GET"), 10 * 60_000);
+  assert.equal(machines.relayTimeout(["speak"], "GET"), 60_000, "asking whether it can speak is quick");
+  assert.ok(machines.relayTimeout(["speak"], "POST") >= 18 * 60_000, "a 4000-character reply can take a voice server minutes");
+});
+
 test("pairing links parse in the forms people paste", () => {
   assert.deepEqual(machines.parsePairingLink("https://vps.tail1.ts.net/#pair=K7QX-M2PD"), { url: "https://vps.tail1.ts.net", code: "K7QX-M2PD" });
   assert.deepEqual(machines.parsePairingLink("  vps.tail1.ts.net K7QXM2PD "), { url: "https://vps.tail1.ts.net", code: "K7QXM2PD" });

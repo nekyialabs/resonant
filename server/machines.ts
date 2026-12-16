@@ -98,6 +98,18 @@ export function parsePairingLink(link: string): { url: string; code: string } | 
 }
 
 const TIMEOUT_MS = 60_000;
+/** A file download (the viewer, a voice note), which may be big. */
+const FILE_TIMEOUT_MS = 10 * 60_000;
+/** Speaking a reply aloud: a long one takes a voice server minutes to make (about 8 characters
+ * a second on a 16 GB card), and the other machine has its own limit for it (speak.ts). */
+const SPEAK_TIMEOUT_MS = 20 * 60_000;
+
+/** How long a relayed request may take: most answer in seconds, some take minutes. */
+export function relayTimeout(rest: string[], method: string): number {
+  if (rest[0] === "sent" || rest[0] === "chat-audio") return FILE_TIMEOUT_MS;
+  if (rest[0] === "speak" && rest.length === 1 && method === "POST") return SPEAK_TIMEOUT_MS;
+  return TIMEOUT_MS;
+}
 
 export async function call(machine: Pick<Machine, "url" | "key">, pathname: string, init: RequestInit = {}, timeoutMs = TIMEOUT_MS) {
   return fetch(machine.url + pathname, {
@@ -307,7 +319,7 @@ async function relay(req: Request, res: Response): Promise<void> {
     const sent = rest[0] === "sent" || rest[0] === "chat-audio";
     const headers: Record<string, string> = hasBody ? { "content-type": json ? "application/json" : reqType } : {};
     if (sent && typeof req.headers.range === "string") headers.range = req.headers.range;
-    const upstream = await call(machine, pathname, { method: req.method, headers, body }, sent ? 10 * 60_000 : TIMEOUT_MS);
+    const upstream = await call(machine, pathname, { method: req.method, headers, body }, relayTimeout(rest, req.method));
     // Tailscale in front of that machine answers 502 (or 503/504) with a page of its own while
     // Resonant there is down: say that in words, instead of passing on a bare status.
     if ([502, 503, 504].includes(upstream.status) && !/json/i.test(upstream.headers.get("content-type") ?? "")) {
