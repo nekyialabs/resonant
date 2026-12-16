@@ -10,8 +10,10 @@ import {
 } from "./sdk.js";
 import type { SessionMessage } from "@anthropic-ai/claude-agent-sdk";
 import fs from "node:fs";
+import path from "node:path";
 import { config } from "./config.js";
-import { listTranscripts } from "./transcripts.js";
+import { findTranscript, listTranscripts, subagentFiles } from "./transcripts.js";
+import { readMeta } from "./agent-facts.js";
 import { pins } from "./pins.js";
 import { isNoResume } from "./clod-settings.js";
 import { worktreeTag } from "./worktrees.js";
@@ -67,6 +69,40 @@ export async function sessionInfo(sessionId: string) {
  * file, so the main history alone shows Agent calls with nothing under them.
  */
 export async function sessionHistory(sessionId: string, cwd: string | undefined, limit = 300) {
+  // Reading a big session takes seconds, and the same history is asked for again and again
+  // (a reload, the phone and the computer, coming back to a conversation). Its files only
+  // grow, so while none of them changed size the last answer still holds.
+  const stamp = limit <= MAX_KEPT_LIMIT ? await historyStamp(sessionId, limit) : null;
+  const kept = stamp ? historyKept.get(sessionId) : undefined;
+  if (kept && kept.stamp === stamp) {
+    historyKept.delete(sessionId);
+    historyKept.set(sessionId, kept);
+    return kept.history;
+  }
+  const history = await readHistory(sessionId, cwd, limit);
+  if (stamp) {
+    historyKept.delete(sessionId);
+    historyKept.set(sessionId, { stamp, history });
+    while (historyKept.size > MAX_KEPT_HISTORIES) historyKept.delete(historyKept.keys().next().value!);
+  }
+  return history;
+}
+
+const historyKept = new Map<string, { stamp: string; history: Awaited<ReturnType<typeof readHistory>> }>();
+const MAX_KEPT_HISTORIES = 4;
+/** A whole conversation asked for at once (an export) isn't kept. */
+const MAX_KEPT_LIMIT = 2000;
+
+/** The sizes of a session's files, and how much of it was asked for. Null when it can't be found. */
+async function historyStamp(sessionId: string, limit: number): Promise<string | null> {
+  const transcript = await findTranscript(sessionId);
+  if (!transcript) return null;
+  const subs = await subagentFiles(transcript);
+  const sizes = await Promise.all(subs.map((f) => fs.promises.stat(f).then((st) => `${path.basename(f)}=${st.size}`, () => "")));
+  return `${limit}|${transcript.size}|${sizes.join(",")}`;
+}
+
+async function readHistory(sessionId: string, cwd: string | undefined, limit: number) {
   const all = await getSessionMessages(sessionId, { dir: cwd });
   // The hidden lines on the person's messages are for the agent, not the page (hidden-notes.ts).
   const messages = all.slice(-limit).map(forPage);
@@ -95,7 +131,18 @@ const MAX_SUBAGENT_MESSAGES = 4000;
 export async function subagentHistory(sessionId: string, cwd: string | undefined, main: SessionMessage[]): Promise<SessionMessage[]> {
   const ids = await listSubagents(sessionId, { dir: cwd });
   if (!ids.length) return [];
-  const lists = await Promise.all(ids.map((id) => getSubagentMessages(sessionId, id, { dir: cwd }).catch(() => [] as SessionMessage[])));
+  // A long session can have hundreds of subagents, most started long before the messages shown.
+  // Each one's sidecar says which call started it, so only those under a shown call are read.
+  // One without a sidecar (older transcripts) is read and matched as before.
+  const transcript = await findTranscript(sessionId);
+  const folder = transcript && path.join(path.dirname(transcript.file), sessionId, "subagents");
+  const starters = await Promise.all(
+    ids.map(async (id) => {
+      const meta = folder ? await readMeta(path.join(folder, `agent-${id}.meta.json`)) : null;
+      return typeof meta?.toolUseId === "string" ? meta.toolUseId : null;
+    }),
+  );
+  const read = (id: string) => getSubagentMessages(sessionId, id, { dir: cwd }).catch(() => [] as SessionMessage[]);
 
   // Agent calls by id, and by prompt: transcripts written before Claude Code saved which
   // call started each subagent can only be matched on the prompt it was given.
@@ -109,16 +156,28 @@ export async function subagentHistory(sessionId: string, cwd: string | undefined
   };
   noteCalls(main);
 
-  const pending = lists
-    .filter((list) => list.length > 0)
-    .map((list) => ({ list, parent: list.find((m) => m.parent_tool_use_id)?.parent_tool_use_id ?? null }));
+  type Pending = { id: string; starter: string | null; list: SessionMessage[] | null; parent: string | null };
+  const pending: Pending[] = ids.map((id, i) => ({ id, starter: starters[i], list: null, parent: starters[i] }));
+  const load = async (p: Pending) => {
+    p.list = await read(p.id);
+    p.parent = p.list.find((m) => m.parent_tool_use_id)?.parent_tool_use_id ?? p.starter;
+  };
+  await Promise.all(pending.filter((p) => !p.starter).map(load));
+
   const out: SessionMessage[] = [];
   // Place agents whose parent call is already known; repeat for agents they started.
   let placed = true;
   while (placed && pending.length) {
     placed = false;
+    // Agents known by their sidecar, whose call is now shown: read them.
+    await Promise.all(pending.filter((p) => !p.list && p.starter && known.has(p.starter)).map(load));
     for (let i = 0; i < pending.length; i++) {
       const p = pending[i];
+      if (!p.list) continue;
+      if (!p.list.length) {
+        pending.splice(i--, 1);
+        continue;
+      }
       const parent = p.parent ?? byPrompt.get(firstPrompt(p.list)) ?? null;
       if (!parent || !known.has(parent)) continue;
       pending.splice(i--, 1);

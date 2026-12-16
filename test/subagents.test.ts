@@ -68,3 +68,15 @@ test("subagent messages come back linked to the Agent call that started them", a
   assert.equal(parents.get("toolu_old"), 4, "linked by matching the prompt");
   assert.equal(parents.has("toolu_gone"), false, "agents whose call isn't loaded are left out");
 });
+
+test("asked again, the same history comes back; a line added since shows up", async () => {
+  const first = await sessionHistory(SESSION, undefined);
+  const again = await sessionHistory(SESSION, undefined);
+  assert.deepEqual(again, first);
+  const file = path.join(process.env.CLAUDE_CONFIG_DIR!, "projects", PROJECT, `${SESSION}.jsonl`);
+  const u2 = line("user", "and the next thing", a2.uuid);
+  fs.appendFileSync(file, JSON.stringify(u2) + "\n");
+  const after = await sessionHistory(SESSION, undefined);
+  assert.equal(after.messages.length, first.messages.length + 1);
+  assert.equal(after.messages.at(-1)?.uuid, u2.uuid);
+});

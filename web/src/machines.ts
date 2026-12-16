@@ -53,8 +53,10 @@ export function useMachines(onLogout: () => void) {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const timers = useRef(new Map<string, number>());
 
+  const asked = useRef(new Map<string, number>());
   const refresh = useCallback(
     (machine: string) => {
+      asked.current.set(machine, Date.now());
       apiFor(machine)
         .sessions()
         .then((r) => {
@@ -111,7 +113,8 @@ export function useMachines(onLogout: () => void) {
         setConnected((x) => ({ ...x, [id]: c }));
         if (c) {
           setEverConnected((x) => ({ ...x, [id]: true }));
-          refresh(id);
+          // The list was just asked for as the socket opened: no need to ask twice.
+          if (Date.now() - (asked.current.get(id) ?? 0) > 2000) refresh(id);
         }
       };
       socket.on((msg) => {

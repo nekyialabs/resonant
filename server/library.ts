@@ -3,7 +3,8 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { config } from "./config.js";
 import { ARTIFACT_TOOL, ownToolName } from "./artifacts.js";
-import { findTranscript, readJsonl, subagentFiles } from "./transcripts.js";
+import { findTranscript, subagentFiles } from "./transcripts.js";
+import { holdsAny, transcriptEvents } from "./transcript-events.js";
 import { CLAUDE_ARTIFACT_TOOL, libraryId, readCall, readSnapshot, resultText, takePage } from "./claude-artifacts.js";
 
 // The artifact library, pins and notes for Claude, saved on this computer.
@@ -134,6 +135,39 @@ interface ArtifactCall {
   result?: string;
 }
 
+type ArtifactEvent =
+  | { kind: "cwd"; cwd: string }
+  | { kind: "use"; own: boolean; toolId: string; at: number; input: Record<string, unknown> }
+  | { kind: "result"; toolId: string; isError: boolean; result: string | undefined };
+
+// Artifact calls are rare in a transcript, so only lines naming an artifact tool, or answering a
+// call already seen in that file, are parsed. The first line with a folder is kept too.
+const TOOL_NAMES = [`"${ARTIFACT_TOOL}"`, `"${ARTIFACT_TOOL.replace(/^mcp__resonant__/, "mcp__clod__")}"`, `"${CLAUDE_ARTIFACT_TOOL}"`];
+const artifactEvents = transcriptEvents<ArtifactEvent, { cwd: boolean; ids: Set<string> }>({
+  context: () => ({ cwd: false, ids: new Set() }),
+  mayMatch: (line, ctx) => !ctx.cwd || holdsAny(line, TOOL_NAMES) || (ctx.ids.size > 0 && line.includes('"tool_result"') && [...ctx.ids].some((id) => line.includes(id))),
+  extract: (entry, push, ctx) => {
+    if (!ctx.cwd && typeof entry.cwd === "string") {
+      ctx.cwd = true;
+      push({ kind: "cwd", cwd: entry.cwd });
+    }
+    const content = entry.message?.content;
+    if (!Array.isArray(content)) return;
+    const at = Date.parse(entry.timestamp) || 0;
+    for (const block of content) {
+      if (block?.type === "tool_use" && typeof block.id === "string" && typeof block.name === "string") {
+        const own = ownToolName(block.name) === ARTIFACT_TOOL;
+        if (!own && block.name !== CLAUDE_ARTIFACT_TOOL) continue;
+        ctx.ids.add(block.id);
+        push({ kind: "use", own, toolId: block.id, at, input: block.input ?? {} });
+      } else if (block?.type === "tool_result" && ctx.ids.has(block.tool_use_id)) {
+        push({ kind: "result", toolId: block.tool_use_id, isError: Boolean(block.is_error), result: resultText(block.content) });
+      }
+    }
+  },
+  maxFiles: 3000,
+});
+
 /** Every artifact call in a session's transcript and its subagents', oldest first. */
 async function artifactCalls(sessionId: string): Promise<{ calls: ArtifactCall[]; claude: ArtifactCall[]; cwd: string | null }> {
   const transcript = await findTranscript(sessionId);
@@ -142,31 +176,21 @@ async function artifactCalls(sessionId: string): Promise<{ calls: ArtifactCall[]
   const claudeById = new Map<string, ArtifactCall>();
   let order = 0;
   let cwd: string | null = null;
-  const read = async (file: string) => {
-    await readJsonl(file, (entry) => {
-      if (!cwd && typeof entry.cwd === "string") cwd = entry.cwd;
-      const content = entry.message?.content;
-      if (!Array.isArray(content)) return;
-      const at = Date.parse(entry.timestamp) || 0;
-      for (const block of content) {
-        if (block?.type === "tool_use" && typeof block.name === "string" && ownToolName(block.name) === ARTIFACT_TOOL && typeof block.id === "string") {
-          byId.set(block.id, { toolId: block.id, at, order: order++, input: block.input ?? {}, ok: true });
-        } else if (block?.type === "tool_use" && block.name === CLAUDE_ARTIFACT_TOOL && typeof block.id === "string") {
-          claudeById.set(block.id, { toolId: block.id, at, order: order++, input: block.input ?? {}, ok: true });
-        } else if (block?.type === "tool_result") {
-          const call = byId.get(block.tool_use_id);
-          if (call && block.is_error) call.ok = false;
-          const claude = claudeById.get(block.tool_use_id);
-          if (claude) {
-            claude.ok = !block.is_error;
-            claude.result = resultText(block.content);
-          }
+  for (const file of [transcript.file, ...(await subagentFiles(transcript))]) {
+    for (const ev of await artifactEvents(file)) {
+      if (ev.kind === "cwd") cwd ??= ev.cwd;
+      else if (ev.kind === "use") (ev.own ? byId : claudeById).set(ev.toolId, { toolId: ev.toolId, at: ev.at, order: order++, input: ev.input, ok: true });
+      else {
+        const call = byId.get(ev.toolId);
+        if (call && ev.isError) call.ok = false;
+        const claude = claudeById.get(ev.toolId);
+        if (claude) {
+          claude.ok = !ev.isError;
+          claude.result = ev.result;
         }
       }
-    });
-  };
-  await read(transcript.file);
-  for (const file of await subagentFiles(transcript)) await read(file);
+    }
+  }
   const byTime = (a: ArtifactCall, b: ArtifactCall) => a.at - b.at || a.order - b.order;
   const calls = [...byId.values()].filter((c) => c.ok).sort(byTime);
   const claude = [...claudeById.values()].filter((c) => c.ok && c.result !== undefined).sort(byTime);

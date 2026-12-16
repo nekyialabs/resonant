@@ -33,6 +33,7 @@
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.3.332",
     "@simplewebauthn/server": "~13.3.0",
+    "compression": "^1.8.2",
     "croner": "^9.1.0",
     "express": "^5.3.0",
     "jsfive": "0.4.2",
@@ -50,6 +51,7 @@
     "@fontsource/lora": "^5.3.0",
     "@playwright/test": "1.65.1",
     "@simplewebauthn/browser": "~13.3.0",
+    "@types/compression": "^1.8.1",
     "@types/express": "^5.0.0",
     "@types/node": "^22.0.0",
     "@types/react": "^19.0.0",

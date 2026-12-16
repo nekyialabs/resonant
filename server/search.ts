@@ -1,10 +1,11 @@
-import { listTranscripts, readJsonl, type TranscriptFile } from "./transcripts.js";
+import { listTranscripts, type TranscriptFile } from "./transcripts.js";
+import { transcriptEvents } from "./transcript-events.js";
 import { withoutContextNotes } from "./hidden-notes.js";
 
 // Full-text search across every session transcript on this computer.
 // It searches what you wrote and what Claude replied (text blocks only, not tool
 // calls or their output), so results read like the conversation itself.
-// Each file's text is kept in memory and re-read only when the file changes.
+// Each file's text is kept in memory, and only lines added since are read again.
 
 export interface SearchMessage {
   uuid: string | null;
@@ -120,27 +121,32 @@ export function searchSessions(sessions: IndexedSession[], query: string, maxHit
   return results.sort((a, b) => b.lastModified - a.lastModified);
 }
 
-const index = new Map<string, IndexedSession>();
+// Each file's text, kept with how far the file has been read (transcript-events.ts), so a
+// session that is working costs only its new lines. Lines with no text block or plain-text
+// message (tool calls, Claude Code's bookkeeping) are skipped before parsing.
+type Indexed = { kind: "cwd"; cwd: string } | { kind: "message"; message: SearchMessage };
+const indexed = transcriptEvents<Indexed, { cwd: boolean }>({
+  context: () => ({ cwd: false }),
+  mayMatch: (line, ctx) => !ctx.cwd || line.includes('"type":"text"') || line.includes('"content":"'),
+  extract: (entry, push, ctx) => {
+    if (!ctx.cwd && typeof entry.cwd === "string") {
+      ctx.cwd = true;
+      push({ kind: "cwd", cwd: entry.cwd });
+    }
+    const message = messageFromEntry(entry);
+    if (message) push({ kind: "message", message });
+  },
+  maxFiles: 5000,
+});
 
 async function load(transcript: TranscriptFile): Promise<IndexedSession> {
-  const cached = index.get(transcript.file);
-  if (cached && cached.mtimeMs === transcript.mtimeMs) return cached;
   const messages: SearchMessage[] = [];
   let cwd: string | null = null;
-  await readJsonl(transcript.file, (entry) => {
-    if (!cwd && typeof entry.cwd === "string") cwd = entry.cwd;
-    const message = messageFromEntry(entry);
-    if (message) messages.push(message);
-  });
-  const session: IndexedSession = {
-    sessionId: transcript.sessionId,
-    project: transcript.project,
-    cwd,
-    mtimeMs: transcript.mtimeMs,
-    messages,
-  };
-  index.set(transcript.file, session);
-  return session;
+  for (const ev of await indexed(transcript.file)) {
+    if (ev.kind === "cwd") cwd ??= ev.cwd;
+    else messages.push(ev.message);
+  }
+  return { sessionId: transcript.sessionId, project: transcript.project, cwd, mtimeMs: transcript.mtimeMs, messages };
 }
 
 export interface SearchOptions {
@@ -152,8 +158,6 @@ export interface SearchOptions {
 
 export async function search(query: string, options: SearchOptions = {}): Promise<SearchResult[]> {
   const transcripts = await listTranscripts();
-  const live = new Set(transcripts.map((t) => t.file));
-  for (const file of index.keys()) if (!live.has(file)) index.delete(file);
   const sessions: IndexedSession[] = [];
   for (const transcript of transcripts) sessions.push(await load(transcript));
   const wanted = options.cwd?.toLowerCase();

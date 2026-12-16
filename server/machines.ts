@@ -319,6 +319,8 @@ async function relay(req: Request, res: Response): Promise<void> {
     const sent = rest[0] === "sent" || rest[0] === "chat-audio";
     const headers: Record<string, string> = hasBody ? { "content-type": json ? "application/json" : reqType } : {};
     if (sent && typeof req.headers.range === "string") headers.range = req.headers.range;
+    // Its length and byte ranges are passed on as they are, so it must come unpacked.
+    if (sent) headers["accept-encoding"] = "identity";
     const upstream = await call(machine, pathname, { method: req.method, headers, body }, relayTimeout(rest, req.method));
     // Tailscale in front of that machine answers 502 (or 503/504) with a page of its own while
     // Resonant there is down: say that in words, instead of passing on a bare status.
