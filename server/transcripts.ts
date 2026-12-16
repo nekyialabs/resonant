@@ -1,7 +1,6 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import readline from "node:readline";
 
 // Claude Code writes one JSONL transcript per session:
 //   <config dir>/projects/<folder slug>/<session id>.jsonl
@@ -96,21 +95,35 @@ export async function subagentFiles(transcript: TranscriptFile): Promise<string[
 
 /** Calls `onLine` with each parsed JSON line. Lines that aren't JSON are skipped. */
 export async function readJsonl(file: string, onLine: (entry: any) => void): Promise<void> {
-  const stream = fs.createReadStream(file, { encoding: "utf8" });
-  const lines = readline.createInterface({ input: stream, crlfDelay: Infinity });
+  // Read in pieces and split on the newline byte: much quicker than readline on a transcript of
+  // hundreds of megabytes, and never one string bigger than V8 allows.
+  const handle = await fs.promises.open(file, "r");
   try {
-    for await (const line of lines) {
-      if (!line) continue;
+    const piece = Buffer.allocUnsafe(1 << 20);
+    let carry: Buffer | null = null;
+    const take = (line: Buffer) => {
+      if (line.length === 0) return;
       let entry: unknown;
       try {
-        entry = JSON.parse(line);
+        entry = JSON.parse(line.toString("utf8"));
       } catch {
-        continue; // a half-written last line while Claude is still writing
+        return; // a half-written last line while Claude is still writing
       }
       if (entry && typeof entry === "object") onLine(entry);
+    };
+    for (;;) {
+      const { bytesRead } = await handle.read(piece, 0, piece.length, null);
+      if (bytesRead <= 0) break;
+      const buf: Buffer = carry ? Buffer.concat([carry, piece.subarray(0, bytesRead)]) : piece.subarray(0, bytesRead);
+      let start = 0;
+      for (let nl = buf.indexOf(0x0a); nl !== -1; nl = buf.indexOf(0x0a, start)) {
+        take(buf.subarray(start, nl));
+        start = nl + 1;
+      }
+      carry = start < buf.length ? Buffer.from(buf.subarray(start)) : null;
     }
+    if (carry) take(carry);
   } finally {
-    lines.close();
-    stream.destroy();
+    await handle.close();
   }
 }

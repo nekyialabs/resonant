@@ -23,6 +23,7 @@ import {
   setSessionCookie,
 } from "./auth.js";
 import { Hub } from "./hub.js";
+import { compressText } from "./compress.js";
 import { registerExtras } from "./extras.js";
 import { listModels } from "./models.js";
 import { sessionEnv } from "./runner.js";
@@ -147,6 +148,7 @@ app.use((_req, res, next) => {
   res.setHeader("Referrer-Policy", "no-referrer");
   next();
 });
+app.use(compressText());
 app.use(requirePassword);
 app.use("/api", refuseOtherOrigins);
 app.use(express.json({ limit: "1mb" }));

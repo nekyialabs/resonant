@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { findTranscript, subagentFiles } from "./transcripts.js";
+import { holdsAny, transcriptEvents } from "./transcript-events.js";
 import { agentName } from "./clod-settings.js";
 
 // What a session changed on disk, file by file, for the side panel's Diff tab and its
@@ -123,71 +124,22 @@ async function editCalls(sessionId: string): Promise<EditCall[]> {
 
 // ---- Reading transcripts a bit at a time ----
 //
-// A long session's transcript runs to tens of megabytes, and the Diff tab asks again after
-// every edit. Transcripts only grow, so each file's edit calls and results are kept here
-// with how far it has been read, and the next ask reads only what was added.
+// A long session's transcript runs to hundreds of megabytes, and the Diff tab asks again after
+// every edit. Each file's edit calls and results are kept (transcript-events.ts) with how far it
+// has been read, and the next ask reads only what was added.
 
 type EditEvent =
   | { kind: "prompt"; at: number }
   | { kind: "use"; id: string; name: string; input: Record<string, any>; at: number }
   | { kind: "result"; toolUseId: string; isError: boolean; created: boolean; hasOriginal: boolean; original?: string };
 
-interface FileProgress {
-  offset: number;
-  /** A line not finished yet when it was last read. */
-  partial: string;
-  events: EditEvent[];
-  /** The file's first bytes, to notice a file replaced by a different one. */
-  head: string;
-}
-
-const progress = new Map<string, FileProgress>();
-const MAX_CACHED_FILES = 200;
-
-async function editEvents(file: string): Promise<EditEvent[]> {
-  let handle: fs.promises.FileHandle;
-  try {
-    handle = await fs.promises.open(file, "r");
-  } catch {
-    progress.delete(file);
-    return [];
-  }
-  try {
-    const { size } = await handle.stat();
-    let p = progress.get(file);
-    if (p) {
-      // Shorter than before, or different from the start: read it again from the top.
-      const head = p.head ? (await handle.read(Buffer.alloc(p.head.length), 0, p.head.length, 0)).buffer.toString("latin1") : "";
-      if (size < p.offset || head !== p.head) p = undefined;
-    }
-    if (!p) {
-      p = { offset: 0, partial: "", events: [], head: "" };
-      if (progress.size >= MAX_CACHED_FILES) progress.delete(progress.keys().next().value!);
-    }
-    progress.delete(file);
-    progress.set(file, p);
-    if (size > p.offset) {
-      const chunk = Buffer.alloc(size - p.offset);
-      await handle.read(chunk, 0, chunk.length, p.offset);
-      if (p.offset === 0) p.head = chunk.subarray(0, 64).toString("latin1");
-      p.offset = size;
-      const text = p.partial + chunk.toString("utf8");
-      const lines = text.split("\n");
-      p.partial = lines.pop() ?? "";
-      for (const line of lines) parseLine(line, p.events);
-    }
-    // A last line that is complete JSON but has no newline yet still counts; it stays
-    // pending so it isn't counted twice once the newline arrives.
-    if (p.partial) {
-      const tail: EditEvent[] = [];
-      parseLine(p.partial, tail);
-      return tail.length ? [...p.events, ...tail] : p.events;
-    }
-    return p.events;
-  } finally {
-    await handle.close();
-  }
-}
+const editEvents = transcriptEvents<EditEvent>({
+  context: () => undefined,
+  // Most lines have nothing to do with edits or prompts; skip them before parsing.
+  mayMatch: (line) => holdsAny(line, ['"tool_use"', '"tool_result"', '"type":"user"']),
+  extract: (entry, push) => parseEntry(entry, push),
+  maxFiles: 1000,
+});
 
 /** When the person last wrote to the session (its main transcript), so "this turn" starts there. */
 async function lastPromptAt(sessionId: string): Promise<number> {
@@ -198,26 +150,18 @@ async function lastPromptAt(sessionId: string): Promise<number> {
   return at;
 }
 
-function parseLine(line: string, out: EditEvent[]) {
-  // Most lines have nothing to do with edits or prompts; skip them before parsing.
-  if (!line || (!line.includes('"tool_use"') && !line.includes('"tool_result"') && !line.includes('"type":"user"'))) return;
-  let entry: any;
-  try {
-    entry = JSON.parse(line);
-  } catch {
-    return;
-  }
+function parseEntry(entry: any, push: (event: EditEvent) => void) {
   const content = entry?.message?.content;
   const at = Date.parse(entry?.timestamp ?? "") || 0;
   // Something the person wrote (not a tool's answer, not a subagent's brief).
   if (entry?.type === "user" && !entry.isMeta && !entry.isSidechain && !entry.toolUseResult) {
     const typed = typeof content === "string" || (Array.isArray(content) && content.some((b: any) => b?.type === "text") && !content.some((b: any) => b?.type === "tool_result"));
-    if (typed) out.push({ kind: "prompt", at });
+    if (typed) push({ kind: "prompt", at });
   }
   if (!Array.isArray(content)) return;
   if (entry.type === "assistant") {
     for (const block of content) {
-      if (block?.type === "tool_use" && EDIT_TOOLS.has(block.name) && block.id) out.push({ kind: "use", id: block.id, name: block.name, input: block.input ?? {}, at });
+      if (block?.type === "tool_use" && EDIT_TOOLS.has(block.name) && block.id) push({ kind: "use", id: block.id, name: block.name, input: block.input ?? {}, at });
     }
   } else if (entry.type === "user") {
     for (const block of content) {
@@ -225,7 +169,7 @@ function parseLine(line: string, out: EditEvent[]) {
       const text = flatten(block.content);
       const result = entry.toolUseResult;
       const hasOriginal = Boolean(result && typeof result === "object" && "originalFile" in result);
-      out.push({
+      push({
         kind: "result",
         toolUseId: block.tool_use_id,
         isError: Boolean(block.is_error),

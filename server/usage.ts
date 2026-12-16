@@ -1,5 +1,6 @@
 import fs from "node:fs";
-import { findTranscript, listTranscripts, readJsonl, subagentFiles, type TranscriptFile } from "./transcripts.js";
+import { findTranscript, listTranscripts, subagentFiles, type TranscriptFile } from "./transcripts.js";
+import { transcriptEvents } from "./transcript-events.js";
 
 // Token and cost totals for a session, read from its transcript.
 // Every assistant message in a transcript carries the API's `usage` object.
@@ -185,6 +186,22 @@ export class UsageCollector {
   }
 }
 
+// Each file's API calls, kept with how far the file has been read (transcript-events.ts), so a
+// working session's usage costs only its new lines. Only assistant lines carry usage.
+type UsageLine = { key: string | null; model: string; usage: any; at: string | undefined };
+const usageLines = transcriptEvents<UsageLine>({
+  context: () => undefined,
+  mayMatch: (line) => line.includes('"usage"') && line.includes('"assistant"'),
+  extract: (entry, push) => {
+    if (entry?.type !== "assistant") return;
+    const message = entry.message;
+    const model = typeof message?.model === "string" ? message.model : null;
+    if (!message?.usage || !model) return;
+    push({ key: typeof message.id === "string" ? message.id : null, model, usage: message.usage, at: entry.timestamp });
+  },
+  maxFiles: 3000,
+});
+
 // Transcripts only grow, so a summary stays good while the files keep their size.
 const cache = new Map<string, { stamp: string; summary: UsageSummary }>();
 
@@ -196,8 +213,11 @@ async function summarizeTranscript(transcript: TranscriptFile): Promise<UsageSum
   if (hit && hit.stamp === stamp) return hit.summary;
 
   const collector = new UsageCollector();
-  await readJsonl(transcript.file, (entry) => collector.add(entry));
-  for (const file of subs) await readJsonl(file, (entry) => collector.add(entry, true));
+  const feed = (lines: UsageLine[], sub: boolean) => {
+    for (const l of lines) collector.add({ type: "assistant", timestamp: l.at, message: { id: l.key ?? undefined, model: l.model, usage: l.usage } }, sub);
+  };
+  feed(await usageLines(transcript.file), false);
+  for (const file of subs) feed(await usageLines(file), true);
   const summary = collector.summary();
   cache.set(transcript.file, { stamp, summary });
   return summary;

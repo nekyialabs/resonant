@@ -1,5 +1,6 @@
 import fs from "node:fs";
-import { findTranscript, readJsonl, subagentFiles } from "./transcripts.js";
+import { findTranscript, subagentFiles } from "./transcripts.js";
+import { holdsAny, transcriptEvents } from "./transcript-events.js";
 import { parseNotification } from "./task-notification.js";
 
 // What the saved transcript knows about each subagent that the Agent SDK's history leaves out:
@@ -33,6 +34,25 @@ export interface AgentFacts {
 
 const NOTIFICATION = /<task-notification>[\s\S]*?<\/task-notification>/;
 
+type Notice = NonNullable<ReturnType<typeof parseNotification>>;
+type AgentEvent = { kind: "result"; id: string; result: Record<string, any> } | { kind: "notice"; notice: Notice; at: string | null };
+
+// The lines that matter: an Agent call's result (it names the agent) and a finished agent's notice.
+const agentEvents = transcriptEvents<AgentEvent>({
+  context: () => undefined,
+  mayMatch: (line) => holdsAny(line, ['"agentId"', "<task-notification>"]),
+  extract: (entry, push) => {
+    const result = entry.toolUseResult;
+    if (entry.type === "user" && result && typeof result === "object" && typeof result.agentId === "string") {
+      const id = toolResultId(entry);
+      if (id) push({ kind: "result", id, result });
+    }
+    const text = notificationText(entry);
+    const notice = text ? parseNotification(text) : null;
+    if (notice) push({ kind: "notice", notice, at: typeof entry.timestamp === "string" ? entry.timestamp : null });
+  },
+});
+
 /** Facts for every Agent call in a session that has any, keyed by tool_use id. */
 export async function agentFacts(sessionId: string): Promise<AgentFacts[]> {
   const transcript = await findTranscript(sessionId);
@@ -45,27 +65,22 @@ export async function agentFacts(sessionId: string): Promise<AgentFacts[]> {
   };
   // A finished agent can notify more than once (it was resumed); the same notice is also
   // written as a queue entry and an attachment. Keep the first time and the last report.
-  await readJsonl(transcript.file, (entry) => {
-    const result = entry.toolUseResult;
-    if (entry.type === "user" && result && typeof result === "object" && typeof result.agentId === "string") {
-      const id = toolResultId(entry);
-      if (id) fromToolResult(get(id), result);
+  for (const event of await agentEvents(transcript.file)) {
+    if (event.kind === "result") {
+      fromToolResult(get(event.id), event.result);
+      continue;
     }
-    const text = notificationText(entry);
-    if (text) {
-      const n = parseNotification(text);
-      if (n?.toolUseId) {
-        const f = get(n.toolUseId);
-        f.background = true;
-        if (n.status) f.status = n.status;
-        if (n.report) f.report = n.report;
-        if (n.tokens !== undefined) f.tokens = n.tokens;
-        if (n.tools !== undefined) f.tools = n.tools;
-        if (n.durationMs !== undefined) f.durationMs = n.durationMs;
-        if (typeof entry.timestamp === "string" && (!f.backAt || entry.timestamp < f.backAt)) f.backAt = entry.timestamp;
-      }
-    }
-  });
+    const n = event.notice;
+    if (!n.toolUseId) continue;
+    const f = get(n.toolUseId);
+    f.background = true;
+    if (n.status) f.status = n.status;
+    if (n.report) f.report = n.report;
+    if (n.tokens !== undefined) f.tokens = n.tokens;
+    if (n.tools !== undefined) f.tools = n.tools;
+    if (n.durationMs !== undefined) f.durationMs = n.durationMs;
+    if (event.at && (!f.backAt || event.at < f.backAt)) f.backAt = event.at;
+  }
   for (const file of await subagentFiles(transcript)) {
     const meta = await readMeta(file.replace(/\.jsonl$/, ".meta.json"));
     if (!meta || typeof meta.toolUseId !== "string") continue;
@@ -125,10 +140,22 @@ function notificationText(entry: any): string | null {
   return null;
 }
 
-async function readMeta(file: string): Promise<Record<string, unknown> | null> {
+// A subagent's sidecar is written when it starts and says which call started it. A session can
+// have hundreds of subagents, so each sidecar is read once and kept.
+const metaKept = new Map<string, Record<string, unknown>>();
+const MAX_META = 5000;
+
+export async function readMeta(file: string): Promise<Record<string, unknown> | null> {
+  const kept = metaKept.get(file);
+  if (kept) return kept;
   try {
     const v = JSON.parse(await fs.promises.readFile(file, "utf8"));
-    return v && typeof v === "object" ? v : null;
+    if (!v || typeof v !== "object") return null;
+    if (typeof v.toolUseId === "string") {
+      if (metaKept.size >= MAX_META) metaKept.delete(metaKept.keys().next().value!);
+      metaKept.set(file, v);
+    }
+    return v;
   } catch {
     return null;
   }

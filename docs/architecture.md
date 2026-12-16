@@ -84,6 +84,7 @@ The main files, and what each one is for.
 ```
 server/
   index.ts           HTTP routes, static page, WebSocket upgrade
+  compress.ts        sends text answers packed (gzip or brotli), but never files Claude sent
   config.ts          .env and defaults
   auth.ts            password gate and signed session cookie
   passkeys.ts        passkey sign-in (WebAuthn) and the list in Settings › General
@@ -92,6 +93,7 @@ server/
   versions.ts        /api/versions: what each copy of Claude Code runs, and updating it
   sessions.ts        lists sessions and reads history through the Agent SDK
   transcripts.ts     reads Claude Code's JSONL transcripts
+  transcript-events.ts  reads a transcript once, then only its new lines, skipping lines a reader doesn't need
   runner.ts          one live Claude Code session: prompt queue, steering, streaming, permissions
   hub.ts             WebSocket routing between pages and live sessions
   protocol.ts        message types shared with the page
