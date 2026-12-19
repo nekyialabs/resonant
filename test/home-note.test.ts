@@ -78,13 +78,13 @@ test("their unseen notes, a passed countdown and their changed card are each nam
   s.setMantel({ note: "Here" }, AGENT);
   s.addNote({ from: "claude", text: "mine" });
   s.addNote({ from: "you", text: "Morning love, the kettle's on and I left you something on the side" });
-  s.addCountdown("Mum's visit", "2026-12-01");
+  s.addCountdown("Seed swap", "2026-12-01");
   s.addCountdown("Far off", "2099-01-01");
   s.setCard({ outfit: "green jumper" }, YOU);
   const things = staleThings(s.get(), later(0.5));
   assert.equal(things.length, 3);
   assert.match(things[0]!, /^There's a note from them you haven't seen, from under an hour ago \("Morning love, the kettle's on and I left…"\)\.$/);
-  assert.equal(things[1], `The countdown "Mum's visit" (1 Dec) has passed and is still up.`);
+  assert.equal(things[1], `The countdown "Seed swap" (1 Dec) has passed and is still up.`);
   assert.match(things[2]!, /^They changed their card under an hour ago \(on .+\)\.$/);
 
   s.markLooked();

@@ -28,7 +28,7 @@ def test_pause_and_resume(page, parts):
 
 def test_only_this_machine_and_only_the_page(parts):
     app = create_page(parts.config, parts.keys, parts.keeper)
-    with TestClient(app, base_url="http://valevault.example.ts.net") as other_host:
+    with TestClient(app, base_url="http://other-pc.example.ts.net") as other_host:
         assert other_host.get("/state").status_code == 403
     with TestClient(app, base_url="http://localhost:7871") as local:
         assert local.post("/pause").status_code == 403, "a change needs the page's own header"
