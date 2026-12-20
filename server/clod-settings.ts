@@ -2,7 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Express } from "express";
 import { config, ROOT } from "./config.js";
-import { passwordMatches, requireAuth, requireOwner, setSessionCookie, signOutEverywhere } from "./auth.js";
+import { deviceIdOf, passwordMatches, requireAuth, requireOwner, setSessionCookie, signOutEverywhere } from "./auth.js";
+import { revokeAllDevices } from "./devices.js";
 import { cleanSettings, defaultSettings } from "./models.js";
 import type { ClodSettings, ContextNoteMode, SessionSettings, VoiceListening } from "./protocol.js";
 import { recommendedSpeech, SPEECH_MODELS, speechModelInstalled } from "./listen/speech.js";
@@ -359,8 +360,11 @@ export function registerSettings(app: Express): void {
     try {
       changePassword(req.body?.current, req.body?.next);
       // Every other device signs in again with the new password (or a passkey); this one stays in.
+      // iPhone apps are disconnected too: whoever had the old password could have added one.
+      const device = deviceIdOf(req);
+      revokeAllDevices(device ?? undefined);
       signOutEverywhere();
-      setSessionCookie(req, res);
+      if (!device) setSessionCookie(req, res);
       res.json({ ok: true });
     } catch (err) {
       res.status((err as { status?: number }).status ?? 400).json({ error: (err as Error).message });

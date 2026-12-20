@@ -32,7 +32,7 @@ Resonant is one Node process. It serves the built page, answers `/api/...` reque
 ## A session's life
 
 1. **Listed.** `sessions.ts` and `transcripts.ts` read Claude Code's JSONL transcripts under `~/.claude/projects`. Nothing is running yet.
-2. **Opened.** The page asks for the saved messages over HTTP and subscribes to the session over the WebSocket. `web/src/transcript.ts` turns saved lines and live messages into the same list of things to show, so a reloaded page and a live one look alike.
+2. **Opened.** The page asks for the saved messages over HTTP and subscribes to the session over the WebSocket. `server/transcript-items.ts` (which the page imports through `web/src/transcript.ts`) turns saved lines and live messages into the same list of things to show, so a reloaded page and a live one look alike. An app that would rather not read Claude Code's messages itself uses the ready-made message feed instead (`feed.ts`, see [The message feed](feed.md)).
 3. **Resumed.** The first message sent creates a `Runner` (`runner.ts`). It starts Claude Code through the SDK with `resume`, keeps an input queue open so the process stays loaded between turns, and streams every SDK message to the hub. `RunnerRegistry` closes idle runners after `IDLE_CLOSE_MINUTES`.
 4. **Asking.** When Claude Code wants to use a tool, the SDK calls `canUseTool`. The runner turns that into a permission request, the hub sends it to every page watching the session, and the first answer wins (`answers.ts` handles questions and "Allow always").
 5. **Joining mid-turn.** A page that opens while Claude is working gets `turnMessages`, everything streamed since the turn began, so it catches up without reading the transcript again.
@@ -94,6 +94,10 @@ server/
   sessions.ts        lists sessions and reads history through the Agent SDK
   transcripts.ts     reads Claude Code's JSONL transcripts
   transcript-events.ts  reads a transcript once, then only its new lines, skipping lines a reader doesn't need
+  transcript-items.ts   turns saved and live messages into things to show; shared with the page, like
+                     agent-view.ts (a subagent's state) and sent-ref.ts (a file Claude sent)
+  feed.ts            the message feed: those things as ready-made rows for an app (docs/feed.md);
+                     feed-routes.ts its history, feed-live.ts its live events
   runner.ts          one live Claude Code session: prompt queue, steering, streaming, permissions
   hub.ts             WebSocket routing between pages and live sessions
   protocol.ts        message types shared with the page
@@ -139,7 +143,7 @@ server/
 web/src/
   App.tsx            sign-in, sidebar, new session, routing
   SessionView.tsx    a session: header, transcript, approvals, composer
-  transcript.ts      turns saved and live messages into things to show
+  transcript.ts      the conversation as the timeline groups it (reading messages: server/transcript-items.ts)
   api.ts             calls to the server (any machine)
   components/        Composer, Timeline, ToolRow, SidePanel and its tabs, Mods, Routines, Usage,
                      CommandPalette, NewSession, Machines and more

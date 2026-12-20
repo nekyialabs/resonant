@@ -11,6 +11,7 @@ import { v3Leftovers, v3Message } from "./v3-guard.js";
 import {
   clearFailures,
   clearSessionCookie,
+  deviceIdOf,
   isAuthenticated,
   loginAllowed,
   onSignOutEverywhere,
@@ -36,12 +37,15 @@ import { installCrashHandlers, noteCleanStop, startedAt } from "./diagnostics.js
 import { registerDiagnostics } from "./diagnostics-routes.js";
 import { adoptAgentName, agentName, carryOnAfterRestart, onSettingsChange, registerSettings, sessionDefaults, setSpeechStatus, speechModel, updateSettings } from "./clod-settings.js";
 import { peerOf } from "./peers.js";
+import { onDevicesRevoked } from "./devices.js";
+import { registerDevices } from "./device-routes.js";
 import { registerWorkbench } from "./workbench.js";
 import { registerGit } from "./git-routes.js";
 import { registerWorktrees } from "./worktree-routes.js";
 import { registerChatAudio, registerSentFiles } from "./sent-files.js";
 import { registerChat } from "./chat-routes.js";
 import { registerBackdrops } from "./backdrop-routes.js";
+import { registerFeed } from "./feed-routes.js";
 import { registerPreview, startPreviewServer } from "./preview.js";
 import { registerPreviewShot } from "./preview-check.js";
 import { registerFolders } from "./folders.js";
@@ -293,6 +297,7 @@ app.get("/api/models", requireAuth, async (_req, res, next) => {
 
 registerExtras(app);
 registerMachines(app);
+registerDevices(app);
 registerSettings(app);
 registerVoiceServer(app);
 registerSpeak(app);
@@ -310,6 +315,7 @@ registerSentFiles(app);
 registerChatAudio(app);
 registerChat(app, hub);
 registerBackdrops(app, hub.backdrops);
+registerFeed(app, hub);
 registerPreview(app);
 registerPreviewShot(app);
 registerFolders(app);
@@ -393,6 +399,16 @@ setInterval(() => {
   }
 }, 30_000).unref();
 
+// Sockets the iPhone app opened (with its key, or a cookie it traded the key for), by device:
+// revoking the device cuts them straight away, whether they're here, relayed or a terminal.
+const deviceSockets = new Map<string, Set<import("node:stream").Duplex>>();
+onDevicesRevoked((ids) => {
+  for (const id of ids) {
+    for (const socket of deviceSockets.get(id) ?? []) socket.destroy();
+    deviceSockets.delete(id);
+  }
+});
+
 server.on("upgrade", (req, socket, head) => {
   const url = new URL(req.url ?? "/", "http://localhost");
   const terminal = url.pathname === "/ws/terminal";
@@ -401,8 +417,14 @@ server.on("upgrade", (req, socket, head) => {
     socket.destroy();
     return;
   }
+  const device = deviceIdOf(req);
+  if (device) {
+    const open = deviceSockets.get(device) ?? new Set();
+    deviceSockets.set(device, open.add(socket));
+    socket.once("close", () => open.delete(socket));
+  }
   // /ws?machine=<id> is piped through to another machine. Another machine's own
-  // connection can't be piped further, so links never chain.
+  // connection can't be piped further, so links never chain. The iPhone app's can, like a page's.
   const machine = url.searchParams.get("machine");
   if (machine && machine !== LOCAL) {
     if (peerOf(req)) {

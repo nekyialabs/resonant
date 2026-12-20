@@ -1,0 +1,76 @@
+/* Settings › Devices: the QR code card for connecting the iPhone app. */
+.dv-pair {
+  grid-template-columns: auto 1fr;
+  gap: 20px;
+  align-items: center;
+  padding: 18px;
+}
+.st-card.dv-pair > * + * {
+  border-top: 0;
+}
+.dv-qr {
+  width: 184px;
+  height: 184px;
+  padding: 6px;
+  border-radius: 12px;
+  background: #fff;
+  border: 1px solid var(--line);
+}
+.dv-qr svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.dv-qr.gone svg {
+  opacity: 0.12;
+}
+.dv-steps {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.dv-steps code {
+  font: 12px var(--mono);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.dv-h {
+  margin: 0;
+  font-size: var(--fs-14, 14px);
+  font-weight: 600;
+  color: var(--text);
+}
+.dv-time {
+  margin: 0;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.dv-acts {
+  display: flex;
+  gap: 6px;
+}
+.dv-done {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+@media (max-width: 640px) {
+  .dv-pair {
+    grid-template-columns: 1fr;
+    justify-items: center;
+    text-align: left;
+  }
+  .dv-qr {
+    width: 216px;
+    height: 216px;
+  }
+  .dv-steps {
+    justify-self: stretch;
+  }
+}
+
+/* "Connected 20 Dec · last used 5 min ago" wraps rather than cut off on a phone. */
+.dv-list .dev-meta {
+  white-space: normal;
+}

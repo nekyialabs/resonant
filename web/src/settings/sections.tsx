@@ -1,9 +1,10 @@
 import { createContext, useContext, type ComponentType } from "react";
-import { AudioLines, Bell, BookMarked, Bot, CalendarClock, ChartColumn, Palette, Plug, Puzzle, Server, SlidersHorizontal, Sparkles, SquareTerminal, Stethoscope, WandSparkles, type LucideIcon } from "lucide-react";
+import { AudioLines, Bell, BookMarked, Bot, CalendarClock, ChartColumn, Palette, Plug, Puzzle, Server, SlidersHorizontal, Smartphone, Sparkles, SquareTerminal, Stethoscope, WandSparkles, type LucideIcon } from "lucide-react";
 import type { MachineInfo } from "../api";
 import { AppearanceSection } from "./Appearance";
 import { DeviceSection } from "./Device";
 import { MachinesSection } from "./MachinesSection";
+import { DevicesSection } from "./DevicesSection";
 import { ClaudeCodeSection } from "./ClaudeCode";
 import { DefaultsSection } from "./Defaults";
 import { DiagnosticsSection } from "./Diagnostics";
@@ -51,6 +52,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
   { id: "general", label: "General", Icon: SlidersHorizontal, group: "machine", Component: GeneralSection },
   { id: "diagnostics", label: "Diagnostics", Icon: Stethoscope, group: "machine", Component: DiagnosticsSection },
   { id: "machines", label: "Machines", Icon: Server, group: "clod", Component: MachinesSection, attention: machinesNeedAttention },
+  { id: "devices", label: "Devices", Icon: Smartphone, group: "clod", Component: DevicesSection },
   { id: "claude", label: "Claude Code", Icon: Bot, group: "clod", Component: ClaudeCodeSection },
 ];
 
