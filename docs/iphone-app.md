@@ -25,8 +25,8 @@ SideStore is a free, open-source app that installs apps on your iPhone and renew
 ## Add Resonant to SideStore
 
 1. In SideStore, open **Sources**, tap **+**, and paste the address of Resonant's source:
-   - Released builds: `https://github.com/nekyialabs/resonant/releases/latest/download/sidestore-source.json` (from the first release that includes the iPhone app).
-   - Preview builds, the newest from `main`: `https://github.com/nekyialabs/resonant/releases/download/ios-preview/sidestore-source.json`.
+   - Released builds: `https://raw.githubusercontent.com/nekyialabs/resonant/ios-source/sidestore-source.json` (from the first release that includes the iPhone app).
+   - Preview builds, the newest from `main`: `https://raw.githubusercontent.com/nekyialabs/resonant/ios-source/sidestore-preview.json`.
 2. Open Resonant in the source and tap **Install**.
 3. New builds show up in SideStore as updates.
 

@@ -3,12 +3,15 @@
 # person's own free Apple ID when it installs it. See ios/README.md and docs/iphone-app.md.
 #
 #   pull request   build, take Simulator screenshots: kept as the run's "screenshots" artifact, and
-#                  put on the "ios-screenshots" pre-release as pr<number>-<screen>.png, where
-#                  anyone can open them without signing in
-#   push to main   the same, then put the IPA and its SideStore source on the "ios-preview"
-#                  pre-release, for trying the newest build before a release
-#   release        the same, then put the IPA and its source on that release; the source at
-#                  releases/latest/download/sidestore-source.json is what users add to SideStore
+#                  put on the "ios-pr-screenshots" draft release as pr<number>-<screen>.png
+#   push to main   the same, then publish the IPA as its own pre-release (ios-preview-<version>-<build>)
+#                  and point sidestore-preview.json on the ios-source branch at it
+#   release        the same, then publish the IPA as ios-<tag> and point sidestore-source.json on the
+#                  ios-source branch at it
+#
+# This repository has immutable releases: once a release is published its files can't change, so
+# each build gets a release of its own, made whole in one go, and the SideStore sources (the
+# addresses people keep in SideStore) live on the ios-source branch, where they can change.
 name: iPhone app
 
 on:
@@ -30,6 +33,8 @@ permissions:
 
 jobs:
   build:
+    # Not for the ios-* releases this workflow makes itself.
+    if: github.event_name != 'release' || !startsWith(github.event.release.tag_name, 'ios-')
     runs-on: macos-26
     timeout-minutes: 40
     defaults:
@@ -111,24 +116,28 @@ jobs:
         with:
           name: screenshots
           path: shots
-      - name: Put the screenshots on the ios-screenshots pre-release
+      # A draft, because drafts are the one kind of release whose files can still be replaced.
+      # People with write access see it on the Releases page; it is never published.
+      - name: Put the screenshots on the ios-pr-screenshots draft
         run: |
-          tag=ios-screenshots
-          gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --prerelease --target "${{ github.event.pull_request.base.sha }}" \
-            --title "iPhone app screenshots" \
-            --notes "Simulator screenshots from iPhone app pull requests, named pr<number>-<screen>.png. Not a Resonant release."
+          tag=ios-pr-screenshots
+          gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --draft \
+            --title "iPhone app screenshots (pull requests)" \
+            --notes "Simulator screenshots from iPhone app pull requests, named pr<number>-<screen>.png. A draft that is never published."
           pr=${{ github.event.pull_request.number }}
           for f in shots/*.png; do cp "$f" "shots/pr$pr-$(basename "$f")"; done
           gh release upload "$tag" shots/pr$pr-*.png --clobber
-          for f in shots/pr$pr-*.png; do
-            echo "https://github.com/$GH_REPO/releases/download/$tag/$(basename "$f")" >> "$GITHUB_STEP_SUMMARY"
-          done
+          echo "Screenshots are on the ios-pr-screenshots draft release (Releases page) as:" >> "$GITHUB_STEP_SUMMARY"
+          for f in shots/pr$pr-*.png; do echo "- $(basename "$f")" >> "$GITHUB_STEP_SUMMARY"; done
 
   publish:
     needs: build
     if: github.event_name == 'release' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    concurrency:
+      group: ios-publish
+      cancel-in-progress: false
     permissions:
       contents: write
     env:
@@ -141,20 +150,58 @@ jobs:
           name: ipa
           path: out
 
-      - name: Put the build on the release
+      - name: Publish the IPA as its own release
+        id: release
         run: |
+          version="${{ needs.build.outputs.version }}"
+          build="${{ needs.build.outputs.build }}"
           if [ "${{ github.event_name }}" = "release" ]; then
-            tag="${{ github.event.release.tag_name }}"
-            version="${{ needs.build.outputs.version }}"
-            notes="Resonant $version for iPhone."
+            tag="ios-${{ github.event.release.tag_name }}"
+            channel=release
+            title="Resonant ${{ github.event.release.tag_name }} for iPhone"
+            notes="Resonant $version for iPhone. Add https://raw.githubusercontent.com/${GH_REPO}/ios-source/sidestore-source.json to SideStore to install it and get updates."
+            prerelease=""
           else
-            tag=ios-preview
-            version="${{ needs.build.outputs.version }}"
-            notes="Preview build ${{ needs.build.outputs.build }} from main ($(git rev-parse --short HEAD))."
-            gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --prerelease --target "$GITHUB_SHA" \
-              --title "iPhone app preview" \
-              --notes "The newest iPhone app build from main, for trying before a release. Add https://github.com/${GH_REPO}/releases/download/ios-preview/sidestore-source.json to SideStore. Not a Resonant release."
+            tag="ios-preview-$version-$build"
+            channel=preview
+            title="iPhone app preview $version ($build)"
+            notes="Preview build $build of the iPhone app, from main ($(git rev-parse --short HEAD)). Not a Resonant release. Add https://raw.githubusercontent.com/${GH_REPO}/ios-source/sidestore-preview.json to SideStore to get preview builds."
+            prerelease="--prerelease"
           fi
+          # gh makes a draft, attaches the file, then publishes, so the release is whole before it
+          # becomes immutable. --latest=false keeps "latest release" on Resonant's own releases.
+          gh release create "$tag" out/Resonant.ipa --target "$GITHUB_SHA" --title "$title" --notes "$notes" $prerelease --latest=false
           url="https://github.com/${GH_REPO}/releases/download/${tag}/Resonant.ipa"
-          python3 ios/scripts/make-source.py out/Resonant.ipa "$url" "$version" "${{ needs.build.outputs.build }}" "$notes" > out/sidestore-source.json
-          gh release upload "$tag" out/Resonant.ipa out/sidestore-source.json --clobber
+          python3 ios/scripts/make-source.py out/Resonant.ipa "$url" "$version" "$build" "$notes" "$channel" > out/source.json
+          echo "channel=$channel" >> "$GITHUB_OUTPUT"
+
+      - name: Point the SideStore source at it (ios-source branch)
+        run: |
+          if [ "${{ steps.release.outputs.channel }}" = "release" ]; then file=sidestore-source.json; else file=sidestore-preview.json; fi
+          if git ls-remote --exit-code origin refs/heads/ios-source >/dev/null; then
+            git fetch --depth 1 origin ios-source
+            git worktree add -B ios-source src FETCH_HEAD
+          else
+            git worktree add --orphan -b ios-source src
+          fi
+          cp out/source.json "src/$file"
+          cat > src/README.md <<'EOF'
+          # iPhone app sources
+          SideStore/AltStore sources for the Resonant iPhone app, written by the "iPhone app"
+          workflow (.github/workflows/ios.yml on main). Nothing else lives on this branch.
+          - sidestore-source.json: released builds
+          - sidestore-preview.json: preview builds from main
+          EOF
+          cd src
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "iPhone app: $file -> build ${{ needs.build.outputs.build }}"
+          git push origin ios-source
+
+      - name: Keep only the three newest preview releases
+        if: steps.release.outputs.channel == 'preview'
+        run: |
+          gh api "repos/${GH_REPO}/releases?per_page=100" \
+            --jq '[.[] | select(.tag_name | startswith("ios-preview-"))] | sort_by(.created_at) | reverse | .[3:] | .[].tag_name' |
+            while read -r old; do gh release delete "$old" --yes --cleanup-tag; done

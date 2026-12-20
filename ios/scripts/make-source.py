@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Write the SideStore/AltStore source file that tells phones about a new build of the app.
 
-    python3 scripts/make-source.py <ipa> <download-url> <version> <build> <notes> > source.json
+    python3 scripts/make-source.py <ipa> <download-url> <version> <build> <notes> [release|preview] > source.json
 
 SideStore reads the source from a fixed web address, checks the first entry under "versions",
 and offers the update when its version or build number differs from what is installed.
@@ -13,10 +13,12 @@ import os
 import sys
 
 ipa, url, version, build, notes = sys.argv[1:6]
+preview = len(sys.argv) > 6 and sys.argv[6] == "preview"
 
 source = {
-    "name": "Resonant",
-    "identifier": "com.nekyialabs.resonant.source",
+    # The two sources need different identifiers so someone can add both to SideStore.
+    "name": "Resonant (preview builds)" if preview else "Resonant",
+    "identifier": "com.nekyialabs.resonant.source" + (".preview" if preview else ""),
     "subtitle": "A home for your Claude Code agent, on your iPhone.",
     "website": "https://github.com/nekyialabs/resonant",
     "tintColor": "C9A87C",

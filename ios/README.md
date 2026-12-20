@@ -9,7 +9,8 @@ The native iPhone app: SwiftUI, iOS 26 and later, with the system's glass look. 
 1. [XcodeGen](https://github.com/yonaskolb/XcodeGen) makes `Resonant.xcodeproj` from [`project.yml`](project.yml). The project file isn't kept in git.
 2. A Simulator build, and [`scripts/screenshots.sh`](scripts/screenshots.sh) takes screenshots of each place in dark and light. Pull requests keep them as the run's **screenshots** artifact, so a change can be looked at before it merges.
 3. A device build with signing switched off, zipped as `Resonant.ipa`. SideStore signs it on the phone with the person's Apple ID.
-4. On a push to `main`, the IPA and a SideStore source file ([`scripts/make-source.py`](scripts/make-source.py)) go on the `ios-preview` pre-release. On a Resonant release, they go on that release.
+4. On a push to `main`, the IPA is published as a pre-release of its own (`ios-preview-<version>-<build>`; the three newest are kept), and `sidestore-preview.json` on the `ios-source` branch is pointed at it ([`scripts/make-source.py`](scripts/make-source.py)). On a Resonant release, the IPA goes out as `ios-<tag>` and `sidestore-source.json` is pointed at it. Releases in this repository are immutable (their files can't change once published), which is why each build gets its own release and the sources live on a branch.
+5. Pull request screenshots also go on the `ios-pr-screenshots` draft release as `pr<number>-<screen>.png`.
 
 The app's version is Resonant's (`package.json`); the build number is the workflow's run number.
 
