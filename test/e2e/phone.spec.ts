@@ -12,6 +12,8 @@ test("on a phone, the drawer opens a session, which sends, and the drawer comes 
   await page.getByRole("button", { name: "Sessions" }).first().click();
   // Earlier tests (and their retries) add sessions, which can fold this one under "Show more".
   const more = list.getByRole("button", { name: /^Show \d+ more$/ });
+  // The list loads after the drawer opens: wait for it, or the loop finds nothing to unfold yet.
+  await expect(list.getByText("Plan the tomato beds").or(more).first()).toBeVisible();
   while (await more.count()) await more.first().click();
   await list.getByText("Plan the tomato beds").scrollIntoViewIfNeeded();
   await expect(list.getByText("Plan the tomato beds")).toBeInViewport();
@@ -67,6 +69,8 @@ test("on a phone, Claude's question card fits the screen and takes a tap", async
   const list = page.getByRole("navigation", { name: "Sessions" });
   await page.getByRole("button", { name: "Sessions" }).first().click();
   const more = list.getByRole("button", { name: /^Show \d+ more$/ });
+  // The list loads after the drawer opens: wait for it, or the loop finds nothing to unfold yet.
+  await expect(list.getByText("Plan the tomato beds").or(more).first()).toBeVisible();
   while (await more.count()) await more.first().click();
   await list.getByText("Plan the tomato beds").scrollIntoViewIfNeeded();
   await list.getByText("Plan the tomato beds").click();
@@ -87,6 +91,8 @@ test("on a phone, the session header keeps room for the title and the chips live
   const list = page.getByRole("navigation", { name: "Sessions" });
   await page.getByRole("button", { name: "Sessions" }).first().click();
   const more = list.getByRole("button", { name: /^Show \d+ more$/ });
+  // The list loads after the drawer opens: wait for it, or the loop finds nothing to unfold yet.
+  await expect(list.getByText("Plan the tomato beds").or(more).first()).toBeVisible();
   while (await more.count()) await more.first().click();
   await list.getByText("Plan the tomato beds").scrollIntoViewIfNeeded();
   await list.getByText("Plan the tomato beds").click();
@@ -117,6 +123,8 @@ async function openTomatoBeds(page: import("@playwright/test").Page) {
   const list = page.getByRole("navigation", { name: "Sessions" });
   await page.getByRole("button", { name: "Sessions" }).first().click();
   const more = list.getByRole("button", { name: /^Show \d+ more$/ });
+  // The list loads after the drawer opens: wait for it, or the loop finds nothing to unfold yet.
+  await expect(list.getByText("Plan the tomato beds").or(more).first()).toBeVisible();
   while (await more.count()) await more.first().click();
   await list.getByText("Plan the tomato beds").scrollIntoViewIfNeeded();
   await list.getByText("Plan the tomato beds").click();
