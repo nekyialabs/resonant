@@ -2,7 +2,9 @@
 # account: the app file (IPA) comes out unsigned, and SideStore on the iPhone signs it with the
 # person's own free Apple ID when it installs it. See ios/README.md and docs/iphone-app.md.
 #
-#   pull request   build, take Simulator screenshots (kept as the run's "screenshots" artifact)
+#   pull request   build, take Simulator screenshots: kept as the run's "screenshots" artifact, and
+#                  put on the "ios-screenshots" pre-release as pr<number>-<screen>.png, where
+#                  anyone can open them without signing in
 #   push to main   the same, then put the IPA and its SideStore source on the "ios-preview"
 #                  pre-release, for trying the newest build before a release
 #   release        the same, then put the IPA and its source on that release; the source at
@@ -92,6 +94,35 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       build: ${{ steps.version.outputs.build }}
+
+  share-screenshots:
+    needs: build
+    # Not for pull requests from forks: their runs can't write to this repository.
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: screenshots
+          path: shots
+      - name: Put the screenshots on the ios-screenshots pre-release
+        run: |
+          tag=ios-screenshots
+          gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --prerelease --target "${{ github.event.pull_request.base.sha }}" \
+            --title "iPhone app screenshots" \
+            --notes "Simulator screenshots from iPhone app pull requests, named pr<number>-<screen>.png. Not a Resonant release."
+          pr=${{ github.event.pull_request.number }}
+          for f in shots/*.png; do cp "$f" "shots/pr$pr-$(basename "$f")"; done
+          gh release upload "$tag" shots/pr$pr-*.png --clobber
+          for f in shots/pr$pr-*.png; do
+            echo "https://github.com/$GH_REPO/releases/download/$tag/$(basename "$f")" >> "$GITHUB_STEP_SUMMARY"
+          done
 
   publish:
     needs: build
