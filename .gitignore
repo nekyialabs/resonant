@@ -7,3 +7,7 @@ test-results/
 playwright-report/
 .cache/
 perf-results/
+# The iPhone app's generated Xcode project and build output (made from ios/project.yml)
+ios/*.xcodeproj/
+ios/Resonant/Info.plist
+ios/build/

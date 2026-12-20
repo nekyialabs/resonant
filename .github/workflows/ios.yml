@@ -1,0 +1,129 @@
+# The iPhone app (ios/). GitHub's Mac machines build it, so nobody needs a Mac or a paid Apple
+# account: the app file (IPA) comes out unsigned, and SideStore on the iPhone signs it with the
+# person's own free Apple ID when it installs it. See ios/README.md and docs/iphone-app.md.
+#
+#   pull request   build, take Simulator screenshots (kept as the run's "screenshots" artifact)
+#   push to main   the same, then put the IPA and its SideStore source on the "ios-preview"
+#                  pre-release, for trying the newest build before a release
+#   release        the same, then put the IPA and its source on that release; the source at
+#                  releases/latest/download/sidestore-source.json is what users add to SideStore
+name: iPhone app
+
+on:
+  pull_request:
+    paths: ["ios/**", ".github/workflows/ios.yml"]
+  push:
+    branches: [main]
+    paths: ["ios/**", ".github/workflows/ios.yml"]
+  release:
+    types: [published]
+  workflow_dispatch:
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pick the newest Xcode 26
+        run: |
+          xcode=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
+          sudo xcode-select -s "$xcode"
+          xcodebuild -version
+
+      - name: Version numbers
+        id: version
+        run: |
+          version=$(node -p "require('../package.json').version")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "build=${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+          echo "Building Resonant $version ($GITHUB_RUN_NUMBER)"
+
+      - name: Make the Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Build for the Simulator
+        run: |
+          xcodebuild -project Resonant.xcodeproj -scheme Resonant -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build/sim \
+            MARKETING_VERSION=${{ steps.version.outputs.version }} \
+            CURRENT_PROJECT_VERSION=${{ steps.version.outputs.build }} \
+            CODE_SIGNING_ALLOWED=NO build | tail -40
+          test -d build/sim/Build/Products/Debug-iphonesimulator/Resonant.app
+
+      - name: Screenshots
+        run: scripts/screenshots.sh build/sim/Build/Products/Debug-iphonesimulator/Resonant.app build/screenshots
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: ios/build/screenshots
+
+      - name: Build the app file (IPA, unsigned)
+        run: |
+          xcodebuild -project Resonant.xcodeproj -scheme Resonant -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build/device \
+            MARKETING_VERSION=${{ steps.version.outputs.version }} \
+            CURRENT_PROJECT_VERSION=${{ steps.version.outputs.build }} \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build | tail -40
+          mkdir -p build/ipa/Payload
+          cp -R build/device/Build/Products/Release-iphoneos/Resonant.app build/ipa/Payload/
+          (cd build/ipa && zip -qry ../Resonant.ipa Payload)
+          ls -la build/Resonant.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ipa
+          path: ios/build/Resonant.ipa
+
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      build: ${{ steps.version.outputs.build }}
+
+  publish:
+    needs: build
+    if: github.event_name == 'release' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ipa
+          path: out
+
+      - name: Put the build on the release
+        run: |
+          if [ "${{ github.event_name }}" = "release" ]; then
+            tag="${{ github.event.release.tag_name }}"
+            version="${{ needs.build.outputs.version }}"
+            notes="Resonant $version for iPhone."
+          else
+            tag=ios-preview
+            version="${{ needs.build.outputs.version }}"
+            notes="Preview build ${{ needs.build.outputs.build }} from main ($(git rev-parse --short HEAD))."
+            gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --prerelease --target "$GITHUB_SHA" \
+              --title "iPhone app preview" \
+              --notes "The newest iPhone app build from main, for trying before a release. Add https://github.com/${GH_REPO}/releases/download/ios-preview/sidestore-source.json to SideStore. Not a Resonant release."
+          fi
+          url="https://github.com/${GH_REPO}/releases/download/${tag}/Resonant.ipa"
+          python3 ios/scripts/make-source.py out/Resonant.ipa "$url" "$version" "${{ needs.build.outputs.build }}" "$notes" > out/sidestore-source.json
+          gh release upload "$tag" out/Resonant.ipa out/sidestore-source.json --clobber
