@@ -1,0 +1,40 @@
+{
+  "name": "Resonant (preview builds)",
+  "identifier": "com.nekyialabs.resonant.source.preview",
+  "subtitle": "A home for your Claude Code agent, on your iPhone.",
+  "website": "https://github.com/nekyialabs/resonant",
+  "tintColor": "C9A87C",
+  "apps": [
+    {
+      "name": "Resonant",
+      "bundleIdentifier": "com.nekyialabs.resonant",
+      "developerName": "Nekyia Labs",
+      "subtitle": "Your Resonant, native on iPhone.",
+      "localizedDescription": "The iPhone app for Resonant, the home where your Claude Code agent lives. It connects to a Resonant you already run on your own computer or server.",
+      "iconURL": "https://raw.githubusercontent.com/nekyialabs/resonant/main/ios/Resonant/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
+      "tintColor": "C9A87C",
+      "category": "developer",
+      "versions": [
+        {
+          "version": "4.0.0",
+          "buildVersion": "4",
+          "date": "2026-12-20T19:28:27Z",
+          "localizedDescription": "Preview build 4 of the iPhone app, from main (ad39ca8). Not a Resonant release. Add https://raw.githubusercontent.com/nekyialabs/resonant/ios-source/sidestore-preview.json to SideStore to get preview builds.",
+          "downloadURL": "https://github.com/nekyialabs/resonant/releases/download/ios-preview-4.0.0-4/Resonant.ipa",
+          "size": 417169,
+          "minOSVersion": "26.0"
+        }
+      ],
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {
+          "NSCameraUsageDescription": "To read the code Resonant shows when you connect this iPhone, and to take pictures for a chat.",
+          "NSMicrophoneUsageDescription": "To record voice notes for your agent.",
+          "NSPhotoLibraryUsageDescription": "To send pictures from your library to a chat.",
+          "NSFaceIDUsageDescription": "To lock Resonant behind Face ID when you turn that on."
+        }
+      }
+    }
+  ],
+  "news": []
+}
