@@ -51,6 +51,6 @@ enum Demo {
         add("tool") { $0.name = "Bash"; $0.summary = "npm test"; $0.state = "running" }
         add("end") { $0.ok = true; $0.text = "48s" }
         return FeedPage(rows: rows, more: false, busy: true,
-                        backdrop: sessionId == "s-timer" ? Backdrop(file: "demo", name: "Garden at dusk", strength: "soft") : nil)
+                        backdrop: sessionId == "s-timer" ? Backdrop(file: "demo", name: "Garden at dusk", strength: "clear") : nil)
     }
 }
