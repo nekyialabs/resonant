@@ -37,4 +37,5 @@ Everything about installing, using and looking after Resonant 4. Back to the [pr
 | --- | --- |
 | [Contributing](../CONTRIBUTING.md) | Setting up to work on Resonant, the checks, house rules and pull requests |
 | [How Resonant is built](architecture.md) | How the parts fit together, and a map of every file |
+| [The message feed](feed.md) | Conversations as ready-made rows for an app: the history route, the live socket events, version 1 |
 | [`.env.example`](../.env.example) | Every setting, with what it does |

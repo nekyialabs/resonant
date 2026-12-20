@@ -111,6 +111,19 @@ async function readHistory(sessionId: string, cwd: string | undefined, limit: nu
 }
 
 /**
+ * The `limit` messages before message number `end` (counted from the first, oldest), with the
+ * subagents they started: an earlier page of the message feed. from: where this page starts.
+ */
+export async function sessionHistoryBefore(sessionId: string, cwd: string | undefined, end: number, limit: number) {
+  const all = await getSessionMessages(sessionId, { dir: cwd });
+  const stop = Math.max(0, Math.min(end, all.length));
+  const from = Math.max(0, stop - limit);
+  const messages = all.slice(from, stop).map(forPage);
+  const subagents = await subagentHistory(sessionId, cwd, messages).catch(() => []);
+  return { total: all.length, from, messages, subagents };
+}
+
+/**
  * One subagent's messages, read from its own file, each with parent_tool_use_id naming the
  * Agent call that started it. For an agent still working in the background: its steps so far.
  */

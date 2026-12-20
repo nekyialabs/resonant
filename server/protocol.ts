@@ -1,6 +1,7 @@
 // The messages that travel over the WebSocket between the web page and the server.
 
 import type { AgentTask } from "./agent-tasks.js";
+import type { FeedUpdate } from "./feed.js";
 
 /** How much of a session's background picture shows through. */
 export type BackdropStrength = "faint" | "soft" | "clear";
@@ -137,6 +138,8 @@ export interface PermissionRequest {
   agent?: { type: string | null; description: string | null } | null;
   /** For AskUserQuestion: Claude's questions, to answer on a card (Allow alone would send no answers). */
   questions?: UserQuestion[] | null;
+  /** The tool call it's for, so a card can sit on that call's row (the message feed's toolId). */
+  toolUseId?: string | null;
 }
 
 /** Where "Allow always" keeps its rule: this session, this project (just for you), or every project. */
@@ -473,7 +476,11 @@ export interface OutsideProcess {
 }
 
 export type ClientMessage =
-  | { type: "subscribe"; sessionId: string }
+  /**
+   * Follow a session. feed: 1 asks for the ready-made message feed (feed.ts) instead of raw SDK
+   * messages: "feed" events take the place of "sdk" ones, and the snapshot comes without messages.
+   */
+  | { type: "subscribe"; sessionId: string; feed?: 1 }
   | { type: "unsubscribe"; sessionId: string }
   /**
    * Send a prompt to an existing session. fork: copy it first and continue the copy.
@@ -646,6 +653,8 @@ export type ServerMessage =
   | { type: "notice"; notice: Notice }
   /** A raw Claude Agent SDK message from a running session. */
   | { type: "sdk"; sessionId: string; message: unknown }
+  /** To a socket following with feed: 1, what changed in the session's message feed (feed.ts). */
+  | ({ type: "feed"; sessionId: string } & FeedUpdate)
   | { type: "status"; sessionId: string; status: SessionStatus }
   /** Replay for a page that subscribes while a turn is in progress. */
   | {
