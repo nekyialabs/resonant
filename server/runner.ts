@@ -740,6 +740,7 @@ export class Runner {
       suggestions?: PermissionUpdate[];
       suppressAlwaysAllowRule?: boolean;
       agentID?: string;
+      toolUseID?: string;
     },
   ): Promise<PermissionResult> {
     const question = toolName === QUESTION_TOOL;
@@ -753,6 +754,7 @@ export class Runner {
       always: question ? null : alwaysOffer(opts.suggestions, opts.suppressAlwaysAllowRule, this.cwd),
       agent: opts.agentID ? (this.subagents.get(opts.agentID) ?? { type: null, description: null }) : null,
       questions: question ? questionsOf(input) : null,
+      toolUseId: opts.toolUseID ?? null,
     };
     return new Promise<PermissionResult>((resolve) => {
       this.permissions.set(request.requestId, { request, suggestions: opts.suggestions, resolve });

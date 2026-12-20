@@ -28,6 +28,7 @@ import { suggestName } from "./worktree-routes.js";
 import { once, onceId } from "./once.js";
 import type { RunLimits } from "./orchestrator.js";
 import { forPage } from "./hidden-notes.js";
+import { FeedHub, type LiveState } from "./feed-live.js";
 
 /** What became of one turn a restart cut off. */
 export interface CarriedTurn {
@@ -73,6 +74,11 @@ export class Hub {
 
   /** Each session's background picture (backdrops.ts): every page on a session shows it. */
   readonly backdrops: Backdrops;
+
+  /** Sockets that asked for the ready-made message feed (an app) instead of raw SDK messages. */
+  private readonly feedSockets = new WeakSet<WebSocket>();
+  /** The live message feed of each session such a socket follows (feed-live.ts). */
+  readonly feeds = new FeedHub();
 
   constructor(turns?: TurnStore, modes?: SessionModes) {
     this.turns = turns ?? new TurnStore();
@@ -472,6 +478,8 @@ export class Hub {
     switch (msg.type) {
       case "subscribe": {
         if (!isSessionId(msg.sessionId)) throw new Error("Unknown session");
+        const feed = msg.feed === 1;
+        if (feed) this.feedSockets.add(socket);
         this.subscribe(socket, msg.sessionId);
         const runner = this.registry.get(msg.sessionId);
         if (runner) {
@@ -479,7 +487,8 @@ export class Hub {
             type: "snapshot",
             sessionId: msg.sessionId,
             status: runner.status,
-            messages: runner.turnMessages.map(forPage),
+            // A feed socket gets this turn as rows, just after.
+            messages: feed ? [] : runner.turnMessages.map(forPage),
             permissions: [...runner.permissions.values()].map((p) => p.request),
             modStatus: [...runner.modStatus].map(([plugin, text]) => ({ plugin, text })),
             modPanes: runner.surface.state,
@@ -493,7 +502,9 @@ export class Hub {
             background: runner.background.list,
             agents: runner.agents.list(),
           });
-        } else if (!isNoResume(msg.sessionId)) {
+        }
+        if (feed) this.send(socket, { type: "feed", sessionId: msg.sessionId, ...this.feeds.open(msg.sessionId, this.liveState(msg.sessionId)) });
+        if (!runner && !isNoResume(msg.sessionId)) {
           // Not open here: the mode it goes on in, and whether another app has it, before anyone types.
           const mode = this.modes.get(msg.sessionId);
           if (mode) this.send(socket, { type: "mode", sessionId: msg.sessionId, mode });
@@ -1099,8 +1110,34 @@ export class Hub {
   }
 
   private publish(sessionId: string, message: ServerMessage): void {
-    for (const socket of this.subscriptions.get(sessionId) ?? []) this.send(socket, message);
+    const subs = this.subscriptions.get(sessionId) ?? new Set<WebSocket>();
+    // Sockets on the message feed get what an event changes in it, in place of raw SDK messages.
+    let feed: ServerMessage | null | undefined;
+    const feeding = [...subs].some((s) => this.feedSockets.has(s));
+    if (feeding) {
+      const update = this.feeds.take(sessionId, message, () => this.liveState(sessionId));
+      feed = update && { type: "feed", sessionId, ...update };
+    } else if (this.feeds.has(sessionId)) this.feeds.close(sessionId);
+    for (const socket of subs) {
+      if (this.feedSockets.has(socket)) {
+        if (feed) this.send(socket, feed);
+        if (message.type === "sdk") continue;
+      }
+      this.send(socket, message);
+    }
     if (message.type === "status") this.broadcast({ type: "sessions_changed" });
+  }
+
+  /** A running session as a new live feed starts from: this turn so far, and what waits on the person. */
+  private liveState(sessionId: string): LiveState | undefined {
+    const runner = this.registry.get(sessionId);
+    if (!runner) return undefined;
+    return {
+      turnMessages: runner.turnMessages.map(forPage),
+      status: runner.status,
+      permissions: [...runner.permissions.values()].map((p) => p.request),
+      agents: runner.agents.list(),
+    };
   }
 
   private broadcast(message: ServerMessage): void {
