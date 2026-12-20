@@ -9,6 +9,7 @@ Everything about installing, using and looking after Resonant 4. Back to the [pr
 | [Install](install.md) | What you need, the Windows and Linux installers, installing by hand (macOS), and signing in for the first time |
 | [Getting started](getting-started.md) | Your first few minutes: sessions, new sessions, approvals and modes, Home, and the settings worth a look |
 | [Use Resonant on your phone](phone.md) | Tailscale, opening Resonant on your phone, adding it to the home screen, notifications and passkeys |
+| [The iPhone app](iphone-app.md) | The native iPhone app (early): installing it with SideStore and a free Apple ID, renewing, limits |
 | [Updating](updating.md) | Updating Resonant and Claude Code, and coming from Clod or Resonant 3 |
 | [Troubleshooting](troubleshooting.md) | When the page won't open, a forgotten password, a phone that can't connect, and more |
 
