@@ -23,6 +23,15 @@ Pairing works both ways. Pair the VPS from the PC and the PC from the VPS, and y
 
 Pair one way only unless you need both. A machine that holds a key to another is only as safe as itself: if the VPS can reach the PC, someone who breaks into the VPS can run things on the PC. Pairing from the PC to the VPS (the PC holds the key) keeps the PC out of reach of the VPS. Pair back only if you need to sign in to the VPS and see the PC from there.
 
+## Devices: the iPhone app
+
+The Resonant iPhone app connects with a device key instead of the password. It's yours, like a signed-in page, so unlike a peer key it can reach every paired machine through the one it connects to.
+
+- **Connecting.** **Settings › Devices › Add iPhone app** shows a QR code that works once, for 10 minutes. It holds a `resonant://pair?...` link with this Resonant's address (the one the page is open at, or `RESONANT_PUBLIC_URL` or the Tailscale name when the page is at localhost) and a long one-time code. The app trades the code for its key. Nothing is typed. Closing the code without using it cancels it.
+- **Kept as a hash.** Resonant keeps only a hash of each device key, in `data/devices.json`, with its name and when it was last used.
+- **Web views.** The app can trade its key for a sign-in cookie that lasts a day, for the pages it shows inside itself (Preview, artifacts). That cookie stops working with the key.
+- **Revoking.** **Revoke** in Settings › Devices stops the key and its cookies at once, and closes anything it has open. Signing out in the app gives its key back. A new password disconnects every iPhone, since whoever had the old one could have added one.
+
 ## Add an Ubuntu machine (a headless VPS is fine)
 
 Sign in to Claude Code on it first, as your normal user (run `claude` once). Tailscale should be up (`sudo tailscale up`). Then:
