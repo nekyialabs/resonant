@@ -30,11 +30,14 @@ shot() { # name appearance launch-arguments...
   xcrun simctl io "$device" screenshot "$out/$name-$look.png"
 }
 
+# -demo YES shows made-up content (Demo.swift); without it a fresh install shows the connect screen.
 for look in dark light; do
-  shot 1-sessions "$look" -place sessions
-  shot 2-home "$look" -place home -homePage Home
-  shot 3-command "$look" -place home -homePage Command
-  shot 4-keep "$look" -place home -homePage Keep
-  shot 5-settings "$look" -place settings
+  shot 0-connect "$look" -place sessions
+  shot 1-sessions "$look" -demo YES -place sessions
+  shot 2-conversation "$look" -demo YES -place sessions -openSession s-timer
+  shot 3-home "$look" -demo YES -place home -homePage Home
+  shot 4-command "$look" -demo YES -place home -homePage Command
+  shot 5-keep "$look" -demo YES -place home -homePage Keep
+  shot 6-settings "$look" -demo YES -place settings
 done
 ls -la "$out"

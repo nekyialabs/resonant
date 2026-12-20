@@ -23,15 +23,25 @@ cd ios && xcodegen generate && open Resonant.xcodeproj
 
 ## The code
 
-| File                          | What it is                                               |
-| ----------------------------- | -------------------------------------------------------- |
-| `Resonant/ResonantApp.swift`  | The app's entry point                                    |
-| `Resonant/RootView.swift`     | The glass tab bar: Sessions, Home, Settings              |
-| `Resonant/SessionsView.swift` | Sessions by machine, then folder                         |
-| `Resonant/HomeView.swift`     | Home, with Command and Keep as its tabs                  |
-| `Resonant/SettingsView.swift` | Settings: this iPhone, the machine, Resonant             |
-| `Resonant/Theme.swift`        | Resonant's colours, the warm background, glass cards     |
-| `Resonant/SampleData.swift`   | Made-up content shown until the app connects to a server |
+| File                               | What it is                                                               |
+| ---------------------------------- | ------------------------------------------------------------------------ |
+| `Resonant/ResonantApp.swift`       | The app's entry point; opens `resonant://pair` links                     |
+| `Resonant/RootView.swift`          | The glass tab bar: Sessions, Home, Settings                              |
+| `Resonant/AppModel.swift`          | The connection, machines, sessions, live sockets and the offline copy    |
+| `Resonant/Connection.swift`        | The connect link, the saved connection, the device key in the Keychain   |
+| `Resonant/API.swift`               | Requests to the server with the device key                               |
+| `Resonant/LiveSocket.swift`        | One machine's `/ws`, coming back by itself after a drop                  |
+| `Resonant/Models.swift`            | What the server sends: machines, sessions, the message feed's rows       |
+| `Resonant/ConnectView.swift`       | The connect screen and the code scanner                                  |
+| `Resonant/SessionsView.swift`      | Sessions by machine, then folder, with a machine picker                  |
+| `Resonant/ConversationModel.swift` | One conversation: history, live changes, its background picture          |
+| `Resonant/ConversationView.swift`  | The conversation's rows, drawn over its background picture               |
+| `Resonant/HomeView.swift`          | Home, with Command and Keep as its tabs (made-up content until its step) |
+| `Resonant/SettingsView.swift`      | Settings: the connection, this iPhone, the machine, Resonant             |
+| `Resonant/Theme.swift`             | Resonant's colours, the warm background, glass cards                     |
+| `Resonant/Demo.swift`              | Made-up content for `-demo YES`, which the screenshots use               |
+
+The app reads conversations from the server's [message feed](../docs/feed.md) and connects with a [device key](../docs/machines.md#devices-the-iphone-app). Launch arguments for trying it: `-demo YES` (made-up content), `-place sessions|home|settings`, `-homePage Home|Command|Keep`, `-openSession <id>`.
 
 ## House rules
 

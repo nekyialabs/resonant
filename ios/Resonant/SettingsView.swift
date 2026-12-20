@@ -3,17 +3,20 @@ import SwiftUI
 /// Settings as a native list: this iPhone, then the machine, then Resonant as a whole.
 /// The rows show where each of the web page's sections will live; they open as the app grows.
 struct SettingsView: View {
+    @Environment(AppModel.self) private var model
     @AppStorage("faceIDLock") private var faceIDLock = false
+    @State private var confirmDisconnect = false
 
     var body: some View {
         NavigationStack {
             List {
+                connection
                 Section("This iPhone") {
                     row("Appearance", "circle.lefthalf.filled", detail: "System")
                     row("Alerts", "bell", detail: "Web app")
                     Toggle(isOn: $faceIDLock) { Label("Face ID lock", systemImage: "faceid") }
                 }
-                Section("studio-pc") {
+                Section(model.machines.first(where: { $0.local })?.name ?? model.connection?.machine ?? "This machine") {
                     row("Defaults", "sparkles")
                     row("Routines and wakes", "calendar.badge.clock")
                     row("MCP servers", "powerplug")
@@ -34,6 +37,26 @@ struct SettingsView: View {
             .scrollContentBackground(.hidden)
             .background(AmbientBackground())
             .navigationTitle("Settings")
+        }
+    }
+
+    @ViewBuilder private var connection: some View {
+        Section("Connected to") {
+            if model.demo {
+                LabeledContent("Resonant", value: "studio-pc")
+            } else if let connection = model.connection {
+                LabeledContent("Resonant", value: connection.machine)
+                LabeledContent("Address", value: connection.server.host() ?? connection.server.absoluteString)
+                LabeledContent("This iPhone", value: connection.name)
+                Button("Disconnect", role: .destructive) { confirmDisconnect = true }
+                    .confirmationDialog("Disconnect this iPhone?", isPresented: $confirmDisconnect, titleVisibility: .visible) {
+                        Button("Disconnect", role: .destructive) { Task { await model.disconnect() } }
+                    } message: {
+                        Text("Its key goes back to your Resonant and stops working. Connect again with a new code from Settings › Devices.")
+                    }
+            } else {
+                Text("Not connected. Open Sessions to connect.").foregroundStyle(Theme.muted)
+            }
         }
     }
 

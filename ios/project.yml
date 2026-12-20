@@ -37,6 +37,7 @@ targets:
         INFOPLIST_KEY_NSMicrophoneUsageDescription: "To record voice notes for your agent."
         INFOPLIST_KEY_NSPhotoLibraryUsageDescription: "To send pictures from your library to a chat."
         INFOPLIST_KEY_NSFaceIDUsageDescription: "To lock Resonant behind Face ID when you turn that on."
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: "To reach a Resonant on your home network."
     info:
       path: Resonant/Info.plist
       properties:
@@ -44,3 +45,7 @@ targets:
           - CFBundleURLName: com.nekyialabs.resonant
             CFBundleURLSchemes: [resonant]
         ITSAppUsesNonExemptEncryption: false
+        # Resonant is usually reached over HTTPS (its Tailscale address). This also lets it reach
+        # one at a plain http address on the home network.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true

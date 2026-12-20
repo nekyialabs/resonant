@@ -79,7 +79,7 @@ private struct HomePageView: View {
 
             GlassCard {
                 VStack(alignment: .leading, spacing: 6) {
-                    SectionLabel(text: Sample.agent)
+                    SectionLabel(text: Demo.agent)
                     Text("Quiet and pleased. Bed C is going to look good with the squash along the path.")
                         .font(Theme.serif(16))
                 }
