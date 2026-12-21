@@ -37,6 +37,7 @@ cd ios && xcodegen generate && open Resonant.xcodeproj
 | `Resonant/NewSessionView.swift`    | A new session: machine, folder (recent or browsed), first message        |
 | `Resonant/ConversationModel.swift` | One conversation: history, live changes, sending, answering, background  |
 | `Resonant/ConversationView.swift`  | The conversation's rows, drawn over its background picture               |
+| `Resonant/MarkdownView.swift`      | Replies read as Markdown: headings, lists, code, quotes, tables          |
 | `Resonant/Composer.swift`          | The message box: words, photos, files, voice notes, model and mode       |
 | `Resonant/Asking.swift`            | Approvals, MCP forms, and messages on their way or waiting               |
 | `Resonant/DetailsSheet.swift`      | A session's details: name, model, mode, background, pin and settle       |

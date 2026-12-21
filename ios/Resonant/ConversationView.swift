@@ -220,24 +220,13 @@ private struct YouRow: View {
     }
 }
 
-/// What Claude said, in the reading face. Markdown's inline parts (bold, code, links) show;
-/// headings and lists read as their plain lines for now.
+/// What Claude said, in the reading face, read as Markdown (MarkdownView.swift).
 private struct AgentText: View {
     let text: String
     var model: String?
 
     var body: some View {
-        Text(Self.markdown(text))
-            .font(Theme.serif(17))
-            .lineSpacing(3)
-            .foregroundStyle(Theme.text)
-            .tint(Theme.amber)
-            .textSelection(.enabled)
-            .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    static func markdown(_ text: String) -> AttributedString {
-        (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text)
+        MarkdownView(text: text)
     }
 }
 
