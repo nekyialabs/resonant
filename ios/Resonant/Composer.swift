@@ -66,6 +66,10 @@ struct Composer: View {
         }
         .padding(.horizontal, 12)
         .padding(.bottom, 4)
+        // A swipe down on the bar itself puts the keyboard away too.
+        .simultaneousGesture(DragGesture(minimumDistance: 16).onEnded { drag in
+            if drag.translation.height > 24 && abs(drag.translation.width) < drag.translation.height { focused = false }
+        })
         .photosPicker(isPresented: $picking, selection: $photos, maxSelectionCount: 6, matching: .images)
         .onChange(of: photos) { _, items in
             guard !items.isEmpty else { return }

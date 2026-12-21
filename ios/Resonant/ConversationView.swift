@@ -103,7 +103,11 @@ private struct Conversation: View {
         .defaultScrollAnchor(.bottom)
         .refreshable { await model.load() }
         .background(BackdropBackground(model: model))
+        // The keyboard follows a pull down on the conversation and goes with it; bouncing always,
+        // so a short conversation can be pulled too. A tap on the reading puts it away as well.
+        .scrollBounceBehavior(.always, axes: .vertical)
         .scrollDismissesKeyboard(.interactively)
+        .simultaneousGesture(TapGesture().onEnded { UIApplication.shared.hideKeyboard() })
         .safeAreaInset(edge: .bottom) {
             Composer(model: model)
         }
@@ -540,5 +544,12 @@ private struct BackdropBackground: View {
         case "clear": return (dark ? 0.66 : 0.72, 0, 1)
         default: return (dark ? 0.80 : 0.83, 2, 0.9)
         }
+    }
+}
+
+extension UIApplication {
+    /// Puts the keyboard away, whichever field has it.
+    func hideKeyboard() {
+        sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 }
