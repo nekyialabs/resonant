@@ -25,21 +25,26 @@ export class LiveFeed {
   /** Subagents as the last "agents" event listed them, to see one end. */
   private tasks = new Map<string, AgentTask>();
   private busy = false;
+  /** Claude's reply so far, before its row arrives: a socket that joins mid-reply starts from it. */
+  private draft = "";
   /** In front of made-up ids (i3), so they can't clash with a history page's. */
   private readonly scope = `live${Date.now().toString(36)}`;
 
   constructor(state?: LiveState) {
     if (!state) return;
-    for (const m of state.turnMessages) this.addMessage(m);
+    for (const m of state.turnMessages) {
+      this.noteDraft(m);
+      this.addMessage(m);
+    }
     for (const p of state.permissions) if (p.toolUseId) this.asks.set(p.toolUseId, p.requestId);
     this.busy = state.status !== "idle";
     this.tasks = new Map(state.agents.map((a) => [a.taskId, a]));
     this.changes();
   }
 
-  /** Every row now, for a socket that just started following. */
+  /** Every row now, and the reply being written, for a socket that just started following. */
   all(): FeedUpdate {
-    return { v: FEED_VERSION, rows: toRows(this.t.items, this.opts()) };
+    return { v: FEED_VERSION, rows: toRows(this.t.items, this.opts()), draft: { reset: true, ...(this.draft ? { append: this.draft } : {}) } };
   }
 
   /** What one of the session's events changes in the feed, or null when nothing. */
@@ -53,6 +58,7 @@ export class LiveFeed {
         this.busy = busy;
         // An Agent call with no answer reads as running only while the session works.
         const update = this.changes(this.openAgents());
+        if (!busy) this.draft = "";
         return busy ? update : with_(update, { draft: { reset: true } });
       }
       case "permission_request": {
@@ -75,6 +81,7 @@ export class LiveFeed {
         if (!this.t.dropLastTurn()) return null;
         for (const i of this.t.items) before.delete(i.key);
         for (const k of before) this.sent.delete(k);
+        this.draft = "";
         return { v: FEED_VERSION, removed: [...before].map((k) => rowId(k, this.scope)), draft: { reset: true } };
       }
       case "rewind_state":
@@ -86,21 +93,31 @@ export class LiveFeed {
   }
 
   private sdk(raw: unknown): FeedUpdate | null {
-    const m = raw as { type?: string; parent_tool_use_id?: string | null; event?: { type?: string; delta?: { type?: string; text?: string } } };
+    const m = raw as { type?: string } | null;
     if (!m || typeof m !== "object") return null;
-    if (m.type === "stream_event") {
-      // Claude's reply as it's written. A subagent's words show in its row once they're whole.
-      if (m.parent_tool_use_id) return null;
-      const ev = m.event;
-      if (ev?.type === "message_start") return { v: FEED_VERSION, draft: { reset: true } };
-      if (ev?.type === "content_block_delta" && ev.delta?.type === "text_delta" && ev.delta.text) return { v: FEED_VERSION, draft: { append: ev.delta.text } };
-      return null;
-    }
+    const draft = this.noteDraft(raw);
+    if (m.type === "stream_event") return draft && { v: FEED_VERSION, draft };
     const changed = this.addMessage(raw);
     const update = changed ? this.changes() : null;
-    // The reply's row is here (or the turn ended): what streamed in is in it now.
-    if ((m.type === "assistant" && !m.parent_tool_use_id) || m.type === "result") return with_(update, { draft: { reset: true } });
-    return update;
+    return draft ? with_(update, { draft }) : update;
+  }
+
+  /**
+   * What a message does to the reply being written: a piece more, or a fresh start (a new
+   * message began, the reply's row is here, or the turn ended). Null when nothing.
+   * A subagent's words show in its row once they're whole.
+   */
+  private noteDraft(raw: unknown): NonNullable<FeedUpdate["draft"]> | null {
+    const m = raw as { type?: string; parent_tool_use_id?: string | null; event?: { type?: string; delta?: { type?: string; text?: string } } } | null;
+    if (!m || typeof m !== "object" || (m.parent_tool_use_id && m.type !== "result")) return null;
+    const ev = m.type === "stream_event" ? m.event : undefined;
+    if (ev?.type === "content_block_delta" && ev.delta?.type === "text_delta" && ev.delta.text) {
+      this.draft += ev.delta.text;
+      return { append: ev.delta.text };
+    }
+    if (ev?.type !== "message_start" && m.type !== "assistant" && m.type !== "result") return null;
+    this.draft = "";
+    return { reset: true };
   }
 
   private addMessage(raw: unknown): boolean {

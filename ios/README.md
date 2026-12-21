@@ -7,7 +7,7 @@ The native iPhone app: SwiftUI, iOS 26 and later, with the system's glass look. 
 [`.github/workflows/ios.yml`](../.github/workflows/ios.yml) runs on GitHub's macOS 26 machines with Xcode 26:
 
 1. [XcodeGen](https://github.com/yonaskolb/XcodeGen) makes `Resonant.xcodeproj` from [`project.yml`](project.yml). The project file isn't kept in git.
-2. A Simulator build, and [`scripts/screenshots.sh`](scripts/screenshots.sh) takes screenshots of each place in dark and light. Pull requests keep them as the run's **screenshots** artifact, so a change can be looked at before it merges.
+2. A Simulator build, and [`scripts/screenshots.sh`](scripts/screenshots.sh) takes screenshots of each place in dark and light. Pull requests keep them as the run's **screenshots** artifact, so a change can be looked at before it merges. It also films going from one session to another, and sending a message, and lays the frames out as a sheet ([`scripts/flipbook.swift`](scripts/flipbook.swift)): a jump shows as two neighbours that don't match.
 3. A device build with signing switched off, zipped as `Resonant.ipa`. SideStore signs it on the phone with the person's Apple ID.
 4. On a push to `main`, the IPA is published as a pre-release of its own (`ios-preview-<version>-<build>`; the three newest are kept), and `sidestore-preview.json` on the `ios-source` branch is pointed at it ([`scripts/make-source.py`](scripts/make-source.py)). On a Resonant release, the IPA goes out as `ios-<tag>` and `sidestore-source.json` is pointed at it. Releases in this repository are immutable (their files can't change once published), which is why each build gets its own release and the sources live on a branch.
 5. Pull request screenshots also go on the `ios-pr-screenshots` draft release as `pr<number>-<screen>.png`.
@@ -36,6 +36,7 @@ cd ios && xcodegen generate && open Resonant.xcodeproj
 | `Resonant/SessionsView.swift`      | Sessions sorted like the web sidebar: pinned, folders, settled           |
 | `Resonant/NewSessionView.swift`    | A new session: machine, folder (recent or browsed), first message        |
 | `Resonant/ConversationModel.swift` | One conversation: history, live changes, sending, answering, background  |
+| `Resonant/FeedMerge.swift`         | How a change from the feed goes into the rows already here               |
 | `Resonant/ConversationView.swift`  | The conversation's rows, drawn over its background picture               |
 | `Resonant/MarkdownView.swift`      | Replies read as Markdown: headings, lists, code, quotes, tables          |
 | `Resonant/Composer.swift`          | The message box: words, photos, files, voice notes, model and mode       |
@@ -46,8 +47,15 @@ cd ios && xcodegen generate && open Resonant.xcodeproj
 | `Resonant/SettingsView.swift`      | Settings: the connection, this iPhone, the machine, Resonant             |
 | `Resonant/Theme.swift`             | Resonant's colours, the warm background, solid cards                     |
 | `Resonant/Demo.swift`              | Made-up content for `-demo YES`, which the screenshots use               |
+| `checks/main.swift`                | Checks of `FeedMerge.swift` that need no Simulator (see below)           |
 
-The app reads conversations from the server's [message feed](../docs/feed.md) and connects with a [device key](../docs/machines.md#devices-the-iphone-app). Launch arguments for trying it: `-demo YES` (made-up content), `-place sessions|home|settings`, `-homePage Home|Command|Keep`, `-openSession <id>`.
+The app reads conversations from the server's [message feed](../docs/feed.md) and connects with a [device key](../docs/machines.md#devices-the-iphone-app). Launch arguments for trying it: `-demo YES` (made-up content), `-place sessions|home|settings`, `-homePage Home|Command|Keep`, `-openSession <id>`, `-demoSlow YES` (sessions take a moment to load, as over a slow connection), `-tour <id>,<id>,<id>` (opens one session after another) and `-send <words>` (sends a message in the open session).
+
+The checks of how rows merge run anywhere Swift does:
+
+```sh
+cd ios && swiftc Resonant/Models.swift Resonant/FeedMerge.swift checks/main.swift -o /tmp/checks && /tmp/checks
+```
 
 ## House rules
 

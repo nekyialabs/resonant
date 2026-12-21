@@ -49,6 +49,11 @@ jobs:
           sudo xcode-select -s "$xcode"
           xcodebuild -version
 
+      - name: Check how the message feed's rows merge
+        run: |
+          swiftc Resonant/Models.swift Resonant/FeedMerge.swift checks/main.swift -o "$RUNNER_TEMP/checks"
+          "$RUNNER_TEMP/checks"
+
       - name: Version numbers
         id: version
         run: |

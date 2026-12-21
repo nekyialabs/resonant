@@ -5,9 +5,11 @@ import SwiftUI
 /// a monospaced inset for code.
 struct MarkdownView: View {
     let text: String
+    /// Still being written: each version is drawn once, so it isn't worth keeping.
+    var growing = false
 
     var body: some View {
-        let blocks = Markdown.blocks(text)
+        let blocks = growing ? Markdown.blocks(text) : Markdown.read(text)
         VStack(alignment: .leading, spacing: 10) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
                 BlockView(block: block)
@@ -37,6 +39,21 @@ enum Markdown {
         var done: Bool?
     }
 
+    private final class Blocks {
+        let blocks: [Block]
+        init(_ blocks: [Block]) { self.blocks = blocks }
+    }
+
+    private static let kept = NSCache<NSString, Blocks>()
+
+    /// The text's blocks, worked out once: a row is drawn many times, and its text stays the same.
+    static func read(_ text: String) -> [Block] {
+        if let found = kept.object(forKey: text as NSString) { return found.blocks }
+        let blocks = Self.blocks(text)
+        kept.setObject(Blocks(blocks), forKey: text as NSString)
+        return blocks
+    }
+
     /// Splits the text into blocks, line by line (enough of CommonMark for what Claude writes).
     static func blocks(_ text: String) -> [Block] {
         var out: [Block] = []
@@ -61,10 +78,12 @@ enum Markdown {
                 flush()
                 let fence = String(trimmed.prefix(3))
                 let language = String(trimmed.dropFirst(3)).trimmingCharacters(in: .whitespaces)
+                // Inside a list the fence is indented, and its lines with it.
+                let indent = line.prefix { $0 == " " }.count
                 var code: [String] = []
                 i += 1
                 while i < lines.count, !lines[i].trimmingCharacters(in: .whitespaces).hasPrefix(fence) {
-                    code.append(lines[i])
+                    code.append(String(lines[i].dropFirst(min(indent, lines[i].prefix { $0 == " " }.count))))
                     i += 1
                 }
                 out.append(.code(language: language.isEmpty ? nil : language, text: code.joined(separator: "\n")))
@@ -90,7 +109,7 @@ enum Markdown {
 
             // A rule: ---, ***, ___ (a line of three or more).
             let ruleChars = Set(trimmed.filter { !$0.isWhitespace })
-            if trimmed.count >= 3, ruleChars.count == 1, let c = ruleChars.first, "-*_".contains(c), paragraph.isEmpty {
+            if trimmed.count >= 3, ruleChars.count == 1, let c = ruleChars.first, "-*_".contains(c) {
                 flush()
                 out.append(.rule)
                 i += 1
@@ -178,12 +197,13 @@ enum Markdown {
     }
 
     /// Bold, italics, code, strikethrough and links inside a block.
-    static func inline(_ text: String) -> AttributedString {
+    /// style: the text style around it, which code follows in size.
+    static func inline(_ text: String, style: Font.TextStyle = .body) -> AttributedString {
         var out = (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text)
         // Inline code in the monospaced face, on a faint ground.
         let code = out.runs.filter { $0.inlinePresentationIntent?.contains(.code) == true }.map(\.range)
         for range in code {
-            out[range].font = .system(.body, design: .monospaced)
+            out[range].font = .system(style, design: .monospaced)
             out[range].backgroundColor = Theme.inset
         }
         return out
@@ -245,17 +265,17 @@ private struct BlockView: View {
                 .background(Theme.inset.opacity(0.6), in: .rect(cornerRadius: 10))
         case let .table(header, rows):
             ScrollView(.horizontal, showsIndicators: false) {
-                Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 8) {
+                Grid(alignment: .topLeading, horizontalSpacing: 14, verticalSpacing: 8) {
                     GridRow {
                         ForEach(Array(header.enumerated()), id: \.offset) { _, cell in
-                            Text(Markdown.inline(cell)).font(.footnote.weight(.semibold))
+                            AtMost(width: 240) { Text(Markdown.inline(cell, style: .footnote)).font(.footnote.weight(.semibold)) }
                         }
                     }
                     Divider().gridCellUnsizedAxes(.horizontal)
                     ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                         GridRow {
                             ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
-                                Text(Markdown.inline(cell)).font(.footnote)
+                                AtMost(width: 240) { Text(Markdown.inline(cell, style: .footnote)).font(.footnote) }
                             }
                         }
                     }
@@ -277,5 +297,21 @@ private struct BlockView: View {
             .tint(Theme.amber)
             .textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// As wide as its content wants, up to a limit, where it wraps. A table scrolls sideways, so its
+/// cells are offered any width at all, and a sentence in one would run on in a single line.
+private struct AtMost: Layout {
+    let width: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
+        guard let cell = subviews.first else { return .zero }
+        let ideal = cell.sizeThatFits(.unspecified)
+        return ideal.width <= width ? ideal : cell.sizeThatFits(ProposedViewSize(width: width, height: nil))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(width: min(bounds.width, width), height: bounds.height))
     }
 }

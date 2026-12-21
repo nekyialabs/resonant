@@ -27,7 +27,8 @@ struct SessionsView: View {
                 }
             }
             .navigationDestination(for: SessionRef.self) { ref in
-                ConversationView(ref: ref)
+                ConversationView(model: model.conversation(ref))
+                    .id(ref)
             }
             .navigationDestination(for: SettledList.self) { _ in
                 SettledView(rows: sorted.settled)
@@ -114,6 +115,8 @@ struct SessionsView: View {
                 }
             }
         }
+        // A session that moves up slides there, so the row under your finger doesn't swap in a blink.
+        .animation(.snappy, value: search.isEmpty ? groups.order : [])
         .listStyle(.insetGrouped)
         .listSectionSpacing(18)
         .scrollContentBackground(.hidden)
@@ -184,6 +187,20 @@ struct SessionsView: View {
     /// `-openSession <id>` at launch opens that conversation (the screenshot script uses it).
     private func openFromLaunch() {
         if UserDefaults.standard.string(forKey: "sheet") == "new" { composing = true }
+        if model.demo, let stops = UserDefaults.standard.string(forKey: "tour") {
+            // `-tour a,b,a`: opens one session after another, as a person going between them.
+            Task {
+                try? await Task.sleep(for: .seconds(2))
+                for stop in stops.split(separator: ",") {
+                    guard let session = model.sessions[localMachine]?.first(where: { $0.sessionId == stop }) else { continue }
+                    path.append(SessionRef(machine: localMachine, sessionId: session.sessionId, title: session.title))
+                    try? await Task.sleep(for: .seconds(2.2))
+                    path.removeLast()
+                    try? await Task.sleep(for: .seconds(1))
+                }
+            }
+            return
+        }
         guard path.isEmpty, let id = UserDefaults.standard.string(forKey: "openSession") else { return }
         for (machine, list) in model.sessions {
             if let session = list.first(where: { $0.sessionId == id }) {
@@ -220,6 +237,8 @@ struct SessionGroups {
     var folders: [Folder] = []
     var settled: [SessionItem] = []
     var isEmpty: Bool { pinned.isEmpty && folders.isEmpty }
+    /// Every row's id from top to bottom.
+    var order: [String] { pinned.map(\.id) + folders.flatMap { $0.rows.map(\.id) } }
 
     init(rows: [SessionItem], search: String) {
         let busy = { (s: SessionSummary) in s.status == "running" || s.status == "waiting" }

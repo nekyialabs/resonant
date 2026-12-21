@@ -11,6 +11,7 @@ final class LiveSocket {
     private var task: URLSessionWebSocketTask?
     private var retry = 0
     private var stopped = false
+    private var opened = Date.distantPast
 
     /// Each message from the server, as it came (JSON text).
     var onMessage: @MainActor (Data) -> Void = { _ in }
@@ -36,6 +37,44 @@ final class LiveSocket {
         task = nil
     }
 
+    /// The app is back on screen. Closed: open it now, not when the next try comes round. Open: it
+    /// may have died while the iPhone slept without saying so, so ask, and open it anew if nothing
+    /// answers.
+    func wake() {
+        guard !stopped else { return }
+        retry = 0
+        guard let task else { return open() }
+        guard isOpen else {
+            // Just now being opened: let it.
+            if Date().timeIntervalSince(opened) > 5 { reopen() }
+            return
+        }
+        Task { @MainActor [weak self] in
+            let alive = await Self.answers(task)
+            guard let self, !alive, self.task === task, !self.stopped else { return }
+            self.reopen()
+        }
+    }
+
+    private static func answers(_ task: URLSessionWebSocketTask) async -> Bool {
+        await withCheckedContinuation { done in
+            let once = Once(done)
+            task.sendPing { error in once.say(error == nil) }
+            Task {
+                try? await Task.sleep(for: .seconds(3))
+                once.say(false)
+            }
+        }
+    }
+
+    private func reopen() {
+        let old = task
+        task = nil
+        isOpen = false
+        old?.cancel(with: .goingAway, reason: nil)
+        open()
+    }
+
     func send(_ message: [String: Any]) {
         guard isOpen, let data = try? JSONSerialization.data(withJSONObject: message),
               let text = String(data: data, encoding: .utf8) else { return }
@@ -50,6 +89,10 @@ final class LiveSocket {
         var request = URLRequest(url: parts.url!)
         request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
         let task = URLSession.shared.webSocketTask(with: request)
+        // A turn's rows come in one message, with the pictures you sent in them. The usual limit is
+        // 1 MB, and going over it closes the socket: it would open, get the same message, and close again.
+        task.maximumMessageSize = 64 * 1024 * 1024
+        opened = Date()
         self.task = task
         task.resume()
         // A socket counts as open once its first message arrives (the server says hello).
@@ -88,7 +131,25 @@ final class LiveSocket {
         let wait = min(30.0, pow(2.0, Double(min(retry, 5))))
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(wait))
-            self?.open()
+            // Opened meanwhile (the app came back on screen).
+            guard let self, self.task == nil else { return }
+            self.open()
         }
+    }
+}
+
+/// Answers a continuation with whichever comes first.
+private final class Once: @unchecked Sendable {
+    private let lock = NSLock()
+    private var done: CheckedContinuation<Bool, Never>?
+
+    init(_ done: CheckedContinuation<Bool, Never>) { self.done = done }
+
+    func say(_ value: Bool) {
+        lock.lock()
+        let waiting = done
+        done = nil
+        lock.unlock()
+        waiting?.resume(returning: value)
     }
 }

@@ -35,6 +35,7 @@ for look in dark light; do
   shot 0-connect "$look" -place sessions
   shot 1-sessions "$look" -demo YES -place sessions
   shot 2-conversation "$look" -demo YES -place sessions -openSession s-timer
+  shot 2-long "$look" -demo YES -place sessions -openSession s-map
   shot 2b-approval "$look" -demo YES -place sessions -openSession s-squash
   shot 2c-question "$look" -demo YES -place sessions -openSession s-seeds
   shot 2f-markdown "$look" -demo YES -place sessions -openSession s-frost
@@ -45,4 +46,28 @@ for look in dark light; do
   shot 5-keep "$look" -demo YES -place home -homePage Keep
   shot 6-settings "$look" -demo YES -place settings
 done
+
+# Going from one session to another, frame by frame: nothing should jump between two neighbours.
+# flip <name> <first second> <seconds apart> <frames> <launch arguments...>
+flip() {
+  local name="$1" from="$2" apart="$3" frames="$4"
+  shift 4
+  xcrun simctl terminate "$device" com.nekyialabs.resonant 2>/dev/null || true
+  # Job control on: a script's background jobs otherwise ignore the interrupt that ends a recording.
+  set -m
+  xcrun simctl io "$device" recordVideo --codec h264 --force "$out/$name.mov" &
+  local recording=$!
+  set +m
+  sleep 2
+  xcrun simctl launch "$device" com.nekyialabs.resonant "$@"
+  sleep 16
+  kill -INT "$recording"
+  (sleep 20; kill -9 "$recording" 2>/dev/null) &
+  wait "$recording" || true
+  swift "$(dirname "$0")/flipbook.swift" "$out/$name.mov" "$out/$name.png" "$from" "$apart" "$frames"
+  rm -f "$out/$name.mov"
+}
+xcrun simctl ui "$device" appearance dark
+flip 7-switching 3 0.07 190 -demo YES -demoSlow YES -place sessions -tour s-map,s-timer,s-map
+flip 8-sending 2 0.05 320 -demo YES -place sessions -openSession s-frost -send "Can you check the timer too?"
 ls -la "$out"
