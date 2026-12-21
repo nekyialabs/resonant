@@ -18,7 +18,18 @@ final class ConversationModel {
     private(set) var hidden = 0
     /// Claude's reply as it's written, before its row arrives.
     private(set) var draft = ""
-    private(set) var status: String?
+    private(set) var status: String? {
+        didSet {
+            let was = oldValue == "running" || oldValue == "waiting"
+            if working != was { turned(working) }
+        }
+    }
+    /// The last row when Claude started working again: until another comes, the turn it ends is
+    /// the one before, which stays folded.
+    private var before: String?
+    /// Turns that ended while you were reading further up: their steps fold when you come back to
+    /// the conversation or write in it, not under your eyes.
+    private var kept: Set<String> = []
     var backdrop: Backdrop?
     /// The background picture itself, ready to draw.
     private(set) var picture: UIImage?
@@ -55,9 +66,10 @@ final class ConversationModel {
     @ObservationIgnored private var statusHeard = 0
     @ObservationIgnored private var began = false
 
-    /// How many rows are drawn at first, and with each "Show earlier".
+    /// How many things are drawn at first, and with each "Show earlier": rows, and lines of folded work.
     private static let window = 80
-    var shown: ArraySlice<FeedRow> { rows.dropFirst(hidden) }
+    /// What's drawn: the rows, with finished work folded into one line.
+    var shown: [WorkFolding.Block] { WorkFolding.blocks(rows.dropFirst(hidden), live: running(rows), kept: kept) }
     var hasEarlier: Bool { hidden > 0 || more }
 
     /// What's being written in the message box: kept while you look at another session, and over a
@@ -145,7 +157,7 @@ final class ConversationModel {
             if let words, text.isEmpty { text = words }
             if let saved, rows.isEmpty {
                 rows = Self.drawable(saved.rows)
-                hidden = max(0, rows.count - Self.window)
+                hidden = firstDrawn(rows)
                 backdrop = saved.backdrop
             }
         }
@@ -159,7 +171,7 @@ final class ConversationModel {
         if Demo.slow, !began {
             // As on a phone: the saved copy at once, then the page from the server.
             rows = Array(all.dropLast(2))
-            hidden = max(0, rows.count - Self.window)
+            hidden = firstDrawn(rows)
             loading = true
             try? await Task.sleep(for: .milliseconds(900))
             loading = false
@@ -180,7 +192,8 @@ final class ConversationModel {
         clearDraft()
         held = nil
         following = true
-        hidden = max(hidden, rows.count - Self.window)
+        kept = []
+        hidden = max(hidden, firstDrawn(rows))
         saveUnsent()
         if saveTask != nil { saveNow() }
     }
@@ -275,17 +288,44 @@ final class ConversationModel {
         guard next != rows else { return }
         let first = rows.indices.contains(hidden) ? rows[hidden].id : nil
         if !loaded || following {
-            hidden = max(0, next.count - max(Self.window, min(rows.count - hidden, 2 * Self.window)))
+            hidden = firstDrawn(next, showing: max(Self.window, min(drawn, 2 * Self.window)))
         } else {
-            hidden = first.flatMap { id in next.firstIndex { $0.id == id } } ?? max(0, next.count - Self.window)
+            hidden = first.flatMap { id in next.firstIndex { $0.id == id } } ?? firstDrawn(next)
         }
         rows = next
+    }
+
+    /// Where the last `count` things to draw begin.
+    private func firstDrawn(_ rows: [FeedRow], showing count: Int = ConversationModel.window) -> Int {
+        WorkFolding.start(rows, showing: count, live: running(rows))
+    }
+
+    /// The last turn is still running, so its steps are on show.
+    private func running(_ rows: [FeedRow]) -> Bool { working && (before == nil || rows.last?.id != before) }
+
+    /// How many things are drawn now.
+    private var drawn: Int {
+        shown.reduce(0) { count, block in
+            if case let .work(work) = block, work.live { count + work.rows.count } else { count + 1 }
+        }
+    }
+
+    /// Claude started working, or is done.
+    private func turned(_ working: Bool) {
+        if working {
+            before = loaded && held == nil ? rows.last?.id : nil
+        } else if following {
+            // The turn that ended takes less room now: rows from above fill it.
+            hidden = min(hidden, firstDrawn(rows))
+        } else if let turn = WorkFolding.lastTurn(rows) {
+            kept.insert(turn)
+        }
     }
 
     /// More rows above the ones drawn: ones already here first, then the page above from the server.
     func showEarlier() async {
         if hidden > 0 {
-            hidden = max(0, hidden - Self.window)
+            hidden = WorkFolding.start(rows[..<hidden], showing: Self.window, live: false)
             return
         }
         guard let api = app?.api, more, let from, !loadingEarlier else { return }
@@ -297,7 +337,7 @@ final class ConversationModel {
         let known = Set(rows.map(\.id))
         let above = Self.drawable(page.rows).filter { !known.contains($0.id) }
         rows = above + rows
-        hidden = max(0, above.count - Self.window)
+        hidden = WorkFolding.start(above, showing: Self.window, live: false)
         more = page.more ?? false
         self.from = page.from
     }
@@ -340,7 +380,7 @@ final class ConversationModel {
             }
         }
         if next != rows {
-            if update.removed.isEmpty, next.count >= rows.count, next.count - hidden <= 3 * Self.window || !following {
+            if update.removed.isEmpty, next.count >= rows.count, next.count == rows.count || drawn < 3 * Self.window || !following {
                 rows = next
             } else {
                 show(next)
@@ -429,6 +469,7 @@ final class ConversationModel {
         notice = nil
         saveUnsent()
         following = true
+        kept = []
         outgoing.append(Outgoing(id: cid, text: words, attachments: files))
         if app.demo {
             demoReply(to: words, cid: cid)
@@ -446,13 +487,24 @@ final class ConversationModel {
             apply(FeedUpdate(rows: [FeedRow(id: cid + ":u", kind: "you", text: words)]))
             try? await Task.sleep(for: .milliseconds(100))
             sent(cid, error: nil)
-            try? await Task.sleep(for: .milliseconds(700))
+            try? await Task.sleep(for: .milliseconds(300))
+            for (index, step) in [("Read", "schedule.ts"), ("Bash", "npm test -- schedule"), ("Edit", "schedule.ts")].enumerated() {
+                var row = FeedRow(id: "\(cid):t\(index)", kind: "tool", state: "running")
+                row.name = step.0
+                row.summary = step.1
+                apply(FeedUpdate(rows: [row]))
+                try? await Task.sleep(for: .milliseconds(400))
+                row.state = "done"
+                apply(FeedUpdate(rows: [row]))
+            }
             let reply = "On it. I'll look at the beds first, then the timer."
             for word in reply.split(separator: " ") {
                 apply(FeedUpdate(draftAppend: word + " "))
                 try? await Task.sleep(for: .milliseconds(60))
             }
             apply(FeedUpdate(rows: [FeedRow(id: cid + ":a", kind: "agent", text: reply)], draftReset: true))
+            try? await Task.sleep(for: .milliseconds(400))
+            apply(FeedUpdate(rows: [FeedRow(id: cid + ":e", kind: "end", text: "14s", ok: true, durationMs: 14000)]))
             heard(status: "idle")
         }
     }

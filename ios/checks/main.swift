@@ -1,5 +1,5 @@
 // Checks of the app's plain logic, which need neither a Simulator nor Xcode's test runner:
-//   swiftc Resonant/Models.swift Resonant/FeedMerge.swift Resonant/MarkdownBlocks.swift checks/main.swift -o /tmp/checks && /tmp/checks
+//   swiftc Resonant/Models.swift Resonant/FeedMerge.swift Resonant/MarkdownBlocks.swift Resonant/WorkFolding.swift checks/main.swift -o /tmp/checks && /tmp/checks
 import Foundation
 
 var failed = 0
@@ -81,6 +81,41 @@ check("a list with blank lines stays one list", read("1. Move it\n\n2. Close the
 check("a list ends where the words go on", read("- Beans\n- Squash\n\nThat's all."), ["list 0• Beans | 0• Squash", "p That's all."])
 check("another kind of list is another list", read("- Beans\n\n1. Dig"), ["list 0• Beans", "list 01. Dig"])
 check("code under a list item is code", read("- Run it\n\n  ```sh\n  npm test\n  ```"), ["list 0• Run it", "code npm test"])
+
+// How work folds (WorkFolding.swift): each block as a short line.
+func fold(_ rows: [FeedRow], live: Bool = false, kept: Set<String> = []) -> [String] {
+    WorkFolding.blocks(rows, live: live, kept: kept).map { block in
+        switch block {
+        case let .row(row): row.id
+        case let .work(work): work.live ? "steps " + work.rows.map(\.id).joined(separator: " ") : work.label
+        }
+    }
+}
+
+let turn = [row("ask", kind: "you"), row("t1", kind: "thinking"), row("t2", kind: "tool"), row("t3", kind: "tool"), row("reply")]
+var end = row("end", kind: "end")
+end.ok = true
+end.durationMs = 48200
+
+check("work folds into a line above its reply", fold(turn), ["ask", "Worked · 2 steps", "reply"])
+check("and says how long the turn took", fold(turn + [end]), ["ask", "Worked for 48s", "reply"])
+check("a running turn shows its steps", fold(turn + [row("t4", kind: "tool")], live: true), ["ask", "steps t1 t2 t3", "reply", "steps t4"])
+check("only the last turn runs", fold(turn + [row("ask2", kind: "you"), row("t4", kind: "tool")], live: true),
+      ["ask", "Worked · 2 steps", "reply", "ask2", "steps t4"])
+check("a turn kept open stays open", fold(turn, kept: ["ask"]), ["ask", "steps t1 t2 t3", "reply"])
+check("each piece of work folds above its own reply", fold(turn + [row("t4", kind: "tool"), row("reply2"), end]),
+      ["ask", "Worked · 2 steps", "reply", "Worked · 1 step", "reply2"])
+check("only thinking", fold([row("ask", kind: "you"), row("t", kind: "thinking"), row("reply")]), ["ask", "Thought it over", "reply"])
+check("a file stays on show", fold([row("t", kind: "tool"), row("f", kind: "file"), row("reply")]), ["Worked · 1 step", "f", "reply"])
+check("a notice comes after the turn", fold([row("t", kind: "tool"), row("n", kind: "notice"), row("reply")]), ["Worked · 1 step", "reply", "n"])
+var broken = end
+broken.ok = false
+check("a turn that failed says so", fold([row("ask", kind: "you"), broken]), ["ask", "end"])
+check("folded work counts as one when earlier rows are held back",
+      [2, 3, 4].map { String(WorkFolding.start(turn + turn.map { row("b" + $0.id, kind: $0.kind) }, showing: $0, live: false)) }, ["6", "5", "4"])
+check("a running turn's steps count one by one", [2, 4].map { String(WorkFolding.start(turn, showing: $0, live: true)) }, ["3", "1"])
+check("a long turn says minutes", [WorkFolding.time(119_800), WorkFolding.time(4200)], ["2m 0s", "4.2s"])
+check("tools read as words", [ToolWords.verb("Bash", running: false), ToolWords.verb("mcp__garden__look_up", running: true)], ["Ran", "garden · look_up"])
 
 if failed > 0 {
     print("\(failed) failed")

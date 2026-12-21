@@ -51,7 +51,7 @@ jobs:
 
       - name: Check how the feed's rows merge and how replies are read
         run: |
-          swiftc Resonant/Models.swift Resonant/FeedMerge.swift Resonant/MarkdownBlocks.swift checks/main.swift -o "$RUNNER_TEMP/checks"
+          swiftc Resonant/Models.swift Resonant/FeedMerge.swift Resonant/MarkdownBlocks.swift Resonant/WorkFolding.swift checks/main.swift -o "$RUNNER_TEMP/checks"
           "$RUNNER_TEMP/checks"
 
       - name: Version numbers

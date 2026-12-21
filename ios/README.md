@@ -38,6 +38,7 @@ cd ios && xcodegen generate && open Resonant.xcodeproj
 | `Resonant/ConversationModel.swift` | One conversation: history, live changes, sending, answering, background  |
 | `Resonant/FeedMerge.swift`         | How a change from the feed goes into the rows already here               |
 | `Resonant/ConversationView.swift`  | The conversation's rows, drawn over its background picture               |
+| `Resonant/WorkFolding.swift`       | Finished tool calls and thinking folded into one line, as on the web     |
 | `Resonant/MarkdownBlocks.swift`    | A reply split into blocks: headings, lists, code, quotes, tables         |
 | `Resonant/MarkdownView.swift`      | Those blocks drawn, set like the web page's reading column (Lora)        |
 | `Resonant/Composer.swift`          | The message box: words, photos, files, voice notes, model and mode       |
@@ -50,12 +51,12 @@ cd ios && xcodegen generate && open Resonant.xcodeproj
 | `Resonant/Demo.swift`              | Made-up content for `-demo YES`, which the screenshots use               |
 | `checks/main.swift`                | Checks of the app's plain logic that need no Simulator (see below)       |
 
-The app reads conversations from the server's [message feed](../docs/feed.md) and connects with a [device key](../docs/machines.md#devices-the-iphone-app). Launch arguments for trying it: `-demo YES` (made-up content), `-place sessions|home|settings`, `-homePage Home|Command|Keep`, `-openSession <id>`, `-demoSlow YES` (sessions take a moment to load, as over a slow connection), `-tour <id>,<id>,<id>` (opens one session after another) `-showRow <n>` (opens the session at that row) and `-send <words>` (sends a message in the open session).
+The app reads conversations from the server's [message feed](../docs/feed.md) and connects with a [device key](../docs/machines.md#devices-the-iphone-app). Launch arguments for trying it: `-demo YES` (made-up content), `-place sessions|home|settings`, `-homePage Home|Command|Keep`, `-openSession <id>`, `-demoSlow YES` (sessions take a moment to load, as over a slow connection), `-tour <id>,<id>,<id>` (opens one session after another), `-showRow <n>` (opens the session at that row), `-openWork YES` (folded work starts open) and `-send <words>` (sends a message in the open session).
 
-The checks of how rows merge and how replies are split into blocks run anywhere Swift does:
+The checks of how rows merge, how work folds and how replies are split into blocks run anywhere Swift does:
 
 ```sh
-cd ios && swiftc Resonant/Models.swift Resonant/FeedMerge.swift Resonant/MarkdownBlocks.swift checks/main.swift -o /tmp/checks && /tmp/checks
+cd ios && swiftc Resonant/Models.swift Resonant/FeedMerge.swift Resonant/MarkdownBlocks.swift Resonant/WorkFolding.swift checks/main.swift -o /tmp/checks && /tmp/checks
 ```
 
 ## House rules

@@ -72,8 +72,11 @@ private struct Conversation: View {
                     }
                 }
                 if boxed {
-                    ForEach(model.shown) { row in
-                        RowView(row: row)
+                    ForEach(model.shown) { block in
+                        switch block {
+                        case let .row(row): RowView(row: row)
+                        case let .work(work): WorkGroup(work: work)
+                        }
                     }
                     DraftRow(model: model)
                     Waiting(model: model)
@@ -133,7 +136,7 @@ private struct Conversation: View {
             // `-showRow <n>`: opens a made-up conversation at one of its rows (the screenshots).
             guard UserDefaults.standard.bool(forKey: "demo"), let index = UserDefaults.standard.string(forKey: "showRow").flatMap(Int.init) else { return }
             try? await Task.sleep(for: .seconds(1))
-            guard let row = Array(model.shown)[safe: index] else { return }
+            guard let row = model.shown[safe: index] else { return }
             model.following = false
             position.scrollTo(id: row.id, anchor: .top)
         }
@@ -409,28 +412,110 @@ private struct AgentText: View {
     }
 }
 
+/// A piece of Claude's work: its steps while the turn runs, and one line once it's over. A tap on
+/// the line shows the steps again.
+private struct WorkGroup: View {
+    let work: WorkFolding.Work
+    @Environment(ConversationModel.self) private var conversation
+    @State private var open = Demo.openWork
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if !work.live {
+                Button {
+                    conversation.following = false
+                    withAnimation(.snappy) { open.toggle() }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "chevron.right")
+                            .font(.caption2.weight(.semibold))
+                            .rotationEffect(.degrees(open ? 90 : 0))
+                        Text(work.label).font(.footnote)
+                    }
+                    .foregroundStyle(Theme.muted)
+                    .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityValue(open ? "Open" : "Closed")
+                .overlay(alignment: .bottom) { Theme.line.frame(height: 1) }
+            }
+            if work.live || open {
+                ForEach(work.rows) { row in
+                    RowView(row: row)
+                        // Cards among the lines keep some room around them.
+                        .padding(.vertical, row.kind == "tool" || row.kind == "thinking" ? 0 : 6)
+                }
+            }
+        }
+    }
+}
+
+/// One muted line for a step: what it was, and a tap for the rest.
+private struct StepLine: View {
+    let icon: String
+    let verb: String
+    var detail: String = ""
+    /// The detail is a command or a file, not words.
+    var code = false
+    var running = false
+    var failed = false
+    var trailing: String?
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Group {
+                if running { ProgressView().controlSize(.mini) } else { Image(systemName: icon) }
+            }
+            .font(.footnote)
+            .foregroundStyle(failed ? Theme.approval : Theme.muted)
+            .frame(width: 20)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(verb)
+                    .font(.footnote.weight(.medium))
+                    .layoutPriority(1)
+                Text(detail)
+                    .font(code ? .caption.monospaced() : .footnote)
+                    .foregroundStyle(Theme.muted)
+            }
+            .lineLimit(1)
+            Spacer(minLength: 0)
+            if let trailing {
+                Text(trailing)
+                    .font(.caption)
+                    .foregroundStyle(failed ? Theme.approval : Theme.muted)
+                    .fixedSize()
+            }
+        }
+        .frame(minHeight: 32)
+        .contentShape(Rectangle())
+    }
+}
+
 private struct ThinkingRow: View {
     let row: FeedRow
     @Environment(ConversationModel.self) private var conversation
     @State private var open = false
 
     var body: some View {
-        Button {
-            conversation.following = false
-            withAnimation(.snappy) { open.toggle() }
-        } label: {
-            VStack(alignment: .leading, spacing: 6) {
-                Label(open ? "Thinking" : "Thinking · \(row.line ?? "")", systemImage: "brain")
-                    .lineLimit(open ? nil : 1)
-                if open, let text = row.text {
-                    Text(text).font(.callout.italic())
-                }
+        VStack(alignment: .leading, spacing: 4) {
+            Button {
+                conversation.following = false
+                withAnimation(.snappy) { open.toggle() }
+            } label: {
+                StepLine(icon: "brain", verb: "Thought", detail: open ? "" : row.line ?? "")
             }
-            .font(.footnote)
-            .foregroundStyle(Theme.muted)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .buttonStyle(.plain)
+            if open, let text = row.text {
+                Text(text)
+                    .font(Theme.serif(14.5, italic: true))
+                    .lineSpacing(4)
+                    .foregroundStyle(Theme.muted)
+                    .textSelection(.enabled)
+                    .padding(.leading, 30)
+                    .padding(.bottom, 8)
+            }
         }
-        .buttonStyle(.plain)
     }
 }
 
@@ -442,34 +527,23 @@ private struct ToolRow: View {
     @State private var open = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             Button {
                 conversation.following = false
-            withAnimation(.snappy) { open.toggle() }
+                withAnimation(.snappy) { open.toggle() }
             } label: {
-                HStack(spacing: 10) {
-                    stateIcon.frame(width: 18)
-                    Text(name)
-                        .font(.footnote.weight(.semibold))
-                        .lineLimit(1)
-                        .layoutPriority(1)
-                    Text(row.summary ?? "")
-                        .font(.footnote.monospaced())
-                        .lineLimit(1)
-                        .foregroundStyle(Theme.muted)
-                    Spacer(minLength: 0)
-                    if let steps = row.agent?.steps, steps > 0 {
-                        Text("\(steps) steps").font(.caption).foregroundStyle(Theme.muted)
-                    }
-                }
-                .contentShape(Rectangle())
+                StepLine(icon: icon, verb: verb, detail: row.summary ?? "", code: true,
+                         running: row.state == "running", failed: failed || row.state == "waiting", trailing: trailing)
             }
             .buttonStyle(.plain)
             if let ask = conversation.ask(for: row) {
                 Card { ApprovalCard(ask: ask) }
             }
             if let blocked = row.blocked?.reason {
-                Text(blocked).font(.footnote).foregroundStyle(Theme.approval)
+                Text(blocked)
+                    .font(.footnote)
+                    .foregroundStyle(Theme.approval)
+                    .padding(.leading, 30)
             }
             if open, let output = row.output, !output.isEmpty {
                 ScrollView(.horizontal) {
@@ -480,27 +554,32 @@ private struct ToolRow: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Theme.inset, in: .rect(cornerRadius: 12))
+                .padding(.bottom, 6)
             }
         }
-        .padding(.vertical, 2)
     }
 
-    /// "server · tool" for an MCP server's tool, as on the web page.
-    private var name: String {
-        if let agent = row.agent?.description, !agent.isEmpty { return agent }
-        let name = row.name ?? "Tool"
-        guard name.hasPrefix("mcp__"), let split = name.dropFirst(5).range(of: "__") else { return name }
-        return "\(name[name.index(name.startIndex, offsetBy: 5) ..< split.lowerBound]) · \(name[split.upperBound...])"
-    }
+    private var failed: Bool { row.state == "failed" || row.state == "blocked" }
 
-    @ViewBuilder private var stateIcon: some View {
+    private var icon: String {
         switch row.state {
-        case "running": ProgressView().controlSize(.mini)
-        case "waiting": Image(systemName: "hand.raised.fill").foregroundStyle(Theme.approval)
-        case "failed": Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.approval)
-        case "blocked": Image(systemName: "nosign").foregroundStyle(Theme.approval)
-        default: Image(systemName: "checkmark").foregroundStyle(Theme.muted)
+        case "waiting": "hand.raised.fill"
+        case "blocked": "nosign"
+        default: ToolWords.icon(row.name ?? "")
         }
+    }
+
+    private var verb: String {
+        if let agent = row.agent?.description, !agent.isEmpty { return agent }
+        return ToolWords.verb(row.name ?? "Tool", running: row.state == "running" || row.state == "waiting")
+    }
+
+    /// How it went, when that's worth a word.
+    private var trailing: String? {
+        if failed { return row.state }
+        if let steps = row.agent?.steps, steps > 0 { return steps == 1 ? "1 step" : "\(steps) steps" }
+        if row.state == "done", let from = row.startedAt, let to = row.endedAt, to - from >= 5000 { return WorkFolding.time(to - from) }
+        return nil
     }
 }
 

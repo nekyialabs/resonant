@@ -10,6 +10,9 @@ enum Demo {
     /// rest a moment later (the flip-book uses it).
     static let slow = UserDefaults.standard.bool(forKey: "demoSlow")
 
+    /// `-openWork YES`: finished work starts unfolded (a screenshot uses it).
+    static let openWork = UserDefaults.standard.bool(forKey: "openWork")
+
     static let machines: [MachineInfo] = [
         MachineInfo(id: localMachine, name: "studio-pc", local: true, online: true, agentName: agent),
         MachineInfo(id: "cloud-box", name: "cloud-box", local: false, online: true, agentName: agent),
