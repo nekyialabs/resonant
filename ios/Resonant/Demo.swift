@@ -26,6 +26,7 @@ enum Demo {
             SessionSummary(sessionId: "s-seeds", title: "Seed order for spring", cwd: "/home/wren/garden-app", lastModified: ago(60 * 5), status: "idle"),
             SessionSummary(sessionId: "s-frost", title: "Frost alerts", cwd: "/home/wren/garden-app", lastModified: ago(60 * 26), status: "idle"),
             SessionSummary(sessionId: "s-map", title: "Bed map as a picture", cwd: "/home/wren/garden-app", lastModified: ago(60 * 50), status: "idle"),
+            SessionSummary(sessionId: "s-dry", title: "Why Bed C dries out", cwd: "/home/wren/garden-app", lastModified: ago(60 * 70), status: "idle"),
             SessionSummary(sessionId: "s-lights", title: "Path lights on a timer", cwd: "/home/wren/garden-app", lastModified: ago(60 * 24 * 4), status: "idle"),
             SessionSummary(sessionId: "s-sunday", title: "Sunday plan", cwd: "/home/wren/notes", lastModified: ago(52), status: "idle"),
             SessionSummary(sessionId: "s-reading", title: "Reading list", cwd: "/home/wren/notes", lastModified: ago(60 * 30), status: "idle"),
@@ -123,6 +124,66 @@ enum Demo {
 
             - [x] Alerts at 18:00
             - [ ] Text message as well
+            """)
+            return FeedPage(rows: rows, more: false, busy: false, backdrop: nil)
+        }
+        if sessionId == "s-dry" {
+            // Long messages, to see how they read: prose, headings, lists and bold labels.
+            add("you", """
+            Can you look at why Bed C keeps drying out? I've been watering it more than the others and it still looks tired by the afternoon, and the squash has more or less stopped growing since the warm week. Bed D right next to it is the opposite, the herbs are going yellow and the soil feels wet even when I skip a day.
+
+            I wrote most of it down in the notes, and the sensor should have the rest. I don't mind changing the timer but I'd like to know what's going on first.
+            """)
+            add("tool") { $0.name = "Read"; $0.summary = "notes/july.md"; $0.state = "done" }
+            add("agent", """
+            I read all three seasons of notes and the sensor log before answering, because the short version of this ("water less") turned out to be wrong. Bed C isn't dry because it gets too little water. It's dry because it gets it at the wrong hour, and the slope sends most of it to Bed D before the soil can take it in. That's also why the squash looked fine in June and then stopped growing the week the mornings got warm.
+
+            What I'd do is change the timing first and leave the amounts alone for two weeks. If we change both at once, we won't know which one helped, and we'd be guessing again in August.
+
+            ## What the notes say
+
+            **Bed A** is the easy one. It holds water for two days after rain, the beans have never wilted there, and the sensor agrees with what you wrote down by hand.
+
+            **Bed C** is the odd one. You watered it more often than any other bed, 14 times in July, and it still read below `limit.dry` on nine of those days. The `schedule.ts` file explains it:
+
+            - The timer runs at 11:30, when the bed is in full sun and most of the water is gone by lunch.
+            - It shares a valve with Bed D, so when both are open each gets half the pressure.
+            - The second run was cancelled by the first:
+              - both were called `morning`
+              - the timer keeps only one run per name
+
+            **Bed D** gets everything Bed C loses. That's why the herbs there went yellow, which looked like hunger in the photos but reads like wet feet in the log.
+
+            ### The order I'd do it in
+
+            1. Move Bed C to 06:30 and give its run a name of its own.
+
+            2. Close the shared valve for Bed D while Bed C is on, so the pressure isn't split.
+
+               This one needs you at the tap once. I can't see the valve from here.
+
+            3. Wait two weeks, then compare the log with the last fortnight of July.
+
+            > The squash can take a dry week. It can't take wet roots and a hot afternoon.
+
+            If the numbers haven't moved by then, the slope is the next thing to look at, and that's a spade job, not a timer job. A low ridge along the bottom edge would hold the water long enough to sink in, and it's an afternoon's work.
+
+            I haven't changed anything yet. Say go and I'll do the first step now, or tell me if you'd rather move the squash instead.
+            """)
+            add("you", "Go. Timing first, and leave the amounts alone. Then show me the draft for the newsletter with your notes in it.")
+            add("agent", """
+            #### Annotated draft (about 300 words without the brackets)
+
+            **[PART 1, THE SETTING (~60 words): opens with every shared garden, so it doesn't land in the "allotments" drawer.]**
+            As shared gardens take on longer seasons, common tools and gardeners who stay for years, the plots themselves are moving from a weekend hobby to something closer to a neighbourhood *[notes, 14 May: covers schoolyards, rooftops, verges]*. At the same time, new town rules, most notably the watering permits, ask each garden to name one person who answers for all of it *[permit form, section 2]*.
+
+            **[PART 2, THE GAP (~90 words): shows that all three guides look only one way.]**
+            The guides we have look at that arrangement almost entirely from one side: protecting the street from the garden, or holding the named person to account *for* whatever the garden does *[club letter, June]*. In *The Shared Plot*, the right to stay is written as a favour to the gardener *[chapter 4]*; the permit describes a garden by its tap rather than its history, and lets the town close it with no duty to help it recover *[permit, 31 mentions of "close", none of "repair"]*.
+
+            **[PART 3, THE QUESTION (~40 words): one sentence, no hedging.]**
+            What does the street owe a garden it has been eating from for ten years?
+
+            Say if you'd like the brackets gone and I'll make a clean copy.
             """)
             return FeedPage(rows: rows, more: false, busy: false, backdrop: nil)
         }

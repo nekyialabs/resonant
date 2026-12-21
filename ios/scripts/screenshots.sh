@@ -39,6 +39,8 @@ for look in dark light; do
   shot 2b-approval "$look" -demo YES -place sessions -openSession s-squash
   shot 2c-question "$look" -demo YES -place sessions -openSession s-seeds
   shot 2f-markdown "$look" -demo YES -place sessions -openSession s-frost
+  shot 2g-reading "$look" -demo YES -place sessions -openSession s-dry -showRow 2
+  shot 2h-labels "$look" -demo YES -place sessions -openSession s-dry -showRow 4
   shot 2d-details "$look" -demo YES -place sessions -openSession s-timer -sheet details
   shot 2e-new-session "$look" -demo YES -place sessions -sheet new
   shot 3-home "$look" -demo YES -place home -homePage Home

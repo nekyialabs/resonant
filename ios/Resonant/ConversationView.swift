@@ -127,6 +127,14 @@ private struct Conversation: View {
         .onChange(of: model.outgoing.count) { before, now in
             if now > before { withAnimation(.snappy) { position.scrollTo(edge: .bottom) } }
         }
+        .task {
+            // `-showRow <n>`: opens a made-up conversation at one of its rows (the screenshots).
+            guard UserDefaults.standard.bool(forKey: "demo"), let index = UserDefaults.standard.string(forKey: "showRow").flatMap(Int.init) else { return }
+            try? await Task.sleep(for: .seconds(1))
+            guard let row = Array(model.shown)[safe: index] else { return }
+            model.following = false
+            position.scrollTo(id: row.id, anchor: .top)
+        }
         .refreshable { await model.load() }
         .background(BackdropBackground(model: model))
         // The keyboard follows a pull down on the conversation and goes with it; bouncing always,
