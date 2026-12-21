@@ -91,6 +91,37 @@ enum Demo {
             add("tool") { $0.toolId = "t-build"; $0.name = "Bash"; $0.summary = "rm -rf build && npm run build"; $0.state = "waiting"; $0.ask = "p1" }
             return FeedPage(rows: rows, more: false, busy: true, backdrop: nil)
         }
+        if sessionId == "s-frost" {
+            add("you", "How do the frost alerts work now? Short version please.")
+            add("agent", """
+            ## How frost alerts work
+
+            Each evening the app checks the forecast and warns you when it dips **below 2 °C**:
+
+            1. Fetch tomorrow's low at 18:00
+            2. Compare it with each bed's limit
+               - squash and beans: 4 °C
+               - herbs: 0 °C
+            3. Send one alert, not one per bed
+
+            | Bed | Limit | Cover |
+            |-----|-------|-------|
+            | A | 4 °C | fleece |
+            | C | 0 °C | none |
+
+            The check lives in `frost.ts`:
+
+            ```ts
+            if (low < bed.limit) alerts.push(bed.name)
+            ```
+
+            > Tip: covers go on before sunset, not after.
+
+            - [x] Alerts at 18:00
+            - [ ] Text message as well
+            """)
+            return FeedPage(rows: rows, more: false, busy: false, backdrop: nil)
+        }
         if sessionId == "s-seeds" {
             add("you", "Let's get the spring seed order in before the sale ends.")
             add("agent", "Happy to. One thing first, so I don't order what you don't want:")

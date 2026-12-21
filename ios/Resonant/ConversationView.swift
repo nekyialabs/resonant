@@ -103,7 +103,11 @@ private struct Conversation: View {
         .defaultScrollAnchor(.bottom)
         .refreshable { await model.load() }
         .background(BackdropBackground(model: model))
+        // The keyboard follows a pull down on the conversation and goes with it; bouncing always,
+        // so a short conversation can be pulled too. A tap on the reading puts it away as well.
+        .scrollBounceBehavior(.always, axes: .vertical)
         .scrollDismissesKeyboard(.interactively)
+        .simultaneousGesture(TapGesture().onEnded { UIApplication.shared.hideKeyboard() })
         .safeAreaInset(edge: .bottom) {
             Composer(model: model)
         }
@@ -216,24 +220,13 @@ private struct YouRow: View {
     }
 }
 
-/// What Claude said, in the reading face. Markdown's inline parts (bold, code, links) show;
-/// headings and lists read as their plain lines for now.
+/// What Claude said, in the reading face, read as Markdown (MarkdownView.swift).
 private struct AgentText: View {
     let text: String
     var model: String?
 
     var body: some View {
-        Text(Self.markdown(text))
-            .font(Theme.serif(17))
-            .lineSpacing(3)
-            .foregroundStyle(Theme.text)
-            .tint(Theme.amber)
-            .textSelection(.enabled)
-            .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    static func markdown(_ text: String) -> AttributedString {
-        (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text)
+        MarkdownView(text: text)
     }
 }
 
@@ -540,5 +533,12 @@ private struct BackdropBackground: View {
         case "clear": return (dark ? 0.66 : 0.72, 0, 1)
         default: return (dark ? 0.80 : 0.83, 2, 0.9)
         }
+    }
+}
+
+extension UIApplication {
+    /// Puts the keyboard away, whichever field has it.
+    func hideKeyboard() {
+        sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 }
