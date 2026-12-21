@@ -4,7 +4,7 @@ import SwiftUI
 /// first answer takes a few seconds, since every server has to say whether it connected.
 @MainActor
 @Observable
-final class ExtensionsStore: Hashable {
+final class ExtensionsStore {
     let page = Loaded<Wire.Extensions>()
     private(set) var api: MachineAPI?
     /// The server, skill or plugin a change is on its way for.
@@ -35,22 +35,16 @@ final class ExtensionsStore: Hashable {
             working = nil
         }
     }
-
-    nonisolated static func == (a: ExtensionsStore, b: ExtensionsStore) -> Bool { a === b }
-    nonisolated func hash(into hasher: inout Hasher) { hasher.combine(ObjectIdentifier(self)) }
 }
 
 // MARK: MCP servers
-
-private struct McpLink: Hashable {
-    let store: ExtensionsStore
-    let name: String
-}
 
 struct McpPage: View {
     @Environment(AppModel.self) private var model
     let machine: MachineInfo
     @State private var store = ExtensionsStore()
+    /// `-settingsDetail <name>` at launch opens that server (the screenshot script uses it).
+    @State private var opened: String?
 
     var body: some View {
         SettingsForm(title: "MCP servers") {
@@ -63,14 +57,18 @@ struct McpPage: View {
                 group("Your home folder", servers.filter { $0.source == "project" || $0.source == "local" })
                 group("From plugins", servers.filter { $0.source == "plugin" })
                 group("claude.ai connectors", servers.filter { $0.source == "claudeai" })
-                group("Set elsewhere", servers.filter { !["user", "project", "local", "plugin", "claudeai"].contains($0.source) })
+                group("Set elsewhere", servers.filter { !["user", "project", "local", "plugin", "claudeai", "sdk"].contains($0.source) })
+                group("Part of Resonant", servers.filter { $0.source == "sdk" })
                 Section {} footer: {
                     Text("These are for \(machine.name)'s home folder. Servers a project brings, and adding new ones, are on the web page.")
                 }
             }
         }
-        .navigationDestination(for: McpLink.self) { McpServerPage(store: $0.store, name: $0.name, agent: machine.agent) }
-        .task { await store.load(model.reach(machine.id)) }
+        .navigationDestination(item: $opened) { McpServerPage(store: store, name: $0, agent: machine.agent) }
+        .task {
+            await store.load(model.reach(machine.id))
+            if model.demo, opened == nil { opened = UserDefaults.standard.string(forKey: "settingsDetail") }
+        }
         .refreshable { await store.load(model.reach(machine.id), fresh: true) }
     }
 
@@ -78,7 +76,9 @@ struct McpPage: View {
         if !servers.isEmpty {
             Section(title) {
                 ForEach(servers) { server in
-                    NavigationLink(value: McpLink(store: store, name: server.name)) {
+                    NavigationLink {
+                        McpServerPage(store: store, name: server.name, agent: machine.agent)
+                    } label: {
                         HStack {
                             Text(server.shortName).lineLimit(1)
                             Spacer()
@@ -196,7 +196,7 @@ struct SkillsPage: View {
                 ForEach(plugged.keys.sorted(), id: \.self) { group("From \($0)", plugged[$0] ?? []) }
                 group("Built into Claude Code", shown.filter { !["user", "project", "plugin"].contains($0.source) })
                 Section {} footer: {
-                    Text("On: \(machine.agent) uses it when it fits. Name only: listed without its description. Only when typed: hidden from \(machine.agent), and /name still works. Your terminal follows the same choice.")
+                    Text("On: \(machine.agent) uses it when it fits. Name only: listed without its description. Only when typed: hidden from \(machine.agent), and typing its name still works. Your terminal follows the same choice.")
                 }
             }
         }
@@ -209,11 +209,10 @@ struct SkillsPage: View {
         if !skills.isEmpty {
             Section(title) {
                 ForEach(skills) { skill in
-                    Picker(selection: Binding(get: { skill.state }, set: { set(skill, $0) })) {
+                    SettingPicker(title: skill.name, hint: skill.description, value: Binding(get: { skill.state }, set: { set(skill, $0) })) {
                         ForEach(Self.states, id: \.0) { Text($0.1).tag($0.0) }
-                    } label: {
-                        Titled(title: skill.name, hint: skill.description).lineLimit(2)
                     }
+                    .lineLimit(2)
                 }
             }
         }

@@ -50,7 +50,7 @@ cd ios && xcodegen generate && open Resonant.xcodeproj
 | `Resonant/Demo.swift`              | Made-up content for `-demo YES`, which the screenshots use               |
 | `checks/main.swift`                | Checks of `FeedMerge.swift` that need no Simulator (see below)           |
 
-The app reads conversations from the server's [message feed](../docs/feed.md) and connects with a [device key](../docs/machines.md#devices-the-iphone-app). Launch arguments for trying it: `-demo YES` (made-up content), `-place sessions|home|settings`, `-homePage Home|Command|Keep`, `-openSession <id>`, `-settingsPage <name>` (a page of Settings, by its name in `SettingsPage`), `-demoSlow YES` (sessions take a moment to load, as over a slow connection), `-tour <id>,<id>,<id>` (opens one session after another) and `-send <words>` (sends a message in the open session).
+The app reads conversations from the server's [message feed](../docs/feed.md) and connects with a [device key](../docs/machines.md#devices-the-iphone-app). Launch arguments for trying it: `-demo YES` (made-up content), `-place sessions|home|settings`, `-homePage Home|Command|Keep`, `-openSession <id>`, `-settingsPage <name>` (a page of Settings, by its name in `SettingsPage`), `-settingsDetail <MCP server>`, `-demoSlow YES` (sessions take a moment to load, as over a slow connection), `-tour <id>,<id>,<id>` (opens one session after another) and `-send <words>` (sends a message in the open session).
 
 In `Resonant/Settings/`:
 

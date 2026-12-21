@@ -27,10 +27,15 @@ enum DemoSettings {
         (try? JSONSerialization.jsonObject(with: Data(filled(text).utf8))) as? [String: Any]
     }
 
-    /// "@-12" is twelve minutes ago in milliseconds, "@+12i" twelve minutes from now as a date in text.
+    /// "@-12" is twelve minutes ago in milliseconds, "@-12i" the same as a date in text, and
+    /// "@8h" the next time it's 8 o'clock.
     private static func filled(_ text: String) -> String {
         let now = Date()
-        return text.replacing(#/@([+-]\d+)(i?)/#) { match in
+        let next = text.replacing(#/@(\d+)h/#) { match in
+            let date = Calendar.current.nextDate(after: now, matching: DateComponents(hour: Int(match.output.1), minute: 0), matchingPolicy: .nextTime)
+            return (date ?? now).ISO8601Format()
+        }
+        return next.replacing(#/@([+-]\d+)(i?)/#) { match in
             let date = now.addingTimeInterval((Double(match.output.1) ?? 0) * 60)
             return match.output.2.isEmpty ? "\(Int(date.timeIntervalSince1970 * 1000))" : date.ISO8601Format()
         }
@@ -53,9 +58,9 @@ enum DemoSettings {
         "/routines": """
         {"timeZone": "Europe/London", "routines": [
           {"id": "r1", "name": "Morning check", "prompt": "Look at tonight's forecast and say which beds need water today.", "enabled": true,
-           "schedule": {"kind": "cron", "cron": "0 8 * * *"}, "target": {"kind": "new", "cwd": "/home/wren/garden-app"}, "nextRun": "@+600i"},
-          {"id": "r2", "name": "Sunday plan", "prompt": "Lay out the week in the garden, one line a day.", "enabled": true,
-           "schedule": {"kind": "cron", "cron": "30 17 * * 0"}, "target": {"kind": "session", "sessionId": "s-sunday"}, "nextRun": "@+4000i"},
+           "schedule": {"kind": "cron", "cron": "0 8 * * *"}, "target": {"kind": "new", "cwd": "/home/wren/garden-app"}, "nextRun": "@8h"},
+          {"id": "r2", "name": "Evening watering", "prompt": "Check the timer ran, and say so in one line.", "enabled": true,
+           "schedule": {"kind": "cron", "cron": "0 18 * * *"}, "target": {"kind": "session", "sessionId": "s-timer"}, "nextRun": "@18h"},
           {"id": "r3", "name": "Welcome back", "prompt": "Say what changed while I was away.", "enabled": false,
            "schedule": {"kind": "when", "conditions": [{"type": "back", "minutes": 240}], "cooldownMinutes": 360}, "target": {"kind": "session", "sessionId": "s-pages"}, "lastRunAt": "@-3000i"}]}
         """,

@@ -103,6 +103,10 @@ struct GeneralPage: View {
                             .autocorrectionDisabled()
                             .focused($naming)
                     }
+                } footer: {
+                    Text("What the agent on \(machine.name) is called across Resonant.")
+                }
+                Section {
                     SettingSwitch(title: "Tell \(agent) about Resonant",
                                   hint: "A short guide, added when a session starts. Open sessions keep the one they started with.",
                                   value: settings.tellAgent, machine: machine.name) { on in
@@ -111,17 +115,13 @@ struct GeneralPage: View {
                     if settings.tellAgent != nil {
                         NavigationLink("See what \(agent) reads") { OrientationPage(machine: machine) }
                     }
-                } footer: {
-                    Text("What the agent on \(machine.name) is called across Resonant.")
-                }
-                Section {
                     if let note = settings.contextNote {
-                        Picker(selection: Binding(get: { note }, set: { value in page.save(api, ["contextNote": value]) { $0.contextNote = value } })) {
+                        SettingPicker(title: "Say how full its context is",
+                                      hint: "A hidden note with your message, about the room left before Claude Code compacts.",
+                                      value: Binding(get: { note }, set: { value in page.save(api, ["contextNote": value]) { $0.contextNote = value } })) {
                             Text("Past half").tag("half")
                             Text("Every message").tag("always")
                             Text("When it asks").tag("off")
-                        } label: {
-                            Titled(title: "Say how full its context is", hint: "A hidden note with your message, about the room left before Claude Code compacts.")
                         }
                     }
                     SettingSwitch(title: "Remind \(agent) to look at Home",
@@ -184,12 +184,10 @@ struct GeneralPage: View {
 
     private func minutes(_ title: String, _ now: Int?, _ steps: [Int], hint: String, set: @escaping (Int) -> Void) -> some View {
         let shown = now ?? steps[0]
-        return Picker(selection: Binding(get: { shown }, set: set)) {
+        return SettingPicker(title: title, hint: hint, value: Binding(get: { shown }, set: set)) {
             ForEach(Set(steps + [shown]).sorted(), id: \.self) { n in
                 Text(Say.span(minutes: n)).tag(n)
             }
-        } label: {
-            Titled(title: title, hint: hint)
         }
     }
 }

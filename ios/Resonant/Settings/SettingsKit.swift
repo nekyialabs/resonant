@@ -174,6 +174,25 @@ struct SettingSwitch: View {
     }
 }
 
+/// A choice from a menu, with a line about what it does. The value stays beside the words, where
+/// a plain picker with two lines of them drops it underneath.
+struct SettingPicker<Value: Hashable, Choices: View>: View {
+    let title: String
+    var hint: String?
+    @Binding var value: Value
+    @ViewBuilder let choices: Choices
+
+    var body: some View {
+        HStack {
+            Titled(title: title, hint: hint)
+            Spacer(minLength: 8)
+            Picker(title, selection: $value) { choices }
+                .labelsHidden()
+                .fixedSize()
+        }
+    }
+}
+
 /// A coloured dot and a word: "Connected", "Failed".
 struct StateDot: View {
     let text: String

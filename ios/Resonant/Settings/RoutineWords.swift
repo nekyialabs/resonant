@@ -40,7 +40,8 @@ extension Wire.Schedule {
             if parts[1].hasPrefix("*/"), let every = Int(parts[1].dropFirst(2)) { return every == 1 ? "Every hour" : "Every \(every) hours" }
         }
         guard let hour = Int(parts[1]) else { return "Cron: \(cron)" }
-        let time = String(format: "%02d:%02d", hour, minute)
+        // As the iPhone writes times, like the "Next" line under it.
+        let time = Calendar.current.date(bySettingHour: hour, minute: minute, second: 0, of: Date())?.formatted(date: .omitted, time: .shortened) ?? "\(hour):\(minute)"
         if parts[4] == "*" { return "Every day at \(time)" }
         if parts[4] == "1-5" { return "Weekdays at \(time)" }
         let days = parts[4].split(separator: ",").compactMap { Int($0) }.filter { (0 ... 7).contains($0) }

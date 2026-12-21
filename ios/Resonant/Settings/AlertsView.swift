@@ -253,7 +253,7 @@ struct BarkSetup: View {
     }
 
     private func button(_ title: String, _ action: @escaping () -> Void) -> some View {
-        Button(title, action: action)
+        Button(action: action) { Text(title).foregroundStyle(Theme.background) }
             .buttonStyle(.borderedProminent)
             .buttonBorderShape(.capsule)
     }
