@@ -29,7 +29,13 @@ struct SessionSummary: Codable, Identifiable, Hashable {
     var pinnedAt: Double?
 
     var id: String { sessionId }
-    var folder: String { cwd.map { ($0 as NSString).lastPathComponent } ?? "No folder" }
+    var folder: String { cwd.map(folderName) ?? "No folder" }
+}
+
+/// A folder's own name from its path, on Windows machines too ("C:\\Code\\garden-app" is "garden-app").
+func folderName(_ path: String) -> String {
+    let parts = path.split(whereSeparator: { $0 == "/" || $0 == "\\" })
+    return parts.last.map(String.init) ?? path
 }
 
 /// A session on one machine: what a conversation screen is opened with.
@@ -291,5 +297,149 @@ struct FeedRow: Codable, Identifiable, Hashable {
         status = o(.status)
         ok = o(.ok)
         durationMs = o(.durationMs)
+    }
+}
+
+// MARK: Asking and answering
+
+/// Claude asks to use a tool (or asks you questions). The card sits on the tool call's row when
+/// `toolUseId` names one; otherwise it shows above the message box.
+struct PermissionAsk: Decodable, Identifiable, Hashable {
+    let requestId: String
+    var toolName: String?
+    var title: String?
+    var reason: String?
+    var description: String?
+    var always: AlwaysOffer?
+    var questions: [FeedRow.Question]?
+    var toolUseId: String?
+    var agent: Agent?
+
+    var id: String { requestId }
+
+    /// What "Allow always" would cover, and where it can be kept.
+    struct AlwaysOffer: Decodable, Hashable {
+        var what: [String]
+        var scope: String
+        var scopes: [String]
+    }
+
+    struct Agent: Decodable, Hashable {
+        var type: String?
+        var description: String?
+    }
+}
+
+/// An MCP server asks you something: a short form, or a page to open (a sign-in, usually).
+struct ElicitationAsk: Decodable, Identifiable, Hashable {
+    let id: String
+    var server: String
+    var message: String
+    /// "form" or "url".
+    var mode: String
+    var url: String?
+    var title: String?
+    var schema: FormSchema?
+
+    /// A flat JSON Schema object: strings, numbers, booleans and choices.
+    struct FormSchema: Decodable, Hashable {
+        var properties: [String: Field]?
+        var required: [String]?
+
+        struct Field: Decodable, Hashable {
+            var type: String?
+            var title: String?
+            var description: String?
+            var choices: [String]?
+            var choiceNames: [String]?
+            var format: String?
+
+            enum CodingKeys: String, CodingKey {
+                case type, title, description, format
+                case choices = "enum"
+                case choiceNames = "enumNames"
+            }
+
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                type = try? c.decodeIfPresent(String.self, forKey: .type)
+                title = try? c.decodeIfPresent(String.self, forKey: .title)
+                description = try? c.decodeIfPresent(String.self, forKey: .description)
+                format = try? c.decodeIfPresent(String.self, forKey: .format)
+                choices = try? c.decodeIfPresent([String].self, forKey: .choices)
+                choiceNames = try? c.decodeIfPresent([String].self, forKey: .choiceNames)
+            }
+        }
+    }
+}
+
+/// A message sent while Claude works: "steer" goes in at the next step, "queue" waits for the
+/// turn to end and can still be taken back.
+struct QueuedMessage: Decodable, Identifiable, Hashable {
+    let id: String
+    var text: String
+    var when: String
+    var files: Int?
+}
+
+/// A file going with a message, ready to send: base64 data, as the web page sends it.
+struct Attachment: Identifiable, Hashable {
+    let id = UUID()
+    /// "image", "pdf", "text" or "audio".
+    var kind: String
+    var name: String
+    var mediaType: String
+    var data: String
+    /// A voice note recorded here, and how long it plays.
+    var voice = false
+    var seconds: Double?
+    /// A small picture for the box, for images.
+    var preview: Data?
+
+    var json: [String: Any] {
+        var out: [String: Any] = ["kind": kind, "name": name, "mediaType": mediaType, "data": data]
+        if voice {
+            out["voice"] = true
+            if let seconds { out["seconds"] = seconds }
+        }
+        return out
+    }
+}
+
+/// A folder's subfolders (GET /folder), for choosing where a new session starts.
+struct FolderListing: Decodable {
+    var path: String
+    var parent: String?
+    var home: String?
+    var dirs: [String]
+    var more: Int?
+    /// The machine's path separator: "/" or "\\".
+    var sep: String?
+}
+
+/// The models a machine's Claude Code offers (GET /models), and its defaults.
+struct ModelList: Decodable {
+    var models: [ModelOption]
+    var defaults: Defaults?
+
+    struct Defaults: Decodable {
+        var model: String?
+        var effort: String?
+    }
+}
+
+struct ModelOption: Decodable, Identifiable, Hashable {
+    /// What to send back: an alias such as "default", or a full model name.
+    var value: String
+    var displayName: String
+    var description: String?
+    var efforts: [String]?
+
+    var id: String { value }
+
+    /// "Sonnet 5.5" from "Sonnet 5.5 · Efficient for routine tasks", as the web picker shortens it.
+    var shortName: String {
+        let head = description?.components(separatedBy: " · ").first?.trimmingCharacters(in: .whitespaces) ?? ""
+        return !head.isEmpty && head.count <= 24 && head.contains(where: \.isNumber) ? head : displayName
     }
 }

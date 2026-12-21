@@ -6,24 +6,44 @@ struct ConversationView: View {
     let ref: SessionRef
     @Environment(AppModel.self) private var app
     @State private var model: ConversationModel?
+    @State private var details = false
 
     var body: some View {
         ZStack {
             if let model {
                 Conversation(model: model)
+                    .environment(model)
             } else {
                 AmbientBackground()
             }
         }
-        .navigationTitle(ref.title.isEmpty ? "Untitled" : ref.title)
+        .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Details", systemImage: "info.circle") { details = true }
+                    .disabled(model == nil)
+            }
+        }
+        .sheet(isPresented: $details) {
+            if let model {
+                DetailsSheet(model: model).environment(model)
+            }
+        }
         .task {
             let conversation = model ?? ConversationModel(ref: ref, app: app)
             model = conversation
             await conversation.start()
+            if UserDefaults.standard.string(forKey: "sheet") == "details" { details = true }
         }
-        .onDisappear { model?.stop() }
+        .onDisappear { model?.leave() }
+    }
+
+    /// The title as the list has it now (renamed in details, say).
+    private var title: String {
+        let now = app.sessions[ref.machine]?.first { $0.sessionId == ref.sessionId }?.title ?? ref.title
+        return now.isEmpty ? "Untitled" : now
     }
 }
 
@@ -53,8 +73,23 @@ private struct Conversation: View {
                 if !model.draft.isEmpty {
                     AgentText(text: model.draft)
                 }
-                if model.working && model.draft.isEmpty {
+                ForEach(model.loosePermissions) { ask in
+                    Card { ApprovalCard(ask: ask, standalone: true) }
+                }
+                ForEach(model.elicitations) { ask in
+                    ElicitationCard(ask: ask)
+                }
+                ForEach(model.outgoing) { item in
+                    OutgoingRow(item: item)
+                }
+                ForEach(model.queue) { item in
+                    QueuedRow(item: item)
+                }
+                if model.working && model.draft.isEmpty && model.permissions.isEmpty {
                     WorkingLine()
+                }
+                if let notice = model.notice {
+                    DimLine(icon: "exclamationmark.triangle", text: notice, warning: true)
                 }
                 if let error = model.error {
                     ContentUnavailableView("Couldn't open it", systemImage: "wifi.exclamationmark", description: Text(error))
@@ -68,17 +103,9 @@ private struct Conversation: View {
         .defaultScrollAnchor(.bottom)
         .refreshable { await model.load() }
         .background(BackdropBackground(model: model))
+        .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom) {
-            // Writing and answering arrive in the next build.
-            Label("Replies from the iPhone come in the next build", systemImage: "text.bubble")
-                .font(.footnote)
-                .foregroundStyle(Theme.muted)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-                .frame(maxWidth: .infinity)
-                .glassEffect(.regular, in: .capsule)
-                .padding(.horizontal, 16)
-                .padding(.bottom, 4)
+            Composer(model: model)
         }
     }
 }
@@ -233,9 +260,11 @@ private struct ThinkingRow: View {
     }
 }
 
-/// A tool call, folded to one line; a tap shows its output.
+/// A tool call, folded to one line; a tap shows its output. When Claude asks to use it, the
+/// question sits right under it.
 private struct ToolRow: View {
     let row: FeedRow
+    @Environment(ConversationModel.self) private var conversation
     @State private var open = false
 
     var body: some View {
@@ -259,10 +288,8 @@ private struct ToolRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            if row.state == "waiting" {
-                Text("Waiting for you. Answering from the iPhone comes in the next build; answer on the web page for now.")
-                    .font(.footnote)
-                    .foregroundStyle(Theme.approval)
+            if let ask = conversation.ask(for: row) {
+                Card { ApprovalCard(ask: ask) }
             }
             if let blocked = row.blocked?.reason {
                 Text(blocked).font(.footnote).foregroundStyle(Theme.approval)
@@ -292,27 +319,88 @@ private struct ToolRow: View {
     }
 }
 
+/// Claude's multiple-choice questions: pick, or write your own, and answer.
 private struct QuestionRow: View {
     let row: FeedRow
+    @Environment(ConversationModel.self) private var conversation
+    @State private var picked: [Int: Set<String>] = [:]
+    @State private var other: [Int: String] = [:]
+
+    private var ask: PermissionAsk? { conversation.ask(for: row) }
 
     var body: some View {
         Card {
-            VStack(alignment: .leading, spacing: 10) {
-                ForEach(Array((row.questions ?? []).enumerated()), id: \.offset) { _, question in
-                    VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 14) {
+                ForEach(Array((row.questions ?? []).enumerated()), id: \.offset) { index, question in
+                    VStack(alignment: .leading, spacing: 8) {
+                        if let header = question.header, !header.isEmpty { SectionLabel(text: header) }
                         Text(question.question ?? "").font(.callout.weight(.semibold))
                         ForEach(question.options ?? [], id: \.label) { option in
-                            Label(option.label, systemImage: "circle").font(.callout)
+                            optionRow(option, index: index, multi: question.multiSelect == true)
+                        }
+                        if ask != nil {
+                            TextField("Something else…", text: Binding(get: { other[index] ?? "" }, set: { other[index] = $0 }), axis: .vertical)
+                                .font(.callout)
+                                .padding(10)
+                                .background(Theme.inset, in: .rect(cornerRadius: 10))
                         }
                     }
                 }
                 if let answer = row.answer {
                     Label(answer, systemImage: "checkmark.circle.fill").font(.callout).foregroundStyle(Theme.done)
-                } else if row.state == "waiting" {
-                    Text("Answering from the iPhone comes in the next build.").font(.footnote).foregroundStyle(Theme.approval)
+                } else if let ask {
+                    HStack {
+                        Button("Skip") { conversation.answer(ask, allow: false) }
+                            .buttonStyle(.bordered)
+                        Spacer()
+                        Button("Answer") { conversation.answer(ask, allow: true, answers: answers) }
+                            .buttonStyle(.borderedProminent)
+                            .tint(Theme.amber)
+                            .disabled(answers.count < (row.questions?.count ?? 0))
+                    }
                 }
             }
         }
+    }
+
+    @ViewBuilder
+    private func optionRow(_ option: FeedRow.Question.Option, index: Int, multi: Bool) -> some View {
+        let on = picked[index]?.contains(option.label) == true
+        Button {
+            var set = picked[index] ?? []
+            if multi {
+                if on { set.remove(option.label) } else { set.insert(option.label) }
+            } else {
+                set = on ? [] : [option.label]
+            }
+            picked[index] = set
+        } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Image(systemName: on ? (multi ? "checkmark.square.fill" : "largecircle.fill.circle") : (multi ? "square" : "circle"))
+                    .foregroundStyle(on ? Theme.amber : Theme.muted)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(option.label).font(.callout)
+                    if let detail = option.description, !detail.isEmpty {
+                        Text(detail).font(.footnote).foregroundStyle(Theme.muted)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(ask == nil)
+    }
+
+    /// By question text; several picks comma-separated, and "something else" counts as one.
+    private var answers: [String: String] {
+        var out: [String: String] = [:]
+        for (index, question) in (row.questions ?? []).enumerated() {
+            var parts = (question.options ?? []).map(\.label).filter { picked[index]?.contains($0) == true }
+            if let own = other[index]?.trimmingCharacters(in: .whitespacesAndNewlines), !own.isEmpty { parts.append(own) }
+            if !parts.isEmpty { out[question.question ?? ""] = parts.joined(separator: ", ") }
+        }
+        return out
     }
 }
 

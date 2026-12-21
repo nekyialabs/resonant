@@ -42,12 +42,16 @@ private struct HomePageView: View {
     var body: some View {
         VStack(spacing: 12) {
             VStack(spacing: 14) {
-                Circle()
-                    .fill(RadialGradient(colors: [Color(red: 0.99, green: 0.89, blue: 0.71), Color(red: 0.89, green: 0.66, blue: 0.35), Color(red: 0.65, green: 0.42, blue: 0.17)],
-                                         center: UnitPoint(x: 0.38, y: 0.34), startRadius: 2, endRadius: 70))
-                    .frame(width: 96, height: 96)
-                    .shadow(color: Color(red: 0.89, green: 0.66, blue: 0.35).opacity(0.45), radius: 30)
-                    .padding(.top, 24)
+                HStack(alignment: .bottom, spacing: 44) {
+                    OrbView(colors: ["amber"], energy: "calm", diameter: 104)
+                    // Your own orb, smaller and lower, like a second light in the room.
+                    VStack(spacing: 6) {
+                        OrbView(colors: ["lavender", "teal"], energy: "resting", diameter: 52)
+                        Text("you").font(.caption).foregroundStyle(Theme.muted)
+                    }
+                }
+                .padding(.top, 34)
+                .padding(.bottom, 10)
                 Text("Morning. The beds plan is done; I left the watering timer running its tests.")
                     .font(Theme.serif(16).italic())
                     .multilineTextAlignment(.center)
