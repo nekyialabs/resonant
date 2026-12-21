@@ -35,6 +35,10 @@ for look in dark light; do
   shot 0-connect "$look" -place sessions
   shot 1-sessions "$look" -demo YES -place sessions
   shot 2-conversation "$look" -demo YES -place sessions -openSession s-timer
+  shot 2b-approval "$look" -demo YES -place sessions -openSession s-squash
+  shot 2c-question "$look" -demo YES -place sessions -openSession s-seeds
+  shot 2d-details "$look" -demo YES -place sessions -openSession s-timer -sheet details
+  shot 2e-new-session "$look" -demo YES -place sessions -sheet new
   shot 3-home "$look" -demo YES -place home -homePage Home
   shot 4-command "$look" -demo YES -place home -homePage Command
   shot 5-keep "$look" -demo YES -place home -homePage Keep

@@ -60,6 +60,16 @@ final class ResonantAPI {
         _ = try await data(path, method: "POST", json: json)
     }
 
+    /// Sends a file's bytes as the body (a background picture).
+    func upload(_ path: String, method: String = "PUT", body: Data, type: String) async throws -> Data {
+        var request = request(path, method: method)
+        request.setValue(type, forHTTPHeaderField: "Content-Type")
+        request.timeoutInterval = 60
+        let (data, response) = try await session.upload(for: request, from: body)
+        try Self.check(data, response)
+        return data
+    }
+
     static func check(_ data: Data, _ response: URLResponse) throws {
         guard let http = response as? HTTPURLResponse, !(200 ..< 300).contains(http.statusCode) else { return }
         let said = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String

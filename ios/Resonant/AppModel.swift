@@ -22,7 +22,19 @@ final class AppModel {
     var pairing = false
     var pairError: String?
 
+    /// The models each machine offers, fetched once when a picker needs them.
+    var models: [String: ModelList] = [:]
+    /// A session to open now (a new one that just started, or one a fork moved to).
+    var openRequest: SessionRef?
+    /// A new session being started: why it didn't, when it didn't.
+    var startError: String?
+    var starting = false
+
     @ObservationIgnored private var sockets: [String: LiveSocket] = [:]
+    /// Messages sent and not yet taken by their machine, by their cid: sent again when the
+    /// socket comes back, so a dropped connection can't lose one.
+    @ObservationIgnored private var outbox: [String: (machine: String, message: [String: Any])] = [:]
+    @ObservationIgnored private var starts: [String: (machine: String, title: String)] = [:]
     /// Open conversations, by session id, so live events reach them.
     @ObservationIgnored private var listeners: [String: WeakConversation] = [:]
 
@@ -150,6 +162,16 @@ final class AppModel {
         await refresh(machine: machine)
     }
 
+    /// A new name for a session (as the sidebar's rename does on the web page).
+    func rename(_ sessionId: String, on machine: String, to title: String) async {
+        let clean = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty, let index = sessions[machine]?.firstIndex(where: { $0.sessionId == sessionId }) else { return }
+        sessions[machine]?[index].title = clean
+        guard let api, !demo else { return }
+        try? await api.post(ResonantAPI.base(machine) + "/sessions/\(sessionId)/title", json: ["title": clean])
+        await refresh(machine: machine)
+    }
+
     private func update(_ session: SessionSummary, on machine: String, _ change: (inout SessionSummary) -> Void) {
         guard let index = sessions[machine]?.firstIndex(where: { $0.sessionId == session.sessionId }) else { return }
         change(&sessions[machine]![index])
@@ -191,7 +213,77 @@ final class AppModel {
         sockets[conversation.ref.machine]?.send(["type": "unsubscribe", "sessionId": id])
     }
 
+    func sendDurable(_ message: [String: Any], cid: String, machine: String) {
+        outbox[cid] = (machine, message)
+        socket(for: machine)?.send(message)
+    }
+
+    func dropFromOutbox(_ cid: String) {
+        outbox[cid] = nil
+    }
+
+    func loadModels(_ machine: String) async {
+        guard models[machine] == nil else { return }
+        if demo {
+            models[machine] = Demo.models
+            return
+        }
+        guard let api, let list: ModelList = try? await api.get(ResonantAPI.base(machine) + "/models") else { return }
+        models[machine] = list
+    }
+
+    // MARK: New sessions
+
+    /// Starts a new session in a folder with its first message; it opens once the machine says
+    /// it has started.
+    func start(machine: String, folder: String, text: String, attachments: [Attachment], model: String?) {
+        startError = nil
+        let title = text.split(separator: "\n").first.map(String.init) ?? "New session"
+        if demo {
+            openRequest = SessionRef(machine: machine, sessionId: "s-timer", title: title)
+            return
+        }
+        let clientRef = UUID().uuidString.lowercased()
+        var message: [String: Any] = ["type": "start", "clientRef": clientRef, "cwd": folder, "text": text]
+        if !attachments.isEmpty { message["attachments"] = attachments.map(\.json) }
+        if let model { message["settings"] = ["model": model] }
+        guard let socket = socket(for: machine), socket.isOpen else {
+            startError = "Not connected to that machine right now."
+            return
+        }
+        starts[clientRef] = (machine, title)
+        starting = true
+        socket.send(message)
+    }
+
+    /// Whether a new session in this folder needs a yes first (its own hooks or MCP servers).
+    func folderTrust(_ folder: String, machine: String) async -> [String]? {
+        guard let api, !demo else { return nil }
+        struct Trust: Decodable { let trusted: Bool; let found: [String]? }
+        let path = ResonantAPI.base(machine) + "/folder/trust?" + Self.query(["cwd": folder])
+        guard let trust: Trust = try? await api.get(path), !trust.trusted else { return nil }
+        return trust.found ?? []
+    }
+
+    func trustFolder(_ folder: String, machine: String) async throws {
+        try await api?.post(ResonantAPI.base(machine) + "/folder/trust", json: ["cwd": folder])
+    }
+
+    func folder(_ path: String?, machine: String) async throws -> FolderListing {
+        guard let api, !demo else { return Demo.folder(path) }
+        return try await api.get(ResonantAPI.base(machine) + "/folder" + (path.map { "?" + Self.query(["path": $0]) } ?? ""))
+    }
+
+    static func query(_ items: [String: String]) -> String {
+        var parts = URLComponents()
+        parts.queryItems = items.map { URLQueryItem(name: $0.key, value: $0.value) }
+        return parts.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B") ?? ""
+    }
+
     private func resubscribe(machine: String) {
+        for (_, waiting) in outbox where waiting.machine == machine {
+            sockets[machine]?.send(waiting.message)
+        }
         for listener in listeners.values {
             guard let conversation = listener.value, conversation.ref.machine == machine else { continue }
             sockets[machine]?.send(["type": "subscribe", "sessionId": conversation.ref.sessionId, "feed": 1])
@@ -203,7 +295,20 @@ final class AppModel {
         let type: String
         let sessionId: String?
         let status: String?
+        let cid: String?
+        let error: String?
+        let clientRef: String?
+        let message: String?
+        let requestId: String?
+        let id: String?
+        let mode: String?
+        let forkedFrom: String?
+        let text: String?
     }
+
+    private struct PermissionEvent: Decodable { let request: PermissionAsk }
+    private struct ElicitationEvent: Decodable { let request: ElicitationAsk }
+    private struct QueueEvent: Decodable { let items: [QueuedMessage] }
 
     private struct BackdropEvent: Decodable {
         let backdrop: Backdrop?
@@ -223,6 +328,60 @@ final class AppModel {
         case "feed":
             guard let update = try? JSONDecoder().decode(FeedUpdate.self, from: data) else { return }
             listeners[update.sessionId]?.value?.apply(update)
+        case "snapshot":
+            guard let id = envelope.sessionId, let snapshot = try? JSONDecoder().decode(ConversationModel.Snapshot.self, from: data) else { return }
+            listeners[id]?.value?.took(snapshot)
+        case "permission_request":
+            guard let id = envelope.sessionId, let event = try? JSONDecoder().decode(PermissionEvent.self, from: data),
+                  let conversation = listeners[id]?.value else { return }
+            conversation.permissions.removeAll { $0.requestId == event.request.requestId }
+            conversation.permissions.append(event.request)
+        case "permission_resolved":
+            guard let id = envelope.sessionId, let request = envelope.requestId else { return }
+            listeners[id]?.value?.permissions.removeAll { $0.requestId == request }
+        case "elicitation":
+            guard let id = envelope.sessionId, let event = try? JSONDecoder().decode(ElicitationEvent.self, from: data),
+                  let conversation = listeners[id]?.value else { return }
+            conversation.elicitations.removeAll { $0.id == event.request.id }
+            conversation.elicitations.append(event.request)
+        case "elicitation_resolved":
+            guard let id = envelope.sessionId, let ask = envelope.id else { return }
+            listeners[id]?.value?.elicitations.removeAll { $0.id == ask }
+        case "queue":
+            guard let id = envelope.sessionId, let event = try? JSONDecoder().decode(QueueEvent.self, from: data) else { return }
+            listeners[id]?.value?.queue = event.items
+        case "mode":
+            guard let id = envelope.sessionId, let mode = envelope.mode else { return }
+            listeners[id]?.value?.mode = mode
+        case "sent":
+            guard let cid = envelope.cid else { return }
+            outbox[cid] = nil
+            if let id = envelope.sessionId { listeners[id]?.value?.sent(cid, error: envelope.error) }
+        case "hearing":
+            guard let cid = envelope.cid, let id = envelope.sessionId else { return }
+            listeners[id]?.value?.hearing(cid)
+        case "elsewhere":
+            // Open in another app (a terminal, say): Resonant didn't send it, to not talk over it.
+            guard let id = envelope.sessionId, let conversation = listeners[id]?.value else { return }
+            conversation.notice = envelope.error ?? "This session is open in another app right now, so it wasn't sent. Close it there, then send again."
+            if let text = envelope.text, conversation.text.isEmpty { conversation.text = text }
+        case "session_started":
+            guard let id = envelope.sessionId else { return }
+            if let ref = envelope.clientRef, let start = starts.removeValue(forKey: ref) {
+                starting = false
+                openRequest = SessionRef(machine: start.machine, sessionId: id, title: start.title)
+                Task { await refresh(machine: start.machine) }
+            } else if let from = envelope.forkedFrom, let conversation = listeners[from]?.value {
+                openRequest = SessionRef(machine: machine, sessionId: id, title: conversation.ref.title)
+            }
+        case "error":
+            let said = envelope.message ?? "Something went wrong."
+            if let ref = envelope.clientRef, starts.removeValue(forKey: ref) != nil {
+                starting = false
+                startError = said
+            } else if let id = envelope.sessionId {
+                listeners[id]?.value?.notice = said
+            }
         case "backdrop":
             guard let id = envelope.sessionId, let event = try? JSONDecoder().decode(BackdropEvent.self, from: data) else { return }
             listeners[id]?.value?.backdrop = event.backdrop

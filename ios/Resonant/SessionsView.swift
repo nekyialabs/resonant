@@ -10,7 +10,8 @@ import SwiftUI
 struct SessionsView: View {
     @Environment(AppModel.self) private var model
     @State private var search = ""
-    @State private var path: [SessionRef] = []
+    @State private var path = NavigationPath()
+    @State private var composing = false
     /// Empty: every machine.
     @AppStorage("sessions.machine") private var onlyMachine = ""
     /// Folders showing all their sessions instead of the newest five.
@@ -33,6 +34,16 @@ struct SessionsView: View {
             }
         }
         .onAppear(perform: openFromLaunch)
+        .sheet(isPresented: $composing) {
+            NewSessionView(machine: onlyMachine.isEmpty ? nil : onlyMachine)
+        }
+        .onChange(of: model.openRequest) { _, ref in
+            // A new session started (or a fork moved on): open it.
+            guard let ref else { return }
+            model.openRequest = nil
+            composing = false
+            path.append(ref)
+        }
     }
 
     private var multi: Bool { model.machines.count > 1 && onlyMachine.isEmpty }
@@ -119,6 +130,13 @@ struct SessionsView: View {
                 }
             }
         }
+        .toolbar {
+            if model.isConnected {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("New session", systemImage: "square.and.pencil") { composing = true }
+                }
+            }
+        }
         .searchable(text: $search, prompt: "Search sessions")
         .refreshable { await model.refresh() }
     }
@@ -165,10 +183,11 @@ struct SessionsView: View {
 
     /// `-openSession <id>` at launch opens that conversation (the screenshot script uses it).
     private func openFromLaunch() {
+        if UserDefaults.standard.string(forKey: "sheet") == "new" { composing = true }
         guard path.isEmpty, let id = UserDefaults.standard.string(forKey: "openSession") else { return }
         for (machine, list) in model.sessions {
             if let session = list.first(where: { $0.sessionId == id }) {
-                path = [SessionRef(machine: machine, sessionId: id, title: session.title)]
+                path.append(SessionRef(machine: machine, sessionId: id, title: session.title))
             }
         }
     }

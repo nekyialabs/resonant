@@ -33,12 +33,17 @@ cd ios && xcodegen generate && open Resonant.xcodeproj
 | `Resonant/LiveSocket.swift`        | One machine's `/ws`, coming back by itself after a drop                  |
 | `Resonant/Models.swift`            | What the server sends: machines, sessions, the message feed's rows       |
 | `Resonant/ConnectView.swift`       | The connect screen and the code scanner                                  |
-| `Resonant/SessionsView.swift`      | Sessions by machine, then folder, with a machine picker                  |
-| `Resonant/ConversationModel.swift` | One conversation: history, live changes, its background picture          |
+| `Resonant/SessionsView.swift`      | Sessions sorted like the web sidebar: pinned, folders, settled           |
+| `Resonant/NewSessionView.swift`    | A new session: machine, folder (recent or browsed), first message        |
+| `Resonant/ConversationModel.swift` | One conversation: history, live changes, sending, answering, background  |
 | `Resonant/ConversationView.swift`  | The conversation's rows, drawn over its background picture               |
+| `Resonant/Composer.swift`          | The message box: words, photos, files, voice notes, model and mode       |
+| `Resonant/Asking.swift`            | Approvals, MCP forms, and messages on their way or waiting               |
+| `Resonant/DetailsSheet.swift`      | A session's details: name, model, mode, background, pin and settle       |
 | `Resonant/HomeView.swift`          | Home, with Command and Keep as its tabs (made-up content until its step) |
+| `Resonant/OrbView.swift`           | The orb, drawn by `Orb.metal` (the web page's orb shader, in Metal)      |
 | `Resonant/SettingsView.swift`      | Settings: the connection, this iPhone, the machine, Resonant             |
-| `Resonant/Theme.swift`             | Resonant's colours, the warm background, glass cards                     |
+| `Resonant/Theme.swift`             | Resonant's colours, the warm background, solid cards                     |
 | `Resonant/Demo.swift`              | Made-up content for `-demo YES`, which the screenshots use               |
 
 The app reads conversations from the server's [message feed](../docs/feed.md) and connects with a [device key](../docs/machines.md#devices-the-iphone-app). Launch arguments for trying it: `-demo YES` (made-up content), `-place sessions|home|settings`, `-homePage Home|Command|Keep`, `-openSession <id>`.

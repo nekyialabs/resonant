@@ -35,6 +35,47 @@ enum Demo {
         ],
     ]
 
+    static let models = ModelList(
+        models: [
+            ModelOption(value: "default", displayName: "Default", description: "Opus 5.5 · Most capable for complex work", efforts: ["low", "medium", "high", "xhigh", "max"]),
+            ModelOption(value: "sonnet", displayName: "Sonnet", description: "Sonnet 5.5 · Efficient for routine tasks", efforts: ["low", "medium", "high"]),
+            ModelOption(value: "haiku", displayName: "Haiku", description: "Haiku 5.5 · Fastest for quick answers", efforts: []),
+        ],
+        defaults: .init(model: "default", effort: "high"))
+
+    static func folder(_ path: String?) -> FolderListing {
+        let here = path ?? "/home/wren"
+        let dirs = here == "/home/wren" ? ["garden-app", "notes", "recipes", "photos", "letters"] : ["src", "docs", "tests"]
+        return FolderListing(path: here, parent: here == "/home/wren" ? "/home" : "/home/wren", home: "/home/wren", dirs: dirs, more: 0)
+    }
+
+    static func permissions(_ sessionId: String) -> [PermissionAsk] {
+        switch sessionId {
+        case "s-squash":
+            return [PermissionAsk(requestId: "p1", toolName: "Bash", title: "Run a command", reason: nil,
+                                  description: "Clears the old build and builds the app again.",
+                                  always: .init(what: ["commands starting `npm run build`"], scope: "project", scopes: ["session", "project"]),
+                                  questions: nil, toolUseId: "t-build")]
+        case "s-seeds":
+            return [PermissionAsk(requestId: "q1", toolName: "AskUserQuestion", questions: questionRow.questions, toolUseId: "t-ask")]
+        default:
+            return []
+        }
+    }
+
+    private static let questionRow: FeedRow = {
+        var row = FeedRow(id: "q", kind: "question", turn: "t")
+        row.toolId = "t-ask"
+        row.state = "waiting"
+        row.ask = "q1"
+        row.questions = [FeedRow.Question(question: "Which seeds should go in the spring order?", header: "Seeds",
+                                          options: [.init(label: "Squash and beans", description: "The two beds that did best"),
+                                                    .init(label: "Everything from last year", description: "Same order as before"),
+                                                    .init(label: "Only herbs", description: "Keep it small this time")],
+                                          multiSelect: false)]
+        return row
+    }()
+
     static func feed(_ sessionId: String) -> FeedPage {
         var rows: [FeedRow] = []
         func add(_ kind: String, _ text: String? = nil, _ change: (inout FeedRow) -> Void = { _ in }) {
@@ -42,6 +83,19 @@ enum Demo {
             row.at = ago(Double(30 - rows.count))
             change(&row)
             rows.append(row)
+        }
+        if sessionId == "s-squash" {
+            add("you", "The squash in Bed C are crowding the path. Can you move them to the new layout and rebuild the map?")
+            add("tool") { $0.name = "Edit"; $0.summary = "beds.ts"; $0.state = "done" }
+            add("agent", "I've moved the squash two rows back so the path stays clear. Next I'll rebuild the map so the picture matches.")
+            add("tool") { $0.toolId = "t-build"; $0.name = "Bash"; $0.summary = "rm -rf build && npm run build"; $0.state = "waiting"; $0.ask = "p1" }
+            return FeedPage(rows: rows, more: false, busy: true, backdrop: nil)
+        }
+        if sessionId == "s-seeds" {
+            add("you", "Let's get the spring seed order in before the sale ends.")
+            add("agent", "Happy to. One thing first, so I don't order what you don't want:")
+            rows.append(questionRow)
+            return FeedPage(rows: rows, more: false, busy: true, backdrop: nil)
         }
         add("you", "Can you check the watering timer before I head out? Bed C looked dry this morning.")
         add("thinking") { $0.line = "Look at the schedule first, then the sensor log."; $0.text = $0.line }
