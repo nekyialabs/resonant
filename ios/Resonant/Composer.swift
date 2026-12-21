@@ -22,65 +22,48 @@ struct Composer: View {
     private var canSend: Bool { hasWords || !attachments.isEmpty }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if let problem {
-                Text(problem).font(.footnote).foregroundStyle(Theme.approval)
-            }
-            if !attachments.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(attachments) { file in
-                            AttachmentChip(file: file) { attachments.removeAll { $0.id == file.id } }
-                        }
-                    }
+        // Glass pieces side by side, as in Messages on iOS 26: the + button, the field, and Send or
+        // Stop. One container, so they share the light and melt together as they move.
+        GlassEffectContainer(spacing: 10) {
+            VStack(alignment: .leading, spacing: 8) {
+                if let problem {
+                    Text(problem)
+                        .font(.footnote)
+                        .foregroundStyle(Theme.approval)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .glassEffect(.regular, in: .capsule)
                 }
-            }
-            if recorder.recording {
-                RecordingBar(recorder: recorder, cancel: recorder.cancel, send: sendVoice)
-            } else {
-                TextField(model.working ? "Add to what's happening…" : "Message", text: $model.text, axis: .vertical)
-                    .lineLimit(1 ... 6)
-                    .focused($focused)
-                    .padding(.horizontal, 4)
-                HStack(spacing: 6) {
-                    Menu {
-                        Button("Photos", systemImage: "photo.on.rectangle") { picking = true }
-                        Button("Files", systemImage: "folder") { importing = true }
-                    } label: {
-                        Image(systemName: "plus")
-                            .font(.body.weight(.medium))
-                            .frame(width: 34, height: 34)
-                    }
-                    .accessibilityLabel("Add photos or files")
-                    ModelMenu(model: model)
-                    ModeMenu(model: model)
-                    Spacer(minLength: 4)
-                    if !canSend {
-                        Button { Task { await startVoice() } } label: {
-                            Image(systemName: "mic").font(.body.weight(.medium)).frame(width: 34, height: 34)
+                HStack(alignment: .bottom, spacing: 8) {
+                    if !recorder.recording {
+                        Menu {
+                            Button("Photos", systemImage: "photo.on.rectangle") { picking = true }
+                            Button("Files", systemImage: "folder") { importing = true }
+                        } label: {
+                            Image(systemName: "plus")
+                                .font(.title3.weight(.medium))
+                                .foregroundStyle(Theme.text)
+                                .frame(width: 46, height: 46)
+                                .glassEffect(.regular.interactive(), in: .circle)
                         }
-                        .accessibilityLabel("Record a voice note")
+                        .accessibilityLabel("Add photos or files")
                     }
-                    if model.working && !canSend {
+                    field
+                    if canSend && !recorder.recording {
+                        SendButton(working: model.working) { later in send(queue: later) }
+                    } else if model.working && !recorder.recording {
                         Button { model.interrupt() } label: {
-                            Image(systemName: "stop.fill").font(.footnote).frame(width: 34, height: 34)
+                            Image(systemName: "stop.fill")
+                                .font(.body)
+                                .foregroundStyle(Theme.text)
+                                .frame(width: 46, height: 46)
+                                .glassEffect(.regular.interactive(), in: .circle)
                         }
-                        .buttonStyle(.borderedProminent)
-                        .buttonBorderShape(.circle)
-                        .tint(Theme.muted)
                         .accessibilityLabel("Stop")
                     }
-                    if canSend {
-                        SendButton(working: model.working) { later in send(queue: later) }
-                    }
                 }
-                .foregroundStyle(Theme.text)
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.top, 12)
-        .padding(.bottom, 8)
-        .glassEffect(.regular, in: .rect(cornerRadius: 26))
         .padding(.horizontal, 12)
         .padding(.bottom, 4)
         .photosPicker(isPresented: $picking, selection: $photos, maxSelectionCount: 6, matching: .images)
@@ -92,6 +75,47 @@ struct Composer: View {
         .fileImporter(isPresented: $importing, allowedContentTypes: [.pdf, .image, .audio, .text, .sourceCode, .json, .commaSeparatedText], allowsMultipleSelection: true) { result in
             if case let .success(urls) = result { addFiles(urls) }
         }
+    }
+
+    /// The words (or the recording), with what's attached above and the model and mode under them.
+    private var field: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if !attachments.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(attachments) { file in
+                            AttachmentChip(file: file) { attachments.removeAll { $0.id == file.id } }
+                        }
+                    }
+                }
+                .padding(.top, 4)
+            }
+            if recorder.recording {
+                RecordingBar(recorder: recorder, cancel: recorder.cancel, send: sendVoice)
+            } else {
+                TextField(model.working ? "Add to what's happening…" : "Message", text: $model.text, axis: .vertical)
+                    .lineLimit(1 ... 6)
+                    .focused($focused)
+                    .padding(.horizontal, 6)
+                    .padding(.top, 6)
+                HStack(spacing: 2) {
+                    ModelMenu(model: model)
+                    ModeMenu(model: model)
+                    Spacer(minLength: 4)
+                    if !canSend {
+                        Button { Task { await startVoice() } } label: {
+                            Image(systemName: "mic").font(.body.weight(.medium)).frame(width: 32, height: 30)
+                        }
+                        .foregroundStyle(Theme.text)
+                        .accessibilityLabel("Record a voice note")
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 23))
     }
 
     private func send(queue later: Bool) {
@@ -183,12 +207,13 @@ private struct SendButton: View {
         }
     }
 
+    /// Amber-tinted glass: the one coloured control in the bar.
     private var arrow: some View {
         Image(systemName: "arrow.up")
-            .font(.body.weight(.semibold))
-            .foregroundStyle(Theme.background)
-            .frame(width: 34, height: 34)
-            .background(Theme.amber, in: .circle)
+            .font(.title3.weight(.semibold))
+            .foregroundStyle(.white)
+            .frame(width: 46, height: 46)
+            .glassEffect(.regular.tint(Theme.amber).interactive(), in: .circle)
     }
 }
 
