@@ -80,7 +80,9 @@ private struct Conversation: View {
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.vertical, 12)
+            .padding(.top, 12)
+            // At the end, the last line stands clear of the fade above the message box.
+            .padding(.bottom, ReadingFade.height + 4)
             // Full width even with nothing in it yet: the scroll view takes its content's width,
             // and the background behind it would be a narrow strip until the rows came.
             .frame(maxWidth: .infinity)
@@ -136,6 +138,7 @@ private struct Conversation: View {
             position.scrollTo(id: row.id, anchor: .top)
         }
         .refreshable { await model.load() }
+        .mask { ReadingFade() }
         .background(BackdropBackground(model: model))
         // The keyboard follows a pull down on the conversation and goes with it; bouncing always,
         // so a short conversation can be pulled too. A tap on the reading puts it away as well,
@@ -158,6 +161,22 @@ private struct Conversation: View {
         .safeAreaInset(edge: .bottom) {
             Composer(model: model, focused: $writing)
         }
+    }
+}
+
+/// What shows of the reading: all of it, fading out just above the message box. Glass alone let the
+/// lines under it run through the box's words, and show again below it. The words fade, not the
+/// page, so a session's picture carries on behind the box.
+private struct ReadingFade: View {
+    static let height: CGFloat = 18
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Color.black
+            LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                .frame(height: Self.height)
+        }
+        .ignoresSafeArea(edges: [.top, .horizontal])
     }
 }
 
@@ -192,7 +211,9 @@ private struct DraftRow: View {
 
     var body: some View {
         if !model.draft.isEmpty {
+            // Set as the finished reply is (AgentText), so nothing moves when it becomes one.
             MarkdownView(text: model.draft, growing: true)
+                .padding(.vertical, 4)
         }
     }
 }
@@ -333,6 +354,7 @@ private struct YouRow: View {
                     }
                     .padding(12)
                     .background(Theme.bubble, in: .rect(cornerRadius: 20))
+                    .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(Theme.bubbleLine))
                 }
                 if let text = row.text, !text.isEmpty {
                     MessageBubble(text: text)
@@ -343,6 +365,7 @@ private struct YouRow: View {
             }
         }
         .textSelection(.enabled)
+        .padding(.vertical, 6)
     }
 }
 
@@ -352,9 +375,13 @@ struct MessageBubble: View {
 
     var body: some View {
         Text(text)
+            .font(.callout)
+            .lineSpacing(4.5)
+            .foregroundStyle(Theme.text)
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
             .background(Theme.bubble, in: .rect(cornerRadius: 20))
+            .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(Theme.bubbleLine))
     }
 }
 
@@ -378,6 +405,7 @@ private struct AgentText: View {
 
     var body: some View {
         MarkdownView(text: text)
+            .padding(.vertical, 4)
     }
 }
 

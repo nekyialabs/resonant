@@ -53,7 +53,7 @@ private struct HomePageView: View {
                 .padding(.top, 34)
                 .padding(.bottom, 10)
                 Text("Morning. The beds plan is done; I left the watering timer running its tests.")
-                    .font(Theme.serif(16).italic())
+                    .font(Theme.serif(16, italic: true))
                     .multilineTextAlignment(.center)
                 Text("the hearth · since 08:40")
                     .font(.caption.monospaced())

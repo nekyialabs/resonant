@@ -1,5 +1,5 @@
 // Checks of the app's plain logic, which need neither a Simulator nor Xcode's test runner:
-//   swiftc Resonant/Models.swift Resonant/FeedMerge.swift checks/main.swift -o /tmp/checks && /tmp/checks
+//   swiftc Resonant/Models.swift Resonant/FeedMerge.swift Resonant/MarkdownBlocks.swift checks/main.swift -o /tmp/checks && /tmp/checks
 import Foundation
 
 var failed = 0
@@ -52,6 +52,35 @@ check("a compaction shows once", ids(compact), ["a", "saved"])
 
 let step = FeedMerge.merge(page: [row("t", kind: "tool", state: "running")], old: [row("t", kind: "tool", state: "done")], live: ["t"], keepEarlier: true)
 check("a finished step doesn't start running again", step.rows.compactMap(\.state), ["done"])
+
+// How replies are read (MarkdownBlocks.swift): each block as a short line.
+func read(_ text: String) -> [String] {
+    Markdown.blocks(text).map { block in
+        switch block {
+        case let .heading(level, text): "h\(level) \(text)"
+        case let .label(text): "label \(text)"
+        case let .paragraph(text): "p \(text)"
+        case let .list(items): "list " + items.map { "\($0.depth)\($0.marker)\($0.spaced ? "+" : "") \($0.text)" }.joined(separator: " | ")
+        case let .code(_, text): "code \(text)"
+        case let .quote(text): "quote \(text)"
+        case let .table(header, rows): "table \(header.count)x\(rows.count)"
+        case .rule: "rule"
+        }
+    }
+}
+
+check("a bold line heads the words under it", read("**Bed C**\nDry by noon."), ["label Bed C", "p Dry by noon."])
+check("bold at the start of a line is only bold", read("**Bed C** is dry, **Bed D** is wet"), ["p **Bed C** is dry, **Bed D** is wet"])
+check("two bold words make no label", read("**Bed C** and **Bed D**"), ["p **Bed C** and **Bed D**"])
+check("a line broken to fit a page runs on",
+      read("The timer runs at half past eleven, when the bed is in full sun and\nmost of it is gone."),
+      ["p The timer runs at half past eleven, when the bed is in full sun and most of it is gone."])
+check("short lines keep their breaks", read("Beans\nSquash\nHerbs"), ["p Beans\nSquash\nHerbs"])
+check("a list with blank lines stays one list", read("1. Move it\n\n2. Close the valve\n\n   Once, by hand.\n\n3. Wait"),
+      ["list 01. Move it | 02.+ Close the valve\n\nOnce, by hand. | 03.+ Wait"])
+check("a list ends where the words go on", read("- Beans\n- Squash\n\nThat's all."), ["list 0• Beans | 0• Squash", "p That's all."])
+check("another kind of list is another list", read("- Beans\n\n1. Dig"), ["list 0• Beans", "list 01. Dig"])
+check("code under a list item is code", read("- Run it\n\n  ```sh\n  npm test\n  ```"), ["list 0• Run it", "code npm test"])
 
 if failed > 0 {
     print("\(failed) failed")
