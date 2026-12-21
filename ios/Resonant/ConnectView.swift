@@ -26,7 +26,7 @@ struct ConnectView: View {
                         .multilineTextAlignment(.center)
                 }
 
-                GlassCard {
+                Card {
                     VStack(alignment: .leading, spacing: 14) {
                         step(1, "On your computer, open Resonant.")
                         step(2, "Go to Settings › Devices › Add iPhone app.")

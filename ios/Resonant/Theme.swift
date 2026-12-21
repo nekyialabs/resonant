@@ -9,7 +9,15 @@ enum Theme {
     static let done = dynamic(dark: 0x7FC597, light: 0x3F8F5A)
     static let text = dynamic(dark: 0xE2DBD0, light: 0x2B241C)
     static let muted = dynamic(dark: 0x958B7D, light: 0x7B6F60)
-    static let background = dynamic(dark: 0x0D0B09, light: 0xF3ECE1)
+    static let background = dynamic(dark: 0x0C0B09, light: 0xF6F1E9)
+    /// A raised surface in the content layer (cards, list rows), the web page's --surface.
+    static let surface = dynamic(dark: 0x1A1815, light: 0xFFFCF6)
+    /// A quieter fill inside a surface (code, tool output), the web page's --bg-3.
+    static let inset = dynamic(dark: 0x131210, light: 0xEFE8DD)
+    /// The person's own messages.
+    static let bubble = dynamic(dark: 0x2A2219, light: 0xEFE1CC)
+    /// Hairlines between rows and round cards, the web page's --line.
+    static let line = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.07) : UIColor(red: 60 / 255, green: 40 / 255, blue: 20 / 255, alpha: 0.10) })
 
     /// The reading face for the agent's words. Resonant's web page uses Lora; until that font
     /// ships in the app, Apple's own serif (New York) stands in.
@@ -29,27 +37,28 @@ enum Theme {
     }
 }
 
-/// The warm light behind every screen, so the glass has something to show through.
+/// The warm light behind every screen: a quiet glow at the top, so the glass bars above it
+/// have a little colour to pick up without the page turning busy.
 struct AmbientBackground: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        let strength = scheme == .dark ? 1.0 : 0.8
+        let strength = scheme == .dark ? 1.0 : 0.7
         ZStack {
             Theme.background
-            RadialGradient(colors: [Color(red: 0.84, green: 0.59, blue: 0.31).opacity(0.42 * strength), .clear],
-                           center: UnitPoint(x: 0.15, y: 0.12), startRadius: 0, endRadius: 320)
-            RadialGradient(colors: [Color(red: 0.63, green: 0.47, blue: 0.78).opacity(0.30 * strength), .clear],
-                           center: UnitPoint(x: 0.92, y: 0.48), startRadius: 0, endRadius: 300)
-            RadialGradient(colors: [Color(red: 0.67, green: 0.41, blue: 0.20).opacity(0.40 * strength), .clear],
-                           center: UnitPoint(x: 0.25, y: 0.92), startRadius: 0, endRadius: 360)
+            RadialGradient(colors: [Color(red: 0.84, green: 0.59, blue: 0.31).opacity(0.22 * strength), .clear],
+                           center: UnitPoint(x: 0.2, y: 0.0), startRadius: 0, endRadius: 420)
+            RadialGradient(colors: [Color(red: 0.63, green: 0.47, blue: 0.78).opacity(0.12 * strength), .clear],
+                           center: UnitPoint(x: 1.0, y: 0.35), startRadius: 0, endRadius: 320)
         }
         .ignoresSafeArea()
     }
 }
 
-/// A rounded glass card, the surface most content sits on.
-struct GlassCard<Content: View>: View {
+/// A card in the content layer: a solid surface with a hairline edge. Glass is kept for the
+/// controls and bars that float above the content (Apple's guidance: no glass in the content
+/// layer, and no glass on glass).
+struct Card<Content: View>: View {
     var padding: CGFloat = 14
     @ViewBuilder var content: Content
 
@@ -57,7 +66,8 @@ struct GlassCard<Content: View>: View {
         content
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .glassEffect(.regular, in: .rect(cornerRadius: 22))
+            .background(Theme.surface, in: .rect(cornerRadius: 18))
+            .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Theme.line))
     }
 }
 

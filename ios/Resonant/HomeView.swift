@@ -58,17 +58,16 @@ private struct HomePageView: View {
             }
             .padding(.horizontal, 22)
             .frame(maxWidth: .infinity)
-            .glassEffect(.regular.tint(Color(red: 0.35, green: 0.22, blue: 0.10).opacity(0.35)), in: .rect(cornerRadius: 28))
 
             HStack(spacing: 10) {
-                GlassCard {
+                Card {
                     VStack(alignment: .leading, spacing: 4) {
                         SectionLabel(text: "Needs you", color: Theme.approval)
                         Text("2").font(.largeTitle.weight(.semibold)).foregroundStyle(Theme.approval)
                         Text("Open Command ›").font(.footnote).foregroundStyle(Theme.muted)
                     }
                 }
-                GlassCard {
+                Card {
                     VStack(alignment: .leading, spacing: 4) {
                         SectionLabel(text: "Countdown")
                         Text("12 days").font(.title.weight(.semibold))
@@ -77,7 +76,7 @@ private struct HomePageView: View {
                 }
             }
 
-            GlassCard {
+            Card {
                 VStack(alignment: .leading, spacing: 6) {
                     SectionLabel(text: Demo.agent)
                     Text("Quiet and pleased. Bed C is going to look good with the squash along the path.")
@@ -92,29 +91,29 @@ private struct CommandPageView: View {
     var body: some View {
         VStack(spacing: 10) {
             SectionLabel(text: "Needs you · 2", color: Theme.approval).padding(.top, 8)
-            GlassCard {
+            Card {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Run a command in \u{201C}Watering timer\u{201D}").font(.headline)
                     Text("npm test -- schedule")
                         .font(.footnote.monospaced())
                         .padding(.horizontal, 8).padding(.vertical, 4)
-                        .glassEffect(.regular, in: .rect(cornerRadius: 8))
+                        .background(Theme.inset, in: .rect(cornerRadius: 8))
                     Text("studio-pc · waiting 4 min").font(.footnote).foregroundStyle(Theme.muted)
                     HStack {
-                        Button("Deny") {}.buttonStyle(.glass)
-                        Button("Allow") {}.buttonStyle(.glassProminent).tint(Theme.amber)
+                        Button("Deny") {}.buttonStyle(.bordered).tint(Theme.muted)
+                        Button("Allow") {}.buttonStyle(.borderedProminent).tint(Theme.amber)
                     }
                 }
             }
-            GlassCard {
+            Card {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("github needs you to sign in again").font(.headline)
                     Text("MCP server · cloud-box").font(.footnote).foregroundStyle(Theme.muted)
-                    Button("Open sign-in") {}.buttonStyle(.glass)
+                    Button("Open sign-in") {}.buttonStyle(.bordered).tint(Theme.amber)
                 }
             }
             SectionLabel(text: "Happening now · 1").padding(.top, 8)
-            GlassCard {
+            Card {
                 HStack {
                     Circle().fill(Theme.amber).frame(width: 8, height: 8)
                     VStack(alignment: .leading) {
@@ -140,7 +139,7 @@ private struct KeepPageView: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Ledger").font(Theme.serif(30)).padding(.top, 8).padding(.horizontal, 4)
             Text("Today").font(.subheadline).foregroundStyle(Theme.muted).padding(.horizontal, 4)
-            GlassCard {
+            Card {
                 VStack(alignment: .leading, spacing: 12) {
                     SectionLabel(text: "Care today")
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
@@ -152,7 +151,7 @@ private struct KeepPageView: View {
                             }
                             .padding(10)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .glassEffect(.regular, in: .rect(cornerRadius: 16))
+                            .background(Theme.inset, in: .rect(cornerRadius: 14))
                         }
                     }
                     HStack {
@@ -163,7 +162,7 @@ private struct KeepPageView: View {
                                 .font(.subheadline)
                                 .frame(width: 34, height: 34)
                                 .foregroundStyle(n == mood ? Theme.lavender : Theme.muted)
-                                .glassEffect(n == mood ? .regular.tint(Theme.lavender.opacity(0.25)).interactive() : .regular.interactive(), in: .circle)
+                                .background(n == mood ? Theme.lavender.opacity(0.18) : Theme.inset, in: .circle)
                         }
                     }
                 }

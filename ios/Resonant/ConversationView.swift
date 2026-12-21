@@ -42,7 +42,8 @@ private struct Conversation: View {
                     } label: {
                         if model.loadingEarlier { ProgressView() } else { Text("Show earlier") }
                     }
-                    .buttonStyle(.glass)
+                    .buttonStyle(.bordered)
+                    .tint(Theme.amber)
                     .frame(maxWidth: .infinity)
                 }
                 ForEach(model.rows) { row in
@@ -137,7 +138,7 @@ private struct RowView: View {
     }
 }
 
-/// The person's message: a glass bubble on the right.
+/// The person's message: a warm bubble on the right.
 private struct YouRow: View {
     let row: FeedRow
 
@@ -166,13 +167,13 @@ private struct YouRow: View {
                         }
                     }
                     .padding(12)
-                    .glassEffect(.regular.tint(Theme.amber.opacity(0.18)), in: .rect(cornerRadius: 20))
+                    .background(Theme.bubble, in: .rect(cornerRadius: 20))
                 }
                 if let text = row.text, !text.isEmpty {
                     Text(text)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
-                        .glassEffect(.regular.tint(Theme.amber.opacity(0.18)), in: .rect(cornerRadius: 20))
+                        .background(Theme.bubble, in: .rect(cornerRadius: 20))
                 }
                 ForEach(row.files ?? [], id: \.self) { name in
                     Chip(icon: "paperclip", text: name)
@@ -274,12 +275,10 @@ private struct ToolRow: View {
                         .padding(12)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .glassEffect(.regular, in: .rect(cornerRadius: 14))
+                .background(Theme.inset, in: .rect(cornerRadius: 12))
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 9)
-        .glassEffect(.regular, in: .rect(cornerRadius: 16))
+        .padding(.vertical, 2)
     }
 
     @ViewBuilder private var stateIcon: some View {
@@ -297,7 +296,7 @@ private struct QuestionRow: View {
     let row: FeedRow
 
     var body: some View {
-        GlassCard {
+        Card {
             VStack(alignment: .leading, spacing: 10) {
                 ForEach(Array((row.questions ?? []).enumerated()), id: \.offset) { _, question in
                     VStack(alignment: .leading, spacing: 6) {
@@ -321,7 +320,7 @@ private struct PlanRow: View {
     let row: FeedRow
 
     var body: some View {
-        GlassCard {
+        Card {
             VStack(alignment: .leading, spacing: 8) {
                 SectionLabel(text: "Plan")
                 ForEach(Array((row.todos ?? []).enumerated()), id: \.offset) { _, todo in
@@ -378,7 +377,8 @@ private struct Chip: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .glassEffect(.regular, in: .capsule)
+        .background(Theme.surface, in: .capsule)
+        .overlay(Capsule().strokeBorder(Theme.line))
     }
 }
 
@@ -410,7 +410,7 @@ private struct WorkingLine: View {
 
 // MARK: Background picture
 
-/// The session's picture behind the glass, with a veil in the page colour so words stay
+/// The session's picture behind the conversation, with a veil in the page colour so words stay
 /// readable, as on the web page: faint, soft or clear.
 private struct BackdropBackground: View {
     let model: ConversationModel

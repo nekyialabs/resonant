@@ -132,6 +132,29 @@ final class AppModel {
         }
     }
 
+    // MARK: Pin and settle
+
+    /// Pins a session to the top of the list, or unpins it; the list changes at once.
+    func setPinned(_ session: SessionSummary, on machine: String, pinned: Bool) async {
+        update(session, on: machine) { $0.pinnedAt = pinned ? Date().timeIntervalSince1970 * 1000 : nil }
+        guard let api, !demo else { return }
+        try? await api.post(ResonantAPI.base(machine) + "/sessions/\(session.sessionId)/pin", json: ["pinned": pinned])
+        await refresh(machine: machine)
+    }
+
+    /// Settle: moves a session to the Settled list (Claude Code's own archive), or brings it back.
+    func setSettled(_ session: SessionSummary, on machine: String, settled: Bool) async {
+        update(session, on: machine) { $0.archived = settled }
+        guard let api, !demo else { return }
+        try? await api.post(ResonantAPI.base(machine) + "/sessions/\(session.sessionId)/archive", json: ["archived": settled])
+        await refresh(machine: machine)
+    }
+
+    private func update(_ session: SessionSummary, on machine: String, _ change: (inout SessionSummary) -> Void) {
+        guard let index = sessions[machine]?.firstIndex(where: { $0.sessionId == session.sessionId }) else { return }
+        change(&sessions[machine]![index])
+    }
+
     // MARK: Live
 
     private func startSockets() {

@@ -1,13 +1,20 @@
 import SwiftUI
 
-/// Every session, machine first and then folder, like the web page's sidebar. A menu at the top
-/// picks one machine or all of them.
+/// Every session, sorted the way the web page's sidebar sorts them (sidebarGroups.ts): pinned
+/// ones at the top in the order they were pinned, then each folder by its newest session, with
+/// one-session folders gathered into "Other folders", and settled ones out of the way at the
+/// bottom. The title is a menu that shows one machine or all of them.
+///
+/// The list is the content layer, so it's a plain native list on solid rows: the glass stays on
+/// the bars and buttons that float above it.
 struct SessionsView: View {
     @Environment(AppModel.self) private var model
     @State private var search = ""
     @State private var path: [SessionRef] = []
     /// Empty: every machine.
     @AppStorage("sessions.machine") private var onlyMachine = ""
+    /// Folders showing all their sessions instead of the newest five.
+    @State private var expanded: Set<String> = []
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -21,105 +28,139 @@ struct SessionsView: View {
             .navigationDestination(for: SessionRef.self) { ref in
                 ConversationView(ref: ref)
             }
+            .navigationDestination(for: SettledList.self) { _ in
+                SettledView(rows: sorted.settled)
+            }
         }
         .onAppear(perform: openFromLaunch)
     }
 
-    private var shownMachines: [MachineInfo] {
-        model.machines.filter { onlyMachine.isEmpty || $0.id == onlyMachine }
+    private var multi: Bool { model.machines.count > 1 && onlyMachine.isEmpty }
+
+    private var title: String {
+        model.machines.first { $0.id == onlyMachine }?.name ?? (model.machines.count > 1 ? "All machines" : "Sessions")
+    }
+
+    private var sorted: SessionGroups {
+        let machines = model.machines.filter { onlyMachine.isEmpty || $0.id == onlyMachine }
+        let rows = machines.flatMap { machine in (model.sessions[machine.id] ?? []).map { SessionItem(machine: machine, session: $0) } }
+        return SessionGroups(rows: rows, search: search)
     }
 
     private var list: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 10) {
-                if let since = model.offlineSince {
+        let groups = sorted
+        return List {
+            if let since = model.offlineSince {
+                Section {
                     OfflineNote(since: since)
-                }
-                ForEach(shownMachines) { machine in
-                    MachineHeader(machine: machine)
-                    let folders = Self.folders(model.sessions[machine.id] ?? [], search: search)
-                    if folders.isEmpty {
-                        Text(machine.online ? (search.isEmpty ? "No sessions yet" : "Nothing matches") : (machine.error ?? "Can't be reached"))
-                            .font(.footnote)
-                            .foregroundStyle(Theme.muted)
-                            .padding(.horizontal, 4)
-                    } else {
-                        GlassCard(padding: 0) {
-                            VStack(alignment: .leading, spacing: 0) {
-                                ForEach(folders, id: \.name) { folder in
-                                    Text(folder.name)
-                                        .font(.caption.monospaced())
-                                        .foregroundStyle(Theme.muted)
-                                        .padding(.horizontal, 16)
-                                        .padding(.top, 10)
-                                    ForEach(folder.sessions) { session in
-                                        NavigationLink(value: SessionRef(machine: machine.id, sessionId: session.sessionId, title: session.title)) {
-                                            SessionRow(session: session)
-                                        }
-                                        .buttonStyle(.plain)
-                                    }
-                                }
-                            }
-                            .padding(.bottom, 4)
-                        }
-                    }
-                }
-                if model.machines.isEmpty {
-                    if model.loading {
-                        ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
-                    } else {
-                        ContentUnavailableView("Nothing here yet", systemImage: "text.bubble",
-                                               description: Text("Pull down to look again."))
-                    }
+                        .listRowBackground(Color.clear)
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 24)
+            if !groups.pinned.isEmpty {
+                Section {
+                    ForEach(groups.pinned) { row in
+                        link(row, showFolder: true)
+                    }
+                } header: {
+                    header("Pinned", systemImage: "pin")
+                }
+            }
+            ForEach(groups.folders) { folder in
+                Section {
+                    let shown = expanded.contains(folder.id) || !search.isEmpty ? folder.rows : folder.shown
+                    ForEach(shown) { row in
+                        link(row, showFolder: folder.isOther)
+                    }
+                    if shown.count < folder.rows.count {
+                        Button("Show \(folder.rows.count - shown.count) more") {
+                            withAnimation(.snappy) { _ = expanded.insert(folder.id) }
+                        }
+                        .font(.footnote)
+                        .foregroundStyle(Theme.amber)
+                        .listRowBackground(Theme.surface)
+                    }
+                } header: {
+                    header(folder.name, systemImage: folder.isOther ? "folder.badge.questionmark" : "folder",
+                           detail: multi ? folder.machine.name : nil, offline: !folder.machine.online)
+                }
+            }
+            if !groups.settled.isEmpty && search.isEmpty {
+                Section {
+                    NavigationLink(value: SettledList()) {
+                        LabeledContent("Settled", value: "\(groups.settled.count)")
+                    }
+                    .listRowBackground(Theme.surface)
+                }
+            }
+            if groups.isEmpty {
+                if model.loading {
+                    ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear)
+                } else {
+                    ContentUnavailableView(search.isEmpty ? "No sessions yet" : "Nothing matches",
+                                           systemImage: "text.bubble",
+                                           description: Text(search.isEmpty ? "Pull down to look again." : "Try another word."))
+                        .listRowBackground(Color.clear)
+                }
+            }
         }
+        .listStyle(.insetGrouped)
+        .listSectionSpacing(18)
+        .scrollContentBackground(.hidden)
         .background(AmbientBackground())
-        .navigationTitle("Sessions")
-        .searchable(text: $search, prompt: "Search")
-        .refreshable { await model.refresh() }
-        .toolbar {
+        .navigationTitle(title)
+        .toolbarTitleMenu {
             if model.machines.count > 1 {
-                ToolbarItem(placement: .topBarLeading) {
-                    Menu {
-                        Picker("Machine", selection: $onlyMachine) {
-                            Text("All machines").tag("")
-                            ForEach(model.machines) { machine in
-                                Text(machine.name).tag(machine.id)
-                            }
-                        }
-                    } label: {
-                        Label(model.machines.first { $0.id == onlyMachine }?.name ?? "All machines", systemImage: "desktopcomputer")
-                            .labelStyle(.titleAndIcon)
+                Picker("Machine", selection: $onlyMachine) {
+                    Label("All machines", systemImage: "square.stack").tag("")
+                    ForEach(model.machines) { machine in
+                        Label(machine.name, systemImage: machine.online ? "desktopcomputer" : "desktopcomputer.trianglebadge.exclamationmark")
+                            .tag(machine.id)
                     }
                 }
             }
         }
+        .searchable(text: $search, prompt: "Search sessions")
+        .refreshable { await model.refresh() }
     }
 
-    struct Folder {
-        let name: String
-        let sessions: [SessionSummary]
-    }
-
-    /// Settled sessions stay out, as on the web page. Pinned first, then the newest.
-    static func folders(_ sessions: [SessionSummary], search: String) -> [Folder] {
-        let shown = sessions
-            .filter { $0.archived != true }
-            .filter { search.isEmpty || $0.title.localizedCaseInsensitiveContains(search) || $0.folder.localizedCaseInsensitiveContains(search) }
-            .sorted { a, b in
-                if (a.pinnedAt != nil) != (b.pinnedAt != nil) { return a.pinnedAt != nil }
-                return a.lastModified > b.lastModified
-            }
-        var order: [String] = []
-        var byFolder: [String: [SessionSummary]] = [:]
-        for session in shown {
-            if byFolder[session.folder] == nil { order.append(session.folder) }
-            byFolder[session.folder, default: []].append(session)
+    private func link(_ row: SessionItem, showFolder: Bool) -> some View {
+        NavigationLink(value: SessionRef(machine: row.machine.id, sessionId: row.session.sessionId, title: row.session.title)) {
+            SessionRow(session: row.session, folder: showFolder ? row.session.folder : nil, machine: multi && showFolder ? row.machine.name : nil)
         }
-        return order.map { Folder(name: $0, sessions: byFolder[$0] ?? []) }
+        .listRowBackground(Theme.surface)
+        .swipeActions(edge: .leading) {
+            Button {
+                Task { await model.setPinned(row.session, on: row.machine.id, pinned: row.session.pinnedAt == nil) }
+            } label: {
+                Label(row.session.pinnedAt == nil ? "Pin" : "Unpin", systemImage: row.session.pinnedAt == nil ? "pin" : "pin.slash")
+            }
+            .tint(Theme.amber)
+        }
+        .swipeActions(edge: .trailing) {
+            if row.session.pinnedAt == nil && row.session.status != "running" && row.session.status != "waiting" {
+                Button {
+                    Task { await model.setSettled(row.session, on: row.machine.id, settled: true) }
+                } label: {
+                    Label("Settle", systemImage: "archivebox")
+                }
+                .tint(Theme.lavender)
+            }
+        }
+    }
+
+    private func header(_ text: String, systemImage: String, detail: String? = nil, offline: Bool = false) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: systemImage).imageScale(.small)
+            Text(text).lineLimit(1)
+            Spacer()
+            if let detail {
+                if offline { Image(systemName: "wifi.slash").imageScale(.small) }
+                Text(detail)
+            }
+        }
+        .font(.footnote.weight(.semibold))
+        .textCase(nil)
+        .foregroundStyle(Theme.muted)
     }
 
     /// `-openSession <id>` at launch opens that conversation (the screenshot script uses it).
@@ -133,46 +174,109 @@ struct SessionsView: View {
     }
 }
 
-private struct MachineHeader: View {
-    let machine: MachineInfo
+private struct SettledList: Hashable {}
 
-    var body: some View {
-        HStack {
-            Circle().fill(machine.online ? Theme.done : Theme.muted.opacity(0.6)).frame(width: 7, height: 7)
-            Text(machine.name).font(.footnote.weight(.semibold))
-            Spacer()
-            Text(machine.local ? "This machine" : machine.online ? "Paired" : "Offline").font(.footnote)
+/// A session with the machine it's on.
+struct SessionItem: Identifiable {
+    let machine: MachineInfo
+    let session: SessionSummary
+    var id: String { machine.id + "/" + session.sessionId }
+}
+
+/// The sidebar's sorting (web/src/sidebarGroups.ts and App.tsx), for the phone.
+struct SessionGroups {
+    struct Folder: Identifiable {
+        let id: String
+        let name: String
+        let machine: MachineInfo
+        let rows: [SessionItem]
+        var isOther = false
+        /// The newest five, and anything older that needs you.
+        var shown: [SessionItem] {
+            rows.enumerated().filter { $0.offset < 5 || $0.element.session.status == "waiting" }.map(\.element)
         }
-        .foregroundStyle(Theme.muted)
-        .padding(.horizontal, 4)
-        .padding(.top, 14)
+    }
+
+    var pinned: [SessionItem] = []
+    var folders: [Folder] = []
+    var settled: [SessionItem] = []
+    var isEmpty: Bool { pinned.isEmpty && folders.isEmpty }
+
+    init(rows: [SessionItem], search: String) {
+        let busy = { (s: SessionSummary) in s.status == "running" || s.status == "waiting" }
+        let shown = rows
+            .filter { search.isEmpty || "\($0.session.title) \($0.session.cwd ?? "")".localizedCaseInsensitiveContains(search) }
+            .sorted { $0.session.lastModified > $1.session.lastModified }
+        // Pinned sessions sit at the top, in the order they were pinned, and leave their folder.
+        pinned = shown.filter { $0.session.pinnedAt != nil && $0.session.archived != true }
+            .sorted { ($0.session.pinnedAt ?? 0) < ($1.session.pinnedAt ?? 0) }
+        let open = shown.filter { (busy($0.session) || $0.session.archived != true) && !($0.session.pinnedAt != nil && $0.session.archived != true) }
+        settled = shown.filter { !busy($0.session) && $0.session.archived == true }
+
+        // Each machine in turn, then its folders by their newest session.
+        var machineOrder: [String] = []
+        for row in open where !machineOrder.contains(row.machine.id) { machineOrder.append(row.machine.id) }
+        for machineId in machineOrder {
+            let mine = open.filter { $0.machine.id == machineId }
+            guard let machine = mine.first?.machine else { continue }
+            var order: [String] = []
+            var byFolder: [String: [SessionItem]] = [:]
+            for row in mine {
+                let key = row.session.cwd ?? ""
+                if byFolder[key] == nil { order.append(key) }
+                byFolder[key, default: []].append(row)
+            }
+            // A one-session folder, or no folder: gathered when there are two or more of them.
+            let oneOff = order.filter { $0.isEmpty || (byFolder[$0]?.count ?? 0) == 1 }
+            let gather = oneOff.count >= 2
+            for key in order where !(gather && oneOff.contains(key)) {
+                let rows = byFolder[key] ?? []
+                guard let first = rows.first else { continue }
+                folders.append(Folder(id: machineId + ":" + key, name: first.session.folder, machine: machine, rows: rows))
+            }
+            if gather {
+                let rows = oneOff.flatMap { byFolder[$0] ?? [] }.sorted { $0.session.lastModified > $1.session.lastModified }
+                folders.append(Folder(id: machineId + "::other", name: "Other folders", machine: machine, rows: rows, isOther: true))
+            }
+        }
     }
 }
 
-private struct SessionRow: View {
+struct SessionRow: View {
     let session: SessionSummary
+    /// Shown where the row sits outside its folder (Pinned, Other folders, Settled).
+    var folder: String?
+    /// Shown with the folder when every machine is listed.
+    var machine: String?
 
     var body: some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 5) {
-                    if session.pinnedAt != nil {
-                        Image(systemName: "pin.fill").font(.caption2).foregroundStyle(Theme.muted)
-                    }
-                    Text(session.title.isEmpty ? "Untitled" : session.title).font(.body.weight(.medium)).lineLimit(1)
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(session.title.isEmpty ? "Untitled" : session.title)
+                    .font(.body)
+                    .lineLimit(1)
+                let place = [folder, machine].compactMap { $0 }.joined(separator: " · ")
+                if !place.isEmpty {
+                    Text(place)
+                        .font(.footnote)
+                        .foregroundStyle(Theme.muted)
+                        .lineLimit(1)
                 }
             }
             Spacer(minLength: 8)
             switch session.status {
             case "waiting": StatePill(text: "Needs you", color: Theme.approval)
-            case "running": StatePill(text: "Working", color: Theme.amber)
+            case "running":
+                HStack(spacing: 5) {
+                    Circle().fill(Theme.amber).frame(width: 6, height: 6)
+                    Text("Working").font(.footnote)
+                }
+                .foregroundStyle(Theme.amber)
             default:
                 Text(Self.when(session.lastModified)).font(.footnote).foregroundStyle(Theme.muted)
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .contentShape(Rectangle())
+        .padding(.vertical, 2)
     }
 
     /// "10:06" today, "Yesterday", a weekday this week, then a date.
@@ -185,6 +289,35 @@ private struct SessionRow: View {
             return date.formatted(.dateTime.weekday(.abbreviated))
         }
         return date.formatted(.dateTime.day().month(.abbreviated))
+    }
+}
+
+/// Sessions put away with Settle, newest first. Swipe to bring one back.
+private struct SettledView: View {
+    @Environment(AppModel.self) private var model
+    let rows: [SessionItem]
+
+    var body: some View {
+        List {
+            ForEach(rows) { row in
+                NavigationLink(value: SessionRef(machine: row.machine.id, sessionId: row.session.sessionId, title: row.session.title)) {
+                    SessionRow(session: row.session, folder: row.session.folder)
+                }
+                .listRowBackground(Theme.surface)
+                .swipeActions(edge: .trailing) {
+                    Button {
+                        Task { await model.setSettled(row.session, on: row.machine.id, settled: false) }
+                    } label: {
+                        Label("Bring back", systemImage: "arrow.uturn.backward")
+                    }
+                    .tint(Theme.amber)
+                }
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(AmbientBackground())
+        .navigationTitle("Settled")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -202,7 +335,7 @@ struct StatePill: View {
     }
 }
 
-/// Shown over saved content while the server can't be reached.
+/// Shown over saved content while the server can't be reached. A plain line, not a card.
 struct OfflineNote: View {
     let since: Date
 
@@ -210,9 +343,6 @@ struct OfflineNote: View {
         Label("Offline · showing what was here at \(since.formatted(date: .omitted, time: .shortened))", systemImage: "wifi.slash")
             .font(.footnote)
             .foregroundStyle(Theme.muted)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .glassEffect(.regular, in: .capsule)
             .frame(maxWidth: .infinity)
     }
 }
