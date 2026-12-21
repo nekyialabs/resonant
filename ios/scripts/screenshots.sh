@@ -45,6 +45,15 @@ for look in dark light; do
   shot 4-command "$look" -demo YES -place home -homePage Command
   shot 5-keep "$look" -demo YES -place home -homePage Keep
   shot 6-settings "$look" -demo YES -place settings
+  shot 6-settings-alerts "$look" -demo YES -place settings -settingsPage alerts
+  shot 6-settings-mcp "$look" -demo YES -place settings -settingsPage mcp
+done
+# Every other page of Settings, once each.
+for page in defaults routines skills plugins terminal keep usage hearing general diagnostics machines devices claudeCode; do
+  shot "6-settings-$page" dark -demo YES -place settings -settingsPage "$page"
+done
+for step in 1 2 3; do
+  shot "6-settings-bark-$step" dark -demo YES -place settings -settingsPage alerts -sheet bark -barkStep "$step"
 done
 
 # Going from one session to another, frame by frame: nothing should jump between two neighbours.
