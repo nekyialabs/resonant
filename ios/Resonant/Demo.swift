@@ -184,4 +184,76 @@ enum Demo {
         return FeedPage(rows: rows, more: false, busy: true,
                         backdrop: sessionId == "s-timer" ? Backdrop(file: "demo", name: "Garden at dusk", strength: "clear") : nil)
     }
+
+    // MARK: Home, Command and Keep
+
+    private static func iso(_ minutesAgo: Double) -> String {
+        ISO8601DateFormatter().string(from: Date(timeIntervalSinceNow: -minutesAgo * 60))
+    }
+
+    private static func inDays(_ n: Int) -> String {
+        Keep.dayFormat.string(from: Calendar.current.date(byAdding: .day, value: n, to: Date())!)
+    }
+
+    static var home: HomeState {
+        HomeState(
+            companion: agent,
+            mantel: Mantel(orb: OrbInfo(colors: ["amber"], energy: "calm"), face: "(˘ᵕ˘)",
+                           note: "Morning. The beds plan is done; I left the watering timer running its tests.",
+                           room: "hearth", roomSince: iso(140), mood: "Quiet and pleased.",
+                           thoughts: "Bed C is going to look good with the squash along the path.", updatedAt: iso(40)),
+            card: HomeCard(orb: OrbInfo(colors: ["lavender", "teal"], energy: "resting"), face: nil),
+            notes: [
+                HomeNote(id: "n1", from: "claude", text: "Left the frost covers by the shed door, in case tonight dips.", createdAt: iso(70), pins: [.init(down: nil)]),
+                HomeNote(id: "n2", from: "you", text: "Thank you for sorting the timer. Seeds come Thursday!", createdAt: iso(30)),
+                HomeNote(id: "n3", from: "claude", text: "The bed map is drawn. It's in the garden-app folder.", createdAt: iso(60 * 20)),
+            ],
+            countdowns: [
+                Countdown(id: "c1", label: "Seed swap", date: inDays(12)),
+                Countdown(id: "c2", label: "First frost (guess)", date: inDays(30)),
+            ],
+            made: [Made(id: "m1", title: "Bed map", why: "So the squash have room", sessionId: "s-squash")],
+            circling: [Circling(id: "o1", topic: "Watering when it's dry for a week", sessionIds: ["s-timer", "s-frost"])])
+    }
+
+    static var command: CommandView {
+        CommandView(
+            approvals: [
+                .init(sessionId: "s-squash", cwd: "/home/wren/garden-app", request: permissions("s-squash")[0]),
+            ],
+            signIns: [.init(name: "calendar", status: "needs-auth", sessionId: "s-seeds")],
+            limits: [PlanLimit(type: "five_hour", status: "allowed", utilization: 0.42, resetsAt: ISO8601DateFormatter().string(from: Date(timeIntervalSinceNow: 2 * 3600)))],
+            pins: [HomePin(id: "pin1", kind: "status", title: "Seed order goes in Friday", body: "I'll ask before paying.", sessionId: "s-seeds")])
+    }
+
+    static var ledger: LedgerDay {
+        LedgerDay(
+            day: inDays(0),
+            care: [
+                CareEntry(id: "e1", kind: "meal", time: "08:10", value: nil, note: "Porridge"),
+                CareEntry(id: "e2", kind: "meal", time: "13:05"),
+                CareEntry(id: "e3", kind: "water", time: "09:00", value: 1),
+                CareEntry(id: "e4", kind: "water", time: "11:20", value: 1),
+                CareEntry(id: "e5", kind: "water", time: "14:40", value: 1),
+                CareEntry(id: "e6", kind: "sleep", time: "07:30", value: 7.5),
+                CareEntry(id: "e7", kind: "medication", time: "09:02"),
+                CareEntry(id: "e8", kind: "mood", time: "12:00", value: 4),
+            ],
+            routines: [
+                KeepRoutine(id: "r1", label: "Morning tablets", kind: "medication", from: "08:00", to: "10:00", status: .init(state: "done", time: "09:02")),
+                KeepRoutine(id: "r2", label: "Water the seedlings", kind: nil, from: nil, to: nil, status: .init(state: "pending")),
+                KeepRoutine(id: "r3", label: "Evening walk", kind: "movement", from: "18:00", to: "20:00", status: .init(state: "later")),
+            ],
+            doors: [
+                KeepDoor(id: "d1", label: "Opened the curtains", tick: .init(time: "07:45")),
+                KeepDoor(id: "d2", label: "Stepped outside", tick: nil),
+            ],
+            pairs: .init(win: .init(you: .init(text: "Finished the seed list"), agent: .init(text: "The timer tests pass")),
+                         truth: .init(you: nil, agent: .init(text: "I like the quiet mornings here"))),
+            tally: .init(open: [Owed(id: "t1", what: "A walk around the allotment", owes: "agent")]),
+            rules: [KeepRule(id: "u1", text: "No screens after eleven")],
+            weekly: WeekView(open: true, question: .init(question: "What made this week feel like home?"), you: nil, agent: .init(text: nil, sealed: true)),
+            strip: .init(slips: [Slip(id: "sl1", time: "06:40", text: "Morning. The kettle's your first job, then the seedlings.", heart: nil)],
+                         want: .init(you: nil, agent: Want(text: "To see the bed map printed out"))))
+    }
 }

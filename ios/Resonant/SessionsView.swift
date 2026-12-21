@@ -186,6 +186,11 @@ struct SessionsView: View {
 
     /// `-openSession <id>` at launch opens that conversation (the screenshot script uses it).
     private func openFromLaunch() {
+        // Asked for from Home while this tab wasn't showing yet.
+        if let ref = model.openRequest {
+            model.openRequest = nil
+            path.append(ref)
+        }
         if UserDefaults.standard.string(forKey: "sheet") == "new" { composing = true }
         if model.demo, let stops = UserDefaults.standard.string(forKey: "tour") {
             // `-tour a,b,a`: opens one session after another, as a person going between them.
