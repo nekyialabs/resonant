@@ -171,28 +171,30 @@ struct ElicitationCard: View {
     }
 }
 
-/// Your message on its way: "Sending…", "Listening…" for a voice note, or why it didn't go.
+/// Your message on its way. It looks just as it will once it's in the conversation, so nothing
+/// flashes when it gets there; "Sending…" (or "Listening…" for a voice note) shows only when that
+/// takes a moment, or why it didn't go.
 struct OutgoingRow: View {
     let item: ConversationModel.Outgoing
     @Environment(ConversationModel.self) private var conversation
+    @State private var late = false
 
     var body: some View {
         HStack {
             Spacer(minLength: 48)
-            VStack(alignment: .trailing, spacing: 6) {
-                if !item.text.isEmpty {
-                    Text(item.text)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
-                        .background(Theme.bubble, in: .rect(cornerRadius: 20))
-                        .opacity(item.error == nil ? 0.7 : 1)
+            VStack(alignment: .trailing, spacing: 8) {
+                ForEach(item.attachments.filter { $0.kind == "image" }) { file in
+                    if let image = Pictures.inline("data:\(file.mediaType);base64,\(file.data)", key: file.id.uuidString) {
+                        MessagePicture(image: image)
+                    }
                 }
+                if !item.text.isEmpty { MessageBubble(text: item.text) }
                 if let error = item.error {
                     Text(error).font(.footnote).foregroundStyle(Theme.approval).multilineTextAlignment(.trailing)
                     Button("Back to the box") { conversation.takeBack(item) }
                         .font(.footnote)
                         .tint(Theme.amber)
-                } else {
+                } else if late {
                     HStack(spacing: 6) {
                         ProgressView().controlSize(.mini)
                         Text(item.hearing ? "Listening to your voice note…" : item.files > 0 ? "Sending \(item.files == 1 ? "1 file" : "\(item.files) files")…" : "Sending…")
@@ -201,6 +203,13 @@ struct OutgoingRow: View {
                     .foregroundStyle(Theme.muted)
                 }
             }
+        }
+        .task {
+            // Nothing else to see for a voice note or a file: say so at once.
+            if !item.text.isEmpty || item.attachments.contains(where: { $0.kind == "image" }) {
+                try? await Task.sleep(for: .seconds(1.5))
+            }
+            if !Task.isCancelled { late = true }
         }
     }
 }

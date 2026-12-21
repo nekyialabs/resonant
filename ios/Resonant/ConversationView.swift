@@ -3,41 +3,39 @@ import SwiftUI
 /// A conversation, read live: the rows the server's message feed hands over, drawn as they come,
 /// over the session's background picture when it has one.
 struct ConversationView: View {
-    let ref: SessionRef
+    /// Handed over by the app, which keeps it: coming back shows it as it was, in the first frame.
+    let model: ConversationModel
     @Environment(AppModel.self) private var app
-    @State private var model: ConversationModel?
     @State private var details = false
 
+    private var ref: SessionRef { model.ref }
+
     var body: some View {
-        ZStack {
-            if let model {
-                Conversation(model: model)
-                    .environment(model)
-            } else {
-                AmbientBackground()
+        Conversation(model: model)
+            .environment(model)
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar(.hidden, for: .tabBar)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Details", systemImage: "info.circle") { details = true }
+                }
             }
-        }
-        .navigationTitle(title)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.hidden, for: .tabBar)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button("Details", systemImage: "info.circle") { details = true }
-                    .disabled(model == nil)
-            }
-        }
-        .sheet(isPresented: $details) {
-            if let model {
+            .sheet(isPresented: $details) {
                 DetailsSheet(model: model).environment(model)
             }
-        }
-        .task {
-            let conversation = model ?? ConversationModel(ref: ref, app: app)
-            model = conversation
-            await conversation.start()
-            if UserDefaults.standard.string(forKey: "sheet") == "details" { details = true }
-        }
-        .onDisappear { model?.leave() }
+            .task {
+                await model.start()
+                if UserDefaults.standard.string(forKey: "sheet") == "details" { details = true }
+                if app.demo, let words = UserDefaults.standard.string(forKey: "send") {
+                    // `-send <words>`: sends a message by itself (the flip-book of sending).
+                    try? await Task.sleep(for: .seconds(1.5))
+                    model.text = words
+                    try? await Task.sleep(for: .milliseconds(600))
+                    model.send()
+                }
+            }
+            .onDisappear { model.leave() }
     }
 
     /// The title as the list has it now (renamed in details, say).
@@ -48,68 +46,200 @@ struct ConversationView: View {
 }
 
 private struct Conversation: View {
-    let model: ConversationModel
+    @Bindable var model: ConversationModel
+    @State private var position = ScrollPosition(edge: .bottom)
+    /// A finger (or its throw) is moving the reading, not the app.
+    @State private var scrolling = false
+    /// The reading keeps its distance from the end while rows go in above it.
+    @State private var growingAbove = false
+    /// The message box has been laid out, so the reading knows where its end is.
+    @State private var boxed = false
+    @FocusState private var writing: Bool
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 14) {
-                if let since = model.offlineSince {
-                    OfflineNote(since: since)
-                }
-                if model.more {
-                    Button {
-                        Task { await model.loadEarlier() }
-                    } label: {
-                        if model.loadingEarlier { ProgressView() } else { Text("Show earlier") }
+            // Not lazy: a lazy stack guesses the height of what it hasn't drawn, and the reading
+            // jumps each time a guess is corrected. The model hands over a window of rows instead.
+            VStack(alignment: .leading, spacing: 14) {
+                if boxed && model.hasEarlier && !model.rows.isEmpty {
+                    EarlierButton(loading: model.loadingEarlier) {
+                        Task {
+                            growingAbove = true
+                            await model.showEarlier()
+                            try? await Task.sleep(for: .milliseconds(100))
+                            growingAbove = false
+                        }
                     }
-                    .buttonStyle(.bordered)
-                    .tint(Theme.amber)
-                    .frame(maxWidth: .infinity)
                 }
-                ForEach(model.rows) { row in
-                    RowView(row: row)
-                        .id(row.id)
-                }
-                if !model.draft.isEmpty {
-                    AgentText(text: model.draft)
-                }
-                ForEach(model.loosePermissions) { ask in
-                    Card { ApprovalCard(ask: ask, standalone: true) }
-                }
-                ForEach(model.elicitations) { ask in
-                    ElicitationCard(ask: ask)
-                }
-                ForEach(model.outgoing) { item in
-                    OutgoingRow(item: item)
-                }
-                ForEach(model.queue) { item in
-                    QueuedRow(item: item)
-                }
-                if model.working && model.draft.isEmpty && model.permissions.isEmpty {
-                    WorkingLine()
-                }
-                if let notice = model.notice {
-                    DimLine(icon: "exclamationmark.triangle", text: notice, warning: true)
-                }
-                if let error = model.error {
-                    ContentUnavailableView("Couldn't open it", systemImage: "wifi.exclamationmark", description: Text(error))
-                } else if model.rows.isEmpty && model.loading {
-                    ProgressView().frame(maxWidth: .infinity).padding(.top, 60)
+                if boxed {
+                    ForEach(model.shown) { row in
+                        RowView(row: row)
+                    }
+                    DraftRow(model: model)
+                    Waiting(model: model)
                 }
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
+            // Full width even with nothing in it yet: the scroll view takes its content's width,
+            // and the background behind it would be a narrow strip until the rows came.
+            .frame(maxWidth: .infinity)
         }
+        .scrollPosition($position)
         .defaultScrollAnchor(.bottom)
+        // At the newest message, the reading stays there as rows come. Further up, or with a row
+        // just opened, what you're reading stays where it is.
+        .defaultScrollAnchor(model.following || growingAbove ? .bottom : .top, for: .sizeChanges)
+        .onScrollPhaseChange { _, phase in
+            scrolling = phase == .interacting || phase == .decelerating || phase == .tracking
+        }
+        .onScrollGeometryChange(for: Bool.self) { geometry in
+            geometry.visibleRect.maxY >= geometry.contentSize.height + geometry.contentInsets.bottom - 60
+        } action: { _, atEnd in
+            // Only you leave the end: rows coming in don't count as scrolling away from it.
+            if atEnd { model.following = true } else if scrolling { model.following = false }
+        }
+        // Rows go in once the message box is there (at once, in practice). Laid out without it, a
+        // conversation you come back to would slide in with its last lines behind the box, and jump
+        // up when it landed. More than 40 points: the home indicator alone takes 34.
+        .onScrollGeometryChange(for: Bool.self) { $0.contentInsets.bottom > 40 } action: { _, there in
+            if there { boxed = true }
+        }
+        .task {
+            // Whatever the box does, the conversation shows.
+            try? await Task.sleep(for: .milliseconds(300))
+            boxed = true
+        }
+        // Following means at the end, also when the box or the bars change height.
+        .onScrollGeometryChange(for: CGFloat.self) { geometry in
+            geometry.contentSize.height + geometry.contentInsets.bottom - geometry.visibleRect.maxY
+        } action: { _, below in
+            if below > 1 && model.following && !scrolling { position.scrollTo(edge: .bottom) }
+        }
+        // Earlier rows went in above: move down by as much as they're tall. A scroll position counts
+        // from below the bar, a content offset from the top of the screen.
+        .onScrollGeometryChange(for: Extent.self) { geometry in
+            Extent(height: geometry.contentSize.height, top: geometry.contentOffset.y + geometry.contentInsets.top)
+        } action: { before, now in
+            guard growingAbove, !model.following, now.height > before.height else { return }
+            position.scrollTo(y: before.top + now.height - before.height)
+        }
+        .onChange(of: model.outgoing.count) { before, now in
+            if now > before { withAnimation(.snappy) { position.scrollTo(edge: .bottom) } }
+        }
         .refreshable { await model.load() }
         .background(BackdropBackground(model: model))
         // The keyboard follows a pull down on the conversation and goes with it; bouncing always,
-        // so a short conversation can be pulled too. A tap on the reading puts it away as well.
+        // so a short conversation can be pulled too. A tap on the reading puts it away as well,
+        // but only the message box's: a tap into an answer's own field opens the keyboard there.
         .scrollBounceBehavior(.always, axes: .vertical)
         .scrollDismissesKeyboard(.interactively)
-        .simultaneousGesture(TapGesture().onEnded { UIApplication.shared.hideKeyboard() })
+        .simultaneousGesture(TapGesture().onEnded { if writing { writing = false } })
+        .overlay { Opening(model: model) }
+        .overlay(alignment: .top) {
+            if let since = model.offlineSince {
+                OfflineNote(since: since)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(Theme.surface, in: .capsule)
+                    .overlay(Capsule().strokeBorder(Theme.line))
+                    .fixedSize()
+                    .padding(.top, 6)
+            }
+        }
         .safeAreaInset(edge: .bottom) {
-            Composer(model: model)
+            Composer(model: model, focused: $writing)
+        }
+    }
+}
+
+/// How tall the conversation is, and how far down it you are.
+private struct Extent: Equatable {
+    var height: CGFloat
+    var top: CGFloat
+}
+
+private struct EarlierButton: View {
+    let loading: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            // The words keep their place while it loads, so the button doesn't change size.
+            Text("Show earlier")
+                .opacity(loading ? 0 : 1)
+                .overlay { if loading { ProgressView() } }
+        }
+        .buttonStyle(.bordered)
+        .tint(Theme.amber)
+        .disabled(loading)
+        .frame(maxWidth: .infinity)
+    }
+}
+
+/// Claude's reply as it's written: a view of its own, so the rows above aren't looked at again
+/// with every few words.
+private struct DraftRow: View {
+    let model: ConversationModel
+
+    var body: some View {
+        if !model.draft.isEmpty {
+            MarkdownView(text: model.draft, growing: true)
+        }
+    }
+}
+
+/// Under the rows: what waits for you, your messages on their way, and whether Claude is working.
+private struct Waiting: View {
+    let model: ConversationModel
+
+    var body: some View {
+        ForEach(model.loosePermissions) { ask in
+            Card { ApprovalCard(ask: ask, standalone: true) }
+        }
+        ForEach(model.elicitations) { ask in
+            ElicitationCard(ask: ask)
+        }
+        ForEach(model.outgoing) { item in
+            OutgoingRow(item: item)
+        }
+        ForEach(model.queue) { item in
+            QueuedRow(item: item)
+        }
+        // There for the whole turn, also under a reply being written: coming and going with each
+        // step, it would push the reading up and down.
+        if model.working && model.permissions.isEmpty && !model.rows.isEmpty {
+            WorkingLine()
+        }
+        if model.elsewhere {
+            DimLine(icon: "macwindow.on.rectangle", text: "Open in another app on that machine. Close it there before you send from here.")
+        }
+        if let notice = model.notice {
+            DimLine(icon: "exclamationmark.triangle", text: notice, warning: true)
+        }
+    }
+}
+
+/// Before there's anything to read: a spinner when it takes a moment, or why it didn't open.
+/// Over the conversation, not in it, so nothing moves when the rows come.
+private struct Opening: View {
+    let model: ConversationModel
+
+    var body: some View {
+        if model.rows.isEmpty {
+            if let error = model.error {
+                ContentUnavailableView {
+                    Label("Couldn't open it", systemImage: "wifi.exclamationmark")
+                } description: {
+                    Text(error)
+                } actions: {
+                    Button("Try again") { Task { await model.load() } }
+                        .buttonStyle(.bordered)
+                        .tint(Theme.amber)
+                }
+            } else if model.slow {
+                ProgressView()
+            }
         }
     }
 }
@@ -177,13 +307,9 @@ private struct YouRow: View {
         HStack {
             Spacer(minLength: 48)
             VStack(alignment: .trailing, spacing: 8) {
-                ForEach(Array((row.pictures ?? []).enumerated()), id: \.offset) { _, picture in
-                    if let image = Self.image(picture) {
-                        Image(uiImage: image)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(maxWidth: 220, maxHeight: 260)
-                            .clipShape(.rect(cornerRadius: 16))
+                ForEach(Array((row.pictures ?? []).enumerated()), id: \.offset) { index, picture in
+                    if let image = Pictures.inline(picture, key: "\(row.id) \(index)") {
+                        MessagePicture(image: image)
                     }
                 }
                 ForEach(Array((row.heard ?? []).enumerated()), id: \.offset) { _, heard in
@@ -201,10 +327,7 @@ private struct YouRow: View {
                     .background(Theme.bubble, in: .rect(cornerRadius: 20))
                 }
                 if let text = row.text, !text.isEmpty {
-                    Text(text)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
-                        .background(Theme.bubble, in: .rect(cornerRadius: 20))
+                    MessageBubble(text: text)
                 }
                 ForEach(row.files ?? [], id: \.self) { name in
                     Chip(icon: "paperclip", text: name)
@@ -213,10 +336,30 @@ private struct YouRow: View {
         }
         .textSelection(.enabled)
     }
+}
 
-    static func image(_ dataURL: String) -> UIImage? {
-        guard let comma = dataURL.firstIndex(of: ","), let data = Data(base64Encoded: String(dataURL[dataURL.index(after: comma)...])) else { return nil }
-        return UIImage(data: data)
+/// The words of a message of yours, on their way or in the conversation.
+struct MessageBubble: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(Theme.bubble, in: .rect(cornerRadius: 20))
+    }
+}
+
+/// A picture in a message of yours.
+struct MessagePicture: View {
+    let image: UIImage
+
+    var body: some View {
+        Image(uiImage: image)
+            .resizable()
+            .scaledToFit()
+            .frame(maxWidth: 220, maxHeight: 260)
+            .clipShape(.rect(cornerRadius: 16))
     }
 }
 
@@ -232,10 +375,12 @@ private struct AgentText: View {
 
 private struct ThinkingRow: View {
     let row: FeedRow
+    @Environment(ConversationModel.self) private var conversation
     @State private var open = false
 
     var body: some View {
         Button {
+            conversation.following = false
             withAnimation(.snappy) { open.toggle() }
         } label: {
             VStack(alignment: .leading, spacing: 6) {
@@ -263,12 +408,15 @@ private struct ToolRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Button {
-                withAnimation(.snappy) { open.toggle() }
+                conversation.following = false
+            withAnimation(.snappy) { open.toggle() }
             } label: {
                 HStack(spacing: 10) {
                     stateIcon.frame(width: 18)
-                    Text(row.agent?.description ?? row.name ?? "Tool")
+                    Text(name)
                         .font(.footnote.weight(.semibold))
+                        .lineLimit(1)
+                        .layoutPriority(1)
                     Text(row.summary ?? "")
                         .font(.footnote.monospaced())
                         .lineLimit(1)
@@ -301,6 +449,14 @@ private struct ToolRow: View {
         .padding(.vertical, 2)
     }
 
+    /// "server · tool" for an MCP server's tool, as on the web page.
+    private var name: String {
+        if let agent = row.agent?.description, !agent.isEmpty { return agent }
+        let name = row.name ?? "Tool"
+        guard name.hasPrefix("mcp__"), let split = name.dropFirst(5).range(of: "__") else { return name }
+        return "\(name[name.index(name.startIndex, offsetBy: 5) ..< split.lowerBound]) · \(name[split.upperBound...])"
+    }
+
     @ViewBuilder private var stateIcon: some View {
         switch row.state {
         case "running": ProgressView().controlSize(.mini)
@@ -329,7 +485,11 @@ private struct QuestionRow: View {
                         if let header = question.header, !header.isEmpty { SectionLabel(text: header) }
                         Text(question.question ?? "").font(.callout.weight(.semibold))
                         ForEach(question.options ?? [], id: \.label) { option in
-                            optionRow(option, index: index, multi: question.multiSelect == true)
+                            optionRow(option, index: index, multi: question.multiSelect == true,
+                                      answered: chosen[question.question ?? ""])
+                        }
+                        if let own = ownAnswer(question) {
+                            Label(own, systemImage: "checkmark.circle.fill").font(.callout).foregroundStyle(Theme.done)
                         }
                         if ask != nil {
                             TextField("Something else…", text: Binding(get: { other[index] ?? "" }, set: { other[index] = $0 }), axis: .vertical)
@@ -339,8 +499,10 @@ private struct QuestionRow: View {
                         }
                     }
                 }
-                if let answer = row.answer {
-                    Label(answer, systemImage: "checkmark.circle.fill").font(.callout).foregroundStyle(Theme.done)
+                if row.answer != nil {
+                    if chosen.isEmpty {
+                        Text(row.state == "failed" ? "Not answered" : "Answered").font(.callout).foregroundStyle(Theme.muted)
+                    }
                 } else if let ask {
                     HStack {
                         Button("Skip") { conversation.answer(ask, allow: false) }
@@ -357,8 +519,8 @@ private struct QuestionRow: View {
     }
 
     @ViewBuilder
-    private func optionRow(_ option: FeedRow.Question.Option, index: Int, multi: Bool) -> some View {
-        let on = picked[index]?.contains(option.label) == true
+    private func optionRow(_ option: FeedRow.Question.Option, index: Int, multi: Bool, answered: String?) -> some View {
+        let on = answered.map { Self.picks($0, option.label) } ?? (picked[index]?.contains(option.label) == true)
         Button {
             var set = picked[index] ?? []
             if multi {
@@ -370,7 +532,7 @@ private struct QuestionRow: View {
         } label: {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Image(systemName: on ? (multi ? "checkmark.square.fill" : "largecircle.fill.circle") : (multi ? "square" : "circle"))
-                    .foregroundStyle(on ? Theme.amber : Theme.muted)
+                    .foregroundStyle(!on ? Theme.muted : answered == nil ? Theme.amber : Theme.done)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(option.label).font(.callout)
                     if let detail = option.description, !detail.isEmpty {
@@ -382,7 +544,36 @@ private struct QuestionRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(ask == nil)
+        // Not .disabled: that would fade the answer you gave along with the rest.
+        .allowsHitTesting(ask != nil)
+        .opacity(answered != nil && !on ? 0.6 : 1)
+    }
+
+    /// What was answered, by question, out of what Claude Code wrote down:
+    /// `… "Which seeds?"="Only herbs", "How many?"="Two". …`
+    private var chosen: [String: String] {
+        guard let said = row.answer else { return [:] }
+        var out: [String: String] = [:]
+        let questions = (row.questions ?? []).compactMap(\.question)
+        for question in questions {
+            guard let start = said.range(of: "\"\(question)\"=\"") else { continue }
+            let rest = said[start.upperBound...]
+            // Up to the next question, or the last quote.
+            let next = questions.compactMap { rest.range(of: "\", \"\($0)\"=\"")?.lowerBound }.min()
+            guard let end = next ?? rest.range(of: "\".")?.lowerBound ?? rest.lastIndex(of: "\"") else { continue }
+            out[question] = String(rest[..<end])
+        }
+        return out
+    }
+
+    private static func picks(_ answer: String, _ label: String) -> Bool {
+        answer == label || answer.hasPrefix(label + ", ") || answer.hasSuffix(", " + label) || answer.contains(", " + label + ", ")
+    }
+
+    /// An answer in your own words, when it isn't one of the choices.
+    private func ownAnswer(_ question: FeedRow.Question) -> String? {
+        guard let answer = chosen[question.question ?? ""] else { return nil }
+        return (question.options ?? []).contains { Self.picks(answer, $0.label) } ? nil : answer
     }
 
     /// By question text; several picks comma-separated, and "something else" counts as one.
@@ -496,12 +687,11 @@ private struct WorkingLine: View {
 private struct BackdropBackground: View {
     let model: ConversationModel
     @Environment(\.colorScheme) private var scheme
-    @State private var image: UIImage?
 
     var body: some View {
         ZStack {
             AmbientBackground()
-            if let image, let backdrop = model.backdrop {
+            if let image = model.picture, let backdrop = model.backdrop {
                 GeometryReader { box in
                     let size = image.size
                     let scale = max(box.size.width / max(size.width, 1), box.size.height / max(size.height, 1))
@@ -520,9 +710,9 @@ private struct BackdropBackground: View {
                 Theme.background.opacity(look(backdrop).veil).ignoresSafeArea()
             }
         }
-        .task(id: model.backdrop?.file) {
-            image = await model.backdropImage()
-        }
+        // Fades in when it had to be fetched; there from the first frame when it was here before.
+        .animation(.easeOut(duration: 0.25), value: model.picture)
+        .task(id: model.backdrop?.file) { await model.loadPicture() }
     }
 
     /// The web page's phone values (web/src/backdrop.css): one even veil.
@@ -533,12 +723,5 @@ private struct BackdropBackground: View {
         case "clear": return (dark ? 0.66 : 0.72, 0, 1)
         default: return (dark ? 0.80 : 0.83, 2, 0.9)
         }
-    }
-}
-
-extension UIApplication {
-    /// Puts the keyboard away, whichever field has it.
-    func hideKeyboard() {
-        sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 }

@@ -14,7 +14,11 @@ struct ResonantApp: App {
                 .onOpenURL { model.open($0) }
                 .task { await model.refresh() }
                 .onChange(of: phase) { _, now in
-                    if now == .active { Task { await model.refresh() } }
+                    switch now {
+                    case .active: Task { await model.wake() }
+                    case .background: model.rest()
+                    default: break
+                    }
                 }
         }
     }

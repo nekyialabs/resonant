@@ -10,16 +10,15 @@ import UniformTypeIdentifiers
 struct Composer: View {
     @Bindable var model: ConversationModel
     @Environment(AppModel.self) private var app
-    @State private var attachments: [Attachment] = []
+    var focused: FocusState<Bool>.Binding
     @State private var recorder = VoiceRecorder()
     @State private var picking = false
     @State private var photos: [PhotosPickerItem] = []
     @State private var importing = false
     @State private var problem: String?
-    @FocusState private var focused: Bool
 
     private var hasWords: Bool { !model.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-    private var canSend: Bool { hasWords || !attachments.isEmpty }
+    private var canSend: Bool { hasWords || !model.attachments.isEmpty }
 
     var body: some View {
         // Glass pieces side by side, as in Messages on iOS 26: the + button, the field, and Send or
@@ -62,13 +61,16 @@ struct Composer: View {
                         .accessibilityLabel("Stop")
                     }
                 }
+                // The field makes room for Send and Stop instead of snapping to a new width.
+                .animation(.snappy(duration: 0.2), value: canSend)
+                .animation(.snappy(duration: 0.2), value: model.working)
             }
         }
         .padding(.horizontal, 12)
         .padding(.bottom, 4)
         // A swipe down on the bar itself puts the keyboard away too.
         .simultaneousGesture(DragGesture(minimumDistance: 16).onEnded { drag in
-            if drag.translation.height > 24 && abs(drag.translation.width) < drag.translation.height { focused = false }
+            if drag.translation.height > 24 && abs(drag.translation.width) < drag.translation.height { focused.wrappedValue = false }
         })
         .photosPicker(isPresented: $picking, selection: $photos, maxSelectionCount: 6, matching: .images)
         .onChange(of: photos) { _, items in
@@ -84,11 +86,11 @@ struct Composer: View {
     /// The words (or the recording), with what's attached above and the model and mode under them.
     private var field: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if !attachments.isEmpty {
+            if !model.attachments.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
-                        ForEach(attachments) { file in
-                            AttachmentChip(file: file) { attachments.removeAll { $0.id == file.id } }
+                        ForEach(model.attachments) { file in
+                            AttachmentChip(file: file) { model.attachments.removeAll { $0.id == file.id } }
                         }
                     }
                 }
@@ -99,7 +101,7 @@ struct Composer: View {
             } else {
                 TextField(model.working ? "Add to what's happening…" : "Message", text: $model.text, axis: .vertical)
                     .lineLimit(1 ... 6)
-                    .focused($focused)
+                    .focused(focused)
                     .padding(.horizontal, 6)
                     .padding(.top, 6)
                 HStack(spacing: 2) {
@@ -123,8 +125,7 @@ struct Composer: View {
     }
 
     private func send(queue later: Bool) {
-        model.send(attachments: attachments, queue: later)
-        attachments = []
+        model.send(queue: later)
         problem = nil
     }
 
@@ -132,14 +133,14 @@ struct Composer: View {
 
     private func startVoice() async {
         problem = nil
-        focused = false
+        focused.wrappedValue = false
         if let error = await recorder.start() { problem = error }
     }
 
     /// Stops recording and sends the note at once, with any words already written.
     private func sendVoice() {
         guard let note = recorder.finish() else { return }
-        attachments.append(note)
+        model.attachments.append(note)
         send(queue: false)
     }
 
@@ -153,8 +154,8 @@ struct Composer: View {
             }
             // Made small enough for Claude to read, keeping what it can see.
             guard let jpeg = Pictures.jpeg(image, longest: 2000) else { continue }
-            let name = "photo-\(attachments.count + index + 1).jpg"
-            attachments.append(Attachment(kind: "image", name: name, mediaType: "image/jpeg", data: jpeg.base64EncodedString(),
+            let name = "photo-\(model.attachments.count + index + 1).jpg"
+            model.attachments.append(Attachment(kind: "image", name: name, mediaType: "image/jpeg", data: jpeg.base64EncodedString(),
                                           preview: Pictures.jpeg(image, longest: 160, quality: 0.7)))
         }
     }
@@ -170,18 +171,18 @@ struct Composer: View {
             let name = url.lastPathComponent
             let type = UTType(filenameExtension: url.pathExtension) ?? .data
             if type.conforms(to: .image), let image = UIImage(data: data), let jpeg = Pictures.jpeg(image, longest: 2000) {
-                attachments.append(Attachment(kind: "image", name: name, mediaType: "image/jpeg", data: jpeg.base64EncodedString(),
+                model.attachments.append(Attachment(kind: "image", name: name, mediaType: "image/jpeg", data: jpeg.base64EncodedString(),
                                               preview: Pictures.jpeg(image, longest: 160, quality: 0.7)))
             } else if type.conforms(to: .pdf) {
                 guard data.count <= 20_000_000 else { problem = "\(name) is over 20 MB."; continue }
-                attachments.append(Attachment(kind: "pdf", name: name, mediaType: "application/pdf", data: data.base64EncodedString()))
+                model.attachments.append(Attachment(kind: "pdf", name: name, mediaType: "application/pdf", data: data.base64EncodedString()))
             } else if type.conforms(to: .audio) {
                 // Claude can't hear: the machine listens to it and sends what it heard.
                 guard data.count <= 15_000_000 else { problem = "\(name) is over 15 MB."; continue }
-                attachments.append(Attachment(kind: "audio", name: name, mediaType: type.preferredMIMEType ?? "audio/mpeg", data: data.base64EncodedString()))
+                model.attachments.append(Attachment(kind: "audio", name: name, mediaType: type.preferredMIMEType ?? "audio/mpeg", data: data.base64EncodedString()))
             } else if let text = String(data: data, encoding: .utf8) {
                 guard data.count <= 2_000_000 else { problem = "\(name) is over 2 MB."; continue }
-                attachments.append(Attachment(kind: "text", name: name, mediaType: type.preferredMIMEType ?? "text/plain", data: text))
+                model.attachments.append(Attachment(kind: "text", name: name, mediaType: type.preferredMIMEType ?? "text/plain", data: text))
             } else {
                 problem = "\(name): Resonant can send pictures, PDFs, audio and text files."
             }

@@ -35,7 +35,12 @@ final class AppModel {
     /// socket comes back, so a dropped connection can't lose one.
     @ObservationIgnored private var outbox: [String: (machine: String, message: [String: Any])] = [:]
     @ObservationIgnored private var starts: [String: (machine: String, title: String)] = [:]
-    /// Open conversations, by session id, so live events reach them.
+    /// Conversations opened lately, the newest last, kept so going back to one shows it at once.
+    @ObservationIgnored private var recent: [ConversationModel] = []
+    @ObservationIgnored private var modelsRead: Set<String> = []
+    @ObservationIgnored private var refreshing: Task<Void, Never>?
+    @ObservationIgnored private var refreshingSoon: [String: Task<Void, Never>] = [:]
+    /// The conversations on screen, by session id, so live events reach them.
     @ObservationIgnored private var listeners: [String: WeakConversation] = [:]
 
     var isConnected: Bool { demo || connection != nil }
@@ -74,6 +79,10 @@ final class AppModel {
             let saved = SavedConnection(server: link.server, deviceId: paired.id, name: paired.name, machine: paired.machine)
             saved.save()
             stopSockets()
+            for conversation in recent { conversation.forget() }
+            recent = []
+            listeners = [:]
+            outbox = [:]
             Cache.clear()
             machines = []
             sessions = [:]
@@ -93,6 +102,10 @@ final class AppModel {
 
     private func forget() {
         stopSockets()
+        for conversation in recent { conversation.forget() }
+        recent = []
+        listeners = [:]
+        outbox = [:]
         Keychain.delete()
         SavedConnection.clear()
         Cache.clear()
@@ -105,13 +118,41 @@ final class AppModel {
 
     // MARK: Machines and sessions
 
+    /// Back on screen: the sockets may have died while the iPhone slept, so they're checked now
+    /// instead of when their next try comes round.
+    func wake() async {
+        for socket in sockets.values { socket.wake() }
+        await refresh()
+    }
+
+    /// Leaving the screen: the iPhone may close the app without another word.
+    func rest() {
+        for conversation in recent { conversation.saveUnsent() }
+    }
+
+    /// The machines and their sessions. Asked twice at once, it's read once.
     func refresh() async {
+        if let refreshing { return await refreshing.value }
+        let task = Task { await readAll() }
+        refreshing = task
+        await task.value
+        refreshing = nil
+    }
+
+    private func readAll() async {
         guard let api, !demo else { return }
         loading = true
         defer { loading = false }
         do {
-            let found: MachinesAnswer = try await api.get("/api/machines")
-            machines = found.machines
+            let found: MachinesAnswer
+            do {
+                found = try await api.get("/api/machines")
+            } catch let error as URLError where error.code != .timedOut {
+                // The network is often a moment late when the app comes back: once more before "Offline".
+                try await Task.sleep(for: .seconds(1.5))
+                found = try await api.get("/api/machines")
+            }
+            if machines != found.machines { machines = found.machines }
             Cache.write(found.machines, "machines")
             await withTaskGroup(of: (String, [SessionSummary]?).self) { group in
                 for machine in found.machines where machine.online {
@@ -122,8 +163,7 @@ final class AppModel {
                 }
                 for await (id, list) in group {
                     guard let list else { continue }
-                    sessions[id] = list
-                    Cache.write(list, "sessions-\(id)")
+                    took(list, machine: id)
                 }
             }
             offlineSince = nil
@@ -139,8 +179,24 @@ final class AppModel {
     private func refresh(machine id: String) async {
         guard let api else { return }
         if let answer: SessionsAnswer = try? await api.get(ResonantAPI.base(id) + "/sessions") {
-            sessions[id] = answer.sessions
-            Cache.write(answer.sessions, "sessions-\(id)")
+            took(answer.sessions, machine: id)
+        }
+    }
+
+    /// The list is only drawn again when something in it changed.
+    private func took(_ list: [SessionSummary], machine id: String) {
+        guard sessions[id] != list else { return }
+        sessions[id] = list
+        Cache.write(list, "sessions-\(id)")
+    }
+
+    /// A working session says "something changed" many times a minute: read the list once for a burst.
+    private func refreshSoon(machine id: String) {
+        guard refreshingSoon[id] == nil else { return }
+        refreshingSoon[id] = Task {
+            try? await Task.sleep(for: .milliseconds(400))
+            refreshingSoon[id] = nil
+            await refresh(machine: id)
         }
     }
 
@@ -201,8 +257,33 @@ final class AppModel {
         return sockets[machine]
     }
 
+    /// The conversation of a session: the one opened before when it's still here.
+    func conversation(_ ref: SessionRef) -> ConversationModel {
+        if let index = recent.firstIndex(where: { $0.ref.machine == ref.machine && $0.ref.sessionId == ref.sessionId }) {
+            let found = recent.remove(at: index)
+            recent.append(found)
+            return found
+        }
+        let new = ConversationModel(ref: ref, app: self)
+        recent.append(new)
+        // One with a message on its way or files picked stays until that's done.
+        if recent.count > 8, let index = recent.dropLast().firstIndex(where: { listeners[$0.ref.sessionId] == nil && $0.outgoing.isEmpty && $0.attachments.isEmpty }) {
+            recent.remove(at: index)
+        }
+        return new
+    }
+
+    /// A conversation that's on screen or was lately: a message sent from it may still be on its way.
+    private func known(_ sessionId: String) -> ConversationModel? {
+        listeners[sessionId]?.value ?? recent.last { $0.ref.sessionId == sessionId }
+    }
+
+    /// Whether a message still waits for its machine to take it.
+    func isWaiting(_ cid: String) -> Bool { outbox[cid] != nil }
+
     func listen(_ conversation: ConversationModel) {
         listeners[conversation.ref.sessionId] = WeakConversation(conversation)
+        conversation.willSubscribe()
         socket(for: conversation.ref.machine)?.send(["type": "subscribe", "sessionId": conversation.ref.sessionId, "feed": 1])
     }
 
@@ -223,13 +304,17 @@ final class AppModel {
     }
 
     func loadModels(_ machine: String) async {
-        guard models[machine] == nil else { return }
+        guard !modelsRead.contains(machine) else { return }
         if demo {
             models[machine] = Demo.models
             return
         }
+        // The names from last time first, so the menu under the message box has its size at once.
+        if models[machine] == nil, let saved = Cache.read(ModelList.self, "models-\(machine)") { models[machine] = saved }
         guard let api, let list: ModelList = try? await api.get(ResonantAPI.base(machine) + "/models") else { return }
+        modelsRead.insert(machine)
         models[machine] = list
+        Cache.write(list, "models-\(machine)")
     }
 
     // MARK: New sessions
@@ -254,6 +339,13 @@ final class AppModel {
         starts[clientRef] = (machine, title)
         starting = true
         socket.send(message)
+        Task {
+            // A connection that dropped meanwhile would leave it turning forever.
+            try? await Task.sleep(for: .seconds(45))
+            guard starts.removeValue(forKey: clientRef) != nil else { return }
+            starting = false
+            startError = "That machine hasn't answered. The session may still have started: look in the list before trying again."
+        }
     }
 
     /// Whether a new session in this folder needs a yes first (its own hooks or MCP servers).
@@ -286,6 +378,7 @@ final class AppModel {
         }
         for listener in listeners.values {
             guard let conversation = listener.value, conversation.ref.machine == machine else { continue }
+            conversation.willSubscribe()
             sockets[machine]?.send(["type": "subscribe", "sessionId": conversation.ref.sessionId, "feed": 1])
             Task { await conversation.load() }
         }
@@ -309,6 +402,10 @@ final class AppModel {
     private struct PermissionEvent: Decodable { let request: PermissionAsk }
     private struct ElicitationEvent: Decodable { let request: ElicitationAsk }
     private struct QueueEvent: Decodable { let items: [QueuedMessage] }
+    private struct ElsewhereEvent: Decodable {
+        struct Process: Decodable {}
+        let processes: [Process]
+    }
 
     private struct BackdropEvent: Decodable {
         let backdrop: Backdrop?
@@ -318,13 +415,13 @@ final class AppModel {
         guard let envelope = try? JSONDecoder().decode(Envelope.self, from: data) else { return }
         switch envelope.type {
         case "sessions_changed":
-            Task { await refresh(machine: machine) }
+            refreshSoon(machine: machine)
         case "status":
             guard let id = envelope.sessionId, let status = envelope.status else { return }
-            if let index = sessions[machine]?.firstIndex(where: { $0.sessionId == id }) {
+            if let index = sessions[machine]?.firstIndex(where: { $0.sessionId == id }), sessions[machine]?[index].status != status {
                 sessions[machine]?[index].status = status
             }
-            listeners[id]?.value?.status = status
+            listeners[id]?.value?.heard(status: status)
         case "feed":
             guard let update = try? JSONDecoder().decode(FeedUpdate.self, from: data) else { return }
             listeners[update.sessionId]?.value?.apply(update)
@@ -349,22 +446,29 @@ final class AppModel {
             listeners[id]?.value?.elicitations.removeAll { $0.id == ask }
         case "queue":
             guard let id = envelope.sessionId, let event = try? JSONDecoder().decode(QueueEvent.self, from: data) else { return }
-            listeners[id]?.value?.queue = event.items
+            listeners[id]?.value?.took(queue: event.items)
         case "mode":
             guard let id = envelope.sessionId, let mode = envelope.mode else { return }
             listeners[id]?.value?.mode = mode
         case "sent":
             guard let cid = envelope.cid else { return }
             outbox[cid] = nil
-            if let id = envelope.sessionId { listeners[id]?.value?.sent(cid, error: envelope.error) }
+            if let id = envelope.sessionId { known(id)?.sent(cid, error: envelope.error) }
         case "hearing":
             guard let cid = envelope.cid, let id = envelope.sessionId else { return }
-            listeners[id]?.value?.hearing(cid)
+            known(id)?.hearing(cid)
         case "elsewhere":
-            // Open in another app (a terminal, say): Resonant didn't send it, to not talk over it.
-            guard let id = envelope.sessionId, let conversation = listeners[id]?.value else { return }
-            conversation.notice = envelope.error ?? "This session is open in another app right now, so it wasn't sent. Close it there, then send again."
-            if let text = envelope.text, conversation.text.isEmpty { conversation.text = text }
+            // Which other apps (a terminal, say) have the session open: said on opening it, with none
+            // most of the time, and when a message wasn't sent so as not to talk over one.
+            guard let id = envelope.sessionId, let conversation = known(id) else { return }
+            let event = try? JSONDecoder().decode(ElsewhereEvent.self, from: data)
+            conversation.elsewhere = event?.processes.isEmpty == false
+            if let error = envelope.error { conversation.notice = error }
+            if let text = envelope.text {
+                conversation.elsewhere = false
+                conversation.notice = "This session is open in another app right now, so it wasn't sent. Close it there, then send again."
+                if conversation.text.isEmpty { conversation.text = text }
+            }
         case "session_started":
             guard let id = envelope.sessionId else { return }
             if let ref = envelope.clientRef, let start = starts.removeValue(forKey: ref) {
@@ -423,9 +527,19 @@ enum Cache {
         return folder.appending(path: String(safe) + ".json")
     }
 
+    /// Writing happens here, one after the other and off the main thread: a conversation with
+    /// pictures is megabytes of text, and writing it would stop the scrolling for a moment.
+    private static let writing = DispatchQueue(label: "resonant.cache", qos: .utility)
+
     static func write<T: Encodable>(_ value: T, _ name: String) {
-        guard let data = try? JSONEncoder().encode(value) else { return }
-        try? data.write(to: file(name), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        writing.async {
+            guard let data = try? JSONEncoder().encode(value) else { return }
+            try? data.write(to: file(name), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        }
+    }
+
+    static func remove(_ name: String) {
+        writing.async { try? FileManager.default.removeItem(at: file(name)) }
     }
 
     static func read<T: Decodable>(_ type: T.Type, _ name: String) -> T? {
@@ -438,6 +552,7 @@ enum Cache {
     }
 
     static func clear() {
-        try? FileManager.default.removeItem(at: folder)
+        // After what's still being written, so nothing comes back once it's cleared.
+        writing.sync { try? FileManager.default.removeItem(at: folder) }
     }
 }

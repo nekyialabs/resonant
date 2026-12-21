@@ -311,6 +311,33 @@ test("live: a background agent that ends reports back", () => {
   assert.deepEqual([row?.toolId, row?.status], ["toolu_bg", "completed"]);
 });
 
+test("live: a socket that joins mid-reply gets the words so far", () => {
+  const said = (event: object) => ({ type: "stream_event", event, parent_tool_use_id: null });
+  const words = (text: string) => said({ type: "content_block_delta", delta: { type: "text_delta", text } });
+  const live = (feed: InstanceType<typeof LiveFeed>, message: object) => feed.take({ type: "sdk", sessionId: SESSION, message });
+
+  // Already following when it was written, and started from the turn so far: the same words.
+  const following = new LiveFeed();
+  for (const m of [said({ type: "message_start" }), words("The beans "), words("are fine")]) live(following, m);
+  const joined = new LiveFeed({
+    turnMessages: [said({ type: "message_start" }), words("The beans "), words("are fine")],
+    status: "running",
+    permissions: [],
+    agents: [],
+  });
+  for (const feed of [following, joined]) assert.deepEqual(feed.all().draft, { reset: true, append: "The beans are fine" });
+
+  // Its row is here: nothing is left half-written.
+  const reply = {
+    type: "assistant",
+    uuid: uuid(),
+    message: { id: "msg_whole", content: [{ type: "text", text: "The beans are fine." }] },
+    parent_tool_use_id: null,
+  };
+  assert.deepEqual(live(following, reply)!.draft, { reset: true });
+  assert.deepEqual(following.all().draft, { reset: true });
+});
+
 test("the files the page shares with the server import nothing from Node or a package", async () => {
   const fs = await import("node:fs");
   for (const file of ["server/transcript-items.ts", "server/agent-view.ts", "server/sent-ref.ts"]) {

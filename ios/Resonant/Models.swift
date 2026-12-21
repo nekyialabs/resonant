@@ -106,6 +106,15 @@ struct FeedUpdate: Decodable {
     var draftReset: Bool
     var reload: Bool
 
+    init(sessionId: String = "", rows: [FeedRow] = [], removed: [String] = [], draftAppend: String? = nil, draftReset: Bool = false, reload: Bool = false) {
+        self.sessionId = sessionId
+        self.rows = rows
+        self.removed = removed
+        self.draftAppend = draftAppend
+        self.draftReset = draftReset
+        self.reload = reload
+    }
+
     private enum CodingKeys: String, CodingKey { case sessionId, rows, removed, draft, reload }
     private struct Draft: Decodable {
         var append: String?
@@ -418,17 +427,17 @@ struct FolderListing: Decodable {
 }
 
 /// The models a machine's Claude Code offers (GET /models), and its defaults.
-struct ModelList: Decodable {
+struct ModelList: Codable {
     var models: [ModelOption]
     var defaults: Defaults?
 
-    struct Defaults: Decodable {
+    struct Defaults: Codable {
         var model: String?
         var effort: String?
     }
 }
 
-struct ModelOption: Decodable, Identifiable, Hashable {
+struct ModelOption: Codable, Identifiable, Hashable {
     /// What to send back: an alias such as "default", or a full model name.
     var value: String
     var displayName: String

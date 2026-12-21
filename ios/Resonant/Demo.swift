@@ -6,6 +6,10 @@ import Foundation
 enum Demo {
     static let agent = "Wren"
 
+    /// `-demoSlow YES`: conversations open as they do over a network, the saved copy first and the
+    /// rest a moment later (the flip-book uses it).
+    static let slow = UserDefaults.standard.bool(forKey: "demoSlow")
+
     static let machines: [MachineInfo] = [
         MachineInfo(id: localMachine, name: "studio-pc", local: true, online: true, agentName: agent),
         MachineInfo(id: "cloud-box", name: "cloud-box", local: false, online: true, agentName: agent),
@@ -121,6 +125,39 @@ enum Demo {
             - [ ] Text message as well
             """)
             return FeedPage(rows: rows, more: false, busy: false, backdrop: nil)
+        }
+        if sessionId == "s-map" {
+            // A long one: more rows than are drawn at first.
+            for week in 1 ... 24 {
+                add("you", "Week \(week): add what I planted to the bed map, please.")
+                add("thinking") { $0.line = "Read the notes for week \(week), then place each bed."; $0.text = $0.line }
+                add("tool") { $0.name = "Read"; $0.summary = "notes/week-\(week).md"; $0.state = "done"; $0.output = "Bed A: beans\nBed C: squash" }
+                add("tool") {
+                    $0.name = week.isMultiple(of: 3) ? "mcp__garden_almanac__look_up_planting_calendar" : "Edit"
+                    $0.summary = "map/week-\(week).svg"
+                    $0.state = "done"
+                }
+                add("agent", week.isMultiple(of: 2)
+                    ? "Week \(week) is on the map. The beans went along the fence and the squash took the far end of **Bed C**, where it has room to run without crowding the path.\n\n- Bed A: beans\n- Bed C: squash\n- Bed D: left empty for now"
+                    : "Done: week \(week) is on the map.")
+            }
+            add("question") {
+                $0.toolId = "t-label"
+                $0.state = "done"
+                $0.questions = [FeedRow.Question(question: "How should the beds be labelled?", header: "Labels",
+                                                 options: [.init(label: "Names", description: "Bed A, Bed B"), .init(label: "What grows there", description: "Beans, squash")],
+                                                 multiSelect: false)]
+                $0.answer = "Your questions have been answered: \"How should the beds be labelled?\"=\"What grows there\". You can now continue with these answers in mind."
+            }
+            add("agent", """
+            Labelled by what grows there.
+            ---
+            | Bed | Label | Why |
+            |-----|-------|-----|
+            | A | Beans | They come back to the same fence each spring, so the label stays true for years |
+            | C | Squash | Set in `labels.ts` |
+            """)
+            return FeedPage(rows: rows, more: false, busy: false, backdrop: Backdrop(file: "demo", name: "Garden at dusk", strength: "soft"))
         }
         if sessionId == "s-seeds" {
             add("you", "Let's get the spring seed order in before the sale ends.")
