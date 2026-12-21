@@ -15,6 +15,7 @@ struct SettingsView: View {
                     row("Appearance", "circle.lefthalf.filled", detail: "System")
                     row("Alerts", "bell", detail: "Web app")
                     Toggle(isOn: $faceIDLock) { Label("Face ID lock", systemImage: "faceid") }
+                        .listRowBackground(Theme.surface)
                 }
                 Section(model.machines.first(where: { $0.local })?.name ?? model.connection?.machine ?? "This machine") {
                     row("Defaults", "sparkles")
@@ -43,19 +44,20 @@ struct SettingsView: View {
     @ViewBuilder private var connection: some View {
         Section("Connected to") {
             if model.demo {
-                LabeledContent("Resonant", value: "studio-pc")
+                LabeledContent("Resonant", value: "studio-pc").listRowBackground(Theme.surface)
             } else if let connection = model.connection {
-                LabeledContent("Resonant", value: connection.machine)
-                LabeledContent("Address", value: connection.server.host() ?? connection.server.absoluteString)
-                LabeledContent("This iPhone", value: connection.name)
+                LabeledContent("Resonant", value: connection.machine).listRowBackground(Theme.surface)
+                LabeledContent("Address", value: connection.server.host() ?? connection.server.absoluteString).listRowBackground(Theme.surface)
+                LabeledContent("This iPhone", value: connection.name).listRowBackground(Theme.surface)
                 Button("Disconnect", role: .destructive) { confirmDisconnect = true }
+                    .listRowBackground(Theme.surface)
                     .confirmationDialog("Disconnect this iPhone?", isPresented: $confirmDisconnect, titleVisibility: .visible) {
                         Button("Disconnect", role: .destructive) { Task { await model.disconnect() } }
                     } message: {
                         Text("Its key goes back to your Resonant and stops working. Connect again with a new code from Settings › Devices.")
                     }
             } else {
-                Text("Not connected. Open Sessions to connect.").foregroundStyle(Theme.muted)
+                Text("Not connected. Open Sessions to connect.").foregroundStyle(Theme.muted).listRowBackground(Theme.surface)
             }
         }
     }
@@ -71,5 +73,6 @@ struct SettingsView: View {
                 Label(title, systemImage: icon)
             }
         }
+        .listRowBackground(Theme.surface)
     }
 }
