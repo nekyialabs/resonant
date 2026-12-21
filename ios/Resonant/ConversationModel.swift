@@ -296,8 +296,8 @@ final class ConversationModel {
     }
 
     /// Where the last `count` things to draw begin.
-    private func firstDrawn(_ rows: [FeedRow], showing count: Int = ConversationModel.window) -> Int {
-        WorkFolding.start(rows, showing: count, live: running(rows))
+    private func firstDrawn(_ rows: [FeedRow], showing count: Int? = nil) -> Int {
+        WorkFolding.start(rows, showing: count ?? Self.window, live: running(rows))
     }
 
     /// The last turn is still running, so its steps are on show.
@@ -489,7 +489,8 @@ final class ConversationModel {
             sent(cid, error: nil)
             try? await Task.sleep(for: .milliseconds(300))
             for (index, step) in [("Read", "schedule.ts"), ("Bash", "npm test -- schedule"), ("Edit", "schedule.ts")].enumerated() {
-                var row = FeedRow(id: "\(cid):t\(index)", kind: "tool", state: "running")
+                var row = FeedRow(id: "\(cid):t\(index)", kind: "tool")
+                row.state = "running"
                 row.name = step.0
                 row.summary = step.1
                 apply(FeedUpdate(rows: [row]))
@@ -504,7 +505,10 @@ final class ConversationModel {
             }
             apply(FeedUpdate(rows: [FeedRow(id: cid + ":a", kind: "agent", text: reply)], draftReset: true))
             try? await Task.sleep(for: .milliseconds(400))
-            apply(FeedUpdate(rows: [FeedRow(id: cid + ":e", kind: "end", text: "14s", ok: true, durationMs: 14000)]))
+            var end = FeedRow(id: cid + ":e", kind: "end", text: "14s")
+            end.ok = true
+            end.durationMs = 14000
+            apply(FeedUpdate(rows: [end]))
             heard(status: "idle")
         }
     }
