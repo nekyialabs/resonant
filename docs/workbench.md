@@ -105,6 +105,8 @@ Options: `device: "phone"` (390×844), `full_page`, `selector` (one element), `c
 
 A checked page can reach this computer's dev servers (as Preview can) and the public internet, for fonts and CDNs. It can't reach Resonant's own ports, your local network, your tailnet or a cloud provider's metadata address; those show up as failed requests marked "blocked". Hosts in `RESONANT_PREVIEW_HOSTS` are allowed.
 
+"Dev servers" means anything on this computer's own address with a port in `RESONANT_PREVIEW_PORTS`, and by default that's every port from 1024 up. So if other things run there without a sign-in of their own (a database's admin page, a local model server), a checked page can reach them too. To close that off, list only the ports your dev servers use, such as `RESONANT_PREVIEW_PORTS=3000-3999,5173`, in `.env` and restart Resonant.
+
 The browser is whichever Chromium the computer has: `RESONANT_BROWSER` (a path to Chrome, Edge or Chromium), then Playwright's own (`npx playwright install chromium`), then an installed Chrome, then Edge, which every Windows computer has. It starts on the first check and closes after three idle minutes.
 
 ## Artifacts
@@ -142,7 +144,7 @@ Full pages (claude.ai's or any) get `data-theme` set to Resonant's mode unless t
 | `RESONANT_PREVIEW_HTTPS_PORT` | 8443 | The https port `tailscale serve` gives it. |
 | `RESONANT_PREVIEW_URL` | | The preview port's full address, when it's something else. |
 | `RESONANT_PREVIEW_HOSTS` | | Hosts besides this computer that Preview may show, comma-separated. |
-| `RESONANT_PREVIEW_PORTS` | 1024-65535 | Ports Preview and the preview check may show. |
+| `RESONANT_PREVIEW_PORTS` | 1024-65535 | Ports on this computer that Preview may show and a checked page may reach. |
 | `RESONANT_BROWSER` | | A Chromium executable for Claude's preview check. |
 | `RESONANT_EDITOR` | code | The editor Open in editor starts (it must take `--goto path:line`). |
 
