@@ -21,6 +21,9 @@ async function launch(): Promise<Browser> {
   }
   // Root (a container or a VPS) can't use Chromium's sandbox.
   const args = typeof process.getuid === "function" && process.getuid() === 0 ? ["--no-sandbox"] : [];
+  // Checked pages only get out through a proxy (preview-network.ts), which WebRTC would go
+  // around. Chrome and Playwright's headless shell each have their own name for the switch.
+  args.push("--webrtc-ip-handling-policy=disable_non_proxied_udp", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp");
   const tries: Record<string, unknown>[] = found
     ? [found]
     : [...(process.env.RESONANT_BROWSER ? [{ executablePath: process.env.RESONANT_BROWSER }] : []), {}, { channel: "chrome" }, { channel: "msedge" }];
