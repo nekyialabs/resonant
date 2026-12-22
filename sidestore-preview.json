@@ -17,11 +17,11 @@
       "versions": [
         {
           "version": "4.0.0",
-          "buildVersion": "24",
-          "date": "2026-12-22T00:59:37Z",
-          "localizedDescription": "Preview build 24 of the iPhone app, from main (4331a4d). Not a Resonant release. Add https://raw.githubusercontent.com/nekyialabs/resonant/ios-source/sidestore-preview.json to SideStore to get preview builds.",
-          "downloadURL": "https://github.com/nekyialabs/resonant/releases/download/ios-preview-4.0.0-24/Resonant.ipa",
-          "size": 2084103,
+          "buildVersion": "27",
+          "date": "2026-12-22T01:44:01Z",
+          "localizedDescription": "Preview build 27 of the iPhone app, from main (4fc3729). Not a Resonant release. Add https://raw.githubusercontent.com/nekyialabs/resonant/ios-source/sidestore-preview.json to SideStore to get preview builds.",
+          "downloadURL": "https://github.com/nekyialabs/resonant/releases/download/ios-preview-4.0.0-27/Resonant.ipa",
+          "size": 2487191,
           "minOSVersion": "26.0"
         }
       ],
