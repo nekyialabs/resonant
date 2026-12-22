@@ -79,7 +79,7 @@ export function elevenLabsSpeaker(opts: { key: string; voiceId: string; model?: 
   return {
     id: `elevenlabs:${opts.voiceId}:${model}`,
     async ready() {
-      if (!opts.key) return { ready: false, why: "Add your ElevenLabs API key in Settings › Hearing › Speaking." };
+      if (!opts.key) return { ready: false, why: "Add your ElevenLabs API key in Settings › Hearing › Keys." };
       if (!opts.voiceId) return { ready: false, why: "Add the ElevenLabs voice id in Settings › Hearing › Speaking." };
       return { ready: true };
     },
@@ -112,7 +112,7 @@ async function elevenLabsError(res: globalThis.Response): Promise<string> {
   return (msg || `HTTP ${res.status}`).slice(0, 300);
 }
 
-/** A speech model on OpenRouter (Settings › Hearing › Cloud): the model, voice and key kept in cloud-voice.ts. */
+/** A speech model on OpenRouter (Settings › Hearing › Speaking, set to OpenRouter): the model, voice and key kept in cloud-voice.ts. */
 export function cloudSpeaker(cloud: CloudVoice = cloudVoice): Speaker {
   return {
     id: cloud.speakerId,

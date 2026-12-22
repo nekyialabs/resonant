@@ -33,7 +33,7 @@ The listening is built into Resonant (`server/listen/`), with nothing extra to i
 
 ## A voice server on a graphics card
 
-**This is optional.** Resonant's built-in hearing, described above, is the default: it runs on any machine Resonant runs on and needs nothing extra. Most setups never need a voice server. If you can't run one, or don't want to, leave Settings › Hearing › Voice server empty and nothing changes.
+**This is optional.** Resonant's built-in hearing, described above, is the default: it runs on any machine Resonant runs on and needs nothing extra. Most setups never need a voice server. If you can't run one, or don't want to, leave the voice server under Settings › Hearing › Keys empty and nothing changes.
 
 A machine can hand its listening to a voice server: [Resonant Voice](../voice/README.md), running on a computer with a graphics card (a home PC, say) and reached over your tailnet with a key. It hears each recording quicker, with the same kinds of models, and adds **how the voice sounded** (its tone model's observations, a few plain sentences). Resonant on a VPS is the usual case: its own processor still works, the PC just does it better.
 
@@ -48,9 +48,9 @@ A machine can hand its listening to a voice server: [Resonant Voice](../voice/RE
 
 Which model wrote the words, and which described the voice, is named in what the agent reads. The one-time download on the voice server's computer is about 14 GB, and all three big models fit on a 16 GB card together. The [voice server's own README](../voice/README.md) has the sizes, the graphics memory each takes and how it shares the card.
 
-**Connecting.** On the voice server's page, press **Connect a machine** (or run `resonant-voice connect "VPS"` there). It gives a link that works once, for 10 minutes. On the machine that should use it, open Settings › Hearing › Voice server and paste the link. Resonant trades it for a key of its own and keeps it in `data/voice-server.json` on that machine; the page never sees the key. The voice server lists the machine, and **Disconnect** on either side stops the key working.
+**Connecting.** On the voice server's page, press **Connect a machine** (or run `resonant-voice connect "VPS"` there). It gives a link that works once, for 10 minutes. On the machine that should use it, open Settings › Hearing, and paste the link under Keys › Voice server. Resonant trades it for a key of its own and keeps it in `data/voice-server.json` on that machine; the page never sees the key. The voice server lists the machine, and **Disconnect** on either side stops the key working.
 
-**What you see.** Settings › Hearing › Voice server says how it's doing ("Connected to studio-pc: words, sounds and tone. Last used 2 min ago", or that it's paused or not answering), with a switch for **Hear on the voice server when it's on**, **Test** (a check and a short test sound, timed) and **Disconnect**.
+**What you see.** Under Keys › Voice server, Settings › Hearing says how it's doing ("Connected to studio-pc: words, sounds and tone. Last used 2 min ago", or that it's paused or not answering), with **Test** (a check and a short test sound, timed) and **Disconnect**. **Heard by** at the top picks whether it hears your voice notes or this machine does; the connection stays either way.
 
 **When it's off, nothing breaks.** Before each recording, Resonant asks the voice server whether it's there (it has a second and a half to answer, and the answer is believed for 30 seconds, so a sleeping PC costs nothing per note). The recording goes to it once, as a 16 kHz WAV, for the words, the sounds and the tone together; it gets 10 seconds plus half the recording's length. If it's off, paused, slow, refuses the key, or can't do one part, this machine hears that part itself, exactly as it would without a voice server. The moments, the room apart from the voice, the voice measures and the music pictures are always worked out by Resonant itself, from whatever named the sounds.
 
@@ -64,11 +64,11 @@ Which model wrote the words, and which described the voice, is named in what the
 | --- | --- | --- |
 | Writing down your voice notes | Cohere Transcribe 2, a speech-to-text model, with times for each word | $0.09 an hour of audio |
 | Listening: how the voice sounded, what was around it, the sounds | Gemini 3.5 Flash-Lite, which listens to the recording and answers as observations, not verdicts | about $0.04 an hour |
-| Speaking: Play and the agent's voice notes | Voxtral TTS 3, with a voice of its own (Speaking set to **Cloud**) | $13 per million characters |
+| Speaking: Play and the agent's voice notes | Voxtral TTS 3, with a voice of its own (Speaking set to **OpenRouter**) | $13 per million characters |
 
 Any other OpenRouter model id works in place of these. Prices are OpenRouter's and change; what each job cost is kept for the month.
 
-**API only** switches all three to the cloud at once: nothing is downloaded or run on the machine but ffmpeg (to open the file) and the voice measures (pace, loudness, pauses and pitch are plain maths and always worked out here). Switching it off puts Speaking back to what it was.
+**API only** sends all three through APIs at once (speaking stays with ElevenLabs if that is the voice): nothing is downloaded or run on the machine but ffmpeg (to open the file) and the voice measures (pace, loudness, pauses and pitch are plain maths and always worked out here). Switching it off puts Speaking back to what it was.
 
 **Your voice leaves the machine.** Recordings (and, for speaking, the agent's words) go to OpenRouter and the company that runs the model. Every request asks OpenRouter for [zero data retention](https://openrouter.ai/docs/features/zdr.md): only providers that keep nothing once they've answered. A model no such provider runs fails instead, and the recording is heard here. Listening sends at most the first 5 minutes of each recording (you can change it); the words are written down in full, in pieces of up to four minutes.
 
@@ -76,7 +76,7 @@ Any other OpenRouter model id works in place of these. Prices are OpenRouter's a
 
 **When the cloud fails, nothing breaks.** A note the cloud can't write down or listen to is heard on this machine instead (or on its voice server), and the agent reads why ("Heard here; the cloud couldn't write it down (…)"). **Hear here too** can be switched off for a machine that should never run the models itself; a miss then says the cloud couldn't. A **monthly cap** in dollars stops cloud jobs once reached, until the next month.
 
-**Setting it up.** Settings › Hearing › Cloud, for each machine. Paste the key (from openrouter.ai: Settings, then API Keys) and press Enter. To change it, for example after making a new one on OpenRouter, paste the new key over the old; **Forget** removes it and switches the cloud off. Then switch on **API only**, or only the jobs you want, and pick the models. **Check the key** asks OpenRouter whether the key works, and the line next to it shows what was spent this month. Pick the speech model and its voice under Speaking, once Speaking is set to **Cloud**.
+**Setting it up.** Settings › Hearing, for each machine, is laid out by job. Paste the key under **Keys** (from openrouter.ai: Settings, then API Keys) and press Enter; to replace it, for example after making a new one on OpenRouter, paste the new key over the old, and **Forget** removes it and switches the cloud off. The monthly cap, this month's spend and **Check the key** are there too, with the ElevenLabs key and the voice server. Then switch on **API only** at the top, or pick **OpenRouter** under **Your voice notes › Heard by** and under **Speaking** separately, with their models. **API only** keeps ElevenLabs as the voice when it's set up (a key and a voice id): it's an API too.
 
 **Where it's kept.** The key, the choices and the month's use are in `data/cloud-voice.json` (only Resonant can read it); the page is only told a key is saved. A voice sample is set through `/api/cloud-voice/sample` for now; the rest is also at `/api/cloud-voice` (GET, PATCH, `/test`).
 
@@ -89,8 +89,8 @@ Resonant can also speak. Under each of the agent's replies, **Play** (the first 
 Who speaks is one choice, in Settings › Hearing › Speaking, and both Play and voice notes use it:
 
 - **Voice server** (the default): the voice set up on your [voice server](#a-voice-server-on-a-graphics-card). It's free and stays on your own computers. The voice server's README says how to give it a voice, cloned from a short clip of a voice you have the right to use.
-- **ElevenLabs**: your own ElevenLabs account. Paste an API key (from elevenlabs.io: Developers, then API keys), the voice's ID (open the voice under Voices and copy it) and pick a model. The key stays in `data/speaking.json` on that machine; the page is only told one is saved. Speech uses your ElevenLabs credits.
-- **Cloud**: a speech model on OpenRouter, with your own key ([In the cloud](#in-the-cloud-with-your-own-key)). Pick the model and the voice (by its name on OpenRouter, such as `en_paul_neutral`) right under the choice.
+- **ElevenLabs**: your own ElevenLabs account. Paste an API key under Keys (from elevenlabs.io: Developers, then API keys), then the voice's ID (open the voice under Voices and copy it) and pick a model. The key stays in `data/speaking.json` on that machine; the page is only told one is saved. Speech uses your ElevenLabs credits.
+- **OpenRouter**: a speech model on OpenRouter, with your own key ([In the cloud](#in-the-cloud-with-your-own-key)). Pick the model and the voice (by its name on OpenRouter, such as `en_paul_neutral`) right under the choice.
 - **Off**: no Play button, and the agent's voice notes say speaking is off.
 
 **Try the voice** plays a short line, so you can hear it before a reply. Each reply is made once and kept in `data/speech/` (the newest 400), so a second Play, or Play on your phone later, starts at once. The Play button only shows when the choice can work: a voice server that's answering and has a voice, or ElevenLabs with a key and a voice ID. Replies longer than about 4,000 characters are read up to the last sentence that fits.

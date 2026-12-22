@@ -118,7 +118,7 @@ test("Settings › Hearing › Speaking: choose ElevenLabs with your own key and
     const key = page.getByRole("textbox", { name: "ElevenLabs API key" });
     await key.fill("sk_e2e_secret_key");
     await key.press("Enter");
-    await expect(page.getByText(/^Saved on .*\. Type a new one to replace it\.$/)).toBeVisible();
+    await expect(page.getByText(/^Saved on .*\. Paste a new one to replace it\.$/)).toBeVisible();
     await expect(key).toHaveValue("");
     const voiceId = page.getByRole("textbox", { name: "ElevenLabs voice id" });
     await voiceId.fill("not a voice!");

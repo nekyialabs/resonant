@@ -8,6 +8,9 @@ import type { CloudModel, CloudUsage, CloudVoiceInfo } from "./protocol.js";
 
 export type { CloudModel, CloudUsage, CloudVoiceInfo } from "./protocol.js";
 /** What the page sees, but for Speaking's choice (the routes add it). */
+/** Speaking choices that already go through an API: "API only" keeps them as they are. */
+export const API_SPEAKERS = ["cloud", "elevenlabs"];
+
 export type CloudInfo = Omit<CloudVoiceInfo, "apiOnly" | "speakingChoice">;
 import {
   LISTEN_PROMPT,
@@ -232,9 +235,12 @@ export class CloudVoice {
     return this.usable(this.s.listening.on);
   }
 
-  /** Every voice job in the cloud: words, listening, and speaking (Speaking set to Cloud). */
+  /**
+   * Every voice job through an API: words and listening in the cloud, and speaking through one
+   * too (Speaking set to Cloud, or to ElevenLabs, which is an API of its own).
+   */
   apiOnly(speakingChoice: string): boolean {
-    return this.s.words.on && this.s.listening.on && speakingChoice === "cloud";
+    return this.s.words.on && this.s.listening.on && API_SPEAKERS.includes(speakingChoice);
   }
 
   info(): CloudInfo {
@@ -388,7 +394,7 @@ export class CloudVoice {
   }
 
   private async post(pathname: string, body: unknown, timeoutMs: number): Promise<Response> {
-    if (!this.s.key) throw new Error("no OpenRouter key is set (Settings › Hearing › Cloud)");
+    if (!this.s.key) throw new Error("no OpenRouter key is set (Settings › Hearing › Keys)");
     if (this.capReached) throw new Error("this month's cloud cap is reached");
     let res: Response;
     try {
@@ -508,8 +514,8 @@ export class CloudVoice {
 
   /** Whether speaking in the cloud can work now. */
   speakReady(): { ready: boolean; why?: string } {
-    if (!this.s.key) return { ready: false, why: "Add an OpenRouter key in Settings › Hearing › Cloud." };
-    if (this.capReached) return { ready: false, why: "This month's cloud cap is reached (Settings › Hearing › Cloud)." };
+    if (!this.s.key) return { ready: false, why: "Add an OpenRouter key in Settings › Hearing › Keys." };
+    if (this.capReached) return { ready: false, why: "This month's cloud cap is reached (Settings › Hearing › Keys)." };
     return { ready: true };
   }
 

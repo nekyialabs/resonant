@@ -69,10 +69,16 @@ test("connect a voice server with its link, test it, switch it off, and disconne
     await page.getByRole("button", { name: "Test", exact: true }).click();
     await expect(page.getByText(/^Heard a test sound on studio-pc's graphics card in \d+\.\d s\. It offers words, sounds and tone\.$/)).toBeVisible();
 
-    const toggle = page.getByRole("switch", { name: "Hear on the voice server when it's on" });
-    await expect(toggle).toBeChecked();
-    await toggle.locator("..").click();
-    await expect(page.getByText("Connected to studio-pc, but switched off: voice messages are heard here.")).toBeVisible();
+    // Who hears is chosen under Heard by: the voice server once it's connected, or this machine.
+    const by = page.getByRole("button", { name: "Heard by" });
+    await expect(by).toContainText("Voice server");
+    const here = page.getByRole("option", { name: "This machine" });
+    await expect(async () => {
+      if (!(await here.isVisible())) await by.click();
+      await here.click({ timeout: 1000 });
+    }).toPass({ timeout: 10_000 });
+    await expect(page.getByText("Connected to studio-pc. Voice notes are heard here; pick it under Heard by to use it.")).toBeVisible();
+    await expect(by).toContainText("This machine");
 
     await page.getByRole("button", { name: "Disconnect", exact: true }).click();
     await page.getByRole("button", { name: "Disconnect", exact: true }).click();

@@ -1,47 +1,129 @@
-import { useEffect, useRef, useState } from "react";
-import { apiFor, type CloudVoiceInfo, type SpeakingInfo, type VoiceServerInfo } from "../api";
+import { apiFor, type CloudVoiceInfo, type CloudVoicePatch } from "../api";
 import { useAgentName } from "../agent";
 import { forgetSpeechReady } from "../components/SpeakButton";
-import type { RequestError } from "../httpError";
 import type { SpeechModelChoice, VoiceListening } from "../../../server/protocol";
 import { Select, type SelectOption } from "../components/ui/Select";
-import { ago } from "../time";
-import { CloudGroup, CloudSpeakingRows } from "./CloudVoice";
+import { modelOptions } from "./CloudVoice";
 import { Switch } from "./ext";
 import { useSettings } from "./sections";
+import { SpeakingGroup } from "./Speaking";
 import { SavedNote, SettingsGroup, SettingsRow } from "./ui";
 import { useMachineSettings } from "./useMachineSettings";
+import { heardBy, useSaver, useVoiceSetup, type HeardBy, type VoiceSetup } from "./voiceSetup";
+import { KeysGroup } from "./VoiceKeys";
 
-/** How a machine hears voice messages: just the words or in full, which speech model, and a voice server. */
+/**
+ * How a machine hears voice notes and speaks, by job: API only at the top, then who hears your
+ * voice notes, then who speaks for the agent, and last the keys and the voice server they use.
+ */
 export function HearingSection() {
   const { machine, machines } = useSettings();
-  const { settings, error, saved, save } = useMachineSettings(machine);
   const name = machines.find((m) => m.id === machine)?.name || "this machine";
-  // The cloud's settings: its own group, and Speaking's Cloud choice reads them too.
-  const [cloud, setCloud] = useState<CloudVoiceInfo | null>(null);
-  const [cloudOld, setCloudOld] = useState(false);
-  useEffect(() => {
-    let cancelled = false;
-    setCloud(null);
-    setCloudOld(false);
-    apiFor(machine)
-      .cloudVoice()
-      .then((c) => !cancelled && setCloud(c))
-      .catch((err: RequestError) => !cancelled && err.status === 404 && setCloudOld(true));
-    return () => {
-      cancelled = true;
-    };
-  }, [machine]);
-  const reloadCloud = () => void apiFor(machine).cloudVoice().then(setCloud, () => undefined);
+  const setup = useVoiceSetup(machine);
+  return (
+    <>
+      <ApiOnlyGroup machine={machine} machineName={name} setup={setup} />
+      <HeardGroup machine={machine} machineName={name} setup={setup} />
+      <SpeakingGroup machine={machine} machineName={name} setup={setup} />
+      <KeysGroup machine={machine} machineName={name} setup={setup} />
+      {setup.loadError && <p className="error small">{setup.loadError}</p>}
+    </>
+  );
+}
 
+type GroupProps = { machine: string; machineName: string; setup: VoiceSetup };
+
+/** One switch for everything through APIs: OpenRouter hears, and OpenRouter or ElevenLabs speaks. */
+function ApiOnlyGroup({ machine, machineName, setup }: GroupProps) {
+  const agent = useAgentName();
+  const { busy, error, saved, run } = useSaver();
+  const { cloud, speaking } = setup;
+  if (setup.old.cloud) return null;
+  const voice = speaking?.choice === "elevenlabs" ? "ElevenLabs" : "OpenRouter";
+  const hint = !cloud?.hasKey
+    ? `Hear and speak through APIs, so ${machineName} runs no speech models. Add an OpenRouter key under Keys first.`
+    : cloud.apiOnly
+      ? `OpenRouter hears your voice notes and ${voice} speaks for ${agent}. ${machineName} runs no speech models.`
+      : `Hear and speak through APIs, so ${machineName} runs no speech models. ElevenLabs stays the voice if you use it.`;
+  const flip = (on: boolean) =>
+    run("api", async () => {
+      setup.setCloud(await apiFor(machine).setCloudVoice({ apiOnly: on }));
+      forgetSpeechReady();
+      await setup.reload();
+    });
   return (
     <>
       <SettingsGroup>
+        <SettingsRow title="API only" hint={hint}>
+          <Switch checked={Boolean(cloud?.apiOnly)} disabled={!cloud?.hasKey || busy !== ""} label="API only" onChange={(on) => void flip(on)} />
+        </SettingsRow>
+      </SettingsGroup>
+      {(saved || error) && <SavedNote saved={saved} error={error} />}
+    </>
+  );
+}
+
+const HEARD_HINTS: Record<HeardBy, (machine: string, server: string) => string> = {
+  here: (machine) => `${machine} hears them itself, with Resonant's built-in hearing.`,
+  "voice-server": (machine, server) => `${server} hears them first, on its graphics card. When it's off or slow, ${machine} hears them itself.`,
+  cloud: (machine) => `OpenRouter writes them down and listens, asking for providers that keep nothing. Your voice leaves ${machine} for it.`,
+};
+
+/** Your voice notes: who hears them, how much, and that one's models. */
+function HeardGroup({ machine, machineName, setup }: GroupProps) {
+  const { settings, error: settingsError, saved: settingsSaved, save: saveSettings } = useMachineSettings(machine);
+  const { busy, error, saved, run } = useSaver();
+  const { cloud, server } = setup;
+  const by = heardBy(cloud, server);
+  const serverName = server?.server ?? "The voice server";
+
+  const saveCloud = (patch: CloudVoicePatch) =>
+    run("cloud", async () => {
+      setup.setCloud(await apiFor(machine).setCloudVoice(patch));
+    });
+
+  const choose = (to: HeardBy) =>
+    run("by", async () => {
+      const api = apiFor(machine);
+      if (to === "cloud") {
+        setup.setCloud(await api.setCloudVoice({ words: { on: true }, listening: { on: true } }));
+        return;
+      }
+      if (cloud && (cloud.words.on || cloud.listening.on)) setup.setCloud(await api.setCloudVoice({ words: { on: false }, listening: { on: false } }));
+      if (server?.connected && server.on !== (to === "voice-server")) setup.setServer(await api.setVoiceServerOn(to === "voice-server"));
+    });
+
+  const options: SelectOption[] = [
+    { value: "here", label: "This machine" },
+    {
+      value: "voice-server",
+      label: "Voice server",
+      disabled: !server?.connected,
+      sub: server?.connected ? (server.server ?? undefined) : "connect one under Keys",
+    },
+    ...(setup.old.cloud ? [] : [{ value: "cloud", label: "OpenRouter", disabled: !cloud?.hasKey, sub: cloud?.hasKey ? undefined : "add a key under Keys" }]),
+  ];
+  const tooOld = (v: unknown) => settings && v === undefined;
+
+  return (
+    <section className="st-group">
+      <h3 className="st-group-h">Your voice notes</h3>
+      <div className="st-card">
+        <SettingsRow title="Heard by" hint={HEARD_HINTS[by](machineName, serverName)}>
+          <Select
+            className="align-end"
+            label="Heard by"
+            disabled={(!server && !setup.old.server) || (!cloud && !setup.old.cloud) || busy !== ""}
+            value={by}
+            onChange={(v) => void choose(v as HeardBy)}
+            options={options}
+          />
+        </SettingsRow>
         <SettingsRow
           title="Voice messages"
           hint={
-            settings && settings.voiceListening === undefined
-              ? `Update ${name}'s Resonant to use this.`
+            tooOld(settings?.voiceListening)
+              ? `Update ${machineName}'s Resonant to use this.`
               : "Just the words is quicker, and still measures the voice. Full listening also names the sounds, from the voice and the room around it. Attached audio is always heard in full."
           }
         >
@@ -50,435 +132,81 @@ export function HearingSection() {
             label="Voice messages"
             disabled={!settings || settings.voiceListening === undefined}
             value={settings?.voiceListening ?? "words"}
-            onChange={(v) => void save({ voiceListening: v as VoiceListening })}
+            onChange={(v) => void saveSettings({ voiceListening: v as VoiceListening })}
             options={[
               { value: "words", label: "Just the words" },
               { value: "full", label: "Full listening" },
             ]}
           />
         </SettingsRow>
-        <SettingsRow
-          title="Speech to text"
-          hint={
-            settings && settings.speechModel === undefined
-              ? `Update ${name}'s Resonant to use this.`
-              : speechHint(settings?.speechModels ?? [], settings?.speechStatus ?? null)
-          }
-        >
-          <Select
-            className="align-end"
-            label="Speech to text model"
-            disabled={!settings || settings.speechModel === undefined}
-            value={settings?.speechModel ?? "auto"}
-            onChange={(v) => void save({ speechModel: v })}
-            options={speechOptions(settings?.speechModels ?? [])}
-          />
-        </SettingsRow>
-      </SettingsGroup>
-      <SavedNote saved={saved} error={error} />
-      <VoiceServerGroup machine={machine} machineName={name} />
-      <CloudGroup machine={machine} machineName={name} cloud={cloud} setCloud={setCloud} old={cloudOld} />
-      <SpeakingGroup machine={machine} machineName={name} cloud={cloud} setCloud={setCloud} onChoice={reloadCloud} />
-    </>
+        {by === "here" && (
+          <SettingsRow
+            title="Speech to text"
+            hint={
+              tooOld(settings?.speechModel)
+                ? `Update ${machineName}'s Resonant to use this.`
+                : speechHint(settings?.speechModels ?? [], settings?.speechStatus ?? null)
+            }
+          >
+            <Select
+              className="align-end"
+              label="Speech to text model"
+              disabled={!settings || settings.speechModel === undefined}
+              value={settings?.speechModel ?? "auto"}
+              onChange={(v) => void saveSettings({ speechModel: v })}
+              options={speechOptions(settings?.speechModels ?? [])}
+            />
+          </SettingsRow>
+        )}
+        {by === "cloud" && cloud && <CloudHearingRows machineName={machineName} cloud={cloud} busy={busy !== ""} save={saveCloud} />}
+      </div>
+      <SavedNote saved={saved || settingsSaved} error={error || settingsError} />
+    </section>
   );
 }
 
-const CHOICE_HINTS: Record<SpeakingInfo["choice"], (agent: string) => string> = {
-  off: (agent) => `No Play button under replies, and ${agent} can't send voice notes.`,
-  "voice-server": (agent) => `${agent}'s voice comes from the voice set up on your voice server. Free, and it stays on your computers.`,
-  elevenlabs: () => "Uses your own ElevenLabs account: its voices, your key, your credits.",
-  cloud: () => "A speech model on OpenRouter, with your own key. The words leave this machine.",
-};
-
-/**
- * Who speaks the agent's words: Play under a reply, and the voice notes the agent sends. One
- * choice for both: off, the voice server, ElevenLabs with the person's own key and voice, or the
- * cloud (a speech model on OpenRouter, CloudVoice.tsx).
- */
-function SpeakingGroup({
-  machine,
+/** Heard by OpenRouter: the speech to text model, the listening model (or none), and a fallback. */
+function CloudHearingRows({
   machineName,
   cloud,
-  setCloud,
-  onChoice,
+  busy,
+  save,
 }: {
-  machine: string;
   machineName: string;
-  cloud: CloudVoiceInfo | null;
-  setCloud: (c: CloudVoiceInfo) => void;
-  onChoice: () => void;
+  cloud: CloudVoiceInfo;
+  busy: boolean;
+  save: (patch: CloudVoicePatch) => Promise<boolean>;
 }) {
-  const agent = useAgentName();
-  const [info, setInfo] = useState<SpeakingInfo | null>(null);
-  const [old, setOld] = useState(false);
-  const [key, setKey] = useState("");
-  const [voiceId, setVoiceId] = useState("");
-  const [busy, setBusy] = useState<"" | "save" | "try">("");
-  const [error, setError] = useState("");
-  const [saved, setSaved] = useState(false);
-  const sample = useRef<HTMLAudioElement | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    setInfo(null);
-    setOld(false);
-    setError("");
-    apiFor(machine)
-      .speaking()
-      .then((v) => {
-        if (cancelled) return;
-        setInfo(v);
-        setVoiceId(v.elevenlabs.voiceId);
-      })
-      .catch((err: RequestError) => {
-        if (cancelled) return;
-        if (err.status === 404) setOld(true);
-        else setError(err.message);
-      });
-    return () => {
-      cancelled = true;
-      sample.current?.pause();
-    };
-  }, [machine]);
-
-  // "API only" in the Cloud group changes the choice here: follow it.
-  useEffect(() => {
-    if (!cloud || !info || cloud.speakingChoice === info.choice) return;
-    void apiFor(machine).speaking().then(setInfo, () => undefined);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cloud?.speakingChoice]);
-
-  const save = async (patch: Parameters<ReturnType<typeof apiFor>["setSpeaking"]>[0]) => {
-    setBusy("save");
-    setError("");
-    setSaved(false);
-    try {
-      const v = await apiFor(machine).setSpeaking(patch);
-      setInfo(v);
-      setVoiceId(v.elevenlabs.voiceId);
-      forgetSpeechReady();
-      if (patch.choice) onChoice();
-      setSaved(true);
-      setTimeout(() => setSaved(false), 1500);
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setBusy("");
-    }
-  };
-
-  const tryIt = async () => {
-    setBusy("try");
-    setError("");
-    try {
-      const blob = await apiFor(machine).speak(`Hello, it's ${agent}. This is how I sound when you press play.`);
-      sample.current?.pause();
-      const a = new Audio(URL.createObjectURL(blob));
-      a.onended = () => URL.revokeObjectURL(a.src);
-      sample.current = a;
-      await a.play();
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setBusy("");
-    }
-  };
-
-  if (old) {
-    return (
-      <SettingsGroup title="Speaking">
-        <SettingsRow title="Speaking" hint={`Update ${machineName}'s Resonant to use this.`} />
-      </SettingsGroup>
-    );
-  }
-
-  const choice = info?.choice ?? "voice-server";
-  const el = info?.elevenlabs;
-  const ready = choice === "voice-server" || (choice === "cloud" && cloud?.hasKey) || (choice === "elevenlabs" && el?.hasKey && el.voiceId);
+  const minutes = Math.round(cloud.listening.maxSeconds / 60);
   return (
-    <section className="st-group">
-      <h3 className="st-group-h">Speaking</h3>
-      <p className="st-note">
-        How {agent} sounds when you press Play under a reply, and in the voice notes {agent} sends you. Set on {machineName}.
-      </p>
-      <div className="st-card">
-        <SettingsRow title="Voice" hint={CHOICE_HINTS[choice](agent)}>
-          <Select
-            className="align-end"
-            label="Who speaks"
-            disabled={!info || busy !== ""}
-            value={choice}
-            onChange={(v) => void save({ choice: v as SpeakingInfo["choice"] })}
-            options={[
-              { value: "voice-server", label: "Voice server" },
-              { value: "elevenlabs", label: "ElevenLabs" },
-              ...(cloud || choice === "cloud" ? [{ value: "cloud", label: "Cloud" }] : []),
-              { value: "off", label: "Off" },
-            ]}
-          />
-        </SettingsRow>
-        {choice === "elevenlabs" && el && (
-          <>
-            <SettingsRow
-              title="API key"
-              hint={el.hasKey ? `Saved on ${machineName}. Type a new one to replace it.` : "From elevenlabs.io: Developers, then API keys. It stays on this machine."}
-            >
-              <input
-                className="field mono"
-                type="password"
-                aria-label="ElevenLabs API key"
-                placeholder={el.hasKey ? "•••••••• saved" : "sk_…"}
-                autoComplete="off"
-                spellCheck={false}
-                value={key}
-                onChange={(e) => setKey(e.target.value)}
-                onBlur={() => key.trim() && void save({ elevenlabs: { key: key.trim() } }).then(() => setKey(""))}
-                onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-              />
-              {el.hasKey && !key && (
-                <button type="button" className="btn sm muted" disabled={busy !== ""} onClick={() => void save({ elevenlabs: { key: "" } })}>
-                  Forget
-                </button>
-              )}
-            </SettingsRow>
-            <SettingsRow title="Voice id" hint="In ElevenLabs, open the voice under Voices and copy its ID.">
-              <input
-                className="field mono"
-                aria-label="ElevenLabs voice id"
-                placeholder="21m00Tcm4TlvDq8ikWAM"
-                autoComplete="off"
-                spellCheck={false}
-                value={voiceId}
-                onChange={(e) => setVoiceId(e.target.value)}
-                onBlur={() => voiceId.trim() !== el.voiceId && void save({ elevenlabs: { voiceId: voiceId.trim() } })}
-                onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-              />
-            </SettingsRow>
-            <SettingsRow title="Model">
-              <Select
-                className="align-end"
-                label="ElevenLabs model"
-                disabled={busy !== ""}
-                value={el.model}
-                onChange={(v) => void save({ elevenlabs: { model: v } })}
-                options={(info?.elevenlabsModels ?? []).map((m) => ({ value: m.id, label: m.label }))}
-              />
-            </SettingsRow>
-          </>
-        )}
-        {choice === "cloud" && cloud && <CloudSpeakingRows machine={machine} cloud={cloud} setCloud={setCloud} setError={setError} />}
-        {choice !== "off" && (
-          <div className="st-row vs-acts">
-            <button type="button" className="btn sm" disabled={!ready || busy !== ""} onClick={() => void tryIt()}>
-              {busy === "try" ? "Making it…" : "Try the voice"}
-            </button>
-          </div>
-        )}
-      </div>
-      <SavedNote saved={saved} error={error} />
-    </section>
-  );
-}
-
-const JOB_NAMES: Record<string, string> = { words: "words", sounds: "sounds", tone: "tone", voice: "speaking" };
-const listOf = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}` : (xs[0] ?? ""));
-
-/** The status line: "Connected to studio-pc: words, sounds and tone. Last used 2 min ago." */
-export function voiceServerLine(v: VoiceServerInfo): string {
-  const name = v.server ?? "the voice server";
-  const s = v.status;
-  const used = v.lastUsed ? ` Last used ${ago(Date.parse(v.lastUsed))}.` : " Not used yet.";
-  if (!v.on) return `Connected to ${name}, but switched off: voice messages are heard here.`;
-  if (!s) return `Connected to ${name}.${used}`;
-  if (s.state === "paused") return `${name} is paused, so voice messages are heard here until it resumes.`;
-  if (s.state === "refused") return `${name} no longer knows this machine's key (${s.why}). Connect again with a new link.`;
-  if (s.state === "off") return `${name} isn't answering (${s.why}), so voice messages are heard here.`;
-  const jobs = (s.jobs ?? []).filter((j) => j !== "voice").map((j) => JOB_NAMES[j] ?? j);
-  return `Connected to ${name}${jobs.length ? `: ${listOf(jobs)}` : ""}.${used}`;
-}
-
-/**
- * A voice server (Resonant Voice on a machine with a graphics card) that hears voice messages
- * first. Connected by pasting the link its page gives; nothing to type but that.
- */
-function VoiceServerGroup({ machine, machineName }: { machine: string; machineName: string }) {
-  const [info, setInfo] = useState<VoiceServerInfo | null>(null);
-  const [old, setOld] = useState(false);
-  const [link, setLink] = useState("");
-  const [busy, setBusy] = useState<"" | "connect" | "test" | "disconnect">("");
-  const [error, setError] = useState("");
-  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
-  const [confirming, setConfirming] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    setInfo(null);
-    setOld(false);
-    setError("");
-    setNote(null);
-    setConfirming(false);
-    apiFor(machine)
-      .voiceServer()
-      .then((v) => !cancelled && setInfo(v))
-      .catch((err: RequestError) => {
-        if (cancelled) return;
-        if (err.status === 404) setOld(true);
-        else setError(err.message);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [machine]);
-
-  const run = async (what: typeof busy, fn: () => Promise<void>) => {
-    setBusy(what);
-    setError("");
-    setNote(null);
-    try {
-      await fn();
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setBusy("");
-    }
-  };
-
-  const connect = () =>
-    run("connect", async () => {
-      const v = await apiFor(machine).connectVoiceServer(link);
-      setLink("");
-      setInfo(v);
-    });
-  const test = () =>
-    run("test", async () => {
-      const r = await apiFor(machine).testVoiceServer();
-      setInfo(r.info);
-      setNote({ ok: r.ok, text: r.message });
-    });
-  const disconnect = () =>
-    run("disconnect", async () => {
-      setConfirming(false);
-      const name = info?.server ?? "the voice server";
-      setInfo(await apiFor(machine).disconnectVoiceServer());
-      setNote({ ok: true, text: `Disconnected from ${name}. Voice messages are heard here.` });
-    });
-  const setOn = (on: boolean) =>
-    run("", async () => {
-      setInfo(await apiFor(machine).setVoiceServerOn(on));
-    });
-
-  const intro = (
-    <p className="st-note">
-      Optional. {machineName} hears voice messages itself with Resonant's built-in hearing, and that needs nothing more. If you run Resonant Voice on a computer
-      with a graphics card, connect it here: it hears them first, quicker, and says how the voice sounded. When it's off or slow, {machineName} hears them
-      itself, as it does now.
-    </p>
-  );
-
-  if (old) {
-    return (
-      <SettingsGroup title="Voice server">
-        <SettingsRow title="Voice server" hint={`Update ${machineName}'s Resonant to use this.`} />
-      </SettingsGroup>
-    );
-  }
-
-  if (!info || !info.connected) {
-    return (
-      <form
-        className="st-group vs-connect"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void connect();
-        }}
+    <>
+      <SettingsRow title="Speech to text" hint="Writes down what was said, with times for each word, so pace and pauses are still measured here.">
+        <Select
+          className="align-end"
+          label="OpenRouter speech to text model"
+          disabled={busy}
+          value={cloud.words.model}
+          onChange={(v) => void save({ words: { model: v } })}
+          options={modelOptions(cloud.models.words, cloud.words.model)}
+        />
+      </SettingsRow>
+      <SettingsRow
+        title="How it sounded"
+        hint={`The voice, what was around it and the sounds, as observations, not verdicts. At most the first ${minutes} minutes are sent.`}
       >
-        <h3 className="st-group-h">Voice server</h3>
-        {intro}
-        <ol className="mv-steps">
-          <li>
-            On the voice server's page, press <strong>Connect a machine</strong>. The link works once, for 10 minutes.
-          </li>
-          <li>Paste the link here.</li>
-        </ol>
-        <div className="mv-pair">
-          <label>
-            <span className="sr-only">Voice server connect link</span>
-            <input
-              className="field mono"
-              placeholder="https://pc.your-tailnet.ts.net:8443/connect/…"
-              value={link}
-              autoComplete="off"
-              spellCheck={false}
-              disabled={!info}
-              onChange={(e) => setLink(e.target.value)}
-            />
-          </label>
-          <button className="btn primary" disabled={!info || busy !== "" || !link.trim()}>
-            {busy === "connect" ? "Connecting…" : "Connect"}
-          </button>
-        </div>
-        {error && <p className="error small">{error}</p>}
-        {note && (
-          <p className="small mv-note" role="status">
-            {note.text}
-          </p>
-        )}
-      </form>
-    );
-  }
-
-  const live = info.on && info.status?.state === "on";
-  return (
-    <section className="st-group">
-      <h3 className="st-group-h">Voice server</h3>
-      {intro}
-      <div className="st-card">
-        <div className="mv-row vs-status">
-          <span className={`conn ${live ? "on" : ""}`} aria-hidden="true" />
-          <span className="mv-main">
-            <span className="vs-line" role="status">
-              {voiceServerLine(info)}
-            </span>
-            <span className="mv-sub">
-              {info.url}
-              {info.keyName ? ` · knows this machine as ${info.keyName}` : ""}
-            </span>
-          </span>
-        </div>
-        <SettingsRow
-          title="Hear on the voice server when it's on"
-          hint={`Off: ${machineName} hears every voice message itself, and keeps the connection for later.`}
-        >
-          <Switch checked={info.on !== false} disabled={busy !== ""} label="Hear on the voice server when it's on" onChange={(on) => void setOn(on)} />
-        </SettingsRow>
-        <div className="st-row vs-acts">
-          <button type="button" className="btn sm" disabled={busy !== ""} onClick={() => void test()}>
-            {busy === "test" ? "Testing…" : "Test"}
-          </button>
-          <span className="vs-gap" />
-          {confirming ? (
-            <span className="mv-confirm">
-              <button type="button" className="btn sm danger" disabled={busy !== ""} onClick={() => void disconnect()}>
-                Disconnect
-              </button>
-              <button type="button" className="btn sm muted" onClick={() => setConfirming(false)}>
-                Keep
-              </button>
-            </span>
-          ) : (
-            <button type="button" className="btn sm muted" disabled={busy !== ""} onClick={() => setConfirming(true)}>
-              Disconnect
-            </button>
-          )}
-        </div>
-      </div>
-      {error && <p className="error small">{error}</p>}
-      {note && (
-        <p className={`small ${note.ok ? "mv-note" : "mv-warn"}`} role="status">
-          {note.text}
-        </p>
-      )}
-    </section>
+        <Select
+          className="align-end"
+          label="OpenRouter listening model"
+          disabled={busy}
+          value={cloud.listening.on ? cloud.listening.model : ""}
+          onChange={(v) => void save(v ? { listening: { on: true, model: v } } : { listening: { on: false } })}
+          options={[...modelOptions(cloud.models.listening, cloud.listening.model), { value: "", label: "Don't listen" }]}
+        />
+      </SettingsRow>
+      <SettingsRow title="Hear here too" hint={`When OpenRouter misses, ${machineName} hears the note itself. Off: the note says OpenRouter couldn't.`}>
+        <Switch checked={cloud.hereToo !== false} disabled={busy} label="Hear here too when OpenRouter misses" onChange={(on) => void save({ hereToo: on })} />
+      </SettingsRow>
+    </>
   );
 }
 
