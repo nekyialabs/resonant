@@ -76,7 +76,9 @@ Any other OpenRouter model id works in place of these. Prices are OpenRouter's a
 
 **When the cloud fails, nothing breaks.** A note the cloud can't write down or listen to is heard on this machine instead (or on its voice server), and the agent reads why ("Heard here; the cloud couldn't write it down (…)"). **Hear here too** can be switched off for a machine that should never run the models itself; a miss then says the cloud couldn't. A **monthly cap** in dollars stops cloud jobs once reached, until the next month.
 
-**Where it's kept.** The key, the choices and the month's use are in `data/cloud-voice.json` (only Resonant can read it); the page is only told a key is saved. Use `/api/cloud-voice` (GET, PATCH, `/test`, `/sample`) until it has its own place in Settings.
+**Setting it up.** Settings › Hearing › Cloud, for each machine. Paste the key (from openrouter.ai: Settings, then API Keys) and press Enter. To change it, for example after making a new one on OpenRouter, paste the new key over the old; **Forget** removes it and switches the cloud off. Then switch on **API only**, or only the jobs you want, and pick the models. **Check the key** asks OpenRouter whether the key works, and the line next to it shows what was spent this month. Pick the speech model and its voice under Speaking, once Speaking is set to **Cloud**.
+
+**Where it's kept.** The key, the choices and the month's use are in `data/cloud-voice.json` (only Resonant can read it); the page is only told a key is saved. A voice sample is set through `/api/cloud-voice/sample` for now; the rest is also at `/api/cloud-voice` (GET, PATCH, `/test`).
 
 **What the agent reads.** The same lines as for a voice server: "Heard on OpenRouter, in the cloud.", the words name the model, and "How it sounded (Gemini 3.5 Flash-Lite on OpenRouter, in the cloud; observations, not verdicts): …", with what was around the voice.
 
@@ -88,7 +90,7 @@ Who speaks is one choice, in Settings › Hearing › Speaking, and both Play an
 
 - **Voice server** (the default): the voice set up on your [voice server](#a-voice-server-on-a-graphics-card). It's free and stays on your own computers. The voice server's README says how to give it a voice, cloned from a short clip of a voice you have the right to use.
 - **ElevenLabs**: your own ElevenLabs account. Paste an API key (from elevenlabs.io: Developers, then API keys), the voice's ID (open the voice under Voices and copy it) and pick a model. The key stays in `data/speaking.json` on that machine; the page is only told one is saved. Speech uses your ElevenLabs credits.
-- **Cloud**: a speech model on OpenRouter, with your own key ([In the cloud](#in-the-cloud-with-your-own-key)).
+- **Cloud**: a speech model on OpenRouter, with your own key ([In the cloud](#in-the-cloud-with-your-own-key)). Pick the model and the voice (by its name on OpenRouter, such as `en_paul_neutral`) right under the choice.
 - **Off**: no Play button, and the agent's voice notes say speaking is off.
 
 **Try the voice** plays a short line, so you can hear it before a reply. Each reply is made once and kept in `data/speech/` (the newest 400), so a second Play, or Play on your phone later, starts at once. The Play button only shows when the choice can work: a voice server that's answering and has a voice, or ElevenLabs with a key and a voice ID. Replies longer than about 4,000 characters are read up to the last sentence that fits.
