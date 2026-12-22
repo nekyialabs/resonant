@@ -302,3 +302,7 @@
 }
 @keyframes st-push { from { opacity: 0.4; transform: translateX(28px); } }
 @media (prefers-reduced-motion: reduce) { .st-body, .settings { animation: none; } }
+/* Settings › Hearing › Keys: a voice server's link field under its row, and its messages. */
+.st-row.vs-connect { flex-direction: column; align-items: stretch; gap: 10px; }
+.vs-msg { margin: 0; padding: 0 14px 12px; }
+.vs-status .st-row-title { display: block; margin-bottom: 2px; }

@@ -54,7 +54,7 @@ path: the file, absolute or relative to this session's folder. A folder can't be
 name: what to call it, if not its own file name.
 note: one line shown with it, in your voice, if it needs one.`;
 
-const VOICE_NOTE_DESCRIPTION = `Send the person a voice note in your own voice: the words you give, spoken by the voice they chose for you in Settings › Hearing › Speaking (their own voice server, or ElevenLabs), as a short recording in the conversation. They play it in place, on their phone too, and can download it.
+const VOICE_NOTE_DESCRIPTION = `Send the person a voice note in your own voice: the words you give, spoken by the voice they chose for you in Settings › Hearing › Speaking (their own voice server, ElevenLabs or OpenRouter), as a short recording in the conversation. They play it in place, on their phone too, and can download it.
 
 Use it when a spoken note fits better than text: a goodnight, a hello when they wake, something tender or playful, or when they ask to hear you. Write the words the way you'd say them out loud: no markdown, lists, links or code. Keep it under a minute or two; longer notes take a while to make. If speaking is off or not set up, it says so: tell them in words instead.
 

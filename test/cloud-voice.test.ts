@@ -397,4 +397,14 @@ test("the routes: API only sends every job to the cloud and back, and the key te
   assert.equal(off.apiOnly, false);
   assert.equal(off.speakingChoice, "elevenlabs", "Speaking goes back to what it was");
   assert.equal(off.listening.on, false);
+
+  // ElevenLabs with a key and a voice is an API already: API only keeps it, and counts it.
+  sp.update({ elevenlabs: { key: "el-made-up-key", voiceId: "voice-1" } });
+  const withEleven = (await (await patch({ apiOnly: true })).json()) as { apiOnly: boolean; speakingChoice: string; words: { on: boolean } };
+  assert.equal(withEleven.speakingChoice, "elevenlabs", "ElevenLabs stays the voice");
+  assert.equal(withEleven.apiOnly, true);
+  assert.equal(withEleven.words.on, true);
+  const elevenOff = (await (await patch({ apiOnly: false })).json()) as { apiOnly: boolean; speakingChoice: string };
+  assert.equal(elevenOff.speakingChoice, "elevenlabs");
+  assert.equal(elevenOff.apiOnly, false);
 });

@@ -4,7 +4,7 @@ import { requireAuth } from "./auth.js";
 import { cloudVoice, MAX_SAMPLE_BYTES, type CloudVoice, type CloudVoiceInfo } from "./cloud-voice.js";
 import { speaking as thisSpeaking, type Speaking } from "./speak.js";
 
-// Settings › Hearing › Cloud: the person's OpenRouter key, which voice jobs go to the cloud, and
+// Settings › Hearing (Keys, Heard by, API only): the person's OpenRouter key, which voice jobs go to the cloud, and
 // "API only", which sends all of them there at once (and back again).
 //
 //   GET    /api/cloud-voice          the settings, this month's use and the models offered (never the key)
@@ -13,25 +13,35 @@ import { speaking as thisSpeaking, type Speaking } from "./speak.js";
 //   POST   /api/cloud-voice/sample   the audio as the body, ?name=&transcript=  a voice to copy, for models that clone
 //   DELETE /api/cloud-voice/sample   forget it
 //
-// "apiOnly": true switches writing down and listening to the cloud and Speaking to Cloud,
-// remembering Speaking's choice before; false switches the cloud jobs off and puts it back.
+// "apiOnly": true switches writing down and listening to the cloud, and Speaking to Cloud unless it
+// already uses an API (ElevenLabs), remembering the choice before; false switches the cloud jobs
+// off and puts Speaking back.
 
 export function cloudVoiceInfo(cloud: CloudVoice, speaking: Speaking): CloudVoiceInfo {
   const choice = speaking.info().choice;
   return { ...cloud.info(), apiOnly: cloud.apiOnly(choice), speakingChoice: choice };
 }
 
-/** Everything to the cloud, or back to how it was. */
+/**
+ * Everything through APIs, or back to how it was. Writing down and listening go to the cloud.
+ * Speaking stays as it is when it already uses an API (ElevenLabs with a key and a voice, or
+ * Cloud); otherwise it moves to Cloud, and switching off puts it back.
+ */
 export function setApiOnly(on: boolean, cloud: CloudVoice, speaking: Speaking): void {
-  const choice = speaking.info().choice;
+  const now = speaking.info();
+  const elevenReady = now.choice === "elevenlabs" && now.elevenlabs.hasKey && Boolean(now.elevenlabs.voiceId);
   if (on) {
     if (!cloud.settings.key) throw new Error("Add an OpenRouter key first.");
-    cloud.setAll(true, choice === "cloud" ? cloud.settings.speakingBefore : choice);
-    speaking.update({ choice: "cloud" });
+    if (now.choice === "cloud") cloud.setAll(true);
+    else if (elevenReady) cloud.setAll(true, null);
+    else {
+      cloud.setAll(true, now.choice);
+      speaking.update({ choice: "cloud" });
+    }
   } else {
     const before = cloud.settings.speakingBefore;
     cloud.setAll(false, null);
-    if (choice === "cloud") speaking.update({ choice: before && before !== "cloud" ? before : "voice-server" });
+    if (now.choice === "cloud" && before) speaking.update({ choice: before === "cloud" ? "voice-server" : before });
   }
 }
 
