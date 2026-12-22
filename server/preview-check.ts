@@ -1,15 +1,14 @@
-import dns from "node:dns";
 import fs from "node:fs";
-import net from "node:net";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Express } from "express";
-import type { BrowserContext, ConsoleMessage, Page, Request, Response, Route } from "playwright-core";
+import type { Browser, ConsoleMessage, Page, Request, Response } from "playwright-core";
 import { config } from "./config.js";
 import { requireAuth } from "./auth.js";
 import { withBrowser } from "./browser.js";
 import { artifactDocument } from "./artifact-theme.js";
 import { checkAddress, folderTarget, isPreviewListening, mintTicket, narrowRoot } from "./preview.js";
+import { openGate, type Gate } from "./preview-network.js";
 import { isSessionId } from "./sessions.js";
 
 // Claude's preview check (T3 Code's html_preview, done Resonant's way): render a page in a
@@ -86,8 +85,11 @@ export async function runPreviewCheck(input: CheckInput, ctx: CheckContext): Pro
   const height = clamp(input.height ?? (phone ? 844 : 800), 240, 4000);
   const scheme = input.color_scheme ?? "dark";
 
-  return withBrowser(async (browser) => {
+  // The page's only way out: Claude runs this without asking, so not this machine's other
+  // services, its LAN or tailnet, or a cloud's metadata address.
+  return withGate(input.file && isPreviewListening() ? [`127.0.0.1:${config.preview.port}`] : [], async (browser, gate) => {
     const context = await browser.newContext({
+      proxy: gate.proxy,
       viewport: { width, height },
       deviceScaleFactor: phone ? 2 : 1,
       isMobile: phone,
@@ -95,10 +97,6 @@ export async function runPreviewCheck(input: CheckInput, ctx: CheckContext): Pro
       colorScheme: scheme,
       ignoreHTTPSErrors: true,
     });
-    // What the page may reach beyond its own address: the same as Preview could show, and the
-    // public internet (fonts, CDNs). Never this machine's other services, its LAN or tailnet,
-    // or a cloud's metadata address, since Claude runs this without asking.
-    await guardNetwork(context, input.file && isPreviewListening() ? [`127.0.0.1:${config.preview.port}`] : []);
     const errors: string[] = [];
     const warnings: string[] = [];
     const failed: string[] = [];
@@ -116,7 +114,7 @@ export async function runPreviewCheck(input: CheckInput, ctx: CheckContext): Pro
       });
       page.on("pageerror", (err: Error) => add(errors, `Uncaught ${err.name ?? "Error"}: ${String(err.message).slice(0, 600)}`));
       const quiet = (u: string) => /\/favicon\.ico(\?|$)/.test(u);
-      page.on("requestfailed", (r: Request) => !quiet(r.url()) && add(failed, `${r.method()} ${short(r.url())}: ${r.failure()?.errorText ?? "failed"}`));
+      page.on("requestfailed", (r: Request) => !quiet(r.url()) && add(failed, `${r.method()} ${short(r.url())}: ${gate.explain(r.failure()?.errorText ?? "failed", r.url())}`));
       page.on("response", (r: Response) => {
         if (r.status() >= 400 && !quiet(r.url())) add(failed, `${r.request().method()} ${short(r.url())}: ${r.status()} ${r.statusText()}`.trim());
       });
@@ -139,7 +137,7 @@ export async function runPreviewCheck(input: CheckInput, ctx: CheckContext): Pro
         if (setContent !== null) await page.setContent(setContent, { waitUntil: "load", timeout: NAV_TIMEOUT });
         else status = (await page.goto(goto!, { waitUntil: "load", timeout: NAV_TIMEOUT }))?.status() ?? null;
       } catch (err) {
-        const msg = String((err as Error).message ?? err).split("\n")[0];
+        const msg = gate.explain(String((err as Error).message ?? err).split("\n")[0]!, goto ?? "about:blank");
         if (/ERR_CONNECTION_REFUSED/.test(msg)) return { text: `Nothing is answering at ${label}. Is the dev server running?`, isError: true };
         add(errors, `Loading stopped: ${msg}`);
       }
@@ -167,6 +165,17 @@ export async function runPreviewCheck(input: CheckInput, ctx: CheckContext): Pro
     }
   });
 }
+
+/** The shared browser, and a way out of it for this one check. */
+const withGate = <T>(also: string[], fn: (browser: Browser, gate: Gate) => Promise<T>): Promise<T> =>
+  withBrowser(async (browser) => {
+    const gate = await openGate(also);
+    try {
+      return await fn(browser, gate);
+    } finally {
+      gate.close();
+    }
+  });
 
 async function screenshot(page: Page, input: CheckInput, viewportHeight: number): Promise<{ image?: CheckResult["image"]; note?: string }> {
   try {
@@ -204,76 +213,6 @@ async function insideFolder(cwd: string, file: string): Promise<{ ok: true; full
   } catch {
     return { ok: false, error: `${file} isn't there.` };
   }
-}
-
-// ---- What a checked page may reach ----
-
-/** Loopback, private, link-local (cloud metadata), CGNAT (Tailscale) and unique-local addresses. */
-export function isPrivateAddress(ip: string): boolean {
-  const kind = net.isIP(ip);
-  if (kind === 4) {
-    const [a, b] = ip.split(".").map(Number) as [number, number];
-    return a === 0 || a === 10 || a === 127 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || a >= 224;
-  }
-  if (kind === 6) {
-    const v = ip.toLowerCase();
-    const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(v);
-    if (mapped) return isPrivateAddress(mapped[1]!);
-    return v === "::" || v === "::1" || /^f[cd]/.test(v) || /^fe[89ab]/.test(v) || /^ff/.test(v);
-  }
-  return false;
-}
-
-/**
- * Whether a checked page may make this request. Addresses Preview may show pass (this
- * computer's dev servers, RESONANT_PREVIEW_HOSTS), and so does `also` (the preview port, for a
- * file). Other private addresses don't, by name or by what the name resolves to.
- */
-export async function mayReach(raw: string, also: string[] = [], lookup: (host: string) => Promise<string[]> = resolveAll): Promise<boolean> {
-  let url: URL;
-  try {
-    url = new URL(raw);
-  } catch {
-    return false;
-  }
-  if (!/^(https?|wss?):$/.test(url.protocol)) return true;
-  const web = url.protocol.replace(/^ws/, "http");
-  const port = Number(url.port || (web === "https:" ? 443 : 80));
-  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
-  if (also.includes(`${host}:${port}`)) return true;
-  if (checkAddress(`${web}//${url.host}/`).ok) return true;
-  if (host === "localhost" || host.endsWith(".localhost")) return false;
-  if (net.isIP(host)) return !isPrivateAddress(host);
-  try {
-    const ips = await lookup(host);
-    return ips.length > 0 && !ips.some(isPrivateAddress);
-  } catch {
-    return false;
-  }
-}
-
-const resolveAll = async (host: string) => (await dns.promises.lookup(host, { all: true })).map((a) => a.address);
-
-async function guardNetwork(context: BrowserContext, also: string[]): Promise<void> {
-  const known = new Map<string, Promise<boolean>>();
-  const allowed = (u: string) => {
-    let key = u;
-    try {
-      key = new URL(u).host;
-    } catch {
-      // keep the whole thing
-    }
-    if (!known.has(key)) known.set(key, mayReach(u, also));
-    return known.get(key)!;
-  };
-  await context.route("**/*", async (route: Route) => {
-    if (await allowed(route.request().url())) await route.fallback();
-    else await route.abort("blockedbyclient");
-  });
-  await context.routeWebSocket(/.*/, async (ws) => {
-    if (await allowed(ws.url())) ws.connectToServer();
-    else await ws.close({ code: 1008, reason: "Blocked" });
-  });
 }
 
 const clamp = (n: number, lo: number, hi: number) => Math.round(Math.min(hi, Math.max(lo, Number.isFinite(n) ? n : lo)));
@@ -338,8 +277,9 @@ export async function previewShot(input: ShotInput): Promise<{ data: string; med
   const phone = Boolean(input.phone);
   const width = clamp(input.width ?? (phone ? 390 : 1280), 200, 2560);
   const height = clamp(input.height ?? (phone ? 844 : 800), 200, 4000);
-  return withBrowser(async (browser) => {
+  return withGate(also, async (browser, gate) => {
     const context = await browser.newContext({
+      proxy: gate.proxy,
       viewport: { width, height },
       deviceScaleFactor: 2,
       isMobile: phone,
@@ -347,13 +287,12 @@ export async function previewShot(input: ShotInput): Promise<{ data: string; med
       colorScheme: input.dark === false ? "light" : "dark",
       ignoreHTTPSErrors: true,
     });
-    await guardNetwork(context, also);
     try {
       const page = await context.newPage();
       try {
         await page.goto(goto, { waitUntil: "load", timeout: NAV_TIMEOUT });
       } catch (err) {
-        const msg = String((err as Error).message ?? err).split("\n")[0];
+        const msg = gate.explain(String((err as Error).message ?? err).split("\n")[0]!, goto);
         if (/ERR_CONNECTION_REFUSED/.test(msg)) return { error: "Nothing is answering at that address. Is the dev server running?", status: 502 };
         return { error: `The page didn't load: ${msg}`, status: 502 };
       }

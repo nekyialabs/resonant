@@ -14,14 +14,31 @@ enum Theme {
     static let surface = dynamic(dark: 0x1A1815, light: 0xFFFCF6)
     /// A quieter fill inside a surface (code, tool output), the web page's --bg-3.
     static let inset = dynamic(dark: 0x131210, light: 0xEFE8DD)
-    /// The person's own messages.
-    static let bubble = dynamic(dark: 0x2A2219, light: 0xEFE1CC)
+    /// Links and code among the words, the web page's --amber-bright, and the ground under that code.
+    static let amberBright = dynamic(dark: 0xE3C49A, light: 0x74572D)
+    static let codeGround = dynamic(dark: 0x1A1815, light: 0xE8DFD1)
+    /// Quieter than the words, stronger than a note: quotes and list marks, the web page's --text-2.
+    static let soft = dynamic(dark: 0xA59B8E, light: 0x5E5245)
+    /// The person's own messages: lavender for them, as on the web page.
+    static let bubble = dynamic(dark: 0x1B181D, light: 0xEBE5E1)
+    static let bubbleLine = lavender.opacity(0.22)
     /// Hairlines between rows and round cards, the web page's --line.
     static let line = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.07) : UIColor(red: 60 / 255, green: 40 / 255, blue: 20 / 255, alpha: 0.10) })
 
-    /// The reading face for the agent's words. Resonant's web page uses Lora; until that font
-    /// ships in the app, Apple's own serif (New York) stands in.
-    static func serif(_ size: CGFloat) -> Font { .system(size: size, design: .serif) }
+    enum SerifWeight { case regular, medium, semibold }
+
+    /// The reading face for the agent's words: Lora, as on the web page (Fonts/, listed in
+    /// project.yml). It grows with the text size set on the iPhone.
+    static func serif(_ size: CGFloat, weight: SerifWeight = .regular, italic: Bool = false) -> Font {
+        let name = switch (weight, italic) {
+        case (.semibold, false): "Lora-SemiBold"
+        case (.semibold, true): "Lora-SemiBoldItalic"
+        case (_, true): "Lora-Italic"
+        case (.medium, false): "Lora-Medium"
+        case (.regular, false): "Lora-Regular"
+        }
+        return .custom(name, size: size, relativeTo: .body)
+    }
 
     private static func dynamic(dark: UInt32, light: UInt32) -> Color {
         Color(UIColor { $0.userInterfaceStyle == .dark ? rgb(dark) : rgb(light) })

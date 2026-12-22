@@ -103,6 +103,8 @@ Every session Resonant runs gets a `preview` tool (`mcp__resonant__preview`, all
 
 Options: `device: "phone"` (390×844), `full_page`, `selector` (one element), `color_scheme` (dark by default), `wait_ms`. In the conversation, each check is a row ("Checked localhost:5173 · no errors", or how many problems) with the screenshot under it; click the screenshot to see it larger, and open the row for the full report.
 
+A checked page can reach this computer's dev servers (as Preview can) and the public internet, for fonts and CDNs. It can't reach Resonant's own ports, your local network, your tailnet or a cloud provider's metadata address; those show up as failed requests marked "blocked". Hosts in `RESONANT_PREVIEW_HOSTS` are allowed.
+
 The browser is whichever Chromium the computer has: `RESONANT_BROWSER` (a path to Chrome, Edge or Chromium), then Playwright's own (`npx playwright install chromium`), then an installed Chrome, then Edge, which every Windows computer has. It starts on the first check and closes after three idle minutes.
 
 ## Artifacts
@@ -156,6 +158,7 @@ server/
   artifacts.ts        the artifact and preview tools Claude gets
   preview.ts          the preview port: tickets, the dev server proxy, session folders
   preview-check.ts    Claude's preview check
+  preview-network.ts  what a checked page may reach
   browser.ts          the shared headless browser
   artifact-theme.ts   Resonant's artifact theme and fonts on the server
 web/src/

@@ -132,7 +132,7 @@ private struct HomePageView: View {
                             Text("Nothing yet. \(model.agentName) writes here when there's something to say.")
                                 .font(Theme.serif(16)).foregroundStyle(Theme.muted)
                         }
-                        if let mood = home.mantel.mood { Text(mood).font(Theme.serif(17).weight(.semibold)) }
+                        if let mood = home.mantel.mood { Text(mood).font(Theme.serif(17, weight: .semibold)) }
                         if let thoughts = home.mantel.thoughts { Text(thoughts).font(Theme.serif(16)) }
                     }
                 }
@@ -222,7 +222,7 @@ private struct MantelView: View {
             }
             .padding(.top, 26)
             Text(home.mantel.note ?? "\(name) is here.")
-                .font(Theme.serif(17).italic())
+                .font(Theme.serif(17, italic: true))
                 .multilineTextAlignment(.center)
                 .foregroundStyle(home.mantel.note == nil ? Theme.muted : Theme.text)
             HStack(spacing: 6) {

@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// Claude's replies, read as Markdown: headings, lists (nested too), code blocks, quotes, tables
-/// and rules as blocks, with bold, italics, code and links inside them. Reading face for prose,
-/// a monospaced inset for code.
+/// and rules as blocks (MarkdownBlocks.swift), with bold, italics, code and links inside them. Set
+/// like the web page's reading column: Lora, open lines, and clear gaps between paragraphs.
 struct MarkdownView: View {
     let text: String
     /// Still being written: each version is drawn once, so it isn't worth keeping.
@@ -10,203 +10,74 @@ struct MarkdownView: View {
 
     var body: some View {
         let blocks = growing ? Markdown.blocks(text) : Markdown.read(text)
-        VStack(alignment: .leading, spacing: 10) {
-            ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
                 BlockView(block: block)
+                    .padding(.top, index == 0 ? 0 : Markdown.Reading.gap(blocks[index - 1], block))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
-enum Markdown {
-    enum Block: Hashable {
-        case heading(level: Int, text: String)
-        case paragraph(String)
-        /// Each item: its marker ("•" or "3."), how deep it sits, and its words.
-        case list([Item])
-        case code(language: String?, text: String)
-        case quote(String)
-        case table(header: [String], rows: [[String]])
-        case rule
-    }
+extension Markdown {
+    /// The sizes and gaps of the web page's reading column (.a-prose and .md in web/src/styles.css).
+    enum Reading {
+        static let size: CGFloat = 15.5
+        /// Lines are 1.7 times the size apart; Lora itself takes 1.28 of that.
+        static let leading: CGFloat = 6.5
+        static let paragraph: CGFloat = 18
+        static let item: CGFloat = 9.5
+        static let headings: [CGFloat] = [21, 18.5, 16.5, 15.5]
 
-    struct Item: Hashable {
-        var marker: String
-        var depth: Int
-        var text: String
-        /// A task list's box: nil for none.
-        var done: Bool?
-    }
-
-    private final class Blocks {
-        let blocks: [Block]
-        init(_ blocks: [Block]) { self.blocks = blocks }
-    }
-
-    private static let kept = NSCache<NSString, Blocks>()
-
-    /// The text's blocks, worked out once: a row is drawn many times, and its text stays the same.
-    static func read(_ text: String) -> [Block] {
-        if let found = kept.object(forKey: text as NSString) { return found.blocks }
-        let blocks = Self.blocks(text)
-        kept.setObject(Blocks(blocks), forKey: text as NSString)
-        return blocks
-    }
-
-    /// Splits the text into blocks, line by line (enough of CommonMark for what Claude writes).
-    static func blocks(_ text: String) -> [Block] {
-        var out: [Block] = []
-        var paragraph: [String] = []
-        var items: [Item] = []
-        var quote: [String] = []
-        let lines = text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
-        var i = 0
-
-        func flush() {
-            if !paragraph.isEmpty { out.append(.paragraph(paragraph.joined(separator: "\n"))); paragraph = [] }
-            if !items.isEmpty { out.append(.list(items)); items = [] }
-            if !quote.isEmpty { out.append(.quote(quote.joined(separator: "\n"))); quote = [] }
+        /// The gap between two blocks: a heading or label sits by what it's about.
+        static func gap(_ above: Block, _ below: Block) -> CGFloat {
+            switch (above, below) {
+            case (.heading, _): 10
+            case (.label, _): 10
+            case (_, .heading), (_, .label): 24
+            case (.code, _), (_, .code), (.quote, _), (_, .quote), (.table, _), (_, .table), (.rule, _), (_, .rule): 15
+            default: paragraph
+            }
         }
+    }
 
-        while i < lines.count {
-            let line = lines[i]
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-
-            // Fenced code: ``` or ~~~, kept exactly as written.
-            if trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") {
-                flush()
-                let fence = String(trimmed.prefix(3))
-                let language = String(trimmed.dropFirst(3)).trimmingCharacters(in: .whitespaces)
-                // Inside a list the fence is indented, and its lines with it.
-                let indent = line.prefix { $0 == " " }.count
-                var code: [String] = []
-                i += 1
-                while i < lines.count, !lines[i].trimmingCharacters(in: .whitespaces).hasPrefix(fence) {
-                    code.append(String(lines[i].dropFirst(min(indent, lines[i].prefix { $0 == " " }.count))))
-                    i += 1
-                }
-                out.append(.code(language: language.isEmpty ? nil : language, text: code.joined(separator: "\n")))
-                i += 1
-                continue
+    /// Bold, italics, code, strikethrough and links in a block of prose, in the reading face.
+    static func prose(_ text: String, size: CGFloat = Reading.size, weight: Theme.SerifWeight = .regular) -> AttributedString {
+        var out = parsed(text)
+        for run in out.runs {
+            guard var intent = run.inlinePresentationIntent else { continue }
+            if intent.contains(.code) {
+                code(&out[run.range], .footnote)
+            } else if intent.contains(.stronglyEmphasized) || intent.contains(.emphasized) {
+                // Lora's own bold and italic, by name; left to the intent, the system would slant
+                // or thicken the regular one.
+                let strong = intent.contains(.stronglyEmphasized)
+                out[run.range].font = Theme.serif(size, weight: strong ? .semibold : weight, italic: intent.contains(.emphasized))
+                intent.remove(.stronglyEmphasized)
+                intent.remove(.emphasized)
+                out[run.range].inlinePresentationIntent = intent
             }
-
-            if trimmed.isEmpty {
-                flush()
-                i += 1
-                continue
-            }
-
-            // Headings.
-            if let hashes = trimmed.firstIndex(where: { $0 != "#" }), trimmed.hasPrefix("#"),
-               trimmed[hashes] == " ", trimmed.distance(from: trimmed.startIndex, to: hashes) <= 6 {
-                flush()
-                let level = trimmed.distance(from: trimmed.startIndex, to: hashes)
-                out.append(.heading(level: level, text: String(trimmed[hashes...]).trimmingCharacters(in: .whitespaces)))
-                i += 1
-                continue
-            }
-
-            // A rule: ---, ***, ___ (a line of three or more).
-            let ruleChars = Set(trimmed.filter { !$0.isWhitespace })
-            if trimmed.count >= 3, ruleChars.count == 1, let c = ruleChars.first, "-*_".contains(c) {
-                flush()
-                out.append(.rule)
-                i += 1
-                continue
-            }
-
-            // Tables: a header row, a |---| row, then rows.
-            if trimmed.hasPrefix("|"), i + 1 < lines.count, isTableDivider(lines[i + 1]) {
-                flush()
-                let header = cells(trimmed)
-                var rows: [[String]] = []
-                i += 2
-                while i < lines.count, lines[i].trimmingCharacters(in: .whitespaces).hasPrefix("|") {
-                    rows.append(cells(lines[i].trimmingCharacters(in: .whitespaces)))
-                    i += 1
-                }
-                out.append(.table(header: header, rows: rows))
-                continue
-            }
-
-            // Quotes.
-            if trimmed.hasPrefix(">") {
-                if !paragraph.isEmpty || !items.isEmpty { flush() }
-                quote.append(String(trimmed.dropFirst()).trimmingCharacters(in: .whitespaces))
-                i += 1
-                continue
-            }
-
-            // List items: -, *, + or 1. / 1), indented for depth.
-            if let item = listItem(line) {
-                if !paragraph.isEmpty || !quote.isEmpty { flush() }
-                items.append(item)
-                i += 1
-                continue
-            }
-
-            // A line under a list item, indented: more of that item.
-            if !items.isEmpty, line.first == " " || line.first == "\t" {
-                items[items.count - 1].text += " " + trimmed
-                i += 1
-                continue
-            }
-
-            if !items.isEmpty || !quote.isEmpty { flush() }
-            paragraph.append(line)
-            i += 1
         }
-        flush()
+        return out
+    }
+
+    /// The same in the system's face at a small size, for tables.
+    static func cell(_ text: String) -> AttributedString {
+        var out = parsed(text)
+        for run in out.runs where run.inlinePresentationIntent?.contains(.code) == true { code(&out[run.range], .caption) }
         return out
     }
 
-    private static func listItem(_ line: String) -> Item? {
-        let indent = line.prefix { $0 == " " || $0 == "\t" }.reduce(0) { $0 + ($1 == "\t" ? 4 : 1) }
-        let rest = line.drop { $0 == " " || $0 == "\t" }
-        var marker: String
-        var words: Substring
-        if let first = rest.first, "-*+".contains(first), rest.dropFirst().first == " " {
-            marker = "•"
-            words = rest.dropFirst(2)
-        } else {
-            let digits = rest.prefix { $0.isNumber }
-            guard !digits.isEmpty, digits.count <= 3 else { return nil }
-            let after = rest.dropFirst(digits.count)
-            guard let dot = after.first, dot == "." || dot == ")", after.dropFirst().first == " " else { return nil }
-            marker = String(digits) + "."
-            words = after.dropFirst(2)
-        }
-        var done: Bool?
-        if words.hasPrefix("[ ] ") { done = false; words = words.dropFirst(4) }
-        else if words.lowercased().hasPrefix("[x] ") { done = true; words = words.dropFirst(4) }
-        if done != nil { marker = "" }
-        return Item(marker: marker, depth: min(indent / 2, 4), text: String(words), done: done)
+    private static func parsed(_ text: String) -> AttributedString {
+        (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text)
     }
 
-    private static func isTableDivider(_ line: String) -> Bool {
-        let t = line.trimmingCharacters(in: .whitespaces)
-        return t.hasPrefix("|") && t.contains("-") && t.allSatisfy { "|-: ".contains($0) }
-    }
-
-    private static func cells(_ row: String) -> [String] {
-        var t = Substring(row)
-        if t.hasPrefix("|") { t = t.dropFirst() }
-        if t.hasSuffix("|") { t = t.dropLast() }
-        return t.components(separatedBy: "|").map { $0.trimmingCharacters(in: .whitespaces) }
-    }
-
-    /// Bold, italics, code, strikethrough and links inside a block.
-    /// style: the text style around it, which code follows in size.
-    static func inline(_ text: String, style: Font.TextStyle = .body) -> AttributedString {
-        var out = (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text)
-        // Inline code in the monospaced face, on a faint ground.
-        let code = out.runs.filter { $0.inlinePresentationIntent?.contains(.code) == true }.map(\.range)
-        for range in code {
-            out[range].font = .system(style, design: .monospaced)
-            out[range].backgroundColor = Theme.inset
-        }
-        return out
+    /// Code among words: smaller than they are, in amber on a faint ground.
+    private static func code(_ words: inout AttributedSubstring, _ style: Font.TextStyle) {
+        words.font = .system(style, design: .monospaced)
+        words.foregroundColor = Theme.amberBright
+        words.backgroundColor = Theme.codeGround
     }
 }
 
@@ -216,30 +87,18 @@ private struct BlockView: View {
     var body: some View {
         switch block {
         case let .heading(level, text):
-            Text(Markdown.inline(text))
-                .font(level <= 1 ? Theme.serif(23).weight(.semibold) : level == 2 ? Theme.serif(20).weight(.semibold) : .headline)
+            let size = Markdown.Reading.headings[min(max(level, 1), 4) - 1]
+            Text(Markdown.prose(text, size: size, weight: level <= 3 ? .medium : .semibold))
+                .font(Theme.serif(size, weight: level <= 3 ? .medium : .semibold))
                 .foregroundStyle(Theme.text)
-                .padding(.top, level <= 2 ? 6 : 2)
+                .textSelection(.enabled)
+                .accessibilityAddTraits(.isHeader)
+        case let .label(text):
+            Prose(text: text, weight: .semibold)
         case let .paragraph(text):
-            prose(text)
+            Prose(text: text)
         case let .list(items):
-            VStack(alignment: .leading, spacing: 6) {
-                ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        if let done = item.done {
-                            Image(systemName: done ? "checkmark.square.fill" : "square")
-                                .foregroundStyle(done ? Theme.done : Theme.muted)
-                        } else {
-                            Text(item.marker)
-                                .font(Theme.serif(17))
-                                .foregroundStyle(Theme.amber)
-                                .frame(minWidth: 14, alignment: .trailing)
-                        }
-                        prose(item.text)
-                    }
-                    .padding(.leading, CGFloat(item.depth) * 18)
-                }
-            }
+            ListBlock(items: items)
         case let .code(language, text):
             VStack(alignment: .leading, spacing: 6) {
                 if let language {
@@ -247,7 +106,8 @@ private struct BlockView: View {
                 }
                 ScrollView(.horizontal, showsIndicators: false) {
                     Text(text)
-                        .font(.system(.footnote, design: .monospaced))
+                        .font(.system(.caption, design: .monospaced))
+                        .lineSpacing(4)
                         .foregroundStyle(Theme.text)
                         .textSelection(.enabled)
                         .fixedSize(horizontal: true, vertical: false)
@@ -258,24 +118,23 @@ private struct BlockView: View {
             .background(Theme.inset, in: .rect(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.line))
         case let .quote(text):
-            prose(text, color: Theme.muted)
-                .italic()
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(Theme.inset.opacity(0.6), in: .rect(cornerRadius: 10))
+            Prose(text: text, color: Theme.soft)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(Theme.surface.opacity(0.7), in: .rect(cornerRadius: 10))
         case let .table(header, rows):
             ScrollView(.horizontal, showsIndicators: false) {
                 Grid(alignment: .topLeading, horizontalSpacing: 14, verticalSpacing: 8) {
                     GridRow {
                         ForEach(Array(header.enumerated()), id: \.offset) { _, cell in
-                            AtMost(width: 240) { Text(Markdown.inline(cell, style: .footnote)).font(.footnote.weight(.semibold)) }
+                            AtMost(width: 240) { Text(Markdown.cell(cell)).font(.footnote.weight(.semibold)) }
                         }
                     }
                     Divider().gridCellUnsizedAxes(.horizontal)
                     ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                         GridRow {
                             ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
-                                AtMost(width: 240) { Text(Markdown.inline(cell, style: .footnote)).font(.footnote) }
+                                AtMost(width: 240) { Text(Markdown.cell(cell)).font(.footnote) }
                             }
                         }
                     }
@@ -288,15 +147,54 @@ private struct BlockView: View {
             Rectangle().fill(Theme.line).frame(height: 1).padding(.vertical, 4)
         }
     }
+}
 
-    private func prose(_ text: String, color: Color = Theme.text) -> some View {
-        Text(Markdown.inline(text))
-            .font(Theme.serif(17))
-            .lineSpacing(3)
+/// A paragraph in the reading face, set as on the web page.
+private struct Prose: View {
+    let text: String
+    var weight = Theme.SerifWeight.regular
+    var color = Theme.text
+    @ScaledMetric(relativeTo: .body) private var leading = Markdown.Reading.leading
+
+    var body: some View {
+        Text(Markdown.prose(text, weight: weight))
+            .font(Theme.serif(Markdown.Reading.size, weight: weight))
+            .lineSpacing(leading)
             .foregroundStyle(color)
-            .tint(Theme.amber)
+            .tint(Theme.amberBright)
             .textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct ListBlock: View {
+    let items: [Markdown.Item]
+    @ScaledMetric(relativeTo: .body) private var margin: CGFloat = 20
+
+    var body: some View {
+        let gap = items.contains { $0.spaced } ? Markdown.Reading.paragraph : Markdown.Reading.item
+        VStack(alignment: .leading, spacing: gap) {
+            ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    if let done = item.done {
+                        Image(systemName: done ? "checkmark.square.fill" : "square")
+                            .font(.subheadline)
+                            .foregroundStyle(done ? Theme.done : Theme.muted)
+                    } else {
+                        Text(item.depth > 0 && item.marker == "•" ? "◦" : item.marker)
+                            .font(Theme.serif(Markdown.Reading.size))
+                            .foregroundStyle(Theme.soft)
+                            .frame(minWidth: margin, alignment: .trailing)
+                    }
+                    VStack(alignment: .leading, spacing: Markdown.Reading.paragraph) {
+                        ForEach(Array(item.text.components(separatedBy: "\n\n").enumerated()), id: \.offset) { _, part in
+                            Prose(text: part)
+                        }
+                    }
+                }
+                .padding(.leading, CGFloat(item.depth) * 20)
+            }
+        }
     }
 }
 

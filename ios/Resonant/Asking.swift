@@ -204,6 +204,7 @@ struct OutgoingRow: View {
                 }
             }
         }
+        .padding(.vertical, 6)
         .task {
             // Nothing else to see for a voice note or a file: say so at once.
             if !item.text.isEmpty || item.attachments.contains(where: { $0.kind == "image" }) {
@@ -224,9 +225,11 @@ struct QueuedRow: View {
             Spacer(minLength: 48)
             VStack(alignment: .trailing, spacing: 6) {
                 Text(item.text.isEmpty ? "\(item.files ?? 0) files" : item.text)
+                    .font(.callout)
+                    .lineSpacing(4.5)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
-                    .background(Theme.bubble.opacity(0.6), in: .rect(cornerRadius: 20))
+                    .background(Theme.bubble, in: .rect(cornerRadius: 20))
                     .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(Theme.line, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
                 HStack(spacing: 10) {
                     Text(item.when == "queue" ? "Sends after this turn" : "Goes in at the next step")
