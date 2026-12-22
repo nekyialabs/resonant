@@ -17,6 +17,7 @@ import type {
   VersionInfo,
   VoiceServerInfo,
   SpeakingInfo,
+  CloudVoiceInfo,
 } from "../../server/protocol";
 export type { TerminalInfo, TerminalState } from "../../server/protocol";
 export type { AvailablePlugin, DiagnosticsInfo, ElicitationAsk, ExtensionsInfo, McpServerInfo, PluginInfo, SkillInfo, SkillState } from "../../server/protocol";
@@ -27,7 +28,18 @@ import type { AgentFacts, AgentTypeInfo, ContextInfo, MessageReactions } from ".
 import { requestError } from "./httpError";
 export { isUnreachable } from "./httpError";
 
-export type { ClodSettings, ClaudeUpdateJob, ClientMessage, MachineInfo, ServerMessage, SessionSummary, SpeakingInfo, VersionInfo, VoiceServerInfo };
+export type { ClodSettings, ClaudeUpdateJob, ClientMessage, CloudVoiceInfo, MachineInfo, ServerMessage, SessionSummary, SpeakingInfo, VersionInfo, VoiceServerInfo };
+
+/** What Settings › Hearing › Cloud can change. key: a new OpenRouter key, or "" to forget it. */
+export type CloudVoicePatch = {
+  key?: string;
+  apiOnly?: boolean;
+  words?: { on?: boolean; model?: string };
+  listening?: { on?: boolean; model?: string; maxSeconds?: number };
+  speaking?: { model?: string; voice?: string };
+  hereToo?: boolean;
+  capUsd?: number | null;
+};
 
 /** This machine. Other machines are reached through it, under /api/m/<id>/. */
 export const LOCAL = "local";
@@ -86,6 +98,10 @@ export function apiFor(machine: string) {
     speaking: () => fetch(`${base}/speaking`).then((r) => json<SpeakingInfo>(r)),
     setSpeaking: (patch: { choice?: SpeakingInfo["choice"]; elevenlabs?: { key?: string; voiceId?: string; model?: string } }) =>
       fetch(`${base}/speaking`, { ...post(patch), method: "PATCH" }).then((r) => json<SpeakingInfo>(r)),
+    /** Settings › Hearing › Cloud: the OpenRouter key (never sent back) and which voice jobs go to the cloud. */
+    cloudVoice: () => fetch(`${base}/cloud-voice`).then((r) => json<CloudVoiceInfo>(r)),
+    setCloudVoice: (patch: CloudVoicePatch) => fetch(`${base}/cloud-voice`, { ...post(patch), method: "PATCH" }).then((r) => json<CloudVoiceInfo>(r)),
+    testCloudVoice: () => fetch(`${base}/cloud-voice/test`, post({})).then((r) => json<{ ok: boolean; message: string; info: CloudVoiceInfo }>(r)),
     /** Some words in the chosen voice, as audio. */
     speak: async (text: string) => {
       const r = await fetch(`${base}/speak`, post({ text }));

@@ -16,9 +16,7 @@ import { speaking as thisSpeaking, type Speaking } from "./speak.js";
 // "apiOnly": true switches writing down and listening to the cloud and Speaking to Cloud,
 // remembering Speaking's choice before; false switches the cloud jobs off and puts it back.
 
-type Info = CloudVoiceInfo & { apiOnly: boolean; speakingChoice: string };
-
-export function cloudVoiceInfo(cloud: CloudVoice, speaking: Speaking): Info {
+export function cloudVoiceInfo(cloud: CloudVoice, speaking: Speaking): CloudVoiceInfo {
   const choice = speaking.info().choice;
   return { ...cloud.info(), apiOnly: cloud.apiOnly(choice), speakingChoice: choice };
 }

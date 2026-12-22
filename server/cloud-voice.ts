@@ -4,6 +4,11 @@ import path from "node:path";
 import { config } from "./config.js";
 import { SAMPLE_RATE } from "./listen/dsp.js";
 import { toWav } from "./listen/remote.js";
+import type { CloudModel, CloudUsage, CloudVoiceInfo } from "./protocol.js";
+
+export type { CloudModel, CloudUsage, CloudVoiceInfo } from "./protocol.js";
+/** What the page sees, but for Speaking's choice (the routes add it). */
+export type CloudInfo = Omit<CloudVoiceInfo, "apiOnly" | "speakingChoice">;
 import {
   LISTEN_PROMPT,
   LISTEN_SCHEMA,
@@ -38,20 +43,6 @@ export const OPENROUTER_URL = "https://openrouter.ai/api/v1";
 /** Where it was heard, for the agent: "Heard on OpenRouter, in the cloud." */
 export const CLOUD_PLACE = "OpenRouter, in the cloud";
 
-export interface CloudModel {
-  id: string;
-  label: string;
-  /** Speaking: the voice used when none is picked. */
-  voice?: string;
-  /** Speaking: gives raw 24 kHz samples only (no mp3), so Resonant makes the mp3 itself. */
-  pcm?: boolean;
-  /** Speaking: can copy a voice from a short sample. */
-  clones?: boolean;
-  /** Rough US dollars, for the month's estimate when OpenRouter doesn't say: per hour of audio, or per million characters. */
-  perHour?: number;
-  perMillionChars?: number;
-}
-
 /** Offered first in Settings; any other OpenRouter model id works too. Checked 22 December 2026. */
 export const CLOUD_MODELS: { words: CloudModel[]; listening: CloudModel[]; speaking: CloudModel[] } = {
   words: [
@@ -74,14 +65,6 @@ export const CLOUD_MODELS: { words: CloudModel[]; listening: CloudModel[]; speak
 
 type Job = "words" | "listening" | "speaking";
 
-export interface CloudUsage {
-  /** "2026-12": the month these count. */
-  month: string;
-  words: { seconds: number; cost: number };
-  listening: { seconds: number; cost: number };
-  speaking: { characters: number; cost: number };
-}
-
 export interface CloudSettings {
   key: string;
   words: { on: boolean; model: string };
@@ -98,20 +81,6 @@ export interface CloudSettings {
   usage: CloudUsage;
 }
 
-/** What the page sees (never the key). */
-export interface CloudVoiceInfo {
-  hasKey: boolean;
-  words: CloudSettings["words"];
-  listening: CloudSettings["listening"];
-  speaking: Omit<CloudSettings["speaking"], "sample"> & { sample: { transcript: string; bytes: number } | null };
-  hereToo: boolean;
-  capUsd: number | null;
-  capReached: boolean;
-  usage: CloudUsage;
-  /** This month's cost so far: what OpenRouter reported, plus an estimate where it didn't. */
-  spentUsd: number;
-  models: typeof CLOUD_MODELS;
-}
 
 const thisMonth = () => new Date().toISOString().slice(0, 7);
 const freshUsage = (): CloudUsage => ({
@@ -268,7 +237,7 @@ export class CloudVoice {
     return this.s.words.on && this.s.listening.on && speakingChoice === "cloud";
   }
 
-  info(): CloudVoiceInfo {
+  info(): CloudInfo {
     const sample = this.s.speaking.sample;
     let bytes = 0;
     if (sample) {
@@ -305,7 +274,7 @@ export class CloudVoice {
     speaking?: { model?: unknown; voice?: unknown; instructions?: unknown };
     hereToo?: unknown;
     capUsd?: unknown;
-  }): CloudVoiceInfo {
+  }): CloudInfo {
     const next: CloudSettings = structuredClone(this.s);
     if (patch.key !== undefined) {
       const k = typeof patch.key === "string" ? patch.key.trim() : "";
@@ -370,7 +339,7 @@ export class CloudVoice {
   }
 
   /** Keep a short recording of the voice to copy (for models that clone). Only sent when speaking with such a model. */
-  setSample(audio: Buffer, ext: string, transcript: string): CloudVoiceInfo {
+  setSample(audio: Buffer, ext: string, transcript: string): CloudInfo {
     if (!audio.length) throw new Error("The sample is empty.");
     if (audio.length > MAX_SAMPLE_BYTES) throw new Error("The sample is too big: keep it under 15 MB (10 to 30 seconds is plenty).");
     const e = /^\.(wav|mp3|m4a|ogg|opus|webm|flac)$/i.test(ext) ? ext.toLowerCase() : ".wav";
@@ -383,7 +352,7 @@ export class CloudVoice {
     return this.info();
   }
 
-  clearSample(): CloudVoiceInfo {
+  clearSample(): CloudInfo {
     this.clearSampleFile();
     this.s.speaking.sample = null;
     this.write();

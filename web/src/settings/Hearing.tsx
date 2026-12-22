@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { apiFor, type SpeakingInfo, type VoiceServerInfo } from "../api";
+import { apiFor, type CloudVoiceInfo, type SpeakingInfo, type VoiceServerInfo } from "../api";
 import { useAgentName } from "../agent";
 import { forgetSpeechReady } from "../components/SpeakButton";
 import type { RequestError } from "../httpError";
 import type { SpeechModelChoice, VoiceListening } from "../../../server/protocol";
 import { Select, type SelectOption } from "../components/ui/Select";
 import { ago } from "../time";
+import { CloudGroup, CloudSpeakingRows } from "./CloudVoice";
 import { Switch } from "./ext";
 import { useSettings } from "./sections";
 import { SavedNote, SettingsGroup, SettingsRow } from "./ui";
@@ -16,6 +17,22 @@ export function HearingSection() {
   const { machine, machines } = useSettings();
   const { settings, error, saved, save } = useMachineSettings(machine);
   const name = machines.find((m) => m.id === machine)?.name || "this machine";
+  // The cloud's settings: its own group, and Speaking's Cloud choice reads them too.
+  const [cloud, setCloud] = useState<CloudVoiceInfo | null>(null);
+  const [cloudOld, setCloudOld] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    setCloud(null);
+    setCloudOld(false);
+    apiFor(machine)
+      .cloudVoice()
+      .then((c) => !cancelled && setCloud(c))
+      .catch((err: RequestError) => !cancelled && err.status === 404 && setCloudOld(true));
+    return () => {
+      cancelled = true;
+    };
+  }, [machine]);
+  const reloadCloud = () => void apiFor(machine).cloudVoice().then(setCloud, () => undefined);
 
   return (
     <>
@@ -60,7 +77,8 @@ export function HearingSection() {
       </SettingsGroup>
       <SavedNote saved={saved} error={error} />
       <VoiceServerGroup machine={machine} machineName={name} />
-      <SpeakingGroup machine={machine} machineName={name} />
+      <CloudGroup machine={machine} machineName={name} cloud={cloud} setCloud={setCloud} old={cloudOld} />
+      <SpeakingGroup machine={machine} machineName={name} cloud={cloud} setCloud={setCloud} onChoice={reloadCloud} />
     </>
   );
 }
@@ -74,9 +92,22 @@ const CHOICE_HINTS: Record<SpeakingInfo["choice"], (agent: string) => string> = 
 
 /**
  * Who speaks the agent's words: Play under a reply, and the voice notes the agent sends. One
- * choice for both: off, the voice server, or ElevenLabs with the person's own key and voice.
+ * choice for both: off, the voice server, ElevenLabs with the person's own key and voice, or the
+ * cloud (a speech model on OpenRouter, CloudVoice.tsx).
  */
-function SpeakingGroup({ machine, machineName }: { machine: string; machineName: string }) {
+function SpeakingGroup({
+  machine,
+  machineName,
+  cloud,
+  setCloud,
+  onChoice,
+}: {
+  machine: string;
+  machineName: string;
+  cloud: CloudVoiceInfo | null;
+  setCloud: (c: CloudVoiceInfo) => void;
+  onChoice: () => void;
+}) {
   const agent = useAgentName();
   const [info, setInfo] = useState<SpeakingInfo | null>(null);
   const [old, setOld] = useState(false);
@@ -110,6 +141,13 @@ function SpeakingGroup({ machine, machineName }: { machine: string; machineName:
     };
   }, [machine]);
 
+  // "API only" in the Cloud group changes the choice here: follow it.
+  useEffect(() => {
+    if (!cloud || !info || cloud.speakingChoice === info.choice) return;
+    void apiFor(machine).speaking().then(setInfo, () => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cloud?.speakingChoice]);
+
   const save = async (patch: Parameters<ReturnType<typeof apiFor>["setSpeaking"]>[0]) => {
     setBusy("save");
     setError("");
@@ -119,6 +157,7 @@ function SpeakingGroup({ machine, machineName }: { machine: string; machineName:
       setInfo(v);
       setVoiceId(v.elevenlabs.voiceId);
       forgetSpeechReady();
+      if (patch.choice) onChoice();
       setSaved(true);
       setTimeout(() => setSaved(false), 1500);
     } catch (err) {
@@ -155,7 +194,7 @@ function SpeakingGroup({ machine, machineName }: { machine: string; machineName:
 
   const choice = info?.choice ?? "voice-server";
   const el = info?.elevenlabs;
-  const ready = choice === "voice-server" || choice === "cloud" || (choice === "elevenlabs" && el?.hasKey && el.voiceId);
+  const ready = choice === "voice-server" || (choice === "cloud" && cloud?.hasKey) || (choice === "elevenlabs" && el?.hasKey && el.voiceId);
   return (
     <section className="st-group">
       <h3 className="st-group-h">Speaking</h3>
@@ -173,9 +212,8 @@ function SpeakingGroup({ machine, machineName }: { machine: string; machineName:
             options={[
               { value: "voice-server", label: "Voice server" },
               { value: "elevenlabs", label: "ElevenLabs" },
+              ...(cloud || choice === "cloud" ? [{ value: "cloud", label: "Cloud" }] : []),
               { value: "off", label: "Off" },
-              // Set through the cloud settings for now; its own section in Settings comes with the page work.
-              ...(choice === "cloud" ? [{ value: "cloud", label: "Cloud" }] : []),
             ]}
           />
         </SettingsRow>
@@ -228,6 +266,7 @@ function SpeakingGroup({ machine, machineName }: { machine: string; machineName:
             </SettingsRow>
           </>
         )}
+        {choice === "cloud" && cloud && <CloudSpeakingRows machine={machine} cloud={cloud} setCloud={setCloud} setError={setError} />}
         {choice !== "off" && (
           <div className="st-row vs-acts">
             <button type="button" className="btn sm" disabled={!ready || busy !== ""} onClick={() => void tryIt()}>

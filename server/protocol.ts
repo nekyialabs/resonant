@@ -1080,3 +1080,44 @@ export interface SpeakingInfo {
   /** The models offered for ElevenLabs, best first. */
   elevenlabsModels: { id: string; label: string }[];
 }
+
+/** Voice in the cloud (Settings › Hearing › Cloud, server/cloud-voice.ts): an OpenRouter model offered for a job. */
+export interface CloudModel {
+  id: string;
+  label: string;
+  /** Speaking: the voice used when none is picked. */
+  voice?: string;
+  /** Speaking: gives raw 24 kHz samples only (no mp3), so Resonant makes the mp3 itself. */
+  pcm?: boolean;
+  /** Speaking: can copy a voice from a short sample. */
+  clones?: boolean;
+  /** Rough US dollars, for the month's estimate when OpenRouter doesn't say: per hour of audio, or per million characters. */
+  perHour?: number;
+  perMillionChars?: number;
+}
+
+export interface CloudUsage {
+  /** "2026-12": the month these count. */
+  month: string;
+  words: { seconds: number; cost: number };
+  listening: { seconds: number; cost: number };
+  speaking: { characters: number; cost: number };
+}
+
+/** What the page sees (never the key). */
+export interface CloudVoiceInfo {
+  hasKey: boolean;
+  words: { on: boolean; model: string };
+  listening: { on: boolean; model: string; maxSeconds: number };
+  speaking: { model: string; voice: string; instructions: string; sample: { transcript: string; bytes: number } | null };
+  hereToo: boolean;
+  capUsd: number | null;
+  capReached: boolean;
+  usage: CloudUsage;
+  /** This month's cost so far: what OpenRouter reported, plus an estimate where it didn't. */
+  spentUsd: number;
+  /** Every voice job in the cloud (Speaking set to Cloud too). */
+  apiOnly: boolean;
+  speakingChoice: SpeakingChoice;
+  models: { words: CloudModel[]; listening: CloudModel[]; speaking: CloudModel[] };
+}
