@@ -1,6 +1,6 @@
 # Third-party software and models
 
-Resonant's own code is under the [Apache License 2.0](LICENSE). It uses the software and models below, each under its own licence. None of them is copied into this repository: npm installs the packages, and the models download on first use.
+Resonant's own code is under the [Apache License 2.0](LICENSE). It uses the software and models below, each under its own licence. Apart from the iPhone app's font, none of them is copied into this repository: npm installs the packages, and the models download on first use.
 
 ## Installed by npm
 
@@ -12,7 +12,7 @@ Resonant's own code is under the [Apache License 2.0](LICENSE). It uses the soft
 | [node-pty](https://github.com/microsoft/node-pty) (optional) | MIT | The Workbench terminal. |
 | [web-push](https://github.com/web-push-libs/web-push) | MPL-2.0 | Sends notifications. Used as published, unchanged. |
 | [jsfive](https://github.com/usnistgov/jsfive) | NIST (public domain in the US, with a notice) | Reads YAMNet's weights file. |
-| Fonts: Inter, JetBrains Mono, Lora (`@fontsource`) | SIL Open Font License 1.1 | Bundled into the built page. |
+| Fonts: Inter, JetBrains Mono, Lora (`@fontsource`) | SIL Open Font License 1.1 | Bundled into the built page. The iPhone app carries its own copy of Lora (`ios/Resonant/Fonts`, with its licence). |
 | Everything else | MIT, ISC, BSD, Apache-2.0 or similar | See each package in `node_modules`, or `npx license-checker`. |
 
 Development only: `axe-core` and `lightningcss` (MPL-2.0), `caniuse-lite` (CC-BY-4.0).

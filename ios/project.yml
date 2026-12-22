@@ -45,6 +45,7 @@ targets:
           - CFBundleURLName: com.nekyialabs.resonant
             CFBundleURLSchemes: [resonant]
         ITSAppUsesNonExemptEncryption: false
+        UIAppFonts: [Lora-Regular.ttf, Lora-Italic.ttf, Lora-Medium.ttf, Lora-SemiBold.ttf, Lora-SemiBoldItalic.ttf]
         # Resonant is usually reached over HTTPS (its Tailscale address). This also lets it reach
         # one at a plain http address on the home network.
         NSAppTransportSecurity:

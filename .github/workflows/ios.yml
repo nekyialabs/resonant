@@ -49,9 +49,9 @@ jobs:
           sudo xcode-select -s "$xcode"
           xcodebuild -version
 
-      - name: Check how the message feed's rows merge
+      - name: Check how the feed's rows merge and how replies are read
         run: |
-          swiftc Resonant/Models.swift Resonant/FeedMerge.swift checks/main.swift -o "$RUNNER_TEMP/checks"
+          swiftc Resonant/Models.swift Resonant/FeedMerge.swift Resonant/MarkdownBlocks.swift Resonant/WorkFolding.swift checks/main.swift -o "$RUNNER_TEMP/checks"
           "$RUNNER_TEMP/checks"
 
       - name: Version numbers
@@ -73,8 +73,8 @@ jobs:
             -destination 'generic/platform=iOS Simulator' -derivedDataPath build/sim \
             MARKETING_VERSION=${{ steps.version.outputs.version }} \
             CURRENT_PROJECT_VERSION=${{ steps.version.outputs.build }} \
-            CODE_SIGNING_ALLOWED=NO build | tail -40
-          test -d build/sim/Build/Products/Debug-iphonesimulator/Resonant.app
+            CODE_SIGNING_ALLOWED=NO build > "$RUNNER_TEMP/build.txt" 2>&1 || { grep -E "error:" "$RUNNER_TEMP/build.txt" | sort -u; tail -40 "$RUNNER_TEMP/build.txt"; exit 1; }
+          tail -5 "$RUNNER_TEMP/build.txt"
 
       - name: Screenshots
         run: scripts/screenshots.sh build/sim/Build/Products/Debug-iphonesimulator/Resonant.app build/screenshots
