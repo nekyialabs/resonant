@@ -51,27 +51,28 @@ struct SavedConnection: Codable, Equatable {
     }
 }
 
-/// The device key, kept in the Keychain on this iPhone only (never in a backup that leaves it).
+/// The device key, and what Bark needs (Settings/Alerts.swift), kept in the Keychain on this iPhone
+/// only (never in a backup that leaves it).
 enum Keychain {
     private static let service = "com.nekyialabs.resonant"
-    private static let account = "device-key"
+    static let deviceKey = "device-key"
 
-    private static var query: [String: Any] {
+    private static func query(_ account: String) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
          kSecAttrService as String: service,
          kSecAttrAccount as String: account]
     }
 
-    static func save(_ key: String) {
-        SecItemDelete(query as CFDictionary)
-        var item = query
+    static func save(_ key: String, as account: String = deviceKey) {
+        SecItemDelete(query(account) as CFDictionary)
+        var item = query(account)
         item[kSecValueData as String] = Data(key.utf8)
         item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         SecItemAdd(item as CFDictionary, nil)
     }
 
-    static func load() -> String? {
-        var item = query
+    static func load(_ account: String = deviceKey) -> String? {
+        var item = query(account)
         item[kSecReturnData as String] = true
         item[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: AnyObject?
@@ -79,7 +80,7 @@ enum Keychain {
         return String(data: data, encoding: .utf8)
     }
 
-    static func delete() {
-        SecItemDelete(query as CFDictionary)
+    static func delete(_ account: String = deviceKey) {
+        SecItemDelete(query(account) as CFDictionary)
     }
 }

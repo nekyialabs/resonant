@@ -14,6 +14,13 @@ struct MachineInfo: Codable, Identifiable, Hashable {
     var online: Bool
     var error: String?
     var agentName: String?
+    var url: String?
+    var platform: String?
+    /// The commit its Resonant was built from.
+    var commit: String?
+
+    /// What the agent there is called.
+    var agent: String { agentName ?? "Claude" }
 }
 
 struct SessionSummary: Codable, Identifiable, Hashable {

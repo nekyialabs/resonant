@@ -26,6 +26,12 @@ final class AppModel {
     var models: [String: ModelList] = [:]
     /// A session to open now (a new one that just started, or one a fork moved to).
     var openRequest: SessionRef?
+    /// The tab on screen.
+    var place: Place
+    /// How this iPhone hears from the agent while you're elsewhere.
+    let alerts: Alerts
+    /// The session to open comes from an alert, so it goes in place of whatever chat was open.
+    @ObservationIgnored var fromAlert = false
     /// A new session being started: why it didn't, when it didn't.
     var startError: String?
     var starting = false
@@ -47,6 +53,9 @@ final class AppModel {
 
     init() {
         demo = UserDefaults.standard.bool(forKey: "demo")
+        // `-place home` when launched picks the first place (the screenshot script uses it).
+        place = Place(rawValue: UserDefaults.standard.string(forKey: "place") ?? "") ?? .sessions
+        alerts = Alerts(demo: demo)
         if demo {
             machines = Demo.machines
             sessions = Demo.sessions
@@ -58,14 +67,24 @@ final class AppModel {
                 sessions[machine.id] = Cache.read([SessionSummary].self, "sessions-\(machine.id)") ?? []
             }
         }
+        alerts.app = self
     }
 
     // MARK: Connecting
 
-    /// A resonant://pair link: from the in-app scanner, the Camera app, or pasted.
+    /// A resonant:// link: `pair` from the in-app scanner, the Camera app, or pasted; `session`
+    /// from an alert that was tapped, which opens that chat from wherever the app was.
     func open(_ url: URL) {
-        guard let link = PairingLink(url) else { return }
-        Task { await pair(link) }
+        if let chat = ChatLink(url) {
+            guard isConnected else { return }
+            place = .sessions
+            guard alerts.onScreen != chat else { return }
+            let title = sessions[chat.machine]?.first { $0.sessionId == chat.sessionId }?.title
+            fromAlert = true
+            openRequest = SessionRef(machine: chat.machine, sessionId: chat.sessionId, title: title ?? "")
+        } else if let link = PairingLink(url) {
+            Task { await pair(link) }
+        }
     }
 
     func pair(_ link: PairingLink) async {
@@ -89,6 +108,7 @@ final class AppModel {
             connection = saved
             api = ResonantAPI(server: link.server, key: paired.key)
             await refresh()
+            await alerts.sync()
         } catch {
             pairError = Self.say(error)
         }
@@ -122,12 +142,14 @@ final class AppModel {
     /// instead of when their next try comes round.
     func wake() async {
         for socket in sockets.values { socket.wake() }
+        alerts.wake()
         await refresh()
     }
 
     /// Leaving the screen: the iPhone may close the app without another word.
     func rest() {
         for conversation in recent { conversation.saveUnsent() }
+        alerts.rest()
     }
 
     /// The machines and their sessions. Asked twice at once, it's read once.
@@ -283,12 +305,14 @@ final class AppModel {
 
     func listen(_ conversation: ConversationModel) {
         listeners[conversation.ref.sessionId] = WeakConversation(conversation)
+        alerts.onScreen = ChatLink(machine: conversation.ref.machine, sessionId: conversation.ref.sessionId)
         conversation.willSubscribe()
         socket(for: conversation.ref.machine)?.send(["type": "subscribe", "sessionId": conversation.ref.sessionId, "feed": 1])
     }
 
     func stopListening(_ conversation: ConversationModel) {
         let id = conversation.ref.sessionId
+        if alerts.onScreen == ChatLink(machine: conversation.ref.machine, sessionId: id) { alerts.onScreen = nil }
         guard listeners[id]?.value === conversation else { return }
         listeners[id] = nil
         sockets[conversation.ref.machine]?.send(["type": "unsubscribe", "sessionId": id])
@@ -419,6 +443,10 @@ final class AppModel {
         case "status":
             guard let id = envelope.sessionId, let status = envelope.status else { return }
             if let index = sessions[machine]?.firstIndex(where: { $0.sessionId == id }), sessions[machine]?[index].status != status {
+                if let session = sessions[machine]?[index] {
+                    alerts.heard(ChatLink(machine: machine, sessionId: id), title: session.title,
+                                 agent: machines.first { $0.id == machine }?.agentName ?? "Claude", from: session.status, to: status)
+                }
                 sessions[machine]?[index].status = status
             }
             listeners[id]?.value?.heard(status: status)
