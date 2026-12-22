@@ -23,5 +23,7 @@ struct RootView: View {
         }
         .tabBarMinimizeBehavior(.onScrollDown)
         .tint(Theme.amber)
+        // Home and Command open sessions too: show them where sessions live.
+        .onChange(of: model.openRequest) { _, ref in if ref != nil { model.place = .sessions } }
     }
 }

@@ -26,6 +26,8 @@ final class AppModel {
     var models: [String: ModelList] = [:]
     /// A session to open now (a new one that just started, or one a fork moved to).
     var openRequest: SessionRef?
+    /// Counts up each time a machine says Home, Command or Keep changed, so those pages read again.
+    var homeChanges = 0
     /// The tab on screen.
     var place: Place
     /// How this iPhone hears from the agent while you're elsewhere.
@@ -440,6 +442,9 @@ final class AppModel {
         switch envelope.type {
         case "sessions_changed":
             refreshSoon(machine: machine)
+            homeChanges += 1
+        case "home_changed", "keep_changed":
+            homeChanges += 1
         case "status":
             guard let id = envelope.sessionId, let status = envelope.status else { return }
             if let index = sessions[machine]?.firstIndex(where: { $0.sessionId == id }), sessions[machine]?[index].status != status {

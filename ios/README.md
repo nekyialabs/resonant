@@ -44,7 +44,10 @@ cd ios && xcodegen generate && open Resonant.xcodeproj
 | `Resonant/Composer.swift`          | The message box: words, photos, files, voice notes, model and mode       |
 | `Resonant/Asking.swift`            | Approvals, MCP forms, and messages on their way or waiting               |
 | `Resonant/DetailsSheet.swift`      | A session's details: name, model, mode, background, pin and settle       |
-| `Resonant/HomeView.swift`          | Home, with Command and Keep as its tabs (made-up content until its step) |
+| `Resonant/HomeModel.swift`         | Reads and writes Home, Command and Keep on each machine                  |
+| `Resonant/HomeModels.swift`        | What Home, Command and Keep read from the server                         |
+| `Resonant/HomeView.swift`          | Home and Command: the mantel, notes, countdowns; what waits on you       |
+| `Resonant/KeepView.swift`          | Keep's Ledger for today: care, routines, doors, the week's question      |
 | `Resonant/OrbView.swift`           | The orb, drawn by `Orb.metal` (the web page's orb shader, in Metal)      |
 | `Resonant/SettingsView.swift`      | Settings: the connection, this iPhone, the machine, Resonant             |
 | `Resonant/Settings/`               | Settings' pages, one file per kind (see below)                           |
