@@ -14,8 +14,8 @@ enum Demo {
     static let openWork = UserDefaults.standard.bool(forKey: "openWork")
 
     static let machines: [MachineInfo] = [
-        MachineInfo(id: localMachine, name: "studio-pc", local: true, online: true, agentName: agent),
-        MachineInfo(id: "cloud-box", name: "cloud-box", local: false, online: true, agentName: agent),
+        MachineInfo(id: localMachine, name: "studio-pc", local: true, online: true, agentName: agent, platform: "win32", commit: "4f2c1ab"),
+        MachineInfo(id: "cloud-box", name: "cloud-box", local: false, online: true, agentName: agent, url: "https://cloud-box.example.ts.net", platform: "linux", commit: "4f2c1ab"),
     ]
 
     private static let now = Date().timeIntervalSince1970 * 1000

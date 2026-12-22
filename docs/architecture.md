@@ -140,6 +140,7 @@ server/
   peers.ts           this machine's side: pairing codes and peer keys other machines sign in with
   pair.ts            the `npm run pair` command
   push.ts            web push: notifications for approvals and finished turns, and the device list
+  bark.ts            the same notifications for the iPhone app, encrypted and sent through the Bark app
 web/src/
   App.tsx            sign-in, sidebar, new session, routing
   SessionView.tsx    a session: header, transcript, approvals, composer

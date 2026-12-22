@@ -25,7 +25,7 @@ cd ios && xcodegen generate && open Resonant.xcodeproj
 
 | File                               | What it is                                                               |
 | ---------------------------------- | ------------------------------------------------------------------------ |
-| `Resonant/ResonantApp.swift`       | The app's entry point; opens `resonant://pair` links                     |
+| `Resonant/ResonantApp.swift`       | The app's entry point; opens `resonant://` links, light or dark          |
 | `Resonant/RootView.swift`          | The glass tab bar: Sessions, Home, Settings                              |
 | `Resonant/AppModel.swift`          | The connection, machines, sessions, live sockets and the offline copy    |
 | `Resonant/Connection.swift`        | The connect link, the saved connection, the device key in the Keychain   |
@@ -47,11 +47,20 @@ cd ios && xcodegen generate && open Resonant.xcodeproj
 | `Resonant/HomeView.swift`          | Home, with Command and Keep as its tabs (made-up content until its step) |
 | `Resonant/OrbView.swift`           | The orb, drawn by `Orb.metal` (the web page's orb shader, in Metal)      |
 | `Resonant/SettingsView.swift`      | Settings: the connection, this iPhone, the machine, Resonant             |
+| `Resonant/Settings/`               | Settings' pages, one file per kind (see below)                           |
 | `Resonant/Theme.swift`             | Resonant's colours, the warm background, solid cards                     |
 | `Resonant/Demo.swift`              | Made-up content for `-demo YES`, which the screenshots use               |
 | `checks/main.swift`                | Checks of the app's plain logic that need no Simulator (see below)       |
 
-The app reads conversations from the server's [message feed](../docs/feed.md) and connects with a [device key](../docs/machines.md#devices-the-iphone-app). Launch arguments for trying it: `-demo YES` (made-up content), `-place sessions|home|settings`, `-homePage Home|Command|Keep`, `-openSession <id>`, `-demoSlow YES` (sessions take a moment to load, as over a slow connection), `-tour <id>,<id>,<id>` (opens one session after another), `-showRow <n>` (opens the session at that row), `-openWork YES` (folded work starts open) and `-send <words>` (sends a message in the open session).
+The app reads conversations from the server's [message feed](../docs/feed.md) and connects with a [device key](../docs/machines.md#devices-the-iphone-app). Launch arguments for trying it: `-demo YES` (made-up content), `-place sessions|home|settings`, `-homePage Home|Command|Keep`, `-openSession <id>`, `-settingsPage <name>` (a page of Settings, by its name in `SettingsPage`), `-settingsDetail <MCP server>`, `-demoSlow YES` (sessions take a moment to load, as over a slow connection), `-tour <id>,<id>,<id>` (opens one session after another), `-showRow <n>` (opens the session at that row), `-openWork YES` (folded work starts open) and `-send <words>` (sends a message in the open session).
+
+In `Resonant/Settings/`:
+
+- `Alerts.swift` decides how this iPhone hears from the agent and talks to the server's [`bark.ts`](../server/bark.ts); `AlertsView.swift` is its page and the Bark setup.
+- `SettingsKit.swift` has what every page uses: one machine's API, a loaded value whose changes show at once and go back when refused, and the rows. `SettingsWire.swift` is what the server sends, and `DemoSettings.swift` its made-up answers.
+- `MachinePages.swift` (Defaults, General, Terminal, Keep, Usage), `RoutinesPage.swift`, `ExtensionsPages.swift` (MCP servers, skills, plugins), `HearingPage.swift` and `DiagnosticsPage.swift` are for the machine picked in Settings. `ResonantPages.swift` has Machines, Devices and Claude Code.
+
+A setting a machine doesn't send yet shows as "Update <name>'s Resonant to use this".
 
 The checks of how rows merge, how work folds and how replies are split into blocks run anywhere Swift does:
 

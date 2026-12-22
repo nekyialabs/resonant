@@ -4,6 +4,8 @@ struct APIError: LocalizedError {
     let message: String
     /// The server no longer knows this iPhone's key (revoked in Settings › Devices).
     var revoked = false
+    /// The answer's HTTP status: 404 is a server that doesn't have this yet.
+    var status = 0
     var errorDescription: String? { message }
 }
 
@@ -12,6 +14,8 @@ final class ResonantAPI {
     let server: URL
     private let key: String
     private let session: URLSession
+    /// For what takes a while: a plugin update, an answer spoken aloud.
+    private let patient: URLSession
 
     init(server: URL, key: String) {
         self.server = server
@@ -20,6 +24,8 @@ final class ResonantAPI {
         config.timeoutIntervalForRequest = 20
         config.waitsForConnectivity = false
         session = URLSession(configuration: config)
+        config.timeoutIntervalForRequest = 200
+        patient = URLSession(configuration: config)
     }
 
     /// Where one machine's API is: "/api" for the one connected to, "/api/m/<id>" for a paired one.
@@ -46,8 +52,8 @@ final class ResonantAPI {
         return request
     }
 
-    func data(_ path: String, method: String = "GET", json: [String: Any]? = nil) async throws -> Data {
-        let (data, response) = try await session.data(for: request(path, method: method, json: json))
+    func data(_ path: String, method: String = "GET", json: [String: Any]? = nil, timeout: TimeInterval = 20) async throws -> Data {
+        let (data, response) = try await (timeout > 20 ? patient : session).data(for: request(path, method: method, json: json))
         try Self.check(data, response)
         return data
     }
@@ -73,7 +79,7 @@ final class ResonantAPI {
     static func check(_ data: Data, _ response: URLResponse) throws {
         guard let http = response as? HTTPURLResponse, !(200 ..< 300).contains(http.statusCode) else { return }
         let said = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String
-        throw APIError(message: said ?? "Resonant answered \(http.statusCode)", revoked: http.statusCode == 401)
+        throw APIError(message: said ?? "Resonant answered \(http.statusCode)", revoked: http.statusCode == 401, status: http.statusCode)
     }
 
     struct Paired: Decodable {

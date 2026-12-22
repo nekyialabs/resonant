@@ -8,6 +8,7 @@ import { requireAuth, requireOwner } from "./auth.js";
 import { sessionInfo } from "./sessions.js";
 import type { ServerMessage } from "./protocol.js";
 import { agentName, withAgentName } from "./clod-settings.js";
+import { hasBark, isBarkId, listBark, registerBark, removeBark, renameBark, sendBark, testBark } from "./bark.js";
 
 // Web push: a phone or browser that turned notifications on gets one when a session needs
 // approval, finishes a turn, or stops with an error, even with Resonant closed. The service
@@ -119,11 +120,11 @@ function validSub(body: unknown): body is PushSubscription {
   const s = body as PushSubscription;
   return Boolean(
     s &&
-      typeof s.endpoint === "string" &&
-      /^https:\/\//.test(s.endpoint) &&
-      s.endpoint.length < 2048 &&
-      typeof s.keys?.p256dh === "string" &&
-      typeof s.keys?.auth === "string",
+    typeof s.endpoint === "string" &&
+    /^https:\/\//.test(s.endpoint) &&
+    s.endpoint.length < 2048 &&
+    typeof s.keys?.p256dh === "string" &&
+    typeof s.keys?.auth === "string",
   );
 }
 
@@ -207,6 +208,8 @@ function wants(s: StoredSub, kind: PushPayload["kind"]): boolean {
 }
 
 export async function sendPush(payload: PushPayload, only?: StoredSub[]): Promise<void> {
+  // iPhones with the Resonant app get theirs through Bark (bark.ts).
+  if (!only) void sendBark(payload);
   const targets = (only ?? subs).filter((s) => wants(s, payload.kind));
   if (!targets.length) return;
   let changed = false;
@@ -243,10 +246,11 @@ export async function sendPush(payload: PushPayload, only?: StoredSub[]): Promis
  * also gets each notification, for paired machines that watch this one.
  */
 export function observeForPush(sessionId: string, message: ServerMessage, forward?: (p: PushPayload) => void): void {
-  if (!subs.length && !forward) return;
+  const anyone = subs.length > 0 || hasBark();
+  if (!anyone && !forward) return;
   void payloadFor(sessionId, message).then((p) => {
     if (!p) return;
-    if (subs.length) void sendPush(p);
+    if (anyone) void sendPush(p);
     forward?.(p);
   });
 }
@@ -359,7 +363,7 @@ async function titleOf(sessionId: string): Promise<string> {
   }
 }
 
-function cleanPrefs(body: unknown): PushPrefs | null {
+export function cleanPrefs(body: unknown): PushPrefs | null {
   const p = body as Partial<PushPrefs> | null;
   if (!p || typeof p !== "object") return null;
   const time = (v: unknown, fallback: string) => (typeof v === "string" && /^\d{1,2}:\d{2}$/.test(v) ? v : fallback);
@@ -380,6 +384,7 @@ function cleanPrefs(body: unknown): PushPrefs | null {
 
 export function registerPush(app: Express, withHooks?: PushHooks): void {
   if (withHooks) hooks = withHooks;
+  registerBark(app);
   app.get("/api/push/key", requireAuth, (_req, res) => {
     res.json({ publicKey: keys.publicKey });
   });
@@ -456,9 +461,9 @@ export function registerPush(app: Express, withHooks?: PushHooks): void {
 
   // Every device that gets notifications, for Settings › Notifications. The one asking
   // passes its own endpoint (if it has one) so the list can say "This device".
+  // iPhones that hear through Bark are in it too.
   const listDevices = (mine: unknown): PushDevice[] =>
-    [...subs]
-      .sort((a, b) => b.addedAt - a.addedAt)
+    subs
       .map((s) => ({
         id: deviceId(s.endpoint),
         name: s.name || (s.browser ? `${s.browser} on ${s.device.replace(/^(Android|Windows) .*/, "$1")}` : s.device),
@@ -468,14 +473,21 @@ export function registerPush(app: Express, withHooks?: PushHooks): void {
         lastSentAt: s.lastSentAt ?? null,
         prefs: s.prefs ?? DEFAULT_PREFS,
         current: typeof mine === "string" && s.endpoint === mine,
-      }));
+      }))
+      .concat(listBark())
+      .sort((a, b) => b.addedAt - a.addedAt);
   app.get("/api/push/devices", requireOwner, (req, res) => {
     res.json({ devices: listDevices(req.query.endpoint) });
   });
   const byId = (id: unknown) => subs.find((s) => deviceId(s.endpoint) === id);
   app.post("/api/push/devices/:id", requireOwner, (req, res) => {
-    const target = byId(req.params.id);
     const name = req.body?.name;
+    if (isBarkId(req.params.id) && typeof name === "string") {
+      if (!renameBark(req.params.id, name)) res.status(404).json({ error: "That iPhone isn't signed up any more." });
+      else res.json({ devices: listDevices(req.body?.endpoint) });
+      return;
+    }
+    const target = byId(req.params.id);
     if (!target || typeof name !== "string") {
       res.status(target ? 400 : 404).json({ error: target ? "A name is needed." : "That device isn't signed up any more." });
       return;
@@ -485,19 +497,33 @@ export function registerPush(app: Express, withHooks?: PushHooks): void {
     res.json({ devices: listDevices(req.body?.endpoint) });
   });
   app.delete("/api/push/devices/:id", requireOwner, (req, res) => {
+    if (isBarkId(req.params.id)) removeBark(req.params.id);
     const before = subs.length;
     subs = subs.filter((s) => deviceId(s.endpoint) !== req.params.id);
     if (subs.length !== before) saveSubs();
     res.json({ devices: listDevices(req.query.endpoint) });
   });
   app.post("/api/push/devices/:id/test", requireOwner, async (req, res) => {
+    if (isBarkId(req.params.id)) {
+      try {
+        if (await testBark(req.params.id)) res.json({ ok: true });
+        else res.status(404).json({ error: "That iPhone isn't signed up any more." });
+      } catch (err) {
+        res.status(502).json({ error: (err as Error).message });
+      }
+      return;
+    }
     const target = byId(req.params.id);
     if (!target) {
       res.status(404).json({ error: "That device isn't signed up any more." });
       return;
     }
     try {
-      await webpush.sendNotification(target, JSON.stringify({ kind: "test", sessionId: "", title: "Resonant", body: "A test from Settings › Notifications." } satisfies PushPayload), { TTL: 60 });
+      await webpush.sendNotification(
+        target,
+        JSON.stringify({ kind: "test", sessionId: "", title: "Resonant", body: "A test from Settings › Notifications." } satisfies PushPayload),
+        { TTL: 60 },
+      );
       target.lastSentAt = Date.now();
       saveSubs();
       res.json({ ok: true });
@@ -515,7 +541,11 @@ export function registerPush(app: Express, withHooks?: PushHooks): void {
       return;
     }
     try {
-      await webpush.sendNotification(target, JSON.stringify({ kind: "test", sessionId: "", title: "Resonant", body: "Notifications work on this device." } satisfies PushPayload), { TTL: 60 });
+      await webpush.sendNotification(
+        target,
+        JSON.stringify({ kind: "test", sessionId: "", title: "Resonant", body: "Notifications work on this device." } satisfies PushPayload),
+        { TTL: 60 },
+      );
       res.json({ ok: true });
     } catch (err) {
       res.status(502).json({ error: `The push service refused it: ${(err as Error).message}` });

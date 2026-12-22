@@ -571,7 +571,9 @@ private struct ToolRow: View {
 
     private var verb: String {
         if let agent = row.agent?.description, !agent.isEmpty { return agent }
-        return ToolWords.verb(row.name ?? "Tool", running: row.state == "running" || row.state == "waiting")
+        // Not "Running": it hasn't begun, and won't until you say so.
+        if row.state == "waiting" { return "Waiting for you" }
+        return ToolWords.verb(row.name ?? "Tool", running: row.state == "running")
     }
 
     /// How it went, when that's worth a word.
