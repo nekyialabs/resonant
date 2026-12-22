@@ -6,12 +6,11 @@ enum Place: String, Hashable {
 
 /// The three places, in iOS 26's glass tab bar.
 struct RootView: View {
-    @Environment(AppModel.self) private var app
-    // `-place home` when launched picks the first place (the screenshot script uses it).
-    @State private var place = Place(rawValue: UserDefaults.standard.string(forKey: "place") ?? "") ?? .sessions
+    @Environment(AppModel.self) private var model
 
     var body: some View {
-        TabView(selection: $place) {
+        @Bindable var model = model
+        TabView(selection: $model.place) {
             Tab("Sessions", systemImage: "text.bubble", value: Place.sessions) {
                 SessionsView()
             }
@@ -25,6 +24,6 @@ struct RootView: View {
         .tabBarMinimizeBehavior(.onScrollDown)
         .tint(Theme.amber)
         // Home and Command open sessions too: show them where sessions live.
-        .onChange(of: app.openRequest) { _, ref in if ref != nil { place = .sessions } }
+        .onChange(of: model.openRequest) { _, ref in if ref != nil { model.place = .sessions } }
     }
 }

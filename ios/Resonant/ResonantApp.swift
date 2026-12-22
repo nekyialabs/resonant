@@ -5,12 +5,14 @@ import SwiftUI
 struct ResonantApp: App {
     @State private var model = AppModel()
     @Environment(\.scenePhase) private var phase
+    @AppStorage(Look.key) private var look = Look.system
 
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environment(model)
-                // resonant://pair links: from the Camera app reading the connect code, or a tap.
+                .preferredColorScheme(look.scheme)
+                // resonant:// links: the connect code read by the Camera app, or a tapped alert.
                 .onOpenURL { model.open($0) }
                 .task { await model.refresh() }
                 .onChange(of: phase) { _, now in

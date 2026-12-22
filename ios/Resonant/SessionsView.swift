@@ -38,11 +38,14 @@ struct SessionsView: View {
         .sheet(isPresented: $composing) {
             NewSessionView(machine: onlyMachine.isEmpty ? nil : onlyMachine)
         }
-        .onChange(of: model.openRequest) { _, ref in
-            // A new session started (or a fork moved on): open it.
+        .onChange(of: model.openRequest, initial: true) { _, ref in
+            // A new session started, a fork moved on, or an alert was tapped (which may be what
+            // opened the app): open it.
             guard let ref else { return }
             model.openRequest = nil
             composing = false
+            if model.fromAlert { path = NavigationPath() }
+            model.fromAlert = false
             path.append(ref)
         }
     }
@@ -186,11 +189,6 @@ struct SessionsView: View {
 
     /// `-openSession <id>` at launch opens that conversation (the screenshot script uses it).
     private func openFromLaunch() {
-        // Asked for from Home while this tab wasn't showing yet.
-        if let ref = model.openRequest {
-            model.openRequest = nil
-            path.append(ref)
-        }
         if UserDefaults.standard.string(forKey: "sheet") == "new" { composing = true }
         if model.demo, let stops = UserDefaults.standard.string(forKey: "tour") {
             // `-tour a,b,a`: opens one session after another, as a person going between them.

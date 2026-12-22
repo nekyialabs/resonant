@@ -2,7 +2,9 @@
 
 Resonant has a native iPhone app, built in SwiftUI with iOS 26's glass look. It talks to a Resonant you already run, the same one you open in the browser. You install it with **SideStore** and a free Apple ID: no Mac, no App Store and no paid Apple developer account.
 
-**Where it stands.** The app is early. It connects to your Resonant, lists your sessions on every machine, and shows conversations live, with their background pictures, and keeps a copy to read when it can't reach your Resonant. Writing, voice notes and approvals come in the next updates; Home, Command and Keep still show made-up content. Until then, keep using Resonant in Safari for those, as in [Use Resonant on your phone](phone.md).
+**Where it stands.** The app is early. It connects to your Resonant, lists your sessions on every machine, shows conversations live, and keeps a copy to read when it can't reach your Resonant. You can write, send photos, files and voice notes, start sessions, answer approvals and questions, change your settings, and get alerts. Home, Command and Keep still show made-up content. Until they're connected, use Resonant in Safari for those, as in [Use Resonant on your phone](phone.md).
+
+A few settings stay on the web page for now: adding MCP servers, finding and installing plugins, writing routines, passkeys, and Keep's export and import.
 
 ## What you need
 
@@ -38,6 +40,22 @@ SideStore is a free, open-source app that installs apps on your iPhone and renew
 
 Your Resonant must be new enough to have **Settings › Devices**. The iPhone reaches it the same way Safari does, so Tailscale has to be on on the phone.
 
+## Alerts on your iPhone
+
+Apple lets only paid developer accounts send notifications, so the app's alerts come through [Bark](https://apps.apple.com/app/id1403753865), a free, open-source app from the App Store. Each alert is encrypted on your computer with a key that only your Resonant and your iPhone have. Bark's server and Apple pass it on without being able to read it. They can see that something was sent to this iPhone, and when.
+
+Nothing is typed. In the app, open **Settings › Alerts › Bark** and follow the three steps:
+
+1. **Copy Bark's address.** Open Bark, allow its notifications, tap the copy button on its first page and choose **Copy Address and Key**. Back in Resonant, allow the paste.
+2. **Give Bark the lock.** Tap **Copy the lock and open Bark**. In Bark, open **Encryption Settings**, paste into **Key**, and tap **Done**. Leave the algorithm (AES128), mode (CBC) and padding (pkcs7) as they are.
+3. **Try it.** Send a test. If it says **Decryption Failed**, the lock isn't in Bark yet: do step 2 again.
+
+After that, a tap on an alert opens that chat in the app. You choose what to hear about (an answer needed, a reply, something that stopped with a problem) and quiet hours, on the same page. An alert that needs an answer comes through Focus when iOS allows Bark's Time Sensitive notifications. No alert comes for the chat you're looking at, and one you answer somewhere else is taken down if **Background App Refresh** is on for Bark.
+
+If you'd rather not use Bark, choose **The web app** (alerts from Resonant on your Home Screen, as in [Use Resonant on your phone](phone.md)) or **Only while this app is open**.
+
+Your Resonant sends the alerts itself, so it must be able to reach Bark's server (`api.day.app`, or your own if you run one).
+
 ## Every 7 days
 
 Apps signed with a free Apple ID stop working after 7 days unless renewed. SideStore renews them by itself in the background while its VPN app is on. If an app runs low, open SideStore › **My Apps** › **Refresh All**. No computer is needed for this.
@@ -47,8 +65,8 @@ After a big iOS update, SideStore may ask for a new pairing file: plug the phone
 ## What a free Apple ID can't do
 
 - **Three sideloaded apps at once**, SideStore counted. Resonant takes one.
-- **No notifications of the app's own.** Apple keeps push notifications for paid accounts. Alerts will come through the free Bark app or through Resonant in Safari, as today.
-- **No passkeys inside the app**, and links to your Resonant open in Safari, not the app. The app connects by scanning a code from Resonant's Settings instead, and can lock itself with Face ID.
+- **No notifications of the app's own.** Apple keeps push notifications for paid accounts. Alerts come through the free Bark app instead, or through Resonant on your Home Screen: see [Alerts on your iPhone](#alerts-on-your-iphone).
+- **No passkeys inside the app**, and links to your Resonant open in Safari, not the app. The app connects by scanning a code from Resonant's Settings instead.
 
 ## Building it yourself
 
