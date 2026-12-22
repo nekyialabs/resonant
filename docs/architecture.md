@@ -50,12 +50,12 @@ Resonant is one Node process. It serves the built page, answers `/api/...` reque
 | Routines                    | `orchestrator.ts`, `conditions.ts`, `routines-routes.ts`                               | Timers and watchers that start sessions on their own.                                                                                   |
 | Home                        | `home.ts`, `home-routes.ts`                                                            | See [home.md](home.md).                                                                                                                 |
 | Other machines              | `machines.ts`, `peers.ts`, `pair.ts`                                                   | A paired machine is another Resonant; this one relays `/api/m/<id>/...` and `/ws?machine=<id>` to it. See [machines.md](machines.md).   |
-| Hearing                     | `hearing.ts`, `listen/`, `voice-server-routes.ts`                                      | Audio for Claude; models in a process that exits when idle, or a voice server first (`listen/remote.ts`). See [hearing.md](hearing.md). |
+| Hearing                     | `hearing.ts`, `listen/`, `voice-server-routes.ts`, `cloud-voice*.ts`, `cloud-audio.ts` | Audio for Claude; models in a process that exits when idle, or a voice server first (`listen/remote.ts`), or OpenRouter first when the cloud is on (`listen/cloud.ts`). See [hearing.md](hearing.md). |
 | Settings                    | `config.ts`, `clod-settings.ts`                                                        | `config.ts` reads `.env` at start; `clod-settings.ts` is what Settings changes while running.                                           |
 
 ## Where things are saved
 
-Resonant never writes into `~/.claude` except through Claude Code itself. Its own state lives in `data/` next to the code, one file or folder per feature: `settings.json`, `pins.json`, `reactions.json`, `context.json`, `routines.json`, `home.json`, `passkeys.json`, `pairing.json`, `trusted-folders.json`, `voice-server.json`, and the folders `library/`, `sent-files/`, `backdrops/`, `chat-audio/`, `hearing/` and `claude-code/` (a Claude Code update made from Settings). `data/` is ignored by git and kept through updates.
+Resonant never writes into `~/.claude` except through Claude Code itself. Its own state lives in `data/` next to the code, one file or folder per feature: `settings.json`, `pins.json`, `reactions.json`, `context.json`, `routines.json`, `home.json`, `passkeys.json`, `pairing.json`, `trusted-folders.json`, `voice-server.json`, `cloud-voice.json`, and the folders `library/`, `sent-files/`, `backdrops/`, `chat-audio/`, `hearing/`, `cloud-voice/` (a voice sample, if one is set) and `claude-code/` (a Claude Code update made from Settings). `data/` is ignored by git and kept through updates.
 
 ## The page
 
