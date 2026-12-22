@@ -1071,7 +1071,7 @@ export interface VoiceServerInfo {
 }
 
 /** Who speaks the agent's words (Play under a reply, and its voice notes): Settings › Hearing › Speaking. */
-export type SpeakingChoice = "off" | "voice-server" | "elevenlabs";
+export type SpeakingChoice = "off" | "voice-server" | "elevenlabs" | "cloud";
 
 export interface SpeakingInfo {
   choice: SpeakingChoice;

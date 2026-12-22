@@ -61,6 +61,9 @@ import { hearingProcess } from "./listen/process.js";
 import { VoiceServerRunner } from "./listen/remote.js";
 import { registerVoiceServer, voiceServer } from "./voice-server-routes.js";
 import { registerSpeak } from "./speak.js";
+import { cloudVoice } from "./cloud-voice.js";
+import { registerCloudVoice } from "./cloud-voice-routes.js";
+import { CloudEars, CloudSpeech } from "./listen/cloud.js";
 import { setHomeBackend } from "./home-tools.js";
 import { PlanLimits, registerHome } from "./home-routes.js";
 import { KeepStore } from "./keep.js";
@@ -121,7 +124,12 @@ setKeepBackend(keep);
 // A voice server (Settings › Hearing) hears first when one is connected and on; this machine's
 // hearing process stays behind it for every miss.
 const hearingRunner = new VoiceServerRunner(hearingProcess, voiceServer);
-const hearing = new Hearing(defaultEars(config.dataDir, hearingRunner), defaultSpeech(config.dataDir, speechModel, hearingRunner));
+// The cloud (Settings › Hearing › Cloud) hears first when it's switched on, ahead of both.
+const hearing = new Hearing(
+  new CloudEars(defaultEars(config.dataDir, hearingRunner), cloudVoice),
+  new CloudSpeech(defaultSpeech(config.dataDir, speechModel, hearingRunner), cloudVoice),
+);
+cloudVoice.onChange = () => hearing.earsChanged();
 hub.hearing = hearing;
 setSpeechStatus(() => {
   const w = hearing.known?.words;
@@ -301,6 +309,7 @@ registerDevices(app);
 registerSettings(app);
 registerVoiceServer(app);
 registerSpeak(app);
+registerCloudVoice(app);
 registerAgentSpace(app);
 registerVersions(app, { busy: () => hub.registry.all().some((r) => r.status !== "idle"), name: localName });
 // Notifications for sessions on paired machines reach your devices through this one.

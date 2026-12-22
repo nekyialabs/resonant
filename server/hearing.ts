@@ -206,9 +206,12 @@ export function placeText(sounds?: HeardOn | null, words?: HeardOn | null): stri
   return a.server ? `Sounds heard on ${a.server}; words heard here (${b.why}).` : `Words heard on ${b.server}; sounds heard here (${a.why}).`;
 }
 
-/** How the voice sounded, from a voice server's tone model, or why it wasn't heard. Null without a voice server. */
+/** How the voice sounded, from a voice server's or the cloud's model, or why it wasn't heard. Null without either. */
 export function toneText(w: Words): string | null {
-  if (w.tone) return `How it sounded (${w.tone.model}${w.heardOn?.server ? ` on ${w.heardOn.server}` : ""}; observations, not verdicts): ${w.tone.text}`;
+  if (w.tone) {
+    const on = w.tone.on !== undefined ? w.tone.on : w.heardOn?.server;
+    return `How it sounded (${w.tone.model}${on ? ` on ${on}` : ""}; observations, not verdicts): ${w.tone.text}`;
+  }
   if (w.toneMissing) return `Tone not heard: ${w.toneMissing}.`;
   return null;
 }
@@ -349,6 +352,12 @@ export class Hearing {
     private readonly speech: Speech | null = null,
   ) {
     if (speech) speech.onChange = () => this.speechChanged();
+  }
+
+  /** Where hearing happens changed (the cloud switched on or off): look again at both. */
+  earsChanged(): void {
+    this.found = null;
+    this.speechChanged();
   }
 
   /** What writes the words down changed (a new choice in Settings, or a better model arrived): look again. */

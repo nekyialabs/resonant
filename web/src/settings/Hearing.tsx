@@ -69,6 +69,7 @@ const CHOICE_HINTS: Record<SpeakingInfo["choice"], (agent: string) => string> = 
   off: (agent) => `No Play button under replies, and ${agent} can't send voice notes.`,
   "voice-server": (agent) => `${agent}'s voice comes from the voice set up on your voice server. Free, and it stays on your computers.`,
   elevenlabs: () => "Uses your own ElevenLabs account: its voices, your key, your credits.",
+  cloud: () => "A speech model on OpenRouter, with your own key. The words leave this machine.",
 };
 
 /**
@@ -154,7 +155,7 @@ function SpeakingGroup({ machine, machineName }: { machine: string; machineName:
 
   const choice = info?.choice ?? "voice-server";
   const el = info?.elevenlabs;
-  const ready = choice === "voice-server" || (choice === "elevenlabs" && el?.hasKey && el.voiceId);
+  const ready = choice === "voice-server" || choice === "cloud" || (choice === "elevenlabs" && el?.hasKey && el.voiceId);
   return (
     <section className="st-group">
       <h3 className="st-group-h">Speaking</h3>
@@ -173,6 +174,8 @@ function SpeakingGroup({ machine, machineName }: { machine: string; machineName:
               { value: "voice-server", label: "Voice server" },
               { value: "elevenlabs", label: "ElevenLabs" },
               { value: "off", label: "Off" },
+              // Set through the cloud settings for now; its own section in Settings comes with the page work.
+              ...(choice === "cloud" ? [{ value: "cloud", label: "Cloud" }] : []),
             ]}
           />
         </SettingsRow>

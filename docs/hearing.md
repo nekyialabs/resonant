@@ -21,7 +21,7 @@ Resonant names the sounds in the file and when they happen (a dog barking at 0:0
 
 ## How it works
 
-The listening is built into Resonant (`server/listen/`), with nothing extra to install. No keys, and nothing leaves the machine (unless you connect a [voice server](#a-voice-server-on-a-graphics-card)).
+The listening is built into Resonant (`server/listen/`), with nothing extra to install. No keys, and nothing leaves the machine (unless you connect a [voice server](#a-voice-server-on-a-graphics-card) or switch on [the cloud](#in-the-cloud-with-your-own-key)).
 
 - **The sound model.** [CED](https://github.com/RicherMans/CED) small (Dinkel et al., 2024, Apache 2.0), a small transformer trained on AudioSet, run with sherpa-onnx. It knows the same 521 kinds of sound as YAMNet and names them far more reliably (AudioSet mAP about 0.50, against YAMNet's 0.31). It hears two seconds at a time, a second apart. A quiet recording (a phone without automatic volume can come in around -42 dBFS) is turned up to the loudness the model learnt from before it listens; the voice measures still use the real level. A short laugh the model spreads across giggle, laughter and snicker, none loud enough alone, counts as one laugh. AudioSet has no name for a yawn: one comes out as a sigh, a gasp or a moan, and Claude is told so. The first time Resonant starts, it downloads it from sherpa-onnx's GitHub releases (about 100 MB, packed), checks its SHA-256 and keeps the 22 MB it needs in `data/hearing/ced-small/`.
 - **YAMNet, as the fallback.** Google's [YAMNet](https://github.com/tensorflow/models/tree/master/research/audioset/yamnet), in plain TypeScript in a background thread, listens where CED can't be had (no sherpa-onnx, or the download failed), and while CED downloads on a machine that already has YAMNet. It matches the TensorFlow model's scores, and says the same things as [hear-music](https://github.com/nekyialabs/hear-music)'s `listen`, which it was ported from. Its weights (`yamnet.h5`, about 15 MB) come from Google's AudioSet bucket and are kept in `data/hearing/`. `RESONANT_SOUND_MODEL=yamnet` (or the path of a `yamnet.h5`) makes a machine use YAMNet; a folder holding a sherpa-onnx CED export uses that.
@@ -56,6 +56,30 @@ Which model wrote the words, and which described the voice, is named in what the
 
 **What the agent reads.** One more line says where it was heard ("Heard on studio-pc's graphics card." or "Heard here; the voice server didn't answer."), the words name the model and where it ran, and next to the voice measures comes "How it sounded (…; observations, not verdicts): …", or "Tone not heard: the voice server is off." Without a voice server connected, the agent reads exactly what it did before.
 
+## In the cloud, with your own key
+
+**This is optional, and off until you switch it on.** Instead of this machine (or a voice server) doing the work, Resonant can send it to [OpenRouter](https://openrouter.ai) with your own API key. It suits a small VPS that shouldn't download or run speech models, or a day when the PC with the voice server is off. Each job has its own switch, so you can send all of it or only part:
+
+| Job | What does it (by default) | Roughly |
+| --- | --- | --- |
+| Writing down your voice notes | Cohere Transcribe 2, a speech-to-text model, with times for each word | $0.09 an hour of audio |
+| Listening: how the voice sounded, what was around it, the sounds | Gemini 3.5 Flash-Lite, which listens to the recording and answers as observations, not verdicts | about $0.04 an hour |
+| Speaking: Play and the agent's voice notes | Voxtral TTS 3, with a voice of its own (Speaking set to **Cloud**) | $13 per million characters |
+
+Any other OpenRouter model id works in place of these. Prices are OpenRouter's and change; what each job cost is kept for the month.
+
+**API only** switches all three to the cloud at once: nothing is downloaded or run on the machine but ffmpeg (to open the file) and the voice measures (pace, loudness, pauses and pitch are plain maths and always worked out here). Switching it off puts Speaking back to what it was.
+
+**Your voice leaves the machine.** Recordings (and, for speaking, the agent's words) go to OpenRouter and the company that runs the model. Every request asks OpenRouter for [zero data retention](https://openrouter.ai/docs/features/zdr.md): only providers that keep nothing once they've answered. A model no such provider runs fails instead, and the recording is heard here. Listening sends at most the first 5 minutes of each recording (you can change it); the words are written down in full, in pieces of up to four minutes.
+
+**A voice of your own.** Speech models that can copy a voice (Voxtral can) take a short sample, 10 to 30 seconds of one calm voice, with what it says if you have it. It's kept in `data/cloud-voice/` on that machine and sent along with each line spoken, never stored at OpenRouter. Only use a voice you have the right to use. Without a sample, the model's own voice speaks.
+
+**When the cloud fails, nothing breaks.** A note the cloud can't write down or listen to is heard on this machine instead (or on its voice server), and the agent reads why ("Heard here; the cloud couldn't write it down (…)"). **Hear here too** can be switched off for a machine that should never run the models itself; a miss then says the cloud couldn't. A **monthly cap** in dollars stops cloud jobs once reached, until the next month.
+
+**Where it's kept.** The key, the choices and the month's use are in `data/cloud-voice.json` (only Resonant can read it); the page is only told a key is saved. Use `/api/cloud-voice` (GET, PATCH, `/test`, `/sample`) until it has its own place in Settings.
+
+**What the agent reads.** The same lines as for a voice server: "Heard on OpenRouter, in the cloud.", the words name the model, and "How it sounded (Gemini 3.5 Flash-Lite on OpenRouter, in the cloud; observations, not verdicts): …", with what was around the voice.
+
 ## Your agent's voice: Play and voice notes
 
 Resonant can also speak. Under each of the agent's replies, **Play** (the first button) reads it aloud in the agent's voice, with a bar and the time left; press it again to pause. The agent can send you a **voice note** too, with its `voice_note` tool: a short recording that shows in the conversation as a "Voice note" card, plays in place (on a phone too) and downloads.
@@ -64,6 +88,7 @@ Who speaks is one choice, in Settings › Hearing › Speaking, and both Play an
 
 - **Voice server** (the default): the voice set up on your [voice server](#a-voice-server-on-a-graphics-card). It's free and stays on your own computers. The voice server's README says how to give it a voice, cloned from a short clip of a voice you have the right to use.
 - **ElevenLabs**: your own ElevenLabs account. Paste an API key (from elevenlabs.io: Developers, then API keys), the voice's ID (open the voice under Voices and copy it) and pick a model. The key stays in `data/speaking.json` on that machine; the page is only told one is saved. Speech uses your ElevenLabs credits.
+- **Cloud**: a speech model on OpenRouter, with your own key ([In the cloud](#in-the-cloud-with-your-own-key)).
 - **Off**: no Play button, and the agent's voice notes say speaking is off.
 
 **Try the voice** plays a short line, so you can hear it before a reply. Each reply is made once and kept in `data/speech/` (the newest 400), so a second Play, or Play on your phone later, starts at once. The Play button only shows when the choice can work: a voice server that's answering and has a voice, or ElevenLabs with a key and a voice ID. Replies longer than about 4,000 characters are read up to the last sentence that fits.

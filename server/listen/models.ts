@@ -51,6 +51,8 @@ export interface HeardOn {
 export interface Tone {
   text: string;
   model: string;
+  /** Where it was heard, when not where the words were ("OpenRouter, in the cloud"). */
+  on?: string | null;
 }
 
 /** What runs the models: here (ModelRunner) or in the hearing process (HearingProcess). */
