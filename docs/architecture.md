@@ -45,7 +45,7 @@ Resonant is one Node process. It serves the built page, answers `/api/...` reque
 | Live sessions               | `hub.ts`, `runner.ts`, `protocol.ts`, `prompt.ts`                                      | The only place that starts Claude Code.                                                                                                 |
 | The SDK                     | `sdk.ts`, `claude-code.ts`, `versions.ts`                                              | Always import SDK functions from `sdk.ts`, never from the package, so an update installed from Settings is the one that runs.           |
 | Tools Resonant gives Claude | `artifacts.ts`, `clod-tools.ts`, `routine-tools.ts`, `home-tools.ts`, `agent-space.ts` | In-process MCP servers added to every session. What Claude is told about them is in [agents.md](agents.md).                             |
-| Side panel                  | `workbench.ts`, `changes.ts`, `preview.ts`, `preview-check.ts`, `library.ts`           | See [workbench.md](workbench.md).                                                                                                       |
+| Side panel                  | `workbench.ts`, `changes.ts`, `preview.ts`, `preview-check.ts`, `preview-network.ts`, `library.ts` | See [workbench.md](workbench.md).                                                                                                       |
 | Mods                        | `mods.ts`, `surface.ts`                                                                | `surface.ts` is the only file that uses the SDK's undocumented display-surface protocol. Keep it that way.                              |
 | Routines                    | `orchestrator.ts`, `conditions.ts`, `routines-routes.ts`                               | Timers and watchers that start sessions on their own.                                                                                   |
 | Home                        | `home.ts`, `home-routes.ts`                                                            | See [home.md](home.md).                                                                                                                 |
@@ -122,6 +122,7 @@ server/
   artifact-theme.ts  Resonant's colours and fonts for artifacts rendered on the server
   preview.ts         the preview port: tickets, the dev server proxy, session folders
   preview-check.ts   Claude's preview check: screenshot and errors from a headless browser
+  preview-network.ts what a checked page may reach, and the proxy that holds it to that
   browser.ts         the shared headless browser (Playwright's, Chrome or Edge)
   library.ts         artifact library, pins and notes for Claude (data/library)
   library-routes.ts  /api routes for the library
