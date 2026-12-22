@@ -6,6 +6,7 @@ import { requireAuth } from "./auth.js";
 import { config } from "./config.js";
 import { voiceServer } from "./voice-server-routes.js";
 import type { VoiceServer } from "./listen/remote.js";
+import { cloudVoice, type CloudVoice } from "./cloud-voice.js";
 import type { SpeakingChoice, SpeakingInfo } from "./protocol.js";
 
 // The agent's voice: replies read aloud from the Play button under a message, and voice notes the
@@ -14,6 +15,7 @@ import type { SpeakingChoice, SpeakingInfo } from "./protocol.js";
 //   off           no Play button, and voice_note says speaking is off
 //   voice-server  the voice set up on a connected voice server (Resonant Voice, local, free)
 //   elevenlabs    ElevenLabs, with the person's own API key and voice id
+//   cloud         a speech model on OpenRouter, with the person's own key (cloud-voice.ts)
 //
 // Both Play and voice_note come through here, so either choice works for both. Resonant keeps a
 // copy of each one in data/speech/, so pressing Play again, or on the phone later, starts at once.
@@ -110,6 +112,23 @@ async function elevenLabsError(res: globalThis.Response): Promise<string> {
   return (msg || `HTTP ${res.status}`).slice(0, 300);
 }
 
+/** A speech model on OpenRouter (Settings › Hearing › Cloud): the model, voice and key kept in cloud-voice.ts. */
+export function cloudSpeaker(cloud: CloudVoice = cloudVoice): Speaker {
+  return {
+    id: cloud.speakerId,
+    ready: async () => cloud.speakReady(),
+    async speak(words) {
+      const r = cloud.speakReady();
+      if (!r.ready) throw new Error(r.why);
+      try {
+        return await cloud.speak(words);
+      } catch (e) {
+        throw new Error(`The cloud couldn't speak it: ${(e as Error).message}.`, { cause: e });
+      }
+    },
+  };
+}
+
 const off: Speaker = {
   id: "off",
   ready: async () => ({ ready: false, why: "Speaking is switched off in Settings › Hearing › Speaking." }),
@@ -119,7 +138,7 @@ const off: Speaker = {
 };
 
 type Stored = { choice: SpeakingChoice; elevenlabs: { key: string; voiceId: string; model: string } };
-const CHOICES: SpeakingChoice[] = ["off", "voice-server", "elevenlabs"];
+const CHOICES: SpeakingChoice[] = ["off", "voice-server", "elevenlabs", "cloud"];
 
 /** The choice, kept in data/speaking.json on this machine (the ElevenLabs key with it, never sent to the page). */
 export class Speaking {
@@ -128,6 +147,7 @@ export class Speaking {
     private readonly file: string,
     private readonly server: VoiceServer = voiceServer,
     private readonly elevenLabsBase?: string,
+    private readonly cloud: CloudVoice = cloudVoice,
   ) {
     this.stored = this.read();
   }
@@ -160,7 +180,7 @@ export class Speaking {
   /** key: a new key, or "" (or null) to forget it; left out, the kept key stays. */
   update(patch: { choice?: unknown; elevenlabs?: { key?: unknown; voiceId?: unknown; model?: unknown } }): SpeakingInfo {
     if (patch.choice !== undefined) {
-      if (!CHOICES.includes(patch.choice as SpeakingChoice)) throw new Error("choice is off, voice-server or elevenlabs");
+      if (!CHOICES.includes(patch.choice as SpeakingChoice)) throw new Error("choice is off, voice-server, elevenlabs or cloud");
       this.stored.choice = patch.choice as SpeakingChoice;
     }
     const el = patch.elevenlabs;
@@ -184,6 +204,7 @@ export class Speaking {
   speaker(): Speaker {
     if (this.stored.choice === "off") return off;
     if (this.stored.choice === "elevenlabs") return elevenLabsSpeaker({ ...this.stored.elevenlabs, base: this.elevenLabsBase });
+    if (this.stored.choice === "cloud") return cloudSpeaker(this.cloud);
     return voiceServerSpeaker(this.server);
   }
 }
