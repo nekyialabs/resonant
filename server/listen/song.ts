@@ -302,7 +302,16 @@ function partWords(p: SongPart, i: number, last: boolean): string {
   return `${clock(p.start)}–${clock(p.end)} ${bits.join(", ")}`;
 }
 
-/** The shape of the song, for Claude (and for an audio model that hears it too). */
-export function songText(parts: SongPart[]): string {
-  return parts.map((p, i) => partWords(p, i, i === parts.length - 1)).join("\n");
+/** What an audio model said of a song it heard with these parts in hand (cloud-song.ts). */
+export interface SongHeard {
+  overall: string;
+  instruments: string[];
+  /** One for each part, in order; "" where the model said nothing. */
+  parts: string[];
+  model: string;
+}
+
+/** The shape of the song, for Claude (and for an audio model that hears it too), with what each part sounds like when a model said. */
+export function songText(parts: SongPart[], sounds: string[] = []): string {
+  return parts.map((p, i) => partWords(p, i, i === parts.length - 1) + (sounds[i] ? `: ${sounds[i]}` : "")).join("\n");
 }

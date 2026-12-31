@@ -36,6 +36,7 @@ export type CloudVoicePatch = {
   apiOnly?: boolean;
   words?: { on?: boolean; model?: string };
   listening?: { on?: boolean; model?: string; maxSeconds?: number };
+  songs?: { on?: boolean; model?: string };
   speaking?: { model?: string; voice?: string };
   hereToo?: boolean;
   capUsd?: number | null;

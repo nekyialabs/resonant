@@ -1101,6 +1101,7 @@ export interface CloudUsage {
   month: string;
   words: { seconds: number; cost: number };
   listening: { seconds: number; cost: number };
+  songs: { seconds: number; cost: number };
   speaking: { characters: number; cost: number };
 }
 
@@ -1109,6 +1110,8 @@ export interface CloudVoiceInfo {
   hasKey: boolean;
   words: { on: boolean; model: string };
   listening: { on: boolean; model: string; maxSeconds: number };
+  /** Songs heard a second time, whole, with their timeline (only while listening is on). */
+  songs: { on: boolean; model: string };
   speaking: { model: string; voice: string; instructions: string; sample: { transcript: string; bytes: number } | null };
   hereToo: boolean;
   capUsd: number | null;
@@ -1119,5 +1122,5 @@ export interface CloudVoiceInfo {
   /** Every voice job in the cloud (Speaking set to Cloud too). */
   apiOnly: boolean;
   speakingChoice: SpeakingChoice;
-  models: { words: CloudModel[]; listening: CloudModel[]; speaking: CloudModel[] };
+  models: { words: CloudModel[]; listening: CloudModel[]; songs: CloudModel[]; speaking: CloudModel[] };
 }
