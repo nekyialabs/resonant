@@ -15,6 +15,12 @@ Resonant names the sounds in the file and when they happen (a dog barking at 0:0
 
 **The voice as plain measurements.** When someone talks, Claude also gets how they talk, measured and not interpreted: words a minute, how loud (in dBFS, the middle and the range, and whether it rises or falls), the pauses (how many, how long, the longest and when), the pitch (in Hz), and whether they laughed. No emotion is named: the agent knows the person, and reads it.
 
+**Your usual, if you want it.** 128 words a minute means little until you know someone's normal pace. Switch on **Your usual** in Settings › Hearing, and once Resonant has measured five of your voice messages, Claude also reads how a new one compares:
+
+> Against their usual (their last 23 voice messages; measured, not interpreted): pace 128, usually 150 to 170 words a minute; pauses 14, usually 5 to 9 a minute; as usual: pitch (188 to 201 Hz), talking for (0:12 to 1:05).
+
+It's off until you switch it on, and it says what is different, never what that means: it won't call you tired or sad. Only numbers are kept (pace, pauses, pitch and how long you talked, for your latest 60 voice messages, and which model wrote each down), in `data/usual.json` on that machine. No sound, words or times are kept there, and **Forget** clears it. Messages with less than 8 seconds of talk aren't counted, and loudness is left out, since how far you hold the phone changes it more than your voice does. After a change of speech model it learns again, because models find the edges of talk differently. Each machine learns by itself, and anyone else who sends voice messages to it is counted too.
+
 **Speech becomes words.** When someone talks (or sings) in the file, Resonant writes down what they say, with when each part starts, and Claude reads it after the sounds. You can see the words too, under the file in chat and under the note on Home: they start hidden, and the underlined "Expand text" shows them ("Hide text" folds them away again). Sung words are marked as less sure. On Home, Resonant's words replace the browser's own transcript of a voice note once they're ready.
 
 **Music gets a picture.** When a file is mostly music or singing, Resonant also draws it: the waveform on top, a spectrogram (0 to 8 kHz, low at the bottom) in the middle, and a chromagram (the 12 notes C to B) below, with time running left to right. In chat, Claude gets the picture as an image it can look at, and you see it in your message. On Home, it's saved next to the note's audio and `look` says where.

@@ -1105,6 +1105,15 @@ export interface CloudUsage {
   speaking: { characters: number; cost: number };
 }
 
+/** Your usual (Settings › Hearing, server/usual.ts): what this machine knows of how the person's voice messages usually measure. */
+export interface UsualInfo {
+  on: boolean;
+  /** Voice messages it goes by now. */
+  notes: number;
+  /** How many it needs before it compares. */
+  enough: number;
+}
+
 /** What the page sees (never the key). */
 export interface CloudVoiceInfo {
   hasKey: boolean;

@@ -24,7 +24,7 @@ export type { AvailablePlugin, DiagnosticsInfo, ElicitationAsk, ExtensionsInfo, 
 export type { AgentFacts, AgentTask, AgentTypeInfo } from "../../server/protocol";
 export type { Backdrop, BackdropStrength } from "../../server/protocol";
 export type { Attachment, ContextInfo, MessageReactions, PermissionMode, PermissionRequest, QueuedMessage, ReplyTo } from "../../server/protocol";
-import type { AgentFacts, AgentTypeInfo, ContextInfo, MessageReactions } from "../../server/protocol";
+import type { AgentFacts, AgentTypeInfo, ContextInfo, MessageReactions, UsualInfo } from "../../server/protocol";
 import { requestError } from "./httpError";
 export { isUnreachable } from "./httpError";
 
@@ -103,6 +103,10 @@ export function apiFor(machine: string) {
     cloudVoice: () => fetch(`${base}/cloud-voice`).then((r) => json<CloudVoiceInfo>(r)),
     setCloudVoice: (patch: CloudVoicePatch) => fetch(`${base}/cloud-voice`, { ...post(patch), method: "PATCH" }).then((r) => json<CloudVoiceInfo>(r)),
     testCloudVoice: () => fetch(`${base}/cloud-voice/test`, post({})).then((r) => json<{ ok: boolean; message: string; info: CloudVoiceInfo }>(r)),
+    /** Settings › Hearing › Your usual: how the person's voice messages usually measure (numbers only). */
+    usual: () => fetch(`${base}/usual`).then((r) => json<UsualInfo>(r)),
+    setUsual: (on: boolean) => fetch(`${base}/usual`, { ...post({ on }), method: "PATCH" }).then((r) => json<UsualInfo>(r)),
+    forgetUsual: () => fetch(`${base}/usual`, { method: "DELETE" }).then((r) => json<UsualInfo>(r)),
     /** Some words in the chosen voice, as audio. */
     speak: async (text: string) => {
       const r = await fetch(`${base}/speak`, post({ text }));

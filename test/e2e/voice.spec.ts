@@ -83,6 +83,21 @@ test("Settings › Hearing chooses how voice messages are heard on a machine", a
   await expect.poll(async () => (await (await page.request.get("/api/settings")).json()).voiceListening).toBe("words");
 });
 
+test("Settings › Hearing › Your usual is off until switched on", async ({ page }) => {
+  await signIn(page);
+  await page.keyboard.press("Control+,");
+  await page.getByRole("button", { name: "Hearing" }).first().click();
+  const usual = page.getByRole("switch", { name: "Your usual" });
+  await expect(usual).not.toBeChecked();
+  await expect(page.getByRole("button", { name: "Forget your usual" })).toHaveCount(0);
+  await usual.locator("..").click();
+  await expect(usual).toBeChecked();
+  await expect(page.getByText("Learning: 0 of 5 voice messages.")).toBeVisible();
+  await usual.locator("..").click();
+  await expect(usual).not.toBeChecked();
+  expect(await (await page.request.get("/api/usual")).json()).toEqual({ on: false, notes: 0, enough: 5 });
+});
+
 test("a voice note recorded on Home is left and heard (the recorder's own type, with ;codecs, used to be refused)", async ({ page }) => {
   await signIn(page);
   await page.locator(".home-nav", { hasText: "Home" }).click();

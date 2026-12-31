@@ -15,6 +15,7 @@ import { askSaved, cleanQuestion } from "./aside.js";
 import { agentName, clodDefaults, isNoResume, NO_RESUME_MESSAGE, voiceListening } from "./clod-settings.js";
 import { ChangedError, outsideProcesses, takeOver } from "./live-processes.js";
 import { observeForPush } from "./push.js";
+import { usual } from "./usual.js";
 import { hearAttachments, type Hearing } from "./hearing.js";
 import { queueNote } from "./library.js";
 import { carryOnNote, spell, stoppedNote, TurnStore, type SavedTurns } from "./turns.js";
@@ -283,7 +284,7 @@ export class Hub {
   private listen(files: Attachment[]): Promise<Attachment[]> {
     if (!files.some((f) => f.kind === "audio")) return Promise.resolve(files);
     if (!this.hearing) return Promise.resolve(files.filter((f) => f.kind !== "audio"));
-    return hearAttachments(files, this.hearing, path.join(config.dataDir, "chat-audio"), voiceListening());
+    return hearAttachments(files, this.hearing, path.join(config.dataDir, "chat-audio"), voiceListening(), usual);
   }
 
   /** Start a new session in a folder from the server side. Resolves with its id. */

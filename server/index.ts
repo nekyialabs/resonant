@@ -62,6 +62,7 @@ import { VoiceServerRunner } from "./listen/remote.js";
 import { registerVoiceServer, voiceServer } from "./voice-server-routes.js";
 import { registerSpeak } from "./speak.js";
 import { cloudVoice } from "./cloud-voice.js";
+import { registerUsual } from "./usual.js";
 import { registerCloudVoice } from "./cloud-voice-routes.js";
 import { CloudEars, CloudSpeech } from "./listen/cloud.js";
 import { setHomeBackend } from "./home-tools.js";
@@ -310,6 +311,7 @@ registerSettings(app);
 registerVoiceServer(app);
 registerSpeak(app);
 registerCloudVoice(app);
+registerUsual(app);
 registerAgentSpace(app);
 registerVersions(app, { busy: () => hub.registry.all().some((r) => r.status !== "idle"), name: localName });
 // Notifications for sessions on paired machines reach your devices through this one.
