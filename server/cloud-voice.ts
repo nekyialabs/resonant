@@ -35,7 +35,9 @@ export type { CloudListened, CloudSegment, CloudWords } from "./cloud-audio.js";
 //   speaking   the agent's words read aloud (a text-to-speech model), when Speaking is "Cloud"
 //
 // Every request asks OpenRouter for providers that keep nothing (zero data retention), so a
-// model with no such provider fails rather than going somewhere that keeps the audio. When a
+// model with no such provider fails rather than going somewhere that keeps the audio. (Google may
+// keep what its safety checks flag for up to 90 days, which ordinary OpenRouter accounts allow even
+// so; docs/hearing.md says how to rule that out.) When a
 // cloud job fails, this machine does it instead, unless "hear here too" is switched off.
 //
 // The key and the choices live in data/cloud-voice.json (only Resonant can read it); the key is

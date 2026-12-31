@@ -6,7 +6,9 @@ import { BuiltInEars } from "./listen/engine.js";
 import type { HeardOn, Runner as ModelRunner } from "./listen/models.js";
 import { CedTagger } from "./listen/tagger.js";
 import { PICTURE_LAYOUT } from "./listen/picture.js";
+import { clock } from "./listen/describe.js";
 import { LAUGHTER, type Moment } from "./listen/moments.js";
+import { partAt, partName, songText, type SongPart } from "./listen/song.js";
 import { BuiltInSpeech, type Speech, type Words } from "./listen/speech.js";
 import type { VoiceMeasures } from "./listen/voice.js";
 
@@ -44,6 +46,8 @@ export interface Heard {
   soundModel?: string | null;
   tempo: number | null;
   key: string | null;
+  /** A song's parts: where it changes, builds and drops, and what comes back (listen/song.ts). */
+  parts?: SongPart[] | null;
   /** A picture of the sound on this machine (waveform, spectrogram, chroma), made for music. */
   picture?: string | null;
   /** What is where in the picture. */
@@ -105,7 +109,7 @@ export function fromListen(raw: unknown): Heard {
   const r = (raw ?? {}) as Record<string, any>;
   if (typeof r.summary !== "string") throw new Error("the listener gave an answer Resonant doesn't understand");
   const names = (xs: unknown, n = 6) => (Array.isArray(xs) ? xs.map((x) => String(x?.label ?? "")).filter(Boolean).slice(0, n) : []);
-  const music = r.music_analysis as { tempo_bpm?: number | null; key?: { tonic: string; mode: string; confidence?: number } | null } | null;
+  const music = r.music_analysis as { tempo_bpm?: number | null; key?: { tonic: string; mode: string; confidence?: number } | null; parts?: unknown } | null;
   return {
     summary: r.summary.slice(0, 1200),
     duration: Number(r.duration) || 0,
@@ -122,6 +126,7 @@ export function fromListen(raw: unknown): Heard {
     soundModel: typeof r.model?.name === "string" ? String(r.model.name).replace(/ \(.*$/, "") : null,
     tempo: typeof music?.tempo_bpm === "number" ? Math.round(music.tempo_bpm) : null,
     key: music?.key && (music.key.confidence ?? 1) >= 0.6 ? `${music.key.tonic} ${music.key.mode}` : null,
+    ...(Array.isArray(music?.parts) && music.parts.length ? { parts: music.parts as SongPart[] } : {}),
     words: fromSpeech(r.speech),
     ...(r.heard_on && typeof r.heard_on === "object" ? { heardOn: { server: typeof r.heard_on.server === "string" ? r.heard_on.server : null, ...(typeof r.heard_on.why === "string" ? { why: r.heard_on.why } : {}) } } : {}),
     heardAt: new Date().toISOString(),
@@ -157,8 +162,6 @@ function fromSpeech(raw: unknown): Words | null {
 export const hasVoice = (h: Heard) => (h.mix.speech ?? 0) + (h.mix.singing ?? 0) > 0 || h.voices.length > 0;
 /** Mostly singing rather than talk: the words are lyrics, and less sure. */
 const sung = (h: Heard) => (h.mix.singing ?? 0) > (h.mix.speech ?? 0);
-
-const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
 
 const score = (v: number) => v.toFixed(2).replace(/^0/, "");
 
@@ -216,6 +219,9 @@ export function toneText(w: Words): string | null {
   return null;
 }
 
+const SONG_HEAD =
+  "Song shape (measured on this machine, not named: the same letter is the same music coming back, dB is against the moment before, and times are good to a second or two):";
+
 /** What Claude reads about an audio file. */
 export function heardText(h: HearResult): string {
   if (!isHeard(h)) return `Resonant couldn't listen to it: ${h.error}`;
@@ -246,9 +252,10 @@ export function heardText(h: HearResult): string {
           .join("; "),
     );
   }
+  if (h.parts && h.parts.length > 1) lines.push(`${SONG_HEAD}\n${songText(h.parts)}`);
   if (h.instruments.length) lines.push(`Instruments (a first guess): ${h.instruments.join(", ")}`);
   if (h.genres.length) lines.push(`Sounds like: ${h.genres.join(", ")}`);
-  if (h.words) lines.push(wordsText(h.words, sung(h)));
+  if (h.words) lines.push(wordsText(h.words, sung(h), h.parts));
   else if (h.wordsError) lines.push(`Words: Resonant couldn't write down what was said: ${h.wordsError}`);
   return lines.join("\n");
 }
@@ -256,12 +263,26 @@ export function heardText(h: HearResult): string {
 /** The longest stretch of words Claude is sent from one file. */
 const MAX_WORDS_CHARS = 20_000;
 
-/** What was said, for Claude: one line, or a line per stretch of talk with when it starts. Always last in heardText. */
-export function wordsText(w: Words, sung = false): string {
+/** What was said, for Claude: one line, or a line per stretch of talk with when it starts, under the song's parts when it's sung. Always last in heardText. */
+export function wordsText(w: Words, sung = false, parts?: SongPart[] | null): string {
   const head = `Words (${w.model} on ${w.heardOn?.server ?? "this machine"}${w.language ? `, ${w.language}` : ""}${sung ? "; sung, so less sure" : ""}${w.fellBack ? `; ${w.fellBack}` : ""}; may have mistakes):`;
   if (!w.segments.length) return `${head} none made out.`;
-  const body = w.segments.length === 1 ? ` ${w.segments[0]!.text}` : "\n" + w.segments.map((s) => `${clock(s.at)} ${s.text}`).join("\n");
+  const body = w.segments.length === 1 ? ` ${w.segments[0]!.text}` : "\n" + (sung && parts && parts.length > 1 ? lyricLines(w, parts) : w.segments.map((s) => `${clock(s.at)} ${s.text}`)).join("\n");
   return head + (body.length > MAX_WORDS_CHARS ? `${body.slice(0, MAX_WORDS_CHARS)} … (cut here)` : body);
+}
+
+/** Sung words under the part they're sung in: "Part B again", then its lines. */
+function lyricLines(w: Words, parts: SongPart[]): string[] {
+  let part: SongPart | null = null;
+  return w.segments.flatMap((s) => {
+    // The middle of the line: one that starts a breath early still belongs to the part it leads into.
+    const at = partAt(parts, (s.at + Math.max(s.at, s.end)) / 2);
+    const line = `${clock(s.at)} ${s.text}`;
+    if (!at || at === part) return [line];
+    part = at;
+    const name = partName(at);
+    return [`${name[0]!.toUpperCase()}${name.slice(1)}:`, line];
+  });
 }
 
 /** What hears: Resonant's built-in ears, or a hear-music command. Swappable in tests. */

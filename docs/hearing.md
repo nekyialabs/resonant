@@ -19,6 +19,19 @@ Resonant names the sounds in the file and when they happen (a dog barking at 0:0
 
 **Music gets a picture.** When a file is mostly music or singing, Resonant also draws it: the waveform on top, a spectrogram (0 to 8 kHz, low at the bottom) in the middle, and a chromagram (the 12 notes C to B) below, with time running left to right. In chat, Claude gets the picture as an image it can look at, and you see it in your message. On Home, it's saved next to the note's audio and `look` says where.
 
+**A song gets its shape.** For music of half a minute or longer, Claude also reads where the song changes, builds, drops, dies away and fades out, and which part comes back, with times:
+
+```
+0:00–0:17 part A, starts quiet
+0:17–0:50 part B, comes in louder (+7 dB)
+0:50–0:58 part C, builds from 0:52
+0:58–1:35 part D, comes in louder (+6 dB)
+1:35–2:09 part B again, drops down (-8 dB)
+2:09–2:43 part D again, comes in louder (+9 dB)
+```
+
+The same letter is the same music coming back, also when it comes back up to four semitones higher or lower ("part D again, two semitones higher"). It's measured, not named: Resonant says "part D", and whoever reads it can say "the chorus". Sung words are listed under the part they're sung in. Songs with clear sections come out best; music that flows without them gives fewer, looser parts.
+
 ## How it works
 
 The listening is built into Resonant (`server/listen/`), with nothing extra to install. No keys, and nothing leaves the machine (unless you connect a [voice server](#a-voice-server-on-a-graphics-card) or switch on [the cloud](#in-the-cloud-with-your-own-key)).
@@ -28,6 +41,7 @@ The listening is built into Resonant (`server/listen/`), with nothing extra to i
 - **ffmpeg** opens the audio files (any format a browser records, plus mp3, m4a, wav, ogg, flac, and the sound of videos). Resonant uses ffmpeg on PATH if there is one, else the copy `npm install` brings along (the `ffmpeg-static` package; its ffmpeg is GPL). `FFMPEG` in `.env` points at another one.
 - **Speech to text.** Run with [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache 2.0), which `npm install` brings ready-built for Windows, macOS and Linux. A voice-activity model ([Silero VAD](https://github.com/snakers4/silero-vad), MIT) finds where someone talks, and the speech model writes each stretch down. Only files the sound model heard a voice in are written down, so music without singing and plain noise never get made-up words. The same stretches give the voice's measurements.
 - **The speech model, per machine.** Settings › Hearing › Speech to text picks it, on each machine. "Best available" (the default) uses NVIDIA's [Parakeet TDT 0.6B](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2) (CC BY 4.0), the most accurate open English model and about as quick as Whisper base; with `RESONANT_SPEECH_LANGUAGE` set to another language, it uses Whisper turbo. The others are [Whisper](https://github.com/openai/whisper) (OpenAI, MIT) in tiny, base, small, small.en and turbo. A model not on the machine yet downloads once from sherpa-onnx's GitHub releases (Parakeet about 480 MB), is checked against its SHA-256 and unpacked into `data/hearing/`; until it's ready, the best model already there keeps writing words down, so nothing stops. `RESONANT_SPEECH_MODEL` in `.env` wins over Settings: a model's name, a folder holding a sherpa-onnx export, or `off`.
+- **The shape of a song** (`server/listen/song.ts`) is plain maths, with no model: every half second is compared with the ones around it by its notes and by how loud six bands are, and a new part starts where what comes before and after are each alike but unlike each other (Foote's method, 2000). Parts are then compared whole to find the ones that come back. A five-minute song takes about a second on one processor core, and nothing leaves the machine.
 - **Speed.** Listening takes about a tenth of the audio's length with CED (a fifth with YAMNet). Parakeet writes down a minute of talk in about 5 seconds on 4 cores. Files are listened to one at a time, at most the first 15 minutes of each.
 - **Memory.** The speech and sound models run in a process of their own, apart from the server. It starts with the first voice note (a second or two to load), and exits after 3 minutes with nothing to hear, so all the memory the models held goes back to the system; the server itself stays at a few hundred MB. While loaded, roughly (measured on Linux with a 70-second note; longer notes take a little more): Parakeet TDT 0.6B 1.3 GB, Whisper tiny 0.5 GB, base 0.75 GB, small 1.3 GB, turbo 2.4 GB, and CED 70 MB on top. On a machine with little memory to spare, pick Whisper tiny or base in Settings › Hearing › Speech to text, or set `RESONANT_SPEECH_MODEL=off` for sounds only.
 
@@ -68,9 +82,13 @@ Which model wrote the words, and which described the voice, is named in what the
 
 Any other OpenRouter model id works in place of these. Prices are OpenRouter's and change; what each job cost is kept for the month.
 
-**API only** sends all three through APIs at once (speaking stays with ElevenLabs if that is the voice): nothing is downloaded or run on the machine but ffmpeg (to open the file) and the voice measures (pace, loudness, pauses and pitch are plain maths and always worked out here). Switching it off puts Speaking back to what it was.
+**API only** sends all three through APIs at once (speaking stays with ElevenLabs if that is the voice): nothing is downloaded or run on the machine but ffmpeg (to open the file) and what is plain maths, always worked out here: the voice measures (pace, loudness, pauses and pitch), and a song's tempo, key, shape and picture, for the whole song. Switching it off puts Speaking back to what it was.
 
-**Your voice leaves the machine.** Recordings (and, for speaking, the agent's words) go to OpenRouter and the company that runs the model. Every request asks OpenRouter for [zero data retention](https://openrouter.ai/docs/features/zdr.md): only providers that keep nothing once they've answered. A model no such provider runs fails instead, and the recording is heard here. Listening sends at most the first 5 minutes of each recording (you can change it); the words are written down in full, in pieces of up to four minutes.
+**Your voice leaves the machine.** Recordings (and, for speaking, the agent's words) go to OpenRouter and the company that runs the model. Every request asks OpenRouter for [zero data retention](https://openrouter.ai/docs/features/zdr.md): only providers that keep nothing once they've answered. A model no such provider runs fails instead, and the recording is heard here.
+
+**Google's models are the exception.** Gemini, which listens by default, runs on Google's servers, and since 18 October 2026 Google may keep a request its safety checks flag, for up to 90 days (it says it doesn't train on them). OpenRouter allows this on ordinary accounts, also for requests that ask for zero retention. To rule it out, choose "ZDR only" in [OpenRouter's privacy settings](https://openrouter.ai/settings/privacy): most Google models then stop working there, and unless you pick another listening model, recordings are listened to on this machine. OpenRouter also checks every request for child abuse material, and may keep what that finds.
+
+Listening sends at most the first 5 minutes of each recording (you can change it); the words are written down in full, in pieces of up to four minutes.
 
 **A voice of your own.** Speech models that can copy a voice (Voxtral can) take a short sample, 10 to 30 seconds of one calm voice, with what it says if you have it. It's kept in `data/cloud-voice/` on that machine and sent along with each line spoken, never stored at OpenRouter. Only use a voice you have the right to use. Without a sample, the model's own voice speaks.
 
@@ -114,5 +132,7 @@ Command shows "Hears audio" on the Claude Code tile once hearing works, and "Hea
 Set `HEAR_MUSIC` in `.env` to a hear-music command (0.3 or later, with `listen`), and Resonant uses it in place of its own ears: for example a newer hear-music with more in it. Give the launcher's full path, or a command line such as `python -m hear_music`. Pictures then come from hear-music's `visualize`, or its `spectrogram` without librosa. If its `listen` writes down the speech itself (a `speech` part with faster-whisper's segments), Resonant keeps those words; otherwise Resonant writes them down with its own Whisper.
 
 ## Credits
+
+The idea of telling an agent a song as a timeline, with what builds, drops and comes back, comes from [Digital Ears](https://github.com/Mardachus/Digital-Ears-) by Mardachus and Aurelian. Resonant's version is its own, written from scratch.
 
 CED: Heinrich Dinkel et al., Apache 2.0. Parakeet TDT 0.6B v2: NVIDIA, CC BY 4.0. YAMNet: Google, Apache 2.0. AudioSet ontology (the sound names and how they nest): Google, CC BY 4.0. HDF5 reading: [jsfive](https://github.com/usnistgov/jsfive), public domain. Whisper: OpenAI, MIT. sherpa-onnx (and the ONNX Runtime inside it): k2-fsa, Apache 2.0 (ONNX Runtime: Microsoft, MIT). Silero VAD: Silero, MIT. bzip2 unpacking: [unbzip2-stream](https://github.com/regular/unbzip2-stream), MIT.

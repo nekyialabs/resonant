@@ -66,7 +66,7 @@ function ApiOnlyGroup({ machine, machineName, setup }: GroupProps) {
 const HEARD_HINTS: Record<HeardBy, (machine: string, server: string) => string> = {
   here: (machine) => `${machine} hears them itself, with Resonant's built-in hearing.`,
   "voice-server": (machine, server) => `${server} hears them first, on its graphics card. When it's off or slow, ${machine} hears them itself.`,
-  cloud: (machine) => `OpenRouter writes them down and listens, asking for providers that keep nothing. Your voice leaves ${machine} for it.`,
+  cloud: (machine) => `OpenRouter writes them down and listens, asking for providers that keep nothing. Google may still keep what its safety checks flag, for up to 90 days. Your voice leaves ${machine} for it.`,
 };
 
 /** Your voice notes: who hears them, how much, and that one's models. */
