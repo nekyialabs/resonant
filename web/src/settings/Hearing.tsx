@@ -160,6 +160,14 @@ function HeardGroup({ machine, machineName, setup }: GroupProps) {
           </SettingsRow>
         )}
         {by === "cloud" && cloud && <CloudHearingRows machineName={machineName} cloud={cloud} busy={busy !== ""} save={saveCloud} />}
+        {settings?.tellVoicesApart !== undefined && (
+          <SettingsRow
+            title="Tell voices apart"
+            hint={`When more than one person talks in a recording, marks whose words are whose, as voice 1 and voice 2, never by name. ${machineName} works it out itself, without a graphics card, and keeps nothing about a voice. It adds a few seconds for each minute, and fetches about 36 MB first.`}
+          >
+            <Switch checked={settings.tellVoicesApart} label="Tell voices apart" onChange={(on) => void saveSettings({ tellVoicesApart: on })} />
+          </SettingsRow>
+        )}
         <UsualRow machine={machine} machineName={machineName} />
       </div>
       <SavedNote saved={saved || settingsSaved} error={error || settingsError} />

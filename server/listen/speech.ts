@@ -1,3 +1,4 @@
+import type { Turn } from "./voices.js";
 import fs from "node:fs";
 import path from "node:path";
 import { decodeAudio } from "./engine.js";
@@ -38,6 +39,8 @@ export interface Words {
   model: string;
   /** How the voice sounded, as plain measurements (pace, loudness, pauses, pitch). */
   voice?: VoiceMeasures | null;
+  /** Who talks when, when there's more than one voice (voices.ts). */
+  voices?: Turn[] | null;
   /** Why a smaller model wrote this one down instead of the one chosen. */
   fellBack?: string | null;
   /** Where it was heard, when a voice server is connected: on it, or here and why. */

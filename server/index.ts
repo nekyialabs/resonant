@@ -35,7 +35,7 @@ import { confirmSdkStart } from "./sdk.js";
 import { registerAgentSpace } from "./agent-space.js";
 import { installCrashHandlers, noteCleanStop, startedAt } from "./diagnostics.js";
 import { registerDiagnostics } from "./diagnostics-routes.js";
-import { adoptAgentName, agentName, carryOnAfterRestart, onSettingsChange, registerSettings, sessionDefaults, setSpeechStatus, speechModel, updateSettings } from "./clod-settings.js";
+import { adoptAgentName, agentName, carryOnAfterRestart, onSettingsChange, registerSettings, sessionDefaults, setSpeechStatus, speechModel, tellVoicesApart, updateSettings } from "./clod-settings.js";
 import { peerOf } from "./peers.js";
 import { onDevicesRevoked } from "./devices.js";
 import { registerDevices } from "./device-routes.js";
@@ -58,6 +58,7 @@ import { setRoutineBackend } from "./routine-tools.js";
 import { HomeStore, type Note } from "./home.js";
 import { defaultEars, defaultSpeech, Hearing } from "./hearing.js";
 import { hearingProcess } from "./listen/process.js";
+import { Voices } from "./listen/voices.js";
 import { VoiceServerRunner } from "./listen/remote.js";
 import { registerVoiceServer, voiceServer } from "./voice-server-routes.js";
 import { registerSpeak } from "./speak.js";
@@ -125,10 +126,12 @@ setKeepBackend(keep);
 // A voice server (Settings › Hearing) hears first when one is connected and on; this machine's
 // hearing process stays behind it for every miss.
 const hearingRunner = new VoiceServerRunner(hearingProcess, voiceServer);
+const voices = new Voices(config.dataDir, tellVoicesApart);
 // The cloud (Settings › Hearing › Cloud) hears first when it's switched on, ahead of both.
 const hearing = new Hearing(
   new CloudEars(defaultEars(config.dataDir, hearingRunner), cloudVoice),
   new CloudSpeech(defaultSpeech(config.dataDir, speechModel, hearingRunner), cloudVoice),
+  voices,
 );
 cloudVoice.onChange = () => hearing.earsChanged();
 hub.hearing = hearing;
@@ -137,6 +140,7 @@ setSpeechStatus(() => {
   return w ? (w.command ?? w.reason) : null;
 });
 onSettingsChange((changed) => changed.includes("speechModel") && hearing.speechChanged());
+onSettingsChange((changed) => changed.includes("tellVoicesApart") && tellVoicesApart() && void voices.prepare().catch(() => undefined));
 hearing.onStatus = () => hub.notifyHomeChanged();
 const listenToNote = (note: Note) => {
   const file = note.audio && home.filePath(note.audio.id);

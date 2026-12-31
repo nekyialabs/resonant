@@ -1,6 +1,7 @@
 import { fork, type ChildProcess } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import type { Job } from "./child.js";
+import type { VoicesFiles, VoicesRunner } from "./voices.js";
 import type { RecognizerFiles, Runner, Written } from "./models.js";
 
 // The server's side of the hearing process (child.ts): it starts on the first voice note, hears
@@ -20,7 +21,7 @@ const EXIT_GRACE_MS = 5000;
 type Reply = { id: number; result?: unknown; error?: string };
 type JobBody = Job extends infer J ? (J extends { id: number } ? Omit<J, "id"> : never) : never;
 
-export class HearingProcess implements Runner {
+export class HearingProcess implements Runner, VoicesRunner {
   /** How long it stays with nothing to hear. Tests and measurements set it shorter. */
   idleMs = IDLE_MS;
   private child: ChildProcess | null = null;
@@ -39,6 +40,10 @@ export class HearingProcess implements Runner {
 
   tag(dir: string, wave: Float32Array): Promise<Float32Array[]> {
     return this.ask({ kind: "tag", dir, wave }) as Promise<Float32Array[]>;
+  }
+
+  voices(files: VoicesFiles, wave: Float32Array): ReturnType<VoicesRunner["voices"]> {
+    return this.ask({ kind: "voices", files, wave }) as ReturnType<VoicesRunner["voices"]>;
   }
 
   /** It lets itself go when idle; nothing to do now. */
