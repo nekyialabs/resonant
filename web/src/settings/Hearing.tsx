@@ -10,6 +10,7 @@ import { SpeakingGroup } from "./Speaking";
 import { SavedNote, SettingsGroup, SettingsRow } from "./ui";
 import { useMachineSettings } from "./useMachineSettings";
 import { heardBy, useSaver, useVoiceSetup, type HeardBy, type VoiceSetup } from "./voiceSetup";
+import { UsualRow } from "./Usual";
 import { KeysGroup } from "./VoiceKeys";
 
 /**
@@ -159,6 +160,7 @@ function HeardGroup({ machine, machineName, setup }: GroupProps) {
           </SettingsRow>
         )}
         {by === "cloud" && cloud && <CloudHearingRows machineName={machineName} cloud={cloud} busy={busy !== ""} save={saveCloud} />}
+        <UsualRow machine={machine} machineName={machineName} />
       </div>
       <SavedNote saved={saved || settingsSaved} error={error || settingsError} />
     </section>

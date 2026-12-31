@@ -166,6 +166,9 @@ export const hasVoice = (h: Heard) => (h.mix.speech ?? 0) + (h.mix.singing ?? 0)
 /** Mostly singing rather than talk: the words are lyrics, and less sure. */
 const sung = (h: Heard) => (h.mix.singing ?? 0) > (h.mix.speech ?? 0);
 
+/** The voice in it as measured, when it's someone talking. */
+const talkIn = (h: Heard): VoiceMeasures | null => (h.words && !sung(h) ? (h.words.voice ?? null) : null);
+
 const score = (v: number) => v.toFixed(2).replace(/^0/, "");
 
 /** A moment for Claude: "0:28 wail, moan or gasp (unsure: .34, .29)", "0:00–0:20 music (likely, .48)". */
@@ -225,16 +228,17 @@ export function toneText(w: Words): string | null {
 const SONG_HEAD =
   "Song shape (measured on this machine, not named: the same letter is the same music coming back, dB is against the moment before, and times are good to a second or two):";
 
-/** What Claude reads about an audio file. */
-export function heardText(h: HearResult): string {
+/** What Claude reads about an audio file. `usual`: how a voice message compares with the person's others (usual.ts). */
+export function heardText(h: HearResult, usual: string | null = null): string {
   if (!isHeard(h)) return `Resonant couldn't listen to it: ${h.error}`;
   const sounds = h.soundModel ?? "a sound model";
   const how = h.words ? `${sounds} names the sounds, and ${h.words.model} writes down the words` : `${sounds}; it names sounds`;
   const lines = [`What Resonant heard (${how}): ${h.summary}`];
   const place = placeText(h.heardOn, h.words?.heardOn);
   if (place) lines.push(place);
-  const talk = h.words && !sung(h) && h.words.voice ? h.words.voice : null;
+  const talk = talkIn(h);
   if (talk) lines.push(voiceText(talk, h.moments ?? null));
+  if (usual) lines.push(usual);
   const tone = h.words && !sung(h) ? toneText(h.words) : null;
   if (tone) lines.push(tone);
   if (h.moments) {
@@ -561,6 +565,8 @@ export async function hearAttachments<A extends { kind: string; name: string; me
   dir: string,
   /** How voice messages are heard on this machine (Settings › Hearing): just the words, or in full. */
   voiceListening: "words" | "full" = "full",
+  /** Compares a voice message with the person's usual, and learns from it (usual.ts). */
+  usual: { hear(v: VoiceMeasures, by: string): string | null } | null = null,
 ): Promise<A[]> {
   if (!files.some((f) => f.kind === "audio")) return files;
   const out: A[] = [];
@@ -584,6 +590,7 @@ export async function hearAttachments<A extends { kind: string; name: string; me
           `What Resonant heard (${words.model} writes down the words): ${WORDS_ONLY}`,
           ...[placeText(null, words.heardOn)].filter((l): l is string => Boolean(l)),
           ...(words.voice ? [voiceText(words.voice, null)] : []),
+          ...[words.voice ? usual?.hear(words.voice, words.model) : null].filter((l): l is string => Boolean(l)),
           ...[toneText(words)].filter((l): l is string => Boolean(l)),
           wordsText(words),
         ];
@@ -603,7 +610,8 @@ export async function hearAttachments<A extends { kind: string; name: string; me
     const picture = isHeard(heard) && heard.picture ? heard.picture : null;
     if (picture) lines.push(PICTURE_NOTE(picture, isHeard(heard) ? heard.pictureLayout : null));
     // What was heard goes last: the words, if any, run to the end.
-    lines.push(heardText(heard));
+    const talk = f.voice && isHeard(heard) ? talkIn(heard) : null;
+    lines.push(heardText(heard, talk ? usual?.hear(talk, (heard as Heard).words!.model) : null));
     out.push({ ...(rest as A), kind: "text", mediaType: "text/plain", name: `${f.name} · heard`, data: lines.join("\n") });
     if (picture) {
       out.push({ ...(rest as A), kind: "image", mediaType: "image/png", name: `${f.name} · picture`, data: fs.readFileSync(picture).toString("base64") });
