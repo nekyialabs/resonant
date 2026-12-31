@@ -869,6 +869,8 @@ export interface ClodSettings {
    * Resonant older than it.
    */
   voiceListening?: VoiceListening;
+  /** More than one voice in a recording is told apart, as "voice 1" and "voice 2". Missing from a Resonant older than it. */
+  tellVoicesApart?: boolean;
   /** Which model writes down speech on this machine: "auto" (the recommended one, or the best one here while it downloads) or a model's id. Missing from a Resonant older than it. */
   speechModel?: string;
   /** The speech models it can use, and whether each is on this machine yet. */

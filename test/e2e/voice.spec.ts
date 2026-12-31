@@ -83,10 +83,12 @@ test("Settings › Hearing chooses how voice messages are heard on a machine", a
   await expect.poll(async () => (await (await page.request.get("/api/settings")).json()).voiceListening).toBe("words");
 });
 
-test("Settings › Hearing › Your usual is off until switched on", async ({ page }) => {
+test("Settings › Hearing › Your usual and Tell voices apart are off until switched on", async ({ page }) => {
   await signIn(page);
   await page.keyboard.press("Control+,");
   await page.getByRole("button", { name: "Hearing" }).first().click();
+  // Not switched on here: that fetches its models.
+  await expect(page.getByRole("switch", { name: "Tell voices apart" })).not.toBeChecked();
   const usual = page.getByRole("switch", { name: "Your usual" });
   await expect(usual).not.toBeChecked();
   await expect(page.getByRole("button", { name: "Forget your usual" })).toHaveCount(0);

@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { SAMPLE_RATE } from "./dsp.js";
 import { LABELS } from "./labels.js";
+import type { VoicesFiles, VoicesRunner } from "./voices.js";
 
 // The speech and sound models at work: the recognizer (Parakeet or Whisper), the voice-activity
 // model that cuts talk into pieces for it, and the CED sound model. sherpa-onnx keeps each one
@@ -92,6 +93,7 @@ export interface Sherpa {
   OfflineRecognizer: { createAsync(config: unknown): Promise<SherpaRecognizer> };
   Vad: new (config: unknown, bufferSeconds: number) => SherpaVad;
   AudioTagging?: new (config: unknown) => SherpaTagger;
+  OfflineSpeakerDiarization?: new (config: unknown) => { process(samples: Float32Array): { start: number; end: number; speaker: number }[] };
 }
 
 /** Whisper hears 30 seconds at a time; the VAD cuts longer talk into pieces shorter than that. */
@@ -146,7 +148,10 @@ export function labelMap(csv: string): Int32Array {
 }
 
 /** Runs the models in this process, keeping each loaded until rest(). */
-export class ModelRunner implements Runner {
+/** How far apart two stretches of talk must sound to be two people. Tried on 46 recordings: docs/hearing.md. */
+const VOICES_APART = 0.6;
+
+export class ModelRunner implements Runner, VoicesRunner {
   private recognizer: { name: string; r: Promise<SherpaRecognizer> } | null = null;
   private tagger: { dir: string; net: SherpaTagger; map: Int32Array } | null = null;
 
@@ -232,6 +237,21 @@ export class ModelRunner implements Runner {
     const language = [...langs].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
     const spans = pieces.map((p) => ({ start: p.start / SAMPLE_RATE, end: (p.start + p.samples.length) / SAMPLE_RATE }));
     return { segments, language, spans };
+  }
+
+  async voices(m: VoicesFiles, wave: Float32Array): ReturnType<VoicesRunner["voices"]> {
+    if (!this.sherpa.OfflineSpeakerDiarization) throw new Error("this sherpa-onnx can't tell voices apart");
+    // Looked for first: with a file missing, sherpa-onnx might end the process.
+    for (const f of [m.segmentation, m.embedding]) fs.accessSync(f);
+    // Not held on to: it loads in a moment, and most recordings have one voice.
+    const d = new this.sherpa.OfflineSpeakerDiarization({
+      segmentation: { pyannote: { model: m.segmentation }, numThreads: 2, debug: 0 },
+      embedding: { model: m.embedding, numThreads: 2, debug: 0 },
+      clustering: { numClusters: -1, threshold: VOICES_APART },
+      minDurationOn: 0.3,
+      minDurationOff: 0.5,
+    });
+    return d.process(wave).map((t) => ({ start: t.start, end: t.end, speaker: t.speaker }));
   }
 
   private loadTagger(dir: string) {

@@ -11,7 +11,7 @@ import { recommendedSpeech, SPEECH_MODELS, speechModelInstalled } from "./listen
 // Settings this machine's Resonant keeps for itself, changed from Settings on the page.
 //
 //   GET   /api/settings           what's set now
-//   PATCH /api/settings           { defaults?, idleCloseMinutes?, liveWindowMinutes?, modPanes?, agentName?, tellAgent?, contextNote?, homeNote?, claudeArtifacts?, noResume?, voiceListening?, speechModel?, carryOn? }
+//   PATCH /api/settings           { defaults?, idleCloseMinutes?, liveWindowMinutes?, modPanes?, agentName?, tellAgent?, contextNote?, homeNote?, claudeArtifacts?, noResume?, voiceListening?, tellVoicesApart?, speechModel?, carryOn? }
 //   POST  /api/settings/password  { current, next }  (signed-in owner only, never a peer key)
 //
 // They live in data/settings.json and win over the matching lines in .env. Defaults are
@@ -43,6 +43,8 @@ type Stored = {
   terminalShell?: string;
   /** "full": voice messages are listened to in full. Just the words unless turned on. */
   voiceListening?: VoiceListening;
+  /** true: recordings with more than one person talking say who says what, as "voice 1", "voice 2" (listen/voices.ts). Off unless turned on. */
+  tellVoicesApart?: boolean;
   /** The speech model this machine picked (listen/speech.ts SPEECH_MODELS). "auto" unless set. */
   speechModel?: string;
   /** Keep on this machine (keep-routes.ts): off unless turned on, and which shelves it shows. */
@@ -96,6 +98,9 @@ export const withAgentName = (text: string): string => (agentName() === DEFAULT_
 export const claudeArtifacts = (): boolean => stored.claudeArtifacts === true;
 /** How voice messages sent to this machine are heard: just the words, or in full. */
 export const voiceListening = (): VoiceListening => (stored.voiceListening === "full" ? "full" : "words");
+
+/** Whether more than one voice in a recording is told apart. */
+export const tellVoicesApart = (): boolean => stored.tellVoicesApart === true;
 
 /** The speech model this machine picked: "auto", or one of SPEECH_MODELS. */
 export const speechModel = (): string => (stored.speechModel && SPEECH_MODELS[stored.speechModel] ? stored.speechModel : "auto");
@@ -198,6 +203,7 @@ export function currentSettings(): ClodSettings {
     noResume: noResume(),
     carryOn: carryOnAfterRestart(),
     voiceListening: voiceListening(),
+    tellVoicesApart: tellVoicesApart(),
     speechModel: speechModel(),
     speechModels: Object.entries(SPEECH_MODELS).map(([id, m]) => ({
       id,
@@ -305,6 +311,10 @@ export function updateSettings(body: Record<string, unknown>): ClodSettings {
   }
   if (body.voiceListening === "full") next.voiceListening = "full";
   else if (body.voiceListening === "words") delete next.voiceListening;
+  if (typeof body.tellVoicesApart === "boolean") {
+    if (body.tellVoicesApart) next.tellVoicesApart = true;
+    else delete next.tellVoicesApart;
+  }
   if ("speechModel" in body) {
     const v = body.speechModel;
     if (v === null || v === "auto") delete next.speechModel;

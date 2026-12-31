@@ -10,6 +10,7 @@ import { clock } from "./listen/describe.js";
 import { LAUGHTER, type Moment } from "./listen/moments.js";
 import { partAt, partName, songText, type SongHeard, type SongPart } from "./listen/song.js";
 import { BuiltInSpeech, type Speech, type Words } from "./listen/speech.js";
+import { voicesText, voiceTag, type Turn } from "./listen/voices.js";
 import type { VoiceMeasures } from "./listen/voice.js";
 
 // Hearing: Claude can't hear audio, so Resonant listens for it. Each audio file (a voice note on
@@ -239,6 +240,7 @@ export function heardText(h: HearResult, usual: string | null = null): string {
   const talk = talkIn(h);
   if (talk) lines.push(voiceText(talk, h.moments ?? null));
   if (usual) lines.push(usual);
+  if (h.words?.voices) lines.push(voicesText(h.words.voices));
   const tone = h.words && !sung(h) ? toneText(h.words) : null;
   if (tone) lines.push(tone);
   if (h.moments) {
@@ -279,7 +281,8 @@ const MAX_WORDS_CHARS = 20_000;
 export function wordsText(w: Words, sung = false, parts?: SongPart[] | null): string {
   const head = `Words (${w.model} on ${w.heardOn?.server ?? "this machine"}${w.language ? `, ${w.language}` : ""}${sung ? "; sung, so less sure" : ""}${w.fellBack ? `; ${w.fellBack}` : ""}; may have mistakes):`;
   if (!w.segments.length) return `${head} none made out.`;
-  const body = w.segments.length === 1 ? ` ${w.segments[0]!.text}` : "\n" + (sung && parts && parts.length > 1 ? lyricLines(w, parts) : w.segments.map((s) => `${clock(s.at)} ${s.text}`)).join("\n");
+  const said = (s: Words["segments"][number]) => `${w.voices ? voiceTag(w.voices, s.at, s.end) : ""}${s.text}`;
+  const body = w.segments.length === 1 ? ` ${said(w.segments[0]!)}` : "\n" + (sung && parts && parts.length > 1 ? lyricLines(w, parts) : w.segments.map((s) => `${clock(s.at)} ${said(s)}`)).join("\n");
   return head + (body.length > MAX_WORDS_CHARS ? `${body.slice(0, MAX_WORDS_CHARS)} … (cut here)` : body);
 }
 
@@ -383,8 +386,16 @@ export class Hearing {
     private readonly ears: Ears = defaultEars("data"),
     /** Writes down what's said; null for sounds only. */
     private readonly speech: Speech | null = null,
+    /** Tells more than one voice apart (listen/voices.ts); null for never. */
+    private readonly voices: { hear(file: string): Promise<Turn[] | null> } | null = null,
   ) {
     if (speech) speech.onChange = () => this.speechChanged();
+  }
+
+  /** What was said, with who said it when there's more than one voice. Both at once: the words may be written down elsewhere. */
+  private async written(speech: Speech, file: string, talk = true): Promise<Words> {
+    const [words, voices] = await Promise.all([speech.transcribe(file, MAX_SECONDS), talk ? (this.voices?.hear(file) ?? null) : null]);
+    return voices && words.segments.length ? { ...words, voices } : words;
   }
 
   /** Where hearing happens changed (the cloud switched on or off): look again at both. */
@@ -451,7 +462,7 @@ export class Hearing {
       const w = await this.locateSpeech();
       if ("reason" in w) return null;
       try {
-        return await speech.transcribe(path.resolve(file), MAX_SECONDS);
+        return await this.written(speech, path.resolve(file));
       } catch {
         return null;
       }
@@ -480,7 +491,7 @@ export class Hearing {
           if ("reason" in w) heard.wordsError = w.reason;
           else {
             try {
-              heard.words = await this.speech.transcribe(path.resolve(file), MAX_SECONDS);
+              heard.words = await this.written(this.speech, path.resolve(file), !sung(heard));
             } catch (e) {
               heard.wordsError = (e as Error).message.slice(0, 300) || "speech to text failed";
             }
@@ -590,7 +601,8 @@ export async function hearAttachments<A extends { kind: string; name: string; me
           `What Resonant heard (${words.model} writes down the words): ${WORDS_ONLY}`,
           ...[placeText(null, words.heardOn)].filter((l): l is string => Boolean(l)),
           ...(words.voice ? [voiceText(words.voice, null)] : []),
-          ...[words.voice ? usual?.hear(words.voice, words.model) : null].filter((l): l is string => Boolean(l)),
+          // A usual is one person's: a message with two voices in it is neither compared nor learnt from.
+          ...[words.voice && !words.voices ? usual?.hear(words.voice, words.model) : null, words.voices ? voicesText(words.voices) : null].filter((l): l is string => Boolean(l)),
           ...[toneText(words)].filter((l): l is string => Boolean(l)),
           wordsText(words),
         ];
@@ -610,7 +622,7 @@ export async function hearAttachments<A extends { kind: string; name: string; me
     const picture = isHeard(heard) && heard.picture ? heard.picture : null;
     if (picture) lines.push(PICTURE_NOTE(picture, isHeard(heard) ? heard.pictureLayout : null));
     // What was heard goes last: the words, if any, run to the end.
-    const talk = f.voice && isHeard(heard) ? talkIn(heard) : null;
+    const talk = f.voice && isHeard(heard) && !heard.words?.voices ? talkIn(heard) : null;
     lines.push(heardText(heard, talk ? usual?.hear(talk, (heard as Heard).words!.model) : null));
     out.push({ ...(rest as A), kind: "text", mediaType: "text/plain", name: `${f.name} · heard`, data: lines.join("\n") });
     if (picture) {
