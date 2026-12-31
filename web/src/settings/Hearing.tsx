@@ -86,10 +86,10 @@ function HeardGroup({ machine, machineName, setup }: GroupProps) {
     run("by", async () => {
       const api = apiFor(machine);
       if (to === "cloud") {
-        setup.setCloud(await api.setCloudVoice({ words: { on: true }, listening: { on: true } }));
+        setup.setCloud(await api.setCloudVoice({ words: { on: true }, listening: { on: true }, songs: { on: true } }));
         return;
       }
-      if (cloud && (cloud.words.on || cloud.listening.on)) setup.setCloud(await api.setCloudVoice({ words: { on: false }, listening: { on: false } }));
+      if (cloud && (cloud.words.on || cloud.listening.on)) setup.setCloud(await api.setCloudVoice({ words: { on: false }, listening: { on: false }, songs: { on: false } }));
       if (server?.connected && server.on !== (to === "voice-server")) setup.setServer(await api.setVoiceServerOn(to === "voice-server"));
     });
 
@@ -203,6 +203,21 @@ function CloudHearingRows({
           options={[...modelOptions(cloud.models.listening, cloud.listening.model), { value: "", label: "Don't listen" }]}
         />
       </SettingsRow>
+      {cloud.listening.on && cloud.songs && (
+        <SettingsRow
+          title="Songs"
+          hint={`Hears music a second time, whole, and says what each part sounds like. ${machineName} measures the tempo, key and timing itself.`}
+        >
+          <Select
+            className="align-end"
+            label="OpenRouter song model"
+            disabled={busy}
+            value={cloud.songs.on ? cloud.songs.model : ""}
+            onChange={(v) => void save(v ? { songs: { on: true, model: v } } : { songs: { on: false } })}
+            options={[...modelOptions(cloud.models.songs, cloud.songs.model), { value: "", label: "Don't hear songs twice" }]}
+          />
+        </SettingsRow>
+      )}
       <SettingsRow title="Hear here too" hint={`When OpenRouter misses, ${machineName} hears the note itself. Off: the note says OpenRouter couldn't.`}>
         <Switch checked={cloud.hereToo !== false} disabled={busy} label="Hear here too when OpenRouter misses" onChange={(on) => void save({ hereToo: on })} />
       </SettingsRow>

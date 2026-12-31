@@ -48,6 +48,19 @@ test("paste, replace and forget the OpenRouter key; API only keeps ElevenLabs as
     await expect(page.getByRole("button", { name: "OpenRouter speech model" })).toBeVisible();
     await expect(page.getByRole("button", { name: "OpenRouter listening model" })).toBeVisible();
 
+    // Songs have a model of their own, and can be left at the first listen.
+    const songs = page.getByRole("button", { name: "OpenRouter song model" });
+    await expect(songs).toContainText("Gemini 3.5 Flash-Lite");
+    // Scrolling closes an open list, so bring it into view first.
+    await songs.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(300);
+    await songs.click();
+    await page.getByRole("option", { name: /Gemini 4 Hydrogen/ }).click();
+    await expect(songs).toContainText("Gemini 4 Hydrogen");
+    await songs.click();
+    await page.getByRole("option", { name: "Don't hear songs twice" }).click();
+    await expect(songs).toContainText("Don't hear songs twice");
+
     // Replace it by pasting a new one over the old.
     await box.fill(NEW_KEY);
     await box.blur();
@@ -74,7 +87,7 @@ test("paste, replace and forget the OpenRouter key; API only keeps ElevenLabs as
     await expect(apiOnly).toBeDisabled();
     await expect(heardBy).toContainText("This machine");
   } finally {
-    await patch(page, "/api/cloud-voice", { key: "", apiOnly: false, capUsd: null });
+    await patch(page, "/api/cloud-voice", { key: "", apiOnly: false, capUsd: null, songs: { model: "google/gemini-3.5-flash-lite" } });
     await patch(page, "/api/speaking", { choice: "voice-server", elevenlabs: { key: "", voiceId: "" } });
   }
 });

@@ -78,15 +78,24 @@ Which model wrote the words, and which described the voice, is named in what the
 | --- | --- | --- |
 | Writing down your voice notes | Cohere Transcribe 2, a speech-to-text model, with times for each word | $0.09 an hour of audio |
 | Listening: how the voice sounded, what was around it, the sounds | Gemini 3.5 Flash-Lite, which listens to the recording and answers as observations, not verdicts | about $0.04 an hour |
+| Songs: heard a second time, whole, saying what each part sounds like | Gemini 3.5 Flash-Lite, given the tempo, key and shape measured here | about half a cent for a four-minute song |
 | Speaking: Play and the agent's voice notes | Voxtral TTS 3, with a voice of its own (Speaking set to **OpenRouter**) | $13 per million characters |
 
 Any other OpenRouter model id works in place of these. Prices are OpenRouter's and change; what each job cost is kept for the month.
 
-**API only** sends all three through APIs at once (speaking stays with ElevenLabs if that is the voice): nothing is downloaded or run on the machine but ffmpeg (to open the file) and what is plain maths, always worked out here: the voice measures (pace, loudness, pauses and pitch), and a song's tempo, key, shape and picture, for the whole song. Switching it off puts Speaking back to what it was.
+**API only** sends all of them through APIs at once (speaking stays with ElevenLabs if that is the voice): nothing is downloaded or run on the machine but ffmpeg (to open the file) and what is plain maths, always worked out here: the voice measures (pace, loudness, pauses and pitch), and a song's tempo, key, shape and picture, for the whole song. Switching it off puts Speaking back to what it was.
 
 **Your voice leaves the machine.** Recordings (and, for speaking, the agent's words) go to OpenRouter and the company that runs the model. Every request asks OpenRouter for [zero data retention](https://openrouter.ai/docs/features/zdr.md): only providers that keep nothing once they've answered. A model no such provider runs fails instead, and the recording is heard here.
 
 **Google's models are the exception.** Gemini, which listens by default, runs on Google's servers, and since 18 October 2026 Google may keep a request its safety checks flag, for up to 90 days (it says it doesn't train on them). OpenRouter allows this on ordinary accounts, also for requests that ask for zero retention. To rule it out, choose "ZDR only" in [OpenRouter's privacy settings](https://openrouter.ai/settings/privacy): most Google models then stop working there, and unless you pick another listening model, recordings are listened to on this machine. OpenRouter also checks every request for child abuse material, and may keep what that finds.
+
+**Songs are heard twice.** Audio models describe music well and are poor at tempo and timing. So when listening finds music of half a minute or longer, this machine measures its tempo, key and shape, and then a second request sends the whole song (up to 15 minutes) with that timeline, asking only what it sounds like. The agent reads the song as a whole, and next to each part what is heard in it:
+
+```
+0:17–0:50 part B, comes in louder (+7 dB): drums and a second guitar join, and the voice moves up and opens out
+```
+
+Which model does this is its own choice, **Songs** in Settings › Hearing, since a better ear for music costs more: about half a cent for a four-minute song with Gemini 3.5 Flash-Lite, 2 cents with Gemini 4 Hydrogen and 5 with Gemini 4 Argon. "Don't hear songs twice" leaves it at the first listen; the shape is measured either way. If the second request fails, only its description is missing, and the agent reads why.
 
 Listening sends at most the first 5 minutes of each recording (you can change it); the words are written down in full, in pieces of up to four minutes.
 

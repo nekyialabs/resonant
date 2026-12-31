@@ -8,7 +8,7 @@ import { CedTagger } from "./listen/tagger.js";
 import { PICTURE_LAYOUT } from "./listen/picture.js";
 import { clock } from "./listen/describe.js";
 import { LAUGHTER, type Moment } from "./listen/moments.js";
-import { partAt, partName, songText, type SongPart } from "./listen/song.js";
+import { partAt, partName, songText, type SongHeard, type SongPart } from "./listen/song.js";
 import { BuiltInSpeech, type Speech, type Words } from "./listen/speech.js";
 import type { VoiceMeasures } from "./listen/voice.js";
 
@@ -48,6 +48,8 @@ export interface Heard {
   key: string | null;
   /** A song's parts: where it changes, builds and drops, and what comes back (listen/song.ts). */
   parts?: SongPart[] | null;
+  /** What a song model on OpenRouter said of it, part by part (cloud-song.ts), or why it couldn't. */
+  song?: SongHeard | { missing: string } | null;
   /** A picture of the sound on this machine (waveform, spectrogram, chroma), made for music. */
   picture?: string | null;
   /** What is where in the picture. */
@@ -127,6 +129,7 @@ export function fromListen(raw: unknown): Heard {
     tempo: typeof music?.tempo_bpm === "number" ? Math.round(music.tempo_bpm) : null,
     key: music?.key && (music.key.confidence ?? 1) >= 0.6 ? `${music.key.tonic} ${music.key.mode}` : null,
     ...(Array.isArray(music?.parts) && music.parts.length ? { parts: music.parts as SongPart[] } : {}),
+    ...(r.song && typeof r.song === "object" ? { song: r.song as Heard["song"] } : {}),
     words: fromSpeech(r.speech),
     ...(r.heard_on && typeof r.heard_on === "object" ? { heardOn: { server: typeof r.heard_on.server === "string" ? r.heard_on.server : null, ...(typeof r.heard_on.why === "string" ? { why: r.heard_on.why } : {}) } } : {}),
     heardAt: new Date().toISOString(),
@@ -252,8 +255,13 @@ export function heardText(h: HearResult): string {
           .join("; "),
     );
   }
-  if (h.parts && h.parts.length > 1) lines.push(`${SONG_HEAD}\n${songText(h.parts)}`);
-  if (h.instruments.length) lines.push(`Instruments (a first guess): ${h.instruments.join(", ")}`);
+  const song = h.song && "overall" in h.song ? h.song : null;
+  if (song?.overall) lines.push(`The song, as ${song.model} heard it on OpenRouter (observations; where they differ, trust what was measured): ${song.overall}`);
+  else if (h.song && "missing" in h.song) lines.push(`What the song is like, part by part, wasn't heard: ${h.song.missing}.`);
+  if (h.parts && (h.parts.length > 1 || song?.parts.some(Boolean)))
+    lines.push(`${SONG_HEAD}${song ? ` After each part, what ${song.model} heard in it.` : ""}\n${songText(h.parts, song?.parts)}`);
+  if (song?.instruments.length) lines.push(`Instruments: ${song.instruments.join(", ")}`);
+  else if (h.instruments.length) lines.push(`Instruments (a first guess): ${h.instruments.join(", ")}`);
   if (h.genres.length) lines.push(`Sounds like: ${h.genres.join(", ")}`);
   if (h.words) lines.push(wordsText(h.words, sung(h), h.parts));
   else if (h.wordsError) lines.push(`Words: Resonant couldn't write down what was said: ${h.wordsError}`);

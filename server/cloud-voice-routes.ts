@@ -8,7 +8,7 @@ import { speaking as thisSpeaking, type Speaking } from "./speak.js";
 // "API only", which sends all of them there at once (and back again).
 //
 //   GET    /api/cloud-voice          the settings, this month's use and the models offered (never the key)
-//   PATCH  /api/cloud-voice          { key?, words?, listening?, speaking?, hereToo?, capUsd?, apiOnly? }
+//   PATCH  /api/cloud-voice          { key?, words?, listening?, songs?, speaking?, hereToo?, capUsd?, apiOnly? }
 //   POST   /api/cloud-voice/test     is the key good? (no audio is sent)
 //   POST   /api/cloud-voice/sample   the audio as the body, ?name=&transcript=  a voice to copy, for models that clone
 //   DELETE /api/cloud-voice/sample   forget it

@@ -88,6 +88,11 @@ export class CloudEars implements Ears {
       if (heard.mix.music >= MUSIC_SHARE) {
         raw.music_analysis = music.measures;
         raw.summary = `${raw.summary as string}${musicWords(music.measures)}`;
+        const { parts } = music.measures;
+        if (this.cloud.wantsSongs && parts?.length) {
+          // A miss here loses only the song model's description: the rest is already heard.
+          raw.song = await this.cloud.hearSong(wave, { ...music.measures, parts }).catch((e: unknown) => ({ missing: why(e) }));
+        }
       }
       const draw = async (out: string) => (fs.writeFileSync(out, music.picture), true);
       return { raw, draw, layout: PICTURE_LAYOUT };

@@ -24,6 +24,9 @@ import {
   type CloudWords,
 } from "./cloud-audio.js";
 
+import { SONG_PROMPT, SONG_SCHEMA, songAsk, songFrom, type SongMeasured } from "./cloud-song.js";
+import type { SongHeard } from "./listen/song.js";
+
 export type { CloudListened, CloudSegment, CloudWords } from "./cloud-audio.js";
 
 // Voice in the cloud: the person's own OpenRouter key does the voice jobs this machine (or a
@@ -32,6 +35,8 @@ export type { CloudListened, CloudSegment, CloudWords } from "./cloud-audio.js";
 //
 //   words      writing down what was said in a voice note (a speech-to-text model)
 //   listening  how the voice sounded, what was around it, and the sounds heard (an audio model)
+//   songs      a song heard again, whole, with its measured timeline in hand (cloud-song.ts); part
+//              of listening, with its own model, since a better one for music costs more
 //   speaking   the agent's words read aloud (a text-to-speech model), when Speaking is "Cloud"
 //
 // Every request asks OpenRouter for providers that keep nothing (zero data retention), so a
@@ -49,7 +54,7 @@ export const OPENROUTER_URL = "https://openrouter.ai/api/v1";
 export const CLOUD_PLACE = "OpenRouter, in the cloud";
 
 /** Offered first in Settings; any other OpenRouter model id works too. Checked 22 December 2026. */
-export const CLOUD_MODELS: { words: CloudModel[]; listening: CloudModel[]; speaking: CloudModel[] } = {
+export const CLOUD_MODELS: { words: CloudModel[]; listening: CloudModel[]; songs: CloudModel[]; speaking: CloudModel[] } = {
   words: [
     { id: "cohere/transcribe-2", label: "Cohere Transcribe 2", perHour: 0.09 },
     { id: "elevenlabs/scribe-v2", label: "ElevenLabs Scribe v2", perHour: 0.22 },
@@ -61,6 +66,12 @@ export const CLOUD_MODELS: { words: CloudModel[]; listening: CloudModel[]; speak
     { id: "google/gemini-3.1-flash-lite", label: "Gemini 3.1 Flash-Lite", perHour: 0.06 },
     { id: "google/gemini-3.8-flash", label: "Gemini 3.8 Flash", perHour: 0.1 },
   ],
+  // An estimate from their token prices on 25 December 2026: the song is 32 tokens a second, and the answer about 1,000.
+  songs: [
+    { id: "google/gemini-3.5-flash-lite", label: "Gemini 3.5 Flash-Lite", perHour: 0.08 },
+    { id: "google/gemini-4-hydrogen", label: "Gemini 4 Hydrogen", perHour: 0.3 },
+    { id: "google/gemini-4-argon", label: "Gemini 4 Argon", perHour: 0.75 },
+  ],
   speaking: [
     { id: "mistralai/voxtral-mini-tts-3-0", label: "Voxtral TTS 3", voice: "en_paul_neutral", clones: true, perMillionChars: 13 },
     { id: "google/gemini-3.8-flash-tts", label: "Gemini 3.8 Flash TTS", voice: "Kore", pcm: true, perMillionChars: 18 },
@@ -68,13 +79,15 @@ export const CLOUD_MODELS: { words: CloudModel[]; listening: CloudModel[]; speak
   ],
 };
 
-type Job = "words" | "listening" | "speaking";
+type Job = "words" | "listening" | "songs" | "speaking";
 
 export interface CloudSettings {
   key: string;
   words: { on: boolean; model: string };
   /** At most maxSeconds of each recording is sent to listen to (the words are written down in full). */
   listening: { on: boolean; model: string; maxSeconds: number };
+  /** Songs are heard a second time, whole, by this model. Only while listening is on. */
+  songs: { on: boolean; model: string };
   /** sample: a short recording of the voice to copy, kept in data/cloud-voice/, for models that clone. */
   speaking: { model: string; voice: string; instructions: string; sample: { file: string; transcript: string } | null };
   /** When a cloud job fails, this machine does it (it may need to download its models first). */
@@ -92,6 +105,7 @@ const freshUsage = (): CloudUsage => ({
   month: thisMonth(),
   words: { seconds: 0, cost: 0 },
   listening: { seconds: 0, cost: 0 },
+  songs: { seconds: 0, cost: 0 },
   speaking: { characters: 0, cost: 0 },
 });
 const MODEL_ID = /^[a-z0-9][a-z0-9._-]*\/[A-Za-z0-9._:-]{1,120}$/;
@@ -103,6 +117,7 @@ const DEFAULTS = (): CloudSettings => ({
   key: "",
   words: { on: false, model: CLOUD_MODELS.words[0]!.id },
   listening: { on: false, model: CLOUD_MODELS.listening[0]!.id, maxSeconds: 300 },
+  songs: { on: false, model: CLOUD_MODELS.songs[0]!.id },
   speaking: { model: CLOUD_MODELS.speaking[0]!.id, voice: CLOUD_MODELS.speaking[0]!.voice!, instructions: "", sample: null },
   hereToo: true,
   capUsd: null,
@@ -173,6 +188,8 @@ export class CloudVoice {
           model: String(v.listening?.model || d.listening.model),
           maxSeconds: num(v.listening?.maxSeconds) || d.listening.maxSeconds,
         },
+        // Settings kept from before songs had a model of their own: songs go where listening goes.
+        songs: { on: v.songs ? v.songs.on === true : v.listening?.on === true, model: String(v.songs?.model || d.songs.model) },
         speaking: {
           model: String(v.speaking?.model || d.speaking.model),
           voice: String(v.speaking?.voice || d.speaking.voice),
@@ -185,7 +202,7 @@ export class CloudVoice {
         hereToo: v.hereToo !== false,
         capUsd: typeof v.capUsd === "number" && v.capUsd > 0 ? v.capUsd : null,
         speakingBefore: typeof v.speakingBefore === "string" ? v.speakingBefore : null,
-        usage: u.month === thisMonth() && u.words && u.listening && u.speaking ? (u as CloudUsage) : freshUsage(),
+        usage: u.month === thisMonth() && u.words && u.listening && u.speaking ? ({ ...freshUsage(), ...u } as CloudUsage) : freshUsage(),
       };
     } catch {
       return d;
@@ -216,7 +233,7 @@ export class CloudVoice {
   spent(): number {
     this.rollMonth();
     const u = this.s.usage;
-    return round(u.words.cost + u.listening.cost + u.speaking.cost, 4);
+    return round(u.words.cost + u.listening.cost + u.songs.cost + u.speaking.cost, 4);
   }
 
   get capReached(): boolean {
@@ -235,6 +252,11 @@ export class CloudVoice {
   /** Recordings are listened to in the cloud (tone, background, sounds). */
   get wantsListening(): boolean {
     return this.usable(this.s.listening.on);
+  }
+
+  /** Songs are heard in the cloud a second time, by the song model. */
+  get wantsSongs(): boolean {
+    return this.wantsListening && this.s.songs.on;
   }
 
   /**
@@ -259,6 +281,7 @@ export class CloudVoice {
       hasKey: Boolean(this.s.key),
       words: { ...this.s.words },
       listening: { ...this.s.listening },
+      songs: { ...this.s.songs },
       speaking: {
         model: this.s.speaking.model,
         voice: this.s.speaking.voice,
@@ -279,6 +302,7 @@ export class CloudVoice {
     key?: unknown;
     words?: { on?: unknown; model?: unknown };
     listening?: { on?: unknown; model?: unknown; maxSeconds?: unknown };
+    songs?: { on?: unknown; model?: unknown };
     speaking?: { model?: unknown; voice?: unknown; instructions?: unknown };
     hereToo?: unknown;
     capUsd?: unknown;
@@ -306,6 +330,8 @@ export class CloudVoice {
       if (!Number.isFinite(m) || m < 10 || m > 900) throw new Error("listening.maxSeconds is between 10 and 900.");
       next.listening.maxSeconds = Math.round(m);
     }
+    if (patch.songs?.on !== undefined) next.songs.on = bool(patch.songs.on, "songs.on");
+    if (patch.songs?.model !== undefined) next.songs.model = model(patch.songs.model);
     if (patch.speaking?.model !== undefined) {
       const id = model(patch.speaking.model);
       if (id !== next.speaking.model) {
@@ -340,6 +366,7 @@ export class CloudVoice {
   setAll(on: boolean, speakingBefore?: string | null): void {
     this.s.words.on = on;
     this.s.listening.on = on;
+    this.s.songs.on = on;
     if (speakingBefore !== undefined) this.s.speakingBefore = speakingBefore;
     this.listened.clear();
     this.write();
@@ -487,21 +514,52 @@ export class CloudVoice {
     const sent = wave.length > max ? wave.subarray(0, max) : wave;
     const seconds = sent.length / SAMPLE_RATE;
     const cutAt = wave.length > max ? this.s.listening.maxSeconds : null;
+    const text = await this.askAudio("listening", model, seconds, {
+      system: LISTEN_PROMPT,
+      text: `A recording of ${seconds.toFixed(1)} seconds${cutAt ? " (the start of a longer one)" : ""}.`,
+      audio: { data: toWav(sent).toString("base64"), format: "wav" },
+      schema: { name: "heard", strict: true, schema: LISTEN_SCHEMA },
+    });
+    return listenedFrom(text, modelLabel(model), cutAt);
+  }
+
+  /** Hear a whole song with the song model, given what was measured of it here. Throws with a plain reason. */
+  async hearSong(wave: Float32Array, measured: SongMeasured): Promise<SongHeard> {
+    const model = this.s.songs.model;
+    const seconds = wave.length / SAMPLE_RATE;
+    // As mp3: fifteen minutes as raw samples would be more than a request may hold.
+    const mp3 = await pcmToMp3(toWav(wave).subarray(44), SAMPLE_RATE);
+    const text = await this.askAudio("songs", model, seconds, {
+      system: SONG_PROMPT,
+      text: songAsk(measured, seconds),
+      audio: { data: mp3.toString("base64"), format: "mp3" },
+      schema: { name: "song", strict: true, schema: SONG_SCHEMA },
+    });
+    return songFrom(text, measured.parts, modelLabel(model));
+  }
+
+  /** Put a recording to an audio model, and give back its answer (JSON, as text). Counted as this job's. */
+  private async askAudio(
+    job: "listening" | "songs",
+    model: string,
+    seconds: number,
+    ask: { system: string; text: string; audio: { data: string; format: string }; schema: object },
+  ): Promise<string> {
     const res = await this.post(
       "/chat/completions",
       {
         model,
         messages: [
-          { role: "system", content: LISTEN_PROMPT },
+          { role: "system", content: ask.system },
           {
             role: "user",
             content: [
-              { type: "text", text: `A recording of ${seconds.toFixed(1)} seconds${cutAt ? " (the start of a longer one)" : ""}.` },
-              { type: "input_audio", input_audio: { data: toWav(sent).toString("base64"), format: "wav" } },
+              { type: "text", text: ask.text },
+              { type: "input_audio", input_audio: ask.audio },
             ],
           },
         ],
-        response_format: { type: "json_schema", json_schema: { name: "heard", strict: true, schema: LISTEN_SCHEMA } },
+        response_format: { type: "json_schema", json_schema: ask.schema },
         temperature: 0.2,
         provider: { zdr: true },
       },
@@ -509,9 +567,9 @@ export class CloudVoice {
     );
     const body = (await res.json()) as { choices?: { message?: { content?: unknown } }[]; usage?: { cost?: unknown } };
     const content = body.choices?.[0]?.message?.content;
-    const text = typeof content === "string" ? content : Array.isArray(content) ? content.map((c: any) => String(c?.text ?? "")).join("") : "";
-    this.count("listening", seconds, typeof body.usage?.cost === "number" ? body.usage.cost : null, model);
-    return listenedFrom(text, modelLabel(model), cutAt);
+    this.count(job, seconds, typeof body.usage?.cost === "number" ? body.usage.cost : null, model);
+    if (typeof content === "string") return content;
+    return Array.isArray(content) ? content.map((c: { text?: unknown }) => String(c?.text ?? "")).join("") : "";
   }
 
   /** Whether speaking in the cloud can work now. */

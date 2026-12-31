@@ -27,6 +27,7 @@ export function usageLine(c: CloudVoiceInfo): string {
   const bits = [
     u.words.seconds ? `${hours(u.words.seconds)} written down` : "",
     u.listening.seconds ? `${hours(u.listening.seconds)} listened to` : "",
+    u.songs?.seconds ? `${hours(u.songs.seconds)} of songs heard` : "",
     u.speaking.characters ? `${u.speaking.characters.toLocaleString("en")} characters spoken` : "",
   ].filter(Boolean);
   const cap = c.capUsd !== null ? ` of a $${c.capUsd} cap${c.capReached ? ", reached: everything is done here until next month" : ""}` : "";
