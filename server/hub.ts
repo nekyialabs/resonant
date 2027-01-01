@@ -20,6 +20,7 @@ import { hearAttachments, type Hearing } from "./hearing.js";
 import { queueNote } from "./library.js";
 import { carryOnNote, spell, stoppedNote, TurnStore, type SavedTurns } from "./turns.js";
 import { SessionModes } from "./session-modes.js";
+import { GifSearch } from "./gif-search.js";
 import { backdrops, type Backdrops } from "./backdrops.js";
 import { readExtras } from "./answers.js";
 import { MESSAGE_ID, absolutePaths, backupFiles, clearRewind, pendingRewind, restoreBackup, rewindPoint, saveRewind, shownPath, toState, type StoredRewind } from "./rewind.js";
@@ -51,6 +52,8 @@ export class Hub {
   /** Other machines' Clods that want a notice for every notification this one would send. */
   private readonly watchers = new Set<WebSocket>();
   private readonly subscriptions = new Map<string, Set<WebSocket>>();
+  /** Claude's GIF searches, done by an open page. */
+  private readonly gifs = new GifSearch<WebSocket>((page, message) => this.send(page, message));
   /** Who started a new session, so they can be told its id or its failure. */
   private readonly starters = new Map<Runner, { socket: WebSocket; clientRef: string; tryGroup?: string }>();
   /** New sessions started by the server itself (routines), waiting for their id. */
@@ -159,6 +162,7 @@ export class Hub {
       this.onSessionMoved(from, to);
       this.broadcast({ type: "sessions_changed" });
     },
+    onGifSearch: (sessionId, q) => this.gifs.search(q, (sessionId && this.subscriptions.get(sessionId)) || []),
     onReaction: (sessionId, uuid, reactions) => this.publish(sessionId, { type: "reactions", sessionId, uuid, reactions }),
     onExit: (runner, error) => {
       this.serverStarts.get(runner)?.reject(error ?? new Error("Claude Code stopped before the session started."));
@@ -228,6 +232,7 @@ export class Hub {
     socket.on("close", () => {
       this.sockets.delete(socket);
       this.watchers.delete(socket);
+      this.gifs.drop(socket);
       for (const subs of this.subscriptions.values()) subs.delete(socket);
     });
   }
@@ -821,6 +826,12 @@ export class Hub {
         }
         return;
       }
+      case "gif_ready":
+        this.gifs.setReady(socket, msg.ready === true);
+        return;
+      case "gif_results":
+        this.gifs.answer(socket, msg.id, msg.gifs, msg.error);
+        return;
       case "presence":
         this.onPresence();
         return;

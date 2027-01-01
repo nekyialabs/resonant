@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, apiFor, LOCAL, Socket, type MachineInfo, type SessionSummary } from "./api";
 import { onAgentRenamed } from "./agent";
 import { attachOutbox } from "./outbox";
+import { attachGifs } from "./gifs";
 
 /**
  * A session and the machine it lives on. Session ids are unique across machines. `offline`:
@@ -125,6 +126,7 @@ export function useMachines(onLogout: () => void) {
       });
       // Messages and Keep taps saved on this device go once this socket says hello.
       attachOutbox(socket);
+      attachGifs(socket);
       socket.connect();
       map.set(id, socket);
       refresh(id);

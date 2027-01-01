@@ -5,6 +5,7 @@ import { config } from "./config.js";
 import { getSessionMessages } from "./sdk.js";
 import { findTranscript, readJsonl } from "./transcripts.js";
 import { promptText } from "./reactions.js";
+import { splitGifs } from "./gif-ref.js";
 import type { Attachment, RewindState } from "./protocol.js";
 
 // Go back to before one of the person's messages: "Edit from here". The conversation goes
@@ -70,12 +71,16 @@ export async function rewindPoint(sessionId: string, uuid: string, cwd?: string 
   return { parent, text, attachments: attachmentsOf(content), compactedAfter };
 }
 
-/** Pictures and documents in a saved prompt, as the box takes them. */
+/** Pictures, documents and GIFs in a saved prompt, as the box takes them. */
 export function attachmentsOf(content: unknown): Attachment[] {
   if (!Array.isArray(content)) return [];
   const out: Attachment[] = [];
   let n = 0;
   for (const b of content) {
+    if (b?.type === "text" && typeof b.text === "string") {
+      for (const g of splitGifs(b.text).gifs) out.push({ kind: "gif", name: g.title, mediaType: "image/gif", data: JSON.stringify(g) });
+      continue;
+    }
     const src = b?.source;
     if (!src || typeof src.data !== "string") continue;
     n++;

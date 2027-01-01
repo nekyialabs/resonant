@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { config } from "./config.js";
 import { getSessionMessages } from "./sdk.js";
 import { withoutContextNotes } from "./hidden-notes.js";
+import { gifLabel, splitGifs } from "./gif-ref.js";
 
 // Emoji reactions on messages, both ways: the person reacts to Claude's replies, and Claude
 // reacts to the person's messages with the react tool (server/artifacts.ts). Kept per
@@ -116,7 +117,7 @@ const NOTE = /^\s*<(resonant|clod)-note say="[^"]*">[\s\S]*?<\/\1-note>\s*/;
 const REPLY = /^\s*<(resonant|clod)-reply\b[^>]*>[\s\S]*?<\/\1-reply>\s*/;
 export { withoutContextNotes };
 
-/** The person's words in a prompt, without the notes Resonant put in front. */
+/** The person's words in a prompt, without the notes Resonant put in front or the GIFs they sent along. */
 export function promptText(content: unknown): string {
   let text = "";
   if (typeof content === "string") text = content;
@@ -133,7 +134,7 @@ export function promptText(content: unknown): string {
     if (!m) break;
     text = text.slice(m[0].length);
   }
-  return text.trim();
+  return splitGifs(text).text.trim();
 }
 
 /** Prompts Claude Code keeps as user messages that the person didn't write. */
@@ -163,7 +164,8 @@ export function personsMessage(content: unknown): string {
       voices.push(plain ? `(voice message) ${plain}` : "(voice message)");
     }
   }
-  return [typed, ...voices].filter(Boolean).join("\n\n");
+  const gifs = (Array.isArray(content) ? (content as { type?: string; text?: unknown }[]) : []).flatMap((b) => (b?.type === "text" && typeof b.text === "string" ? splitGifs(b.text).gifs : []));
+  return [typed, ...voices, ...gifs.map(gifLabel)].filter(Boolean).join("\n\n");
 }
 
 /** The person's messages in a session, oldest first: what they typed or said, not tool results or routines' runs. */

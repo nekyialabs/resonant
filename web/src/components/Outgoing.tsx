@@ -7,6 +7,7 @@ import { clockOf, VOICE_BARS } from "../voice";
 import { useAgentName } from "../agent";
 import { useUploaded } from "../upload";
 import { AttachedPictures } from "./SentFile";
+import { gifsIn, SentGifs } from "./Gif";
 import "../sent-files.css";
 import "../voice.css";
 import "../outbox.css";
@@ -114,11 +115,13 @@ function picturesGoing(n: number, sent: number | null): string {
  */
 export function OutgoingFiles({ files }: { files: Attachment[] }) {
   const pictures = useMemo(() => files.filter((a) => a.kind === "image").map((a) => `data:${a.mediaType};base64,${a.data}`), [files]);
-  const others = files.filter((a) => !a.voice && a.kind !== "image");
-  if (!others.length && !pictures.length) return null;
+  const others = files.filter((a) => !a.voice && a.kind !== "image" && a.kind !== "gif");
+  const gifs = useMemo(() => gifsIn(files), [files]);
+  if (!others.length && !pictures.length && !gifs.length) return null;
   return (
     <>
       {pictures.length > 0 && <AttachedPictures images={pictures} />}
+      {gifs.length > 0 && <SentGifs gifs={gifs} />}
       {others.length > 0 && (
         <div className="msg-files">
           <span className="msg-file">
