@@ -2,7 +2,7 @@
 
 Resonant has a native iPhone app, built in SwiftUI with iOS 26's glass look. It talks to a Resonant you already run, the same one you open in the browser. You install it with **SideStore** and a free Apple ID: no Mac, no App Store and no paid Apple developer account.
 
-**Where it stands.** The app is early. It connects to your Resonant, lists your sessions on every machine, shows conversations live, and keeps a copy to read when it can't reach your Resonant. You can write, send photos, files and voice notes, start sessions, answer approvals and questions, change your settings, and get alerts. Home, Command and Keep still show made-up content. Until they're connected, use Resonant in Safari for those, as in [Use Resonant on your phone](phone.md).
+**Where it stands.** The app is early. It connects to your Resonant, lists your sessions on every machine, shows conversations live, and keeps a copy to read when it can't reach your Resonant. You can write, send photos, files and voice notes, start sessions, answer approvals and questions, change your settings, and get alerts. Home, Command and Keep show what's really there: on Keep, that's today's Ledger, and the Shelf and the Sticker book are on the web page, as in [Use Resonant on your phone](phone.md).
 
 A few settings stay on the web page for now: adding MCP servers, finding and installing plugins, writing routines, passkeys, and Keep's export and import.
 

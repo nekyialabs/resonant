@@ -75,7 +75,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "connect":
         code, expires = keys.make_link_code(args.name)
         print(f"{config.address()}/connect/{code}")
-        print(f"Works once, until {datetime.fromtimestamp(expires):%H:%M}. Paste it into Resonant: Settings > Hearing > Voice server.")
+        print(f"Works once, until {datetime.fromtimestamp(expires):%H:%M}. Paste it into Resonant: Settings > Hearing > Keys > Voice server.")
         return 0
     if args.command == "machines":
         for k in keys.keys():

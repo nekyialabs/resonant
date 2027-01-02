@@ -1,7 +1,7 @@
 """Who may use this voice server: one key per machine, handed over by a one-time link.
 
 On the page, "Connect a machine" makes a connect link (10 minutes, one use). The other
-machine (Resonant's Settings > Hearing > Voice server) trades the link for a key with
+machine (Resonant's Settings > Hearing > Keys > Voice server) trades the link for a key with
 POST /v1/connect. The key (rvk_...) is shown only to that machine; this file keeps a
 SHA-256 of it, so a copy of keys.json opens nothing. Revoke removes the key at once.
 

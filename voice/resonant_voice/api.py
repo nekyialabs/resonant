@@ -192,7 +192,7 @@ def create_api(config: Config, keys: KeyStore, keeper: Keeper, queue: JobQueue, 
             "<!doctype html><meta charset=utf-8><title>Resonant Voice</title>"
             "<body style='font:16px system-ui;max-width:32rem;margin:4rem auto;line-height:1.5'>"
             f"<h1 style='font-size:1.3rem'>Connect to {html.escape(config.name)}'s voice server</h1>"
-            "<p>Paste this page's address into Resonant: Settings &gt; Hearing &gt; Voice server. "
+            "<p>Paste this page's address into Resonant: Settings &gt; Hearing &gt; Keys &gt; Voice server. "
             "The link works once, for 10 minutes.</p></body>"
         )
 
