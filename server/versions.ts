@@ -48,6 +48,9 @@ function gitCommit(): string | null {
 const COMMIT = gitCommit();
 const RESONANT_VERSION = (JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")) as { version: string }).version;
 
+/** "4.0.1 (64791bf)": the Resonant running here, for the space tool. */
+export const resonantVersion = (): string => `${RESONANT_VERSION}${COMMIT ? ` (${COMMIT})` : ""}`;
+
 function sdkPackage(): { version: string; claudeCodeVersion?: string } {
   return packageVersion(sdkInUse.dir) ?? { version: "unknown" };
 }

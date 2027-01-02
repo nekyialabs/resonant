@@ -1,6 +1,6 @@
 import path from "node:path";
 import type { Express } from "express";
-import { config } from "./config.js";
+import { config, ROOT } from "./config.js";
 import { requireAuth } from "./auth.js";
 import { agentName, claudeArtifacts, contextNote, keepSettings, tellAgent, terminalSettings, voiceListening } from "./clod-settings.js";
 import { keepNoteOn } from "./keep-note.js";
@@ -10,6 +10,7 @@ import { localName, pairedMachines, probe } from "./machines.js";
 import { homeGlance } from "./home-tools.js";
 import { routinesGlance } from "./routine-tools.js";
 import { orientation } from "./agent-guide.js";
+import { resonantVersion } from "./versions.js";
 import type { McpServerInfo, SlashCommandInfo } from "./protocol.js";
 
 // This machine's side of agent-guide.ts: the orientation as it reads here, and the space tool's
@@ -105,6 +106,7 @@ export async function spaceReport(s: SessionFacts): Promise<string> {
 
   const d = config.dataDir;
   lines.push("", "## Where things live");
+  lines.push(`- Resonant itself: ${ROOT}, version ${resonantVersion()}. ${path.join("docs", "for-your-agent.md")} there says how to run, update and fix it${tellAgent() ? "; the /resonant:guide skill says which page to read for what" : ""}.`);
   lines.push(`- Resonant's data: ${d}. Use the tools rather than editing these files.`);
   lines.push(`- Files you've sent: ${path.join(d, "sent-files")}`);
   lines.push(`- Kept artifacts and the person's edits: ${path.join(d, "library")}`);

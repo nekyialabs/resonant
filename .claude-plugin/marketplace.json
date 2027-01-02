@@ -1,0 +1,12 @@
+{
+  "name": "resonant",
+  "owner": { "name": "Nekyia Labs", "url": "https://github.com/nekyialabs" },
+  "metadata": { "description": "The guide to Resonant, for Claude Code outside Resonant too." },
+  "plugins": [
+    {
+      "name": "resonant",
+      "source": "./plugin",
+      "description": "How to look after Resonant: where things are, running, updating and fixing it, and how its code fits together."
+    }
+  ]
+}

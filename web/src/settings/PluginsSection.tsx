@@ -57,7 +57,7 @@ export function PluginsSection() {
       {info && <FindPlugins machine={machine} onInstalled={() => void ext.reload()} />}
       {info && <Marketplaces machine={machine} list={info.marketplaces} onChange={() => void ext.reload()} />}
       {folders.length > 0 && (
-        <ExtGroup title="Loaded from folders" hint={<>From <code>RESONANT_PLUGIN_DIRS</code> in .env. Always on.</>}>
+        <ExtGroup title="Loaded from folders" hint={<>Resonant's own guide for your agent, and any folders in <code>RESONANT_PLUGIN_DIRS</code> in .env.</>}>
           {folders.map((p) => (
             <div key={p.id} className="ext-row">
               <div className="ext-main">

@@ -1,0 +1,8 @@
+{
+  "name": "resonant",
+  "description": "How to look after Resonant, the self-hosted home for you and Claude: where things are, running, updating and fixing it, what the HUD is, and how its code fits together.",
+  "author": { "name": "Nekyia Labs", "url": "https://github.com/nekyialabs" },
+  "homepage": "https://github.com/nekyialabs/resonant",
+  "repository": "https://github.com/nekyialabs/resonant",
+  "license": "Apache-2.0"
+}

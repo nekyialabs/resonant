@@ -9,15 +9,23 @@
 // Drawing mod panes needs the SDK's internal surface protocol (ui_attach / ui_render) and is
 // deliberately not here yet.
 
+import path from "node:path";
 import type { SDKUserMessage, SlashCommand } from "@anthropic-ai/claude-agent-sdk";
 import { query } from "./sdk.js";
-import { config } from "./config.js";
+import { config, ROOT } from "./config.js";
+import { tellAgent } from "./clod-settings.js";
 import { onTrustChange, settingSourcesFor } from "./folder-trust.js";
 import type { AgentTypeInfo, ModStatus, SlashCommandInfo } from "./protocol.js";
 
-/** The SDK's plugins option for RESONANT_PLUGIN_DIRS. */
+/** Resonant's own plugin: the /resonant:guide skill, always the copy that matches the running code. */
+export const OWN_PLUGIN = path.join(ROOT, "plugin");
+
+/**
+ * The SDK's plugins option: Resonant's own plugin, unless this machine keeps what Resonant tells
+ * the agent off (Settings › General), then RESONANT_PLUGIN_DIRS.
+ */
 export function extraPlugins(): { type: "local"; path: string }[] {
-  return config.pluginDirs.map((path) => ({ type: "local" as const, path }));
+  return [...(tellAgent() ? [OWN_PLUGIN] : []), ...config.pluginDirs].map((dir) => ({ type: "local" as const, path: dir }));
 }
 
 /** Commands that only make sense in a terminal. Claude Code also lists its own in init. */
