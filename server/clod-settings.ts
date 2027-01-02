@@ -5,13 +5,13 @@ import { config, ROOT } from "./config.js";
 import { deviceIdOf, passwordMatches, requireAuth, requireOwner, setSessionCookie, signOutEverywhere } from "./auth.js";
 import { revokeAllDevices } from "./devices.js";
 import { cleanSettings, defaultSettings } from "./models.js";
-import type { ClodSettings, ContextNoteMode, SessionSettings, VoiceListening } from "./protocol.js";
+import { HUD_SWITCHES, type ClodSettings, type ContextNoteMode, type HudSwitches, type SessionSettings, type VoiceListening } from "./protocol.js";
 import { recommendedSpeech, SPEECH_MODELS, speechModelInstalled } from "./listen/speech.js";
 
 // Settings this machine's Resonant keeps for itself, changed from Settings on the page.
 //
 //   GET   /api/settings           what's set now
-//   PATCH /api/settings           { defaults?, idleCloseMinutes?, liveWindowMinutes?, modPanes?, agentName?, tellAgent?, contextNote?, homeNote?, claudeArtifacts?, noResume?, voiceListening?, tellVoicesApart?, speechModel?, carryOn? }
+//   PATCH /api/settings           { defaults?, idleCloseMinutes?, liveWindowMinutes?, modPanes?, agentName?, tellAgent?, contextNote?, homeNote?, hud?, claudeArtifacts?, noResume?, voiceListening?, tellVoicesApart?, speechModel?, carryOn? }
 //   POST  /api/settings/password  { current, next }  (signed-in owner only, never a peer key)
 //
 // They live in data/settings.json and win over the matching lines in .env. Defaults are
@@ -28,8 +28,10 @@ type Stored = {
   tellAgent?: boolean;
   /** When the agent hears how full its context is. "half" unless set. */
   contextNote?: ContextNoteMode;
-  /** false: no Home line on the person's messages (home-note.ts). On unless turned off. */
+  /** false: no "You, Home" line in the HUD (hud.ts). On unless turned off. */
   homeNote?: boolean;
+  /** The HUD's other lines that are turned off (hud.ts). */
+  hud?: Partial<HudSwitches>;
   /** true: sessions get Claude Code's own Artifact tool, for pages on claude.ai (claude-artifacts.ts). Off unless turned on. */
   claudeArtifacts?: boolean;
   noResume?: string[];
@@ -124,8 +126,11 @@ const CONTEXT_NOTES: ContextNoteMode[] = ["always", "half", "off"];
 /** When sessions here hear how full their context window is, with each message. */
 export const contextNote = (): ContextNoteMode => stored.contextNote ?? DEFAULT_CONTEXT_NOTE;
 
-/** Whether the agent here is reminded to look at Home when it has gone stale (home-note.ts). */
+/** Whether the HUD shows the agent how it looks on Home (hud.ts). */
 export const homeNoteSetting = (): boolean => stored.homeNote !== false;
+
+/** The HUD's lines with a switch of their own (hud.ts): on unless turned off. */
+export const hudSwitches = (): HudSwitches => Object.fromEntries(HUD_SWITCHES.map((p) => [p, stored.hud?.[p] !== false])) as HudSwitches;
 
 const listeners = new Set<(changed: string[]) => void>();
 /** Hear about a change to the settings, such as a new agent name, with the names of the parts sent. */
@@ -199,6 +204,7 @@ export function currentSettings(): ClodSettings {
     tellAgent: tellAgent(),
     contextNote: contextNote(),
     homeNote: homeNoteSetting(),
+    hud: hudSwitches(),
     claudeArtifacts: claudeArtifacts(),
     noResume: noResume(),
     carryOn: carryOnAfterRestart(),
@@ -243,14 +249,14 @@ export const KEEP_SHELVES = ["ledger", "shelf", "stickers"] as const;
 export const keepSettings = (): KeepSettings => ({
   on: stored.keep?.on === true,
   shelves: (stored.keep?.shelves ?? [...KEEP_SHELVES]).filter((s) => (KEEP_SHELVES as readonly string[]).includes(s)),
-  // The Keep line with each message (keep-note.ts): on with the Ledger unless turned off.
+  // The day in the HUD (hud.ts): on with the Ledger unless turned off.
   note: stored.keep?.note !== false,
 });
 
 export interface KeepSettings {
   on: boolean;
   shelves: string[];
-  /** The agent reads a line on the day in the Ledger with each of the person's messages. */
+  /** The agent's HUD says how the day stands in the Ledger. */
   note: boolean;
 }
 
@@ -304,6 +310,17 @@ export function updateSettings(body: Record<string, unknown>): ClodSettings {
   if (typeof body.homeNote === "boolean") {
     if (body.homeNote) delete next.homeNote;
     else next.homeNote = false;
+  }
+  if (body.hud && typeof body.hud === "object") {
+    // Only the lines given change; only those turned off are kept.
+    const off = { ...stored.hud };
+    for (const part of HUD_SWITCHES) {
+      const on = (body.hud as Record<string, unknown>)[part];
+      if (on === true) delete off[part];
+      else if (on === false) off[part] = false;
+    }
+    if (Object.keys(off).length) next.hud = off;
+    else delete next.hud;
   }
   if (typeof body.claudeArtifacts === "boolean") {
     if (body.claudeArtifacts) next.claudeArtifacts = true;

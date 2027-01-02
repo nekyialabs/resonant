@@ -80,6 +80,8 @@ export function apiFor(machine: string) {
     /** That machine's own Resonant settings (Settings › Defaults, Mods, General). */
     settings: () => fetch(`${base}/settings`).then((r) => json<ClodSettings>(r)),
     /** What a session on that machine starts with at the end of its system prompt (Settings › General). */
+    /** The last HUD the agent read, or what one would say now (no `at`). */
+    hud: () => fetch(`${base}/hud`).then((r) => json<{ text: string; at?: string }>(r)),
     agentOrientation: () => fetch(`${base}/agent-orientation`).then((r) => json<{ on: boolean; text: string }>(r)),
     /** Make one session a home session (Resonant shows it but never opens it), or let Resonant open it again. */
     setHomeSession: (sessionId: string, home: boolean) =>

@@ -35,6 +35,11 @@ export class GifSearch<S extends object> {
     private readonly turnMs = TURN_MS,
   ) {}
 
+  /** Whether any open page can search. */
+  get anyReady(): boolean {
+    return this.ready.size > 0;
+  }
+
   /** A page says whether it can search. */
   setReady(page: S, ready: boolean): void {
     if (ready) this.ready.add(page);

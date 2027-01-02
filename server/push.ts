@@ -8,7 +8,7 @@ import { requireAuth, requireOwner } from "./auth.js";
 import { sessionInfo } from "./sessions.js";
 import type { ServerMessage } from "./protocol.js";
 import { agentName, withAgentName } from "./clod-settings.js";
-import { hasBark, isBarkId, listBark, registerBark, removeBark, renameBark, sendBark, testBark } from "./bark.js";
+import { barkPrefs, hasBark, isBarkId, listBark, registerBark, removeBark, renameBark, sendBark, testBark } from "./bark.js";
 
 // Web push: a phone or browser that turned notifications on gets one when a session needs
 // approval, finishes a turn, or stops with an error, even with Resonant closed. The service
@@ -205,6 +205,20 @@ function wants(s: StoredSub, kind: PushPayload["kind"]): boolean {
   if (kind === "resolved") return prefs.approval && !isApple(s);
   if (kind === "test") return true;
   return prefs[kind];
+}
+
+/**
+ * Where "your agent replied" lands right now, for the agent's HUD: on a phone or only on a
+ * computer, and with a sound or quietly (quiet hours). Null when no device here asks for it.
+ */
+export function replyRings(at = new Date()): { phone: boolean; sound: boolean } | null {
+  const reached = [
+    ...subs.filter((s) => wants(s, "done")).map((s) => ({ phone: /phone|ipad/i.test(s.device), sound: !inQuietHours(s.prefs ?? DEFAULT_PREFS, at) })),
+    ...barkPrefs().filter((p) => p.done).map((p) => ({ phone: true, sound: !inQuietHours(p, at) })),
+  ];
+  const phones = reached.filter((r) => r.phone);
+  const those = phones.length ? phones : reached;
+  return those.length ? { phone: phones.length > 0, sound: those.some((r) => r.sound) } : null;
 }
 
 export async function sendPush(payload: PushPayload, only?: StoredSub[]): Promise<void> {

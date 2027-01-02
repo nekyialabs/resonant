@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import type { DeviceKind } from "../../server/protocol";
 
 // Phones (mobile pass). The page itself never scrolls: only the sidebar list, the
 // conversation and the panels do, each stopping at its own ends. That is what keeps the
@@ -7,6 +8,8 @@ import { useEffect, useRef } from "react";
 export const PHONE = "(max-width: 760px)";
 export const isPhone = () => window.matchMedia(PHONE).matches;
 export const isTouch = () => window.matchMedia("(pointer: coarse)").matches;
+/** What this page is held in, for the agent's HUD. A narrow window on a computer is still a computer. */
+export const deviceKind = (): DeviceKind => (!isTouch() ? "computer" : Math.min(window.screen.width, window.screen.height) < 600 ? "phone" : "tablet");
 
 /**
  * The app's height on a phone, kept right by hand where iOS gets it wrong.

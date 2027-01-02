@@ -65,55 +65,59 @@ test("each server hands Claude Code its guide as instructions", () => {
   }
 });
 
-test("the orientation names the machine, the agent, the other machines, and every tool", () => {
-  const text = orientation({ machine: "PC", agentName: "Sage", otherMachines: ["VPS one", "VPS two"], dataDir: "/srv/clod/data" });
+const BASE = { machine: "home-server", agentName: "Wren", otherMachines: [] as string[], dataDir: "/srv/resonant/data" };
+const ALL_SHELVES = ["ledger", "shelf", "stickers"];
+const flat = (text: string) => text.replace(/\s+/g, " ");
+
+test("the room names the machine, the agent, the other machines, and how they reach you", () => {
+  const text = orientation({ ...BASE, otherMachines: ["studio-pc", "attic-pi"] });
   assert.match(text, /^# Your space in Resonant/);
-  assert.match(text, /machine "PC"/);
-  assert.match(text, /the page calls you Sage/);
-  assert.match(text, /"VPS one" and "VPS two"/);
-  assert.match(text, /\/srv\/clod\/data/);
-  for (const tag of ["<resonant-note", "<resonant-reply", "[Resonant · ", "What Resonant heard"]) assert.ok(text.includes(tag), tag);
-  for (const t of Object.keys(GUIDES.resonant.tools)) assert.ok(text.includes(`mcp__resonant__${t}`), t);
-  for (const t of [...Object.keys(GUIDES.home.tools), ...Object.keys(GUIDES.routines.tools)]) assert.ok(text.includes(t), t);
+  assert.match(flat(text), /This machine is "home-server", and the page calls you Wren\./);
+  assert.match(flat(text), /Resonant also reaches "studio-pc" and "attic-pi"\./);
+  assert.match(text, /\/srv\/resonant\/data/);
+  for (const tag of ["<resonant-note>", "<resonant-reply>", "<resonant-gif>", "What Resonant heard", "[Resonant · "]) assert.ok(text.includes(tag), tag);
   // Nothing that changes during a session, so the prompt cache holds.
   assert.doesNotMatch(text, /\b\d{1,2}:\d{2}\b/);
+  // It reads as one page: no line runs past it.
+  assert.ok(text.split("\n").every((l) => l.length <= 80), text.split("\n").find((l) => l.length > 80));
+  // With the default name, the agent isn't renamed.
+  assert.doesNotMatch(orientation({ ...BASE, agentName: "Claude" }), /calls you|also reaches/);
 });
 
-test("the keep tools are in the orientation only where Keep is on, shelf by shelf", () => {
-  const on = orientation({ machine: "PC", agentName: "Sage", otherMachines: [], dataDir: "/d", keep: ["ledger", "shelf", "stickers"] });
-  for (const t of Object.keys(GUIDES.keep.tools)) assert.ok(on.includes(t), t);
-  assert.match(on, /mcp__keep__ ledger/);
-  assert.match(on, /Keep holds what you keep together/);
+/** The tools the room names, in a line of their own: "  react   your emoji…", "  care, routine, door   …". */
+const named = (text: string) =>
+  new Set(
+    text.split("\n").flatMap((l) => /^ {2}([a-z_]+(?:, [a-z_]+)*) {2,}\S/.exec(l)?.[1]!.split(", ") ?? []),
+  );
+
+test("every tool has a line in the room that says what the person gets", () => {
+  const tools = named(orientation({ ...BASE, keep: ALL_SHELVES }));
+  for (const [server, g] of Object.entries(GUIDES)) for (const t of Object.keys(g.tools)) assert.ok(tools.has(t), `${server} ${t}`);
+});
+
+test("the keep tools are in the room only where Keep is on, shelf by shelf", () => {
   // Every keep tool belongs to one shelf.
   assert.deepEqual(Object.values(KEEP_SHELF_TOOLS).flat().sort(), Object.keys(GUIDES.keep.tools).sort());
-  const ledgerOnly = orientation({ machine: "PC", agentName: "Sage", otherMachines: [], dataDir: "/d", keep: ["ledger"] });
-  assert.match(ledgerOnly, /Keep \(the Ledger; /);
-  assert.doesNotMatch(ledgerOnly, /shelf|stickers|Sticker book/);
-  for (const off of [orientation({ machine: "PC", agentName: "Sage", otherMachines: [], dataDir: "/d" }), orientation({ machine: "PC", agentName: "Sage", otherMachines: [], dataDir: "/d", keep: [] })]) {
-    assert.doesNotMatch(off, /mcp__keep__|Keep/);
+  for (const shelf of ALL_SHELVES) {
+    const text = orientation({ ...BASE, keep: [shelf] });
+    const tools = named(text);
+    for (const [s, list] of Object.entries(KEEP_SHELF_TOOLS)) for (const t of list) assert.equal(tools.has(t), s === shelf, `${t} with ${shelf}`);
+    assert.match(text, new RegExp(`mcp__keep__${KEEP_SHELF_TOOLS[shelf]![0]}`));
   }
+  for (const off of [orientation(BASE), orientation({ ...BASE, keep: [] })]) assert.doesNotMatch(off, /mcp__keep__|Keep/);
 });
 
-test("the orientation follows this machine's switches", () => {
-  const base = { machine: "PC", agentName: "Sage", otherMachines: [], dataDir: "/d" };
-  const plain = orientation(base);
-  assert.match(plain, /heard for their words only here/);
-  assert.match(plain, /<resonant-context percent="\.\.\.">: [^\n]*once it's past half/);
-  assert.match(plain, /a terminal of their own/);
-  assert.doesNotMatch(plain, /Claude Code's Artifact tool/);
-  const changed = orientation({ ...base, voiceListening: "full", contextNote: "always", terminal: false, claudeArtifacts: true });
-  assert.match(changed, /heard in full here/);
-  assert.doesNotMatch(changed, /past half/);
-  assert.match(changed, /<resonant-context /);
+test("the room follows this machine's switches", () => {
+  const plain = orientation(BASE);
+  assert.match(flat(plain), /a terminal of their own, which you can't see/);
+  assert.doesNotMatch(plain, /Claude Code's own: a page|resonant-hud|Your HUD|worktree/);
+  const changed = orientation({ ...BASE, terminal: false, claudeArtifacts: true, hud: ["time", "reach"] });
   assert.doesNotMatch(changed, /terminal of their own/);
-  assert.match(changed, /Claude Code's Artifact tool/);
-  assert.doesNotMatch(orientation({ ...base, contextNote: "off" }), /resonant-context/);
-});
-
-test("with the default name, the orientation doesn't rename the agent", () => {
-  const text = orientation({ machine: "PC", agentName: "Claude", otherMachines: [], dataDir: "/d" });
-  assert.doesNotMatch(text, /calls you/);
-  assert.doesNotMatch(text, /can also reach/);
+  assert.match(changed, /Claude Code's own: a page on claude\.ai/);
+  // The HUD's paragraph names the lines that are on.
+  assert.match(flat(changed), /<resonant-hud> that only you see\. It's your glance around the room: the time and how long since you last talked and what's in reach\./);
+  const tried = flat(orientation({ ...BASE, worktree: { main: "/srv/garden", try: { index: 2, of: 3 } } }));
+  assert.match(tried, /a git worktree of \/srv\/garden, try 2 of 3 of the same message/);
 });
 
 test("the space tool answers from the running session", async () => {

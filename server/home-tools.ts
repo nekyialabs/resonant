@@ -41,7 +41,7 @@ let store: HomeStore | null = null;
 export function setHomeBackend(s: HomeStore): void {
   store = s;
 }
-/** The store, once index.ts has handed it over (home-note.ts reads Home from it). */
+/** The store, once index.ts has handed it over (hud.ts reads Home from it). */
 export const homeBackend = (): HomeStore | null => store;
 
 export interface HomeToolContext {
@@ -84,7 +84,7 @@ export function homeServer(ctx: HomeToolContext) {
       tool("look", `See the whole Home page as the person sees it, with ids, and the time.\n\n${ABOUT}`, {}, async () => answer(() => {
         const s = need();
         const text = describe(s.get(), (fid) => s.filePath(fid));
-        // Seen: the Home line (home-note.ts) rests until something new comes.
+        // Seen: the HUD (hud.ts) rests about these until something new comes.
         try {
           s.markLooked();
         } catch {

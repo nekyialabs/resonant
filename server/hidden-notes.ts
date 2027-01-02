@@ -1,6 +1,6 @@
-// Lines Resonant adds to the person's messages for the agent only: how full the context window is
-// (context.ts contextLine), the day in Keep (keep-note.ts) and Home gone stale (home-note.ts).
-// Claude reads them; the person never sees them.
+// What Resonant adds to the person's messages for the agent only: its HUD (hud.ts). Before the HUD
+// there were three lines, on the context window, the day in Keep and Home gone stale: older
+// conversations still hold them. The agent reads them; the person never sees them.
 //
 // The page takes them out too (web/src/transcript.ts), but a page can be older than this machine:
 // a phone holding last week's page, or another machine's Resonant showing this one's sessions
@@ -9,7 +9,7 @@
 // hidden on every page, however old.
 
 /** Every hidden line, wherever it sits in a message. A new hidden line is added here and in web/src/transcript.ts. */
-export const HIDDEN_NOTE = /<(resonant|clod)-(context|keep|home)\b[^>]*>[\s\S]*?<\/\1-\2>\s*/g;
+export const HIDDEN_NOTE = /<(resonant|clod)-(hud|context|keep|home)\b[^>]*>[\s\S]*?<\/\1-\2>\s*/g;
 
 /** Text without the hidden lines. */
 export const withoutContextNotes = (text: string): string => text.replace(HIDDEN_NOTE, "");
