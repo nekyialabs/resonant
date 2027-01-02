@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, LogOut, Server, X } from "lucide-react";
 import { LOCAL, type MachineInfo } from "../api";
 import { AgentNameContext, agentNameOf, agentNamesOf } from "../agent";
+import { devicesListed } from "../devicesApi";
 import { GROUP_LABEL, SETTINGS_SECTIONS, SettingsContext, type SettingsContextValue } from "./sections";
 import "./settings.css";
 import { Select } from "../components/ui/Select";
@@ -79,7 +80,13 @@ export function Settings({
     else el.querySelector<HTMLElement>(".st-back")?.focus({ preventScroll: true });
   }, [phone, section]);
 
-  const groups = [...new Set(SETTINGS_SECTIONS.map((s) => s.group))];
+  // Devices (the iPhone app, not ready for everyone yet) is in the menu only where it's in use.
+  const [withDevices, setWithDevices] = useState(false);
+  useEffect(() => {
+    devicesListed().then(setWithDevices, () => {});
+  }, []);
+  const sections = SETTINGS_SECTIONS.filter((s) => s.id !== "devices" || withDevices);
+  const groups = [...new Set(sections.map((s) => s.group))];
   const Body = current.Component;
 
   const close = (
@@ -130,7 +137,7 @@ export function Settings({
                   <section key={g} className="st-group" aria-label={GROUP_LABEL[g]}>
                     <h3 className="st-group-h">{GROUP_LABEL[g]}</h3>
                     <div className="st-card">
-                      {SETTINGS_SECTIONS.filter((s) => s.group === g).map((s) => (
+                      {sections.filter((s) => s.group === g).map((s) => (
                         <button key={s.id} data-id={s.id} className="st-list-row" onClick={() => onSection(s.id)}>
                           <span className="st-list-ic">
                             <s.Icon size={16} strokeWidth={1.75} aria-hidden="true" />
@@ -163,7 +170,7 @@ export function Settings({
                 <div className="st-nav-label" aria-hidden="true">
                   {GROUP_LABEL[g]}
                 </div>
-                {SETTINGS_SECTIONS.filter((s) => s.group === g).map((s) => (
+                {sections.filter((s) => s.group === g).map((s) => (
                   <button key={s.id} className="st-nav-item" aria-current={s.id === current.id ? "page" : undefined} onClick={() => onSection(s.id)}>
                     <s.Icon size={15} strokeWidth={1.75} aria-hidden="true" />
                     <span>{s.label}</span>

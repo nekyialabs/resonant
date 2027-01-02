@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import type { Express, Request } from "express";
 import { clearFailures, loginAllowed, recordFailure, requireOwner, setSessionCookie } from "./auth.js";
-import { cancelDevicePairing, createDevicePairing, deviceKeys, deviceOf, redeemDevicePairing, renameDevice, revokeDevice } from "./devices.js";
+import { cancelDevicePairing, createDevicePairing, deviceKeys, deviceOf, devicesListed, redeemDevicePairing, renameDevice, revokeDevice } from "./devices.js";
 import { localName } from "./machines.js";
 
 // Settings › Devices: connect the iPhone app with a QR code, list devices, rename, revoke.
@@ -54,7 +54,7 @@ export function registerDevices(app: Express, opts: { address?: (pageOrigin: unk
   const address = opts.address ?? phoneAddress;
 
   app.get("/api/devices", requireOwner, (req, res) => {
-    res.json({ devices: listFor(req) });
+    res.json({ devices: listFor(req), listed: devicesListed() });
   });
 
   // A new QR code. The page says where it was opened, so the phone gets the same address.
