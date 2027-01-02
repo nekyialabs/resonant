@@ -26,6 +26,7 @@ The docs in that folder match the version running there. Trust them over this pa
 | The page won't open, a phone can't connect, sessions fail, notifications don't come | [docs/troubleshooting.md](../../../docs/troubleshooting.md) |
 | Install it, or move from an older version | [docs/install.md](../../../docs/install.md), [docs/updating.md](../../../docs/updating.md) |
 | What you're told about Resonant: the room, the tool guides, `space` | [docs/agents.md](../../../docs/agents.md) |
+| The HUD (`<resonant-hud>`): what a line means, when it comes, turning one off | [docs/hud.md](../../../docs/hud.md) |
 | What the page can do, day to day | [docs/using-resonant.md](../../../docs/using-resonant.md), [docs/getting-started.md](../../../docs/getting-started.md) |
 | Home and Command, and your tools for them | [docs/home.md](../../../docs/home.md) |
 | Keep: the Ledger, the Shelf, the Sticker book | [docs/keep.md](../../../docs/keep.md) |

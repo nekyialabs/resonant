@@ -4,13 +4,13 @@
 
 This page is written for the Claude (or other agent) that helps you look after Resonant. Point it here: "Read docs/for-your-agent.md in Resonant's folder." It covers where things are, the jobs it can do for you, and the few things it must not do.
 
-A session Resonant starts already gets a short guide to Resonant and its tools (see [What the agent knows about Resonant](agents.md)). This page is the practical side: running, updating and tuning Resonant itself.
+A session Resonant starts already knows the room it's in, gets a [HUD](hud.md) with the person's messages, and has the `/resonant:guide` skill, which leads to this page (see [What the agent knows about Resonant](agents.md)). This page is the practical side: running, updating and tuning Resonant itself.
 
 ## Where things are
 
 | What | Where |
 | --- | --- |
-| Resonant's folder | Wherever it was cloned, often `C:\resonant` or `~/resonant`. The folder with `ecosystem.config.cjs` and `package.json` named `resonant` |
+| Resonant's folder | In a Resonant session, `mcp__resonant__space` names it, with the version. Otherwise it's wherever it was cloned, often `C:\resonant` or `~/resonant`. The folder with `ecosystem.config.cjs` and `package.json` named `resonant` |
 | Settings that need a restart | `.env` in that folder (`.env.example` explains every one). Holds `APP_PASSWORD`: don't repeat it in chat unless the person asks |
 | Settings changed from the page | `data/settings.json`, one per machine. Prefer Settings in the page over editing it |
 | Everything else Resonant keeps | `data/`: `routines.json`, `home.json`, `keep/`, `library/`, `sent-files/`, `chat-audio/` (voice messages and audio sent in chat), `hearing/` (models), `claude-code/` (a Claude Code update made from Settings), `logs/server.log` |

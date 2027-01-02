@@ -29,7 +29,8 @@ Everything about installing, using and looking after Resonant 4. Back to the [pr
 | Page | What it covers |
 | --- | --- |
 | [For your agent](for-your-agent.md) | A page to point your Claude at: where things are, updating, tuning hearing, and what not to do |
-| [What the agent knows about Resonant](agents.md) | The guide every session gets, the tool guides and the `space` tool |
+| [What the agent knows about Resonant](agents.md) | The room every session starts with, the tool guides, the `space` tool for looking around, and the `/resonant:guide` skill |
+| [The HUD](hud.md) | The agent's glance around the room: what each line says, when it comes, and turning lines off |
 
 ## For contributors
 
