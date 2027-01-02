@@ -20,6 +20,7 @@ import { worktreeTag } from "./worktrees.js";
 import type { RunnerRegistry } from "./runner.js";
 import type { SessionSummary } from "./protocol.js";
 import { forPage, withoutContextNotes } from "./hidden-notes.js";
+import { gifsAsWords } from "./gif-ref.js";
 
 // Claude Code keeps every session as a JSONL transcript under ~/.claude/projects.
 // The Agent SDK reads those files for us; this module shapes them for the page.
@@ -37,7 +38,7 @@ export async function listAllSessions(registry: RunnerRegistry): Promise<Session
       const closedHere = registry.closedAt.get(info.sessionId) ?? 0;
       return {
         sessionId: info.sessionId,
-        title: info.customTitle || info.summary || withoutContextNotes(info.firstPrompt ?? "").trim() || "Untitled session",
+        title: info.customTitle || info.summary || gifsAsWords(withoutContextNotes(info.firstPrompt ?? "")).trim() || "Untitled session",
         cwd: info.cwd ?? null,
         gitBranch: info.gitBranch ?? null,
         lastModified: info.lastModified,

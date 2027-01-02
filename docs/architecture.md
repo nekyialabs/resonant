@@ -44,7 +44,7 @@ Resonant is one Node process. It serves the built page, answers `/api/...` reque
 | Sign-in                     | `auth.ts`, `passkeys.ts`                                                               | Password plus signed cookie; passkeys are optional. Every `/api` route but sign-in itself sits behind `requireAuth`.                    |
 | Live sessions               | `hub.ts`, `runner.ts`, `protocol.ts`, `prompt.ts`                                      | The only place that starts Claude Code.                                                                                                 |
 | The SDK                     | `sdk.ts`, `claude-code.ts`, `versions.ts`                                              | Always import SDK functions from `sdk.ts`, never from the package, so an update installed from Settings is the one that runs.           |
-| Tools Resonant gives Claude | `artifacts.ts`, `clod-tools.ts`, `routine-tools.ts`, `home-tools.ts`, `agent-space.ts` | In-process MCP servers added to every session. What Claude is told about them is in [agents.md](agents.md).                             |
+| Tools Resonant gives Claude | `artifacts.ts`, `gif-tool.ts`, `clod-tools.ts`, `routine-tools.ts`, `home-tools.ts`, `agent-space.ts` | In-process MCP servers added to every session. What Claude is told about them is in [agents.md](agents.md).                             |
 | Side panel                  | `workbench.ts`, `changes.ts`, `preview.ts`, `preview-check.ts`, `preview-network.ts`, `library.ts` | See [workbench.md](workbench.md).                                                                                                       |
 | Mods                        | `mods.ts`, `surface.ts`                                                                | `surface.ts` is the only file that uses the SDK's undocumented display-surface protocol. Keep it that way.                              |
 | Routines                    | `orchestrator.ts`, `conditions.ts`, `routines-routes.ts`                               | Timers and watchers that start sessions on their own.                                                                                   |
@@ -55,7 +55,7 @@ Resonant is one Node process. It serves the built page, answers `/api/...` reque
 
 ## Where things are saved
 
-Resonant never writes into `~/.claude` except through Claude Code itself. Its own state lives in `data/` next to the code, one file or folder per feature: `settings.json`, `pins.json`, `reactions.json`, `context.json`, `routines.json`, `home.json`, `passkeys.json`, `pairing.json`, `trusted-folders.json`, `voice-server.json`, `cloud-voice.json`, `usual.json`, and the folders `library/`, `sent-files/`, `backdrops/`, `chat-audio/`, `hearing/`, `cloud-voice/` (a voice sample, if one is set) and `claude-code/` (a Claude Code update made from Settings). `data/` is ignored by git and kept through updates.
+Resonant never writes into `~/.claude` except through Claude Code itself. Its own state lives in `data/` next to the code, one file or folder per feature: `settings.json`, `pins.json`, `reactions.json`, `context.json`, `routines.json`, `home.json`, `passkeys.json`, `pairing.json`, `trusted-folders.json`, `voice-server.json`, `cloud-voice.json`, `gifs.json` (the KLIPY key), `usual.json`, and the folders `library/`, `sent-files/`, `backdrops/`, `chat-audio/`, `hearing/`, `cloud-voice/` (a voice sample, if one is set) and `claude-code/` (a Claude Code update made from Settings). `data/` is ignored by git and kept through updates.
 
 ## The page
 
@@ -110,9 +110,12 @@ server/
   extras.ts          /api/usage and /api/search
   workbench.ts       side panel routes: changes, revert, files, open in editor
   changes.ts         what a session changed, file by file, read incrementally
-  artifacts.ts       the artifact, preview, react, send_file and background tools every session gets
+  artifacts.ts       the artifact, preview, react, send_file, background and gif tools every session gets
   backdrops.ts       each conversation's background picture (data/backdrops/); backdrop-routes.ts its /api routes
   sent-files.ts      files Claude sent: the copies in data/sent-files and /api/sent/:id
+  gif-tool.ts        the gif tool: search, then send one; gif-search.ts asks an open page to do the
+                     searching (KLIPY wants it done there), gif-ref.ts is how a GIF is written down,
+                     shared with the page, and gifs.ts keeps the key (data/gifs.json, /api/gifs)
   reactions.ts       reactions to messages, both ways (data/reactions.json), and finding a prompt
   regenerate.ts      the last turn, for Regenerate
   aside.ts           /btw: a side question answered from the conversation, never added to it

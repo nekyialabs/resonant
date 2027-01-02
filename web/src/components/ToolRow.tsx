@@ -1,11 +1,13 @@
 import { createContext, useContext, useEffect, useReducer, useState, type ComponentType } from "react";
-import { BookOpen, Bot, Brain, ChevronRight, Compass, Eye, FilePlus, FolderGit2, FolderSearch, Globe, Hammer, ListTodo, MessageCircleQuestion, MonitorCheck, Search, ShieldX, Sparkles, SquarePen, Terminal, type LucideProps, Wrench, X } from "lucide-react";
+import { BookOpen, Bot, Brain, ChevronRight, Compass, Eye, FilePlus, FolderGit2, FolderSearch, Globe, Hammer, ImagePlay, ListTodo, MessageCircleQuestion, MonitorCheck, Search, ShieldX, Sparkles, SquarePen, Terminal, type LucideProps, Wrench, X } from "lucide-react";
 import type { BackgroundTask } from "../../../server/protocol";
 import { BackgroundOutput } from "./BackgroundStrip";
 import { clock } from "../agents";
 import { ARTIFACT_TOOL, BACKGROUND_TOOL, EDIT_TOOLS, formatDuration, PREVIEW_TOOL, isSentFile, SPACE_TOOL, groupPictures, isClaudePage, toolSummary, type Blocked, type Item, type ToolItem } from "../transcript";
 import { ArtifactBlock, ClaudePageBlock } from "./Artifacts";
 import { SentFileBlock, SentPictures } from "./SentFile";
+import { GifBlock } from "./Gif";
+import { GIF_TOOL, gifOf } from "../gifs";
 import { DiffView, diffForTool } from "./DiffView";
 import { FileShowToggle, fileKind } from "./FileShow";
 import { Markdown } from "./Markdown";
@@ -57,6 +59,7 @@ const ICONS: Record<string, Icon> = {
   AskUserQuestion: MessageCircleQuestion,
   [PREVIEW_TOOL]: MonitorCheck,
   [SPACE_TOOL]: Compass,
+  [GIF_TOOL]: ImagePlay,
   EnterWorktree: FolderGit2,
   ExitWorktree: FolderGit2,
 };
@@ -84,6 +87,7 @@ const VERBS: Record<string, [done: string, running: string]> = {
   AskUserQuestion: ["Asked you", "Asking you"],
   [PREVIEW_TOOL]: ["Checked", "Checking"],
   [SPACE_TOOL]: ["Looked around", "Looking around"],
+  [GIF_TOOL]: ["Looked for a GIF", "Looking for a GIF"],
   [BACKGROUND_TOOL]: ["Changed the background", "Changing the background"],
   EnterWorktree: ["Moved into a worktree", "Moving into a worktree"],
   ExitWorktree: ["Left the worktree", "Leaving the worktree"],
@@ -128,6 +132,7 @@ export function WorkList({ items, cwd, latestTodoId, live }: { items: Item[]; cw
             if (item.name === "TodoWrite" && item.id === latestTodoId) return <PlanCard key={item.key} todos={item.input.todos} />;
             if (item.name === ARTIFACT_TOOL) return <ArtifactBlock key={item.key} tool={item} />;
             if (isSentFile(item.name)) return <SentFileBlock key={item.key} tool={item} />;
+            if (gifOf(item)) return <GifBlock key={item.key} tool={item} />;
             if (isClaudePage(item)) return <ClaudePageBlock key={item.key} tool={item} />;
             if (AGENT_TOOLS.has(item.name))
               return (

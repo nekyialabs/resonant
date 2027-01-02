@@ -63,7 +63,7 @@ function toolBody(tool: ToolItem): string {
 function entryFor(item: Item, group: string | null, cwd: string | null): FindEntry | null {
   switch (item.kind) {
     case "user":
-      return { key: item.key, group, head: [item.text, ...(item.files ?? [])].join("\n"), body: "" };
+      return { key: item.key, group, head: [item.text, ...(item.files ?? []), ...(item.gifs ?? []).map((g) => g.title)].join("\n"), body: "" };
     case "assistant":
       return { key: item.key, group, head: plainMarkdown(item.text), body: "" };
     case "thinking":

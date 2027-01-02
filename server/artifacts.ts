@@ -5,6 +5,8 @@ import { serverInstructions } from "./agent-guide.js";
 import { MAX_SENT_BYTES, SendError, formatBytes, sendFile, sentResultText } from "./sent-files.js";
 import { BackdropError, STRENGTHS, backdrops, parsePosition } from "./backdrops.js";
 import { MAX_SPOKEN_CHARS, speech } from "./speak.js";
+import type { Gif } from "./gif-ref.js";
+import { gifTool } from "./gif-tool.js";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -110,6 +112,8 @@ export function artifactServer(
     space?: () => Promise<string>;
     /** The context tool's answer, from the running session. */
     context?: () => Promise<string>;
+    /** The gif tool's search, done by an open page (gif-search.ts). */
+    gifs?: (q: string) => Promise<Gif[]>;
   } = { cwd: null },
 ) {
   return createSdkMcpServer({
@@ -267,6 +271,7 @@ export function artifactServer(
           }
         },
       ),
+      gifTool(ctx.gifs),
       tool("space", SPACE_DESCRIPTION, {}, async () => {
         try {
           if (!ctx.space) throw new Error("This session can't look around yet.");

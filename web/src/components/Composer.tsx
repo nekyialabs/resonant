@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent } from "react";
 import { ArrowUp, AudioLines, CircleAlert, Clock3, CornerDownRight, Crosshair, FileText, LoaderCircle, Mic, Paperclip, Pause, Pencil, Play, Reply, Square, X } from "lucide-react";
 import type { ReplyRef } from "../transcript";
 import type { Attachment, Effort, PermissionMode, QueuedMessage, AgentTypeInfo, SessionSettings, SlashCommandInfo } from "../../../server/protocol";
@@ -15,6 +15,9 @@ import { isPasteAsText, PASTE_MAX_BYTES, pasteGoesAsFile, pastedName, pasteSize,
 import { canRecordVoice, clockOf, takeNote, useVoiceRecorder, type VoiceTake } from "../voice";
 import { isPicture, shrinkImage, sizeOf } from "../shrinkImage";
 import { RecordingPill } from "./RecordingPill";
+import { GifPicker } from "./GifPicker";
+import { gifsIn } from "./Gif";
+import { useGifKey, type Gif } from "../gifs";
 
 // The message box, shared by a session and the New session page: a draft kept per session,
 // "/" commands, "@" files, attached and pasted files, the model, effort and permission mode,
@@ -346,6 +349,7 @@ export function Composer(props: Props) {
           ...f,
           id: newId(),
           size: Math.round((f.data.length * 3) / 4),
+          ...(f.kind === "gif" ? { url: gifsIn([f]).map((g) => g.still ?? g.url)[0] } : {}),
           ...(f.kind === "image" ? { url: `data:${f.mediaType};base64,${f.data}` } : {}),
           // A voice message comes back as one, to play and send again.
           ...(f.voice ? { recorded: { seconds: f.seconds ?? 0, url: URL.createObjectURL(fromBase64(f.data, f.mediaType)) } } : {}),
@@ -409,6 +413,21 @@ export function Composer(props: Props) {
       return [...next, ...ok];
     });
     if (bad.length) setNote(bad.join(" "));
+  };
+  // The GIF button: what's picked joins the files, to send with words or on its own.
+  const gifKey = useGifKey(machine);
+  const [gifsOpen, setGifsOpen] = useState(false);
+  useEffect(() => setGifsOpen(false), [draftKey, gifKey]);
+  const closeGifs = useCallback(() => {
+    setGifsOpen(false);
+    if (!isTouch()) textarea.current?.focus();
+  }, []);
+  const addGif = (gif: Gif) => {
+    closeGifs();
+    if (files.length >= MAX_FILES) return setNote(`Attach up to ${MAX_FILES} files at a time.`);
+    setNote("");
+    const data = JSON.stringify(gif);
+    setFiles((prev) => [...prev, { id: newId(), kind: "gif", name: gif.title, mediaType: "image/gif", data, size: data.length, url: gif.still ?? gif.url }]);
   };
   const removeFile = (id: string) =>
     setFiles((list) =>
@@ -665,6 +684,7 @@ export function Composer(props: Props) {
     >
       <SlashMenu menu={slash} loading={commands === null} onPick={pickCommand} />
       <MentionMenu menu={mention} onPick={pickFile} />
+      {gifsOpen && gifKey && <GifPicker gifKey={gifKey} onPick={addGif} onClose={closeGifs} />}
       {queue.length > 0 && (
         <ul className="queue-list" aria-label="Waiting to go in">
           {queue.map((q) => (
@@ -746,7 +766,7 @@ export function Composer(props: Props) {
                   </span>
                 </>
               ) : f.url ? (
-                <img src={f.url} alt="" />
+                <img src={f.url} alt="" referrerPolicy="no-referrer" />
               ) : f.kind === "audio" ? (
                 <AudioLines size={16} strokeWidth={1.75} aria-hidden="true" />
               ) : (
@@ -839,6 +859,11 @@ export function Composer(props: Props) {
         >
           <Paperclip size={16} strokeWidth={1.75} aria-hidden="true" />
         </button>
+        {gifKey && (
+          <button type="button" className="btn icon sm muted gif-btn" aria-label="Send a GIF" title="Send a GIF" aria-haspopup="dialog" aria-expanded={gifsOpen} onClick={() => setGifsOpen((v) => !v)}>
+            <span aria-hidden="true">GIF</span>
+          </button>
+        )}
         <ModelPicker settings={settings} onChange={props.onSettings} machine={machine} openRequest={pickerRequest} />
         <ModePicker mode={mode} onChange={props.onMode} openRequest={modeRequest} />
           </>

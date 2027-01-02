@@ -6,6 +6,8 @@ import type { PermissionRequest } from "../../../server/protocol";
 import { isSentFile, formatDuration, isArtifact, isClaudePage, modelName, revOf, toBlocks, toolSummary, type HeardFile, type TimelineBlock as Block, type Item, type ToolItem } from "../transcript";
 import { ArtifactBlock, ClaudePageBlock } from "./Artifacts";
 import { AttachedPictures, AudioPlayer, SentFileBlock, SentPictures } from "./SentFile";
+import { GifBlock, SentGifs } from "./Gif";
+import { gifLabel, gifOf } from "../gifs";
 import { sessionApiBase } from "../api";
 import { diffForTool } from "./DiffView";
 import { Markdown } from "./Markdown";
@@ -200,14 +202,18 @@ const BlockView = memo(function BlockView({ block, cwd, latestTodoId, onOpenDiff
   const item = block.item;
   if (block.pictures) return <SentPictures tools={block.pictures} />;
   if (item.kind === "tool" && isSentFile(item.name)) return <SentFileBlock tool={item} />;
+  if (item.kind === "tool" && gifOf(item)) return <GifBlock tool={item} />;
   if (item.kind === "tool" && isClaudePage(item)) return <ClaudePageBlock tool={item} />;
   if (isArtifact(item)) return <ArtifactBlock tool={item} />;
   switch (item.kind) {
-    case "user":
+    case "user": {
+      // A message that is only a GIF goes by its title, where its words would go.
+      const said = item.text || (item.gifs ?? []).map(gifLabel).join(", ");
       return (
         <div className="u-msg" data-uuid={item.uuid} data-find-key={item.key}>
           {item.replyTo && <ReplyQuote reply={item.replyTo} />}
           {item.images.length > 0 && <AttachedPictures images={item.images} />}
+          {item.gifs && <SentGifs gifs={item.gifs} />}
           {item.files && (
             <div className="msg-files">
               {item.files.map((name, i) => (
@@ -220,19 +226,20 @@ const BlockView = memo(function BlockView({ block, cwd, latestTodoId, onOpenDiff
           )}
           {item.heard?.map((h, i) => <HeardRow key={i} heard={h} />)}
           {item.text && <div className="u-bub">{item.text}</div>}
-          <ReactionChips uuid={item.uuid} text={item.text} align="end" />
-          {item.text && (
+          <ReactionChips uuid={item.uuid} text={said} align="end" />
+          {said && (
             <div className="msg-tools">
               <MsgTime at={item.at} />
-              <ReplyButton uuid={item.uuid} text={item.text} role="user" />
+              <ReplyButton uuid={item.uuid} text={said} role="user" />
               <EditFromHereButton uuid={item.uuid} text={item.text} />
-              <CopyButton text={item.text} />
-              <PinButton uuid={item.uuid} text={item.text} role="user" onlyWhenOn />
-              <MoreButton uuid={item.uuid} text={item.text} role="user" />
+              {item.text && <CopyButton text={item.text} />}
+              <PinButton uuid={item.uuid} text={said} role="user" onlyWhenOn />
+              <MoreButton uuid={item.uuid} text={said} role="user" />
             </div>
           )}
         </div>
       );
+    }
     case "result":
       return (
         <p className="turn-failed" data-find-key={item.key}>

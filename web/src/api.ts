@@ -103,6 +103,9 @@ export function apiFor(machine: string) {
     cloudVoice: () => fetch(`${base}/cloud-voice`).then((r) => json<CloudVoiceInfo>(r)),
     setCloudVoice: (patch: CloudVoicePatch) => fetch(`${base}/cloud-voice`, { ...post(patch), method: "PATCH" }).then((r) => json<CloudVoiceInfo>(r)),
     testCloudVoice: () => fetch(`${base}/cloud-voice/test`, post({})).then((r) => json<{ ok: boolean; message: string; info: CloudVoiceInfo }>(r)),
+    /** Settings › General › GIFs: the KLIPY key. This one does come back: the page searches with it (gifs.ts). */
+    gifs: () => fetch(`${base}/gifs`).then((r) => json<{ key: string | null }>(r)),
+    setGifKey: (key: string) => fetch(`${base}/gifs`, { ...post({ key }), method: "PUT" }).then((r) => json<{ key: string | null }>(r)),
     /** Settings › Hearing › Your usual: how the person's voice messages usually measure (numbers only). */
     usual: () => fetch(`${base}/usual`).then((r) => json<UsualInfo>(r)),
     setUsual: (on: boolean) => fetch(`${base}/usual`, { ...post({ on }), method: "PATCH" }).then((r) => json<UsualInfo>(r)),

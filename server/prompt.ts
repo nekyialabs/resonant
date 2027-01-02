@@ -1,5 +1,6 @@
 import type { Attachment, ReplyTo } from "./protocol.js";
 import { agentName } from "./clod-settings.js";
+import { cleanGif, gifTag } from "./gif-ref.js";
 export type { ReplyTo };
 
 // What a person sends: their words plus any files, turned into the content of one user message.
@@ -46,6 +47,10 @@ export function cleanAttachments(raw: unknown): Attachment[] {
     } else if (kind === "text") {
       size = Buffer.byteLength(data);
       if (size > MAX_TEXT) throw new Error(`${label} is over 512 KB. Mention it with @ instead, so ${agentName()} reads it from disk.`);
+    } else if (kind === "gif") {
+      const gif = gifIn(data);
+      if (!gif) throw new Error("That GIF can't be sent. Pick it again.");
+      return { kind, name: gif.title, mediaType: "image/gif", data: JSON.stringify(gif) };
     } else {
       throw new Error(`${label}: ${agentName()} can't read this kind of file.`);
     }
@@ -62,6 +67,15 @@ export function cleanAttachments(raw: unknown): Attachment[] {
     }
     return out;
   });
+}
+
+/** The GIF in an attachment of kind "gif". */
+function gifIn(data: string) {
+  try {
+    return cleanGif(JSON.parse(data));
+  } catch {
+    return null;
+  }
 }
 
 /** Content blocks the Messages API takes in a user message. */
@@ -82,6 +96,10 @@ export function toContent(text: string, files: Attachment[]): string | ContentBl
     if (f.kind === "image") blocks.push({ type: "image", source: { type: "base64", media_type: f.mediaType, data: f.data } });
     else if (f.kind === "pdf") blocks.push({ type: "document", source: { type: "base64", media_type: "application/pdf", data: f.data }, title: f.name });
     else if (f.kind === "text") blocks.push({ type: "document", source: { type: "text", media_type: "text/plain", data: f.data }, title: f.name });
+    else if (f.kind === "gif") {
+      const gif = gifIn(f.data);
+      if (gif) blocks.push({ type: "text", text: gifTag(gif) });
+    }
     // Audio is turned into text (what Resonant heard) before it gets here; anything left is dropped.
   }
   return blocks;

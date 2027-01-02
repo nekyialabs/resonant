@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { apiFor, type VoiceServerInfo } from "../api";
 import { forgetSpeechReady } from "../components/SpeakButton";
 import { ago } from "../time";
@@ -117,10 +117,10 @@ export function KeysGroup({ machine, machineName, setup }: { machine: string; ma
 }
 
 /** A key: pasted and saved on Enter or leaving the field, replaced by pasting another, or forgotten. */
-function KeyRow(props: {
+export function KeyRow(props: {
   title: string;
   label: string;
-  howTo: string;
+  howTo: ReactNode;
   placeholder: string;
   machineName: string;
   hasKey: boolean | undefined;

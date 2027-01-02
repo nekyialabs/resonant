@@ -11,6 +11,7 @@ import { agentRenamed, DEFAULT_AGENT } from "../agent";
 import { Switch } from "./ext";
 import { useMachineSettings } from "./useMachineSettings";
 import { PasskeysGroup } from "./Passkeys";
+import { GifsGroup } from "./GifSettings";
 
 const CONTEXT_NOTE_OPTIONS: SelectOption[] = [
   { value: "half", label: "Once it's past half" },
@@ -121,6 +122,7 @@ export function GeneralSection() {
           <span className="st-value">{settings?.timeZone ?? "…"}</span>
         </SettingsRow>
       </SettingsGroup>
+      <GifsGroup machine={machine} machineName={name} agent={settings?.agentName || DEFAULT_AGENT} />
       <HomeSessionsGroup machine={machine} ids={settings?.noResume} onSave={(ids) => save({ noResume: ids })} />
       <SavedNote saved={saved} error={error} />
       {machine === LOCAL ? (

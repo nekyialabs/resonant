@@ -9,6 +9,7 @@ Everything you can do in Resonant, day to day. New here? Start with [Getting sta
 - [The conversation](#the-conversation)
 - [Going back: Edit from here and forks](#going-back-edit-from-here-and-forks)
 - [Files Claude sends you](#files-claude-sends-you)
+- [GIFs](#gifs)
 - [The message box](#the-message-box)
 - [The side panel](#the-side-panel)
 - [Git and worktrees](#git-and-worktrees)
@@ -73,6 +74,29 @@ The header also has a clock to jump to a date or time, and a switch to hide Clau
 
 Claude can send you a real file from the computer with its `send_file` tool (`mcp__resonant__send_file`): a PDF, a picture, a song, a video, a zip, a Word document, anything up to 100 MB. It shows as a card in the conversation. A picture shows inline and opens full screen: pinch or double-tap to zoom, swipe down, tap beside it, press Esc or the close button to come back, and on a phone press and hold it to save it to Photos (it's the file itself, not a copy drawn on the page). Several pictures sent one after another show as one grid of square tiles, and the viewer goes through them (swipe sideways, the arrow keys or the side buttons). Audio plays in a slim player of Resonant's own (play button and a waveform to seek on), video plays in place, a PDF opens (in the viewer on a computer, in the phone's own reader on a phone), and every file has a Download button. Resonant copies the file into `data/sent-files/` when Claude sends it, so the card keeps working when the original changes or moves, and only files Claude sent can be fetched, behind your sign-in. Web pages and unknown kinds only download; nothing sent runs as Resonant's page. "Made for you" on Home opens its file the same way.
 
+## GIFs
+
+You and Claude can send each other GIFs, from [KLIPY](https://klipy.com). It needs a key, which is free:
+
+1. Sign in at [partner.klipy.com](https://partner.klipy.com), choose **Add Platform** and fill in the short form.
+2. Make a key under **API Keys**. A new key allows 100 searches an hour, which is plenty for one person.
+3. Paste it in Settings › General › **GIFs**. Resonant tries it right away and says whether it works.
+
+Then:
+
+- **You** get a **GIF** button next to the paperclip. It opens on what's popular; type to search, and pick one to put it in your message, with words or on its own.
+- **Claude** has a `gif` tool: it searches, gets a list of titles, and sends the one that fits. Ask for one, or leave it to Claude.
+
+A GIF plays by itself. Tap it to pause it, and tap again to play. If your device asks for less motion, it waits for a tap.
+
+Good to know:
+
+- Claude goes by a GIF's title, in both directions. It can't watch it.
+- KLIPY wants searches to come from your own browser, so that's where they happen, Claude's too: Resonant asks a page you have open. With Resonant closed everywhere, Claude can't look for a GIF and is told so.
+- KLIPY sees the words searched for and your internet address, as any website you visit does. It never gets your messages. Each GIF loads from KLIPY whenever the conversation is shown, since Resonant keeps only the link. If KLIPY takes one away, its title stays.
+- Searches ask KLIPY for its medium content filter.
+- The key is kept in `data/gifs.json` on that machine. A paired machine without its own key uses the one from the machine you're signed in to.
+
 ## A background picture for a conversation
 
 Any conversation can have a picture behind it. Open **Session details** (the ⓘ button; on a phone it's in the same sheet) and choose **Background › Choose picture**. A phone photo is made smaller in the browser before it goes up. Below it, **Faint**, **Soft** (the default) and **Clear** set how much of the picture shows: Resonant lays a veil in the page's own colour over it, a little stronger down the middle where the messages are, so words stay easy to read in light and dark mode. Under that, a small copy of the whole picture: tap the part that should stay in view when the page crops it to fill the space (a wide screen and a phone crop differently). **Change** and **Remove** are there too.
@@ -83,7 +107,7 @@ Claude can set one as well, with its `background` tool (`mcp__resonant__backgrou
 
 - **Model, effort and mode** chips under the box. Modes are Ask before acting, Accept edits, Plan, and Full access (which asks you to confirm, and starts when the session reopens). The machine keeps each session's mode, so it stays the same after a reload or a restart, and on every device. A routine that reopens a closed session runs in its mode, but never picks Full access up by itself.
 - **While Claude works**, Enter steers (your message goes in at Claude's next step) and `Ctrl Enter` (or the clock button next to Send, the way to do it on a phone) queues it for after the turn. Queued messages can be edited or taken back.
-- **Files**: attach them, paste images, or drag them in. `@` finds files in the session's folder.
+- **Files**: attach them, paste images, or drag them in. `@` finds files in the session's folder. With a KLIPY key there's a [GIF](#gifs) button too.
 - **`/`** opens the session's commands: mod and plugin commands first, then skills and your own, then Claude Code's. For a session that isn't open yet, Resonant starts Claude Code briefly in its folder (no prompt, nothing saved) to read the list, then keeps it for 10 minutes.
 - **`/btw <question>`** asks a side question about the conversation, even while Claude works. The answer shows just above the message box with a Copy and a Close, and nothing is added to the conversation. In a session open here, Claude Code answers it in its own process; otherwise Resonant asks a one-off copy of the conversation that is never saved.
 - **Drafts** are kept per session until you send them, and each session opens where you last left it (in this browser), unless something new came in since.
@@ -163,7 +187,7 @@ The gear at the bottom of the sidebar (`Ctrl ,`) opens Settings. On a phone it's
 | Keep | Turn Keep on for this machine, its shelves, export and import |
 | Usage | Tokens and estimated cost on this machine |
 | Hearing | Voice messages (just the words or full listening), the speech to text model, a voice server on a graphics card that hears them first ([Hearing audio](hearing.md#a-voice-server-on-a-graphics-card)), and Speaking: who reads replies aloud and speaks the agent's voice notes (voice server, ElevenLabs or off; [Your agent's voice](hearing.md#your-agents-voice-play-and-voice-notes)) |
-| General | The agent's name, when the agent is told how full its context is, claude.ai artifacts, when idle sessions close, how long a session counts as maybe open in a terminal, the time zone, what the agent is told about Resonant, the password and passkeys |
+| General | The agent's name, when the agent is told how full its context is, claude.ai artifacts, when idle sessions close, how long a session counts as maybe open in a terminal, the time zone, what the agent is told about Resonant, the [GIF](#gifs) key, the password and passkeys |
 | Diagnostics | How Resonant last stopped and what a restart picked up, the Claude Code sessions running now (with Stop), versions, errors the page reported, and the server's log, with **Copy report** for a bug report |
 
 **All machines**

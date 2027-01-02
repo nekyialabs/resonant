@@ -3,6 +3,7 @@ import type { ElicitationRequest, ElicitationResult, PermissionResult, Permissio
 import { QUESTION_TOOL, alwaysOffer, questionsOf, toResult, type AnswerExtras } from "./answers.js";
 import { query } from "./sdk.js";
 import { BackgroundTasks } from "./background.js";
+import type { Gif } from "./gif-ref.js";
 import { ARTIFACT_SERVER, artifactServer, type ReactArgs } from "./artifacts.js";
 import { RESONANT_TOOLS } from "./clod-tools.js";
 import { orientationNow, spaceReport } from "./agent-space.js";
@@ -142,6 +143,8 @@ export interface RunnerEvents {
   onExit(runner: Runner, error: Error | null): void;
   /** Claude reacted to one of the person's messages. */
   onReaction?(sessionId: string, uuid: string, reactions: MessageReactions): void;
+  /** Claude is looking for a GIF: an open page searches (gif-search.ts). */
+  onGifSearch?(sessionId: string | null, q: string): Promise<Gif[]>;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -249,7 +252,7 @@ export class Runner {
         // routine tools are allowed too, so Claude can manage its own routines without asking,
         // and so are the home tools, which only change this machine's Home and Command pages.
         mcpServers: {
-          [ARTIFACT_SERVER]: artifactServer({ cwd, react: (args) => this.react(args), sessionId: () => this.sessionId, space: () => this.space(), context: () => this.contextNow() }),
+          [ARTIFACT_SERVER]: artifactServer({ cwd, react: (args) => this.react(args), sessionId: () => this.sessionId, space: () => this.space(), context: () => this.contextNow(), gifs: (q) => this.searchGifs(q) }),
           [ROUTINE_SERVER]: routineServer({ sessionId: () => this.sessionId, cwd }),
           [HOME_SERVER]: homeServer({ sessionId: () => this.sessionId, cwd }),
           // Keep's tools only where Keep is on (Settings › Keep); they only change this machine's Keep.
@@ -540,6 +543,11 @@ export class Runner {
     if (r.changed) this.events.onReaction?.(this.sessionId, target.uuid, r.reactions);
     const what = `"${excerpt(target.text, 80)}" (id ${target.uuid})`;
     return args.remove ? `Took back ${emoji} on ${what}.` : `Reacted ${emoji} to ${what}.`;
+  }
+
+  /** Claude's gif tool: an open page does the searching. */
+  private searchGifs(q: string): Promise<Gif[]> {
+    return this.events.onGifSearch?.(this.sessionId, q) ?? Promise.reject(new Error("GIFs aren't available in this session."));
   }
 
   // ---- Context window ----
@@ -986,6 +994,7 @@ export class RunnerRegistry {
     const runner = new Runner(cwd, resumeId, {
       emit: (id, msg) => this.events.emit(id, msg),
       onReaction: (id, uuid, reactions) => this.events.onReaction?.(id, uuid, reactions),
+      onGifSearch: this.events.onGifSearch && ((id, q) => this.events.onGifSearch!(id, q)),
       onSessionId: (r, id) => {
         this.bySession.set(id, r);
         this.events.onSessionId(r, id);

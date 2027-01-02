@@ -1,0 +1,49 @@
+/* GIFs (components/Gif.tsx, GifPicker.tsx): in the conversation, the picture alone; the picker sits
+   above the message box where the "/" menu does. */
+
+.gif { margin: 0; display: flex; flex-direction: column; align-items: flex-start; max-width: 100%; }
+.gif-play { position: relative; display: block; max-width: 100%; padding: 0; margin: 0; border: 0; border-radius: var(--r-card); background: var(--bg-3); overflow: hidden; line-height: 0; }
+button.gif-play { cursor: pointer; }
+.gif-play img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.gif-play:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.gif-paused { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; }
+.gif-paused svg { box-sizing: content-box; padding: 11px 10px 11px 12px; border-radius: 999px; background: rgba(0, 0, 0, 0.55); }
+.gif figcaption { margin: 4px 2px 0; font-size: 11.5px; line-height: 1.3; color: var(--text-3); }
+.gif-gone { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-3); }
+.sent .gif + .sent-note { margin-top: 4px; }
+
+.gifs-mine { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; width: 20rem; max-width: 100%; }
+.gifs-mine .gif { align-items: flex-end; width: 100%; }
+
+/* The button: the word itself, drawn at the size of the icons beside it. */
+.gif-btn span { display: inline-grid; place-items: center; height: 16px; padding: 0 3px; border: 1.5px solid currentColor; border-radius: 4px; font: 700 9px/1 var(--sans); letter-spacing: 0.03em; }
+.gif-btn[aria-expanded="true"] { background: var(--hover); color: var(--text); }
+
+li.attachment.gif { width: 64px; overflow: hidden; padding: 0; }
+
+.gif-pop { position: absolute; left: 0; bottom: calc(100% + 8px); z-index: 12; display: flex; flex-direction: column; width: min(26rem, 100%); max-height: min(26rem, 50vh); border: 1px solid var(--line-2); border-radius: var(--r-card); background: color-mix(in srgb, var(--surface) 96%, transparent); backdrop-filter: blur(14px) saturate(1.08); box-shadow: var(--sh-2); overflow: hidden; transform-origin: bottom left; animation: pop-up var(--t-2) var(--ease); }
+.gif-find { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 12px; border-bottom: 1px solid var(--line); color: var(--text-3); }
+.gif-find input { flex: 1; min-width: 0; height: 28px; padding: 0; border: 0; background: none; color: var(--text); font: 400 14px var(--sans); outline: none; }
+.gif-find input::placeholder { color: var(--text-3); }
+.gif-find:focus-within { box-shadow: inset 0 -1px 0 var(--amber); }
+.gif-scroll { flex: 1; min-height: 9rem; overflow-y: auto; overscroll-behavior: contain; padding: 8px; }
+.gif-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.gif-grid button { display: block; width: 100%; height: 6rem; padding: 0; border: 0; border-radius: var(--r-control); background: var(--bg-3); overflow: hidden; cursor: pointer; }
+.gif-grid img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.gif-grid button:hover img { filter: brightness(1.08); }
+.gif-grid button:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.gif-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; padding: 10px 4px 2px; font-size: 13px; color: var(--text-2); text-align: center; }
+.gif-foot:empty { display: none; }
+.gif-by { flex: none; margin: 0; padding: 6px 12px; border-top: 1px solid var(--line); font-size: 11.5px; color: var(--text-3); text-align: right; }
+
+@media (max-width: 600px) {
+  .gif-pop { width: 100%; }
+}
+@media (pointer: coarse) {
+  .gif-find { padding-block: 4px; }
+  .gif-find input { height: 32px; }
+  .gif-find .btn { width: 36px; height: 36px; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .gif-pop { background: var(--surface); backdrop-filter: none; }
+}

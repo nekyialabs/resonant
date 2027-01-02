@@ -1,4 +1,5 @@
 import { shortPath, toolSummary, type Item, type ToolItem, type WakeItem } from "./transcript";
+import { gifLabel, gifOf } from "../../server/gif-ref";
 
 /** What a wake line says: the routine's name, the task's summary, the command, or "Wren woke up". */
 export function wakeTitle(item: WakeItem, agent = "Claude"): string {
@@ -37,7 +38,7 @@ export function exportParts(items: Item[], meta: Pick<ExportMeta, "cwd" | "verb"
   let steps: Extract<Part, { kind: "steps" }> | null = null;
   const step = (t: ToolItem) => {
     if (!steps) parts.push((steps = { kind: "steps", steps: [] }));
-    steps.steps.push({ verb: meta.verb(t.name), what: toolSummary(t.name, t.input, meta.cwd), failed: Boolean(t.result?.isError) });
+    steps.steps.push({ verb: meta.verb(t.name), what: gifOf(t)?.title ?? toolSummary(t.name, t.input, meta.cwd), failed: Boolean(t.result?.isError) });
   };
   for (const item of items) {
     if (item.kind === "tool") {
@@ -46,8 +47,8 @@ export function exportParts(items: Item[], meta: Pick<ExportMeta, "cwd" | "verb"
     }
     if (item.kind === "user") {
       steps = null;
-      if (!item.text.trim() && !item.files?.length && !item.images.length) continue;
-      parts.push({ kind: "you", text: item.text, at: item.at, files: item.files ?? [], pictures: item.images });
+      if (!item.text.trim() && !item.files?.length && !item.images.length && !item.gifs?.length) continue;
+      parts.push({ kind: "you", text: item.text, at: item.at, files: [...(item.files ?? []), ...(item.gifs ?? []).map((g) => gifLabel(g).replace(/[\\/]+/g, " "))], pictures: item.images });
     } else if (item.kind === "wake") {
       steps = null;
       parts.push({ kind: "wake", title: wakeTitle(item, meta.agent), text: item.prompt ?? "", at: item.at });

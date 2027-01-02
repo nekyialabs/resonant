@@ -8,6 +8,7 @@
 // Keep it free of Node and browser imports.
 
 import { AGENT_TOOLS, factsFromToolResult, isLaunchNote } from "./agent-view.js";
+import { GIF_TOOL, gifOf, splitGifs, type Gif } from "./gif-ref.js";
 import type { AgentFacts } from "./protocol.js";
 
 export interface ToolItem {
@@ -37,7 +38,7 @@ export interface ReplyRef {
 
 /** `at`: when it was written, ms since 1970, when known. */
 export type Item =
-  | { kind: "user"; key: string; text: string; images: string[]; files?: string[]; heard?: HeardFile[]; uuid?: string; at?: number; replyTo?: ReplyRef }
+  | { kind: "user"; key: string; text: string; images: string[]; files?: string[]; heard?: HeardFile[]; gifs?: Gif[]; uuid?: string; at?: number; replyTo?: ReplyRef }
   /** `model`: the model that wrote it, as Claude Code saved it (claude-opus-5-5-…). */
   | { kind: "assistant"; key: string; text: string; uuid?: string; model?: string; at?: number }
   | { kind: "thinking"; key: string; text: string }
@@ -616,10 +617,12 @@ export class Transcript {
     // Notes Resonant put in front of the prompt (a revert, an edited artifact) show as dim lines.
     const split = splitNotes(raw);
     const notes = split.notes;
-    const { replyTo, text } = splitReply(split.text);
+    const reply = splitReply(split.text);
+    const { replyTo } = reply;
+    const { text, gifs } = splitGifs(reply.text);
     const trimmed = text.trim();
     // Claude Code stores some internal notes as user messages; hide them.
-    const attached = images.length + files.length + heard.length;
+    const attached = images.length + files.length + heard.length + gifs.length;
     if (!attached && /^<(command-|local-command|system-reminder|bash-|task-notification)/.test(trimmed)) {
       if (target === this.items) this.noteHidden(trimmed, uuid, at);
       return false;
@@ -642,11 +645,11 @@ export class Transcript {
     }
     // Opening a session mid-turn: the saved history may already hold this prompt.
     // (A prompt with its own id is matched by id instead, in take().)
-    if (!uuid && target.slice(-8).some((i) => i.kind === "user" && i.text === text && i.images.length === images.length)) return false;
+    if (!uuid && target.slice(-8).some((i) => i.kind === "user" && i.text === text && i.images.length === images.length && i.gifs?.[0]?.id === gifs[0]?.id)) return false;
     // Before the prompt, so they close the turn the person did them after.
     // A note with nothing to say (a reaction, which shows on its message) stays out of sight.
     notes.forEach((say, j) => say.trim() && target.push({ kind: "notice", key: this.key(uuid, `n${j}`), text: say }));
-    target.push({ kind: "user", key: this.key(uuid, "u"), text, images, files: files.length ? files : undefined, heard: heard.length ? heard : undefined, uuid, at, replyTo });
+    target.push({ kind: "user", key: this.key(uuid, "u"), text, images, files: files.length ? files : undefined, heard: heard.length ? heard : undefined, ...(gifs.length ? { gifs } : {}), uuid, at, replyTo });
     return true;
   }
 
@@ -916,7 +919,7 @@ export const isSentFile = (name: string) => name === SEND_FILE_TOOL || name === 
 /** The agent asking Resonant what this machine has (server/agent-space.ts). */
 export const SPACE_TOOL = "mcp__resonant__space";
 export const BACKGROUND_TOOL = "mcp__resonant__background";
-export const isShown = (item: Item): item is ToolItem => item.kind === "tool" && (item.name === ARTIFACT_TOOL || isSentFile(item.name) || isClaudePage(item));
+export const isShown = (item: Item): item is ToolItem => item.kind === "tool" && (item.name === ARTIFACT_TOOL || isSentFile(item.name) || gifOf(item) !== null || isClaudePage(item));
 
 export interface ArtifactVersion {
   id: string;
@@ -999,6 +1002,7 @@ export function toolSummary(name: string, input: unknown, cwd?: string | null): 
   // Claude Code's own worktree tools: which worktree, and whether it stayed on disk.
   if (name === "EnterWorktree") return typeof i.name === "string" ? i.name : typeof i.path === "string" ? shortPath(i.path, cwd) : "";
   if (name === "ExitWorktree") return i.action === "remove" ? "and removed it" : "kept on disk";
+  if (name === GIF_TOOL) return typeof i.search === "string" ? i.search : "";
   if (name === BACKGROUND_TOOL) return i.remove ? "took it away" : typeof i.picture === "string" ? shortPath(i.picture, cwd) : typeof i.strength === "string" ? i.strength : "";
   if (typeof i.file_path === "string") return shortPath(i.file_path, cwd);
   if (typeof i.notebook_path === "string") return shortPath(i.notebook_path, cwd);

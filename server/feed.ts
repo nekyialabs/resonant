@@ -9,6 +9,7 @@
 
 import { QUESTION_TOOL, questionsOf } from "./answers.js";
 import { agentView, AGENT_TOOLS, type AgentState } from "./agent-view.js";
+import { gifLabel } from "./gif-ref.js";
 import type { UserQuestion } from "./protocol.js";
 import { kindOf, sentOf, sentText, type SentKind } from "./sent-ref.js";
 import {
@@ -176,7 +177,7 @@ export function toRow(item: Item, id: string, turn: string | null, opts: RowOpti
         ...(item.uuid ? { uuid: item.uuid } : {}),
         text: item.text,
         pictures: item.images,
-        files: item.files ?? [],
+        files: [...(item.files ?? []), ...(item.gifs ?? []).map(gifLabel)],
         heard: (item.heard ?? []).map(heardRow),
         ...(item.replyTo ? { replyTo: item.replyTo } : {}),
       };

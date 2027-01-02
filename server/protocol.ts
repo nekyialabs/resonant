@@ -2,6 +2,7 @@
 
 import type { AgentTask } from "./agent-tasks.js";
 import type { FeedUpdate } from "./feed.js";
+import type { Gif } from "./gif-ref.js";
 
 /** How much of a session's background picture shows through. */
 export type BackdropStrength = "faint" | "soft" | "clear";
@@ -329,7 +330,8 @@ export interface RewindState {
 }
 
 export interface Attachment {
-  kind: "image" | "pdf" | "text" | "audio";
+  /** gif: one the person picked from KLIPY; data is its Gif as JSON (gif-ref.ts), never the picture. */
+  kind: "image" | "pdf" | "text" | "audio" | "gif";
   name: string;
   mediaType: string;
   data: string;
@@ -476,6 +478,10 @@ export interface OutsideProcess {
 }
 
 export type ClientMessage =
+  /** This page can search for GIFs for the agent (it has a KLIPY key), or can't any more. */
+  | { type: "gif_ready"; ready: boolean }
+  /** What this page found for a "gif_search", or why it couldn't look (gif-search.ts). */
+  | { type: "gif_results"; id: string; gifs?: Gif[]; error?: string }
   /**
    * Follow a session. feed: 1 asks for the ready-made message feed (feed.ts) instead of raw SDK
    * messages: "feed" events take the place of "sdk" ones, and the snapshot comes without messages.
@@ -640,6 +646,8 @@ export type ClientMessage =
   | { type: "watch" };
 
 export type ServerMessage =
+  /** The agent is looking for a GIF: this page searches KLIPY and answers with "gif_results". */
+  | { type: "gif_search"; id: string; q: string }
   /** outbox: this machine answers a "send" with a cid with "sent", and takes each cid once. */
   | { type: "hello"; outbox?: 1 }
   /** A "send" with a cid arrived: taken (again: it came before), or turned down with error. */
