@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { House, X } from "lucide-react";
 import { api, apiFor, LOCAL, type SessionSummary } from "../api";
 import { Select, type SelectOption } from "../components/ui/Select";
@@ -185,7 +185,8 @@ function TellAgentRow({
 function AgentNameField({ value, onSave }: { value: string | undefined; onSave: (name: string) => Promise<void> }) {
   const saved = value === undefined || value === DEFAULT_AGENT ? "" : value;
   const [text, setText] = useState(saved);
-  useEffect(() => setText(saved), [saved]);
+  // Before the field can be typed in: cleared while it still read empty, the saved name would come back.
+  useLayoutEffect(() => setText(saved), [saved]);
   const commit = () => {
     const next = text.replace(/\s+/g, " ").trim();
     if (next !== text) setText(next);

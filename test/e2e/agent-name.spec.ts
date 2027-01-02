@@ -35,3 +35,26 @@ test("naming the agent in Settings renames it on Home and in the message box", a
     await page.request.patch("/api/settings", { data: { agentName: null } });
   }
 });
+
+test("the name field is never open and empty while a name is set", async ({ page }) => {
+  await signIn(page);
+  await page.request.patch("/api/settings", { data: { agentName: "Sage" } });
+  try {
+    // What the field holds the moment it can be typed in: clearing it then must count as a change.
+    await page.evaluate(() => {
+      const seen: string[] = ((window as unknown as { seen: string[] }).seen = []);
+      new MutationObserver(() => {
+        const field = document.querySelector<HTMLInputElement>(".st-agent-name");
+        if (field && !field.disabled) seen.push(field.value);
+      }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["disabled"] });
+    });
+    await page.keyboard.press("Control+,");
+    await page.getByRole("button", { name: "General" }).first().click();
+    await expect(page.getByRole("textbox", { name: "Agent's name" })).toHaveValue("Sage");
+    const seen = await page.evaluate(() => (window as unknown as { seen: string[] }).seen);
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen).not.toContain("");
+  } finally {
+    await page.request.patch("/api/settings", { data: { agentName: null } });
+  }
+});
