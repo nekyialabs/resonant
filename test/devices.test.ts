@@ -47,6 +47,16 @@ const newQr = async (origin = "https://studio-pc.example.ts.net") => {
 };
 const pair = (code: string, name = "Wren's iPhone") => call("/api/devices/pair", { method: "POST", body: { code, name } });
 
+const listed = async () => ((await (await asOwner("/api/devices")).json()) as { listed: boolean }).listed;
+
+test("Settings lists Devices only where the iPhone app is in use, or when .env asks for it", async () => {
+  assert.equal(await listed(), false, "no iPhone was ever connected here");
+  process.env.RESONANT_IPHONE_APP = "1";
+  assert.equal(await listed(), true);
+  delete process.env.RESONANT_IPHONE_APP;
+  assert.equal(await listed(), false);
+});
+
 test("the QR code holds a resonant:// link with the address and a long one-time code", async () => {
   const qr = await newQr();
   const link = new URL(qr.link);
@@ -126,6 +136,7 @@ test("the code works once and gives a device key that counts as you", async () =
   assert.ok(typeof list.devices[0]!.lastUsedAt === "number", "last used is noted");
   const fromPage = (await (await asOwner("/api/devices")).json()) as { devices: { current: boolean }[] };
   assert.equal(fromPage.devices[0]!.current, false);
+  assert.equal(await listed(), true, "an iPhone is connected now");
 });
 
 test("a peer key never passes for a device key, or the other way round", async () => {
