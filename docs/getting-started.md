@@ -61,15 +61,16 @@ The mode is kept per session, on every device.
 - **Command** is the machine at a glance: approvals waiting in any session, what's running now, what's coming up, and how much of your plan's 5-hour window is used.
 - **Keep** is for the small records of a shared day (care, routines, a win and a true thing, films and books, stickers). It's off until you turn it on in Settings › Keep. See [Keep](keep.md).
 
-## Five settings worth a look
+## Six settings worth a look
 
 Open Settings with the gear, or `Ctrl ,`.
 
 1. **General › Agent's name.** What the page calls Claude on this machine, if your Claude has a name of its own.
-2. **Defaults.** The model, effort and mode new sessions and routines start with.
-3. **Notifications and app.** Turn on notifications on this device, so you hear when Claude needs you. On a phone, see [Use Resonant on your phone](phone.md) first.
-4. **General › Add a passkey.** Sign in with Face ID, Touch ID or Windows Hello instead of the password.
-5. **Hearing › Speech to text.** Which model writes down your voice messages. "Best available" suits most English speakers; if your words come out wrong, [tune it to your voice](hearing.md#tuning-it-to-your-voice).
+2. **General › [agent]'s HUD.** What your agent sees at a glance with your message, such as the time, how you are and what's in reach. Each line has a switch. See [The HUD](hud.md).
+3. **Defaults.** The model, effort and mode new sessions and routines start with.
+4. **Notifications and app.** Turn on notifications on this device, so you hear when Claude needs you. On a phone, see [Use Resonant on your phone](phone.md) first.
+5. **General › Add a passkey.** Sign in with Face ID, Touch ID or Windows Hello instead of the password.
+6. **Hearing › Speech to text.** Which model writes down your voice messages. "Best available" suits most English speakers; if your words come out wrong, [tune it to your voice](hearing.md#tuning-it-to-your-voice).
 
 ## Where to next
 

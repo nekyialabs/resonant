@@ -42,7 +42,7 @@ export const GUIDES = {
       gif: "To send a GIF, as in a chat app: search first, then send the id that fits. For a laugh, a cheer, a hug, or when they ask. You only see titles. It works while Resonant is open on one of their devices and a KLIPY key is set; when it says it can't, use words.",
       background: "To set a picture file from this computer as this conversation's background (softened so words stay readable), make it fainter or clearer, choose which part stays in view, or take it away. When they ask, or a picture would make this conversation feel like a place; they can change it too.",
       space:
-        "When you're not sure what you have here: this machine and the others, this session (and whether its folder is a worktree or one of several tries), MCP servers and their state, skills and commands, mods, Home, Keep and routines at a glance, and where Resonant keeps files. It's worked out when you call it, so it's never stale.",
+        "When you're not sure what you have here: this machine and the others, this session (and whether its folder is a worktree or one of several tries), MCP servers and their state, skills and commands, mods, your whole HUD, Home, Keep and routines at a glance, and where Resonant and its files are. It's worked out when you call it, so it's never stale.",
       context:
         "How full your context window is right now and what's filling it, the same numbers as /context and the person's gauge. Check before a big job, or when your HUD says you're past half.",
     },
@@ -269,8 +269,8 @@ Command, the page for running this machine.
 ## In reach: for you
   preview       see a page as they will, before they do. They can see the
                 screenshot among your steps
-  space         what's here right now: the time, machines, servers, skills,
-                this folder
+  space         a look around: your whole HUD, machines, servers, skills,
+                this folder, and where Resonant itself is
   context       what's filling your window
 
 ## Choosing`,

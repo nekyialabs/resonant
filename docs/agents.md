@@ -9,7 +9,7 @@ It comes in five parts, each at the moment it's needed:
 | Part | What it is | When the agent gets it |
 | --- | --- | --- |
 | [The room](#the-room) | The place it lives in, how it comes across, and what you get from each of its tools | Once, when a session starts |
-| [The HUD](hud.md) | `<resonant-hud>`: a glance at what's going on and what's in reach | With your message, when there's something to say |
+| [The HUD](hud.md) | `<resonant-hud>`: a glance at what's going on and what's in reach | With your message, when there's something to say, and when a routine wakes it |
 | [Tool guides](#tool-guides) | How to use each tool | Once, when a session starts |
 | [Looking around](#looking-around) | The `space` tool: everything that's here right now | When it asks |
 | [The guide skill](#the-guide-skill) | `/resonant:guide`: how to look after Resonant itself | When a job needs it |
@@ -20,13 +20,13 @@ When a session starts, Resonant adds a short text to the end of Claude Code's sy
 
 - which machine this is, and what the page calls the agent there (Settings › General › Agent's name)
 - how the agent comes across: its replies stay while its steps fold away, a phone is narrow, and a notification shows the first line of a reply
-- what the HUD is
+- what the HUD is, and which of its lines are on here
 - what's in reach: every tool, by what you see, hear or find, and whether it reaches you in the chat or waits on Home or in Keep
 - what Resonant's notes in a message mean: `<resonant-note>`, `<resonant-reply>`, `<resonant-gif>`, `[Resonant · "name" · why]` from a routine, and "What Resonant heard" for audio
 
 It holds nothing that changes during a session (no clock, no Home state), so the prompt cache keeps working. What changes is the HUD's job.
 
-**Settings › General › Tell [agent] about Resonant** turns it off for that machine, and the guide skill with it. **See what [agent] reads** there shows the text as a session on that machine would get it. A change applies to sessions that start afterwards; open ones keep what they started with ("Restart Claude Code" in the session's details picks it up).
+**Settings › General › Tell [agent] about Resonant** turns it off for that machine, and the guide skill with it. (The HUD has [its own switches](hud.md#turning-lines-off).) **See what [agent] reads** there shows the text as a session on that machine would get it. A change applies to sessions that start afterwards; open ones keep what they started with ("Restart Claude Code" in the session's details picks it up).
 
 ## Tool guides
 
@@ -38,7 +38,7 @@ The guide lines live in `server/agent-guide.ts`. `test/agent-guide.test.ts` fail
 
 The HUD is a glance; `mcp__resonant__space` is a proper look around. It answers "what's here right now", worked out when it's called:
 
-- TODO-HUD-IN-SPACE
+- its whole HUD, and which lines are off here
 - this machine, the agent's name here, the other machines and whether they're up
 - this session's id, folder, permission mode and model, and the time
 - every MCP server with its state (connected, failed, needs sign-in) and tool count
@@ -75,7 +75,7 @@ When you add something the agent can use or see, tell it in the same pull reques
 
 ```
 server/agent-guide.ts   the room, the guide lines, server instructions
-server/hud.ts           the HUD
+server/hud.ts           when the HUD comes; hud-parts.ts is what each line says
 server/agent-space.ts   the room as it reads on this machine, GET /api/agent-orientation, the space report
 server/clod-tools.ts    every tool Resonant allows (each needs a guide line)
 plugin/                 the /resonant:guide skill (test/skill.test.ts keeps its list of pages whole)

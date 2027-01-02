@@ -167,6 +167,19 @@ test("the space report lists MCP servers, skills, mods, Home, routines and folde
   assert.match(text, /\/resonant:guide/);
 });
 
+test("the space report has the whole HUD, says which lines are off, and marks nothing as told", async () => {
+  const facts = { sessionId: THIS, cwd: folder, mode: "default", model: null, mcp: [], commands: [], mods: new Map([["garden", "3 seeds growing"]]) };
+  const hudOf = (report: string) => report.split("## Your HUD, all of it\n")[1]!.split("\n\n## ")[0]!;
+  const text = hudOf(await spaceReport(facts));
+  assert.match(text, /^You, Home +your mantel isn't set yet/m);
+  assert.match(text, /^Your mods +garden: 3 seeds growing$/m);
+  assert.match(text, /^In reach +/m);
+  assert.doesNotMatch(text, /resonant-hud/);
+  // Asked again, it's all still there: looking isn't being told.
+  assert.match(hudOf(await spaceReport(facts)), /garden: 3 seeds growing/);
+  assert.match(text, /- Not here: .*Today/, "Keep is off on this machine");
+});
+
 test("the orientation is on unless this machine turns it off, and the page can read it", async () => {
   const app = express();
   app.use(express.json());

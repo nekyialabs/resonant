@@ -45,6 +45,7 @@ Resonant is one Node process. It serves the built page, answers `/api/...` reque
 | Live sessions               | `hub.ts`, `runner.ts`, `protocol.ts`, `prompt.ts`                                      | The only place that starts Claude Code.                                                                                                 |
 | The SDK                     | `sdk.ts`, `claude-code.ts`, `versions.ts`                                              | Always import SDK functions from `sdk.ts`, never from the package, so an update installed from Settings is the one that runs.           |
 | Tools Resonant gives Claude | `artifacts.ts`, `gif-tool.ts`, `clod-tools.ts`, `routine-tools.ts`, `home-tools.ts`, `agent-space.ts` | In-process MCP servers added to every session. What Claude is told about them is in [agents.md](agents.md).                             |
+| What the agent is told      | `agent-guide.ts`, `hud.ts`, `hud-parts.ts`, `plugin/`                                  | The room it reads once, the HUD that comes with a message, and the guide skill. See [agents.md](agents.md) and [hud.md](hud.md).        |
 | Side panel                  | `workbench.ts`, `changes.ts`, `preview.ts`, `preview-check.ts`, `preview-network.ts`, `library.ts` | See [workbench.md](workbench.md).                                                                                                       |
 | Mods                        | `mods.ts`, `surface.ts`                                                                | `surface.ts` is the only file that uses the SDK's undocumented display-surface protocol. Keep it that way.                              |
 | Routines                    | `orchestrator.ts`, `conditions.ts`, `routines-routes.ts`                               | Timers and watchers that start sessions on their own.                                                                                   |
@@ -55,7 +56,7 @@ Resonant is one Node process. It serves the built page, answers `/api/...` reque
 
 ## Where things are saved
 
-Resonant never writes into `~/.claude` except through Claude Code itself. Its own state lives in `data/` next to the code, one file or folder per feature: `settings.json`, `pins.json`, `reactions.json`, `context.json`, `routines.json`, `home.json`, `passkeys.json`, `pairing.json`, `trusted-folders.json`, `voice-server.json`, `cloud-voice.json`, `gifs.json` (the KLIPY key), `usual.json`, and the folders `library/`, `sent-files/`, `backdrops/`, `chat-audio/`, `hearing/`, `cloud-voice/` (a voice sample, if one is set) and `claude-code/` (a Claude Code update made from Settings). `data/` is ignored by git and kept through updates.
+Resonant never writes into `~/.claude` except through Claude Code itself. Its own state lives in `data/` next to the code, one file or folder per feature: `settings.json`, `pins.json`, `reactions.json`, `context.json`, `hud.json` (what the agent's HUD told already), `routines.json`, `home.json`, `passkeys.json`, `pairing.json`, `trusted-folders.json`, `voice-server.json`, `cloud-voice.json`, `gifs.json` (the KLIPY key), `usual.json`, and the folders `library/`, `sent-files/`, `backdrops/`, `chat-audio/`, `hearing/`, `cloud-voice/` (a voice sample, if one is set) and `claude-code/` (a Claude Code update made from Settings). `data/` is ignored by git and kept through updates.
 
 ## The page
 
@@ -120,7 +121,14 @@ server/
   regenerate.ts      the last turn, for Regenerate
   aside.ts           /btw: a side question answered from the conversation, never added to it
   rewind.ts          Edit from here: where a message sits, waiting rewinds, copies for Undo
-  context.ts         how full a session's context window and what fills it (data/context.json), the agent's context line and tool answer
+  context.ts         how full a session's context window and what fills it (data/context.json), its words in the HUD and the context tool's answer
+  agent-guide.ts     what the agent is told once: the room, and a guide line for every tool
+  agent-space.ts     the room as it reads on this machine, and the space tool's look around
+  hud.ts             the agent's HUD: when it comes and what was told (data/hud.json, /api/hud)
+  hud-parts.ts       what each line of the HUD says
+  home-note.ts       when the agent's side of Home has gone stale, for the HUD
+  keep-note.ts       door greetings, and whether the HUD has the day in Keep
+  hidden-notes.ts    takes the HUD (and the lines before it) out of what a page is sent
   chat-routes.ts     /api routes for reactions, the context gauge and keeping a reply
   artifact-theme.ts  Resonant's colours and fonts for artifacts rendered on the server
   preview.ts         the preview port: tickets, the dev server proxy, session folders
@@ -129,7 +137,7 @@ server/
   browser.ts         the shared headless browser (Playwright's, Chrome or Edge)
   library.ts         artifact library, pins and notes for Claude (data/library)
   library-routes.ts  /api routes for the library
-  mods.ts            mod status lines and "/" command lists
+  mods.ts            mod status lines, "/" command lists, and the plugins every session loads
   extensions.ts      MCP servers, skills, agents and plugins Claude Code would load, for Settings
   mcp-info.ts        what the page may see of an MCP server's config (no secrets)
   claude-cli.ts      runs the built-in Claude Code's `claude mcp` and `claude plugin` commands

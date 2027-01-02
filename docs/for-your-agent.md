@@ -13,7 +13,7 @@ A session Resonant starts already knows the room it's in, gets a [HUD](hud.md) w
 | Resonant's folder | In a Resonant session, `mcp__resonant__space` names it, with the version. Otherwise it's wherever it was cloned, often `C:\resonant` or `~/resonant`. The folder with `ecosystem.config.cjs` and `package.json` named `resonant` |
 | Settings that need a restart | `.env` in that folder (`.env.example` explains every one). Holds `APP_PASSWORD`: don't repeat it in chat unless the person asks |
 | Settings changed from the page | `data/settings.json`, one per machine. Prefer Settings in the page over editing it |
-| Everything else Resonant keeps | `data/`: `routines.json`, `home.json`, `keep/`, `library/`, `sent-files/`, `chat-audio/` (voice messages and audio sent in chat), `hearing/` (models), `claude-code/` (a Claude Code update made from Settings), `logs/server.log` |
+| Everything else Resonant keeps | `data/`: `routines.json`, `home.json`, `keep/`, `hud.json` (what the [HUD](hud.md) told already), `library/`, `sent-files/`, `chat-audio/` (voice messages and audio sent in chat), `hearing/` (models), `claude-code/` (a Claude Code update made from Settings), `logs/server.log` |
 | Claude Code's sessions | `~/.claude/projects/`, owned by Claude Code. Read them, never edit them |
 | How the code fits together | [How Resonant is built](architecture.md) |
 
