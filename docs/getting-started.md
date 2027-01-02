@@ -9,7 +9,7 @@ Resonant is installed and you've signed in (if not, see [Install](install.md)). 
 - [Start a new session](#start-a-new-session)
 - [When Claude asks before acting](#when-claude-asks-before-acting)
 - [Home, Command and Keep](#home-command-and-keep)
-- [Five settings worth a look](#five-settings-worth-a-look)
+- [Six settings worth a look](#six-settings-worth-a-look)
 - [Where to next](#where-to-next)
 
 ## What you see first
