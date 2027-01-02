@@ -24,7 +24,8 @@ import { GifSearch } from "./gif-search.js";
 import { backdrops, type Backdrops } from "./backdrops.js";
 import { readExtras } from "./answers.js";
 import { MESSAGE_ID, absolutePaths, backupFiles, clearRewind, pendingRewind, restoreBackup, rewindPoint, saveRewind, shownPath, toState, type StoredRewind } from "./rewind.js";
-import type { Attachment, ClientMessage, ModNode, OutsideProcess, PermissionMode, RewindPreview, ServerMessage, SessionSettings } from "./protocol.js";
+import { DEVICE_KINDS, type Attachment, type ClientMessage, type DeviceKind, type ModNode, type OutsideProcess, type PermissionMode, type RewindPreview, type ServerMessage, type SessionSettings } from "./protocol.js";
+import { setHudSources } from "./hud.js";
 import { createWorktree, newTryGroup, slugify } from "./worktrees.js";
 import { suggestName } from "./worktree-routes.js";
 import { once, onceId } from "./once.js";
@@ -88,6 +89,7 @@ export class Hub {
     this.turns = turns ?? new TurnStore();
     this.modes = modes ?? new SessionModes();
     this.backdrops = backdrops();
+    setHudSources({ gifs: () => this.gifs.anyReady, passedOn: () => this.watchers.size > 0 });
     this.backdrops.onChange((sessionId, backdrop) => this.publish(sessionId, { type: "backdrop", sessionId, backdrop }));
   }
 
@@ -303,7 +305,7 @@ export class Hub {
     if (!mode && limits?.noFullAccess && settings.mode === "bypassPermissions") settings.mode = "default";
     const runner = this.registry.create(checkDir(cwd), null, settings);
     const started = new Promise<string>((resolve, reject) => this.serverStarts.set(runner, { resolve, reject }));
-    runner.send(text);
+    runner.send(text, undefined, { routine: true });
     return started;
   }
 
@@ -357,7 +359,7 @@ export class Hub {
     // Back to Full access needs Claude Code started in it: the session keeps it for the
     // person's next message (it's still remembered), and this run just ends.
     if (mode && mode !== back && !(back === "bypassPermissions" && !runner.canBypass)) runner.sendForRun(text, mode, back);
-    else runner.send(text);
+    else runner.send(text, undefined, { routine: true });
     return null;
   }
 
@@ -439,10 +441,11 @@ export class Hub {
     const { model, effort } = clodDefaults();
     // A page that doesn't say which mode (an older page) gets the one the session had.
     const settings = this.withOwnMode(msg.sessionId, { model, effort, ...cleanSettings(msg.settings) });
+    const device = cleanDevice(msg.device);
     // The mode the person sent in is the session's now (a copy gets its own as it starts).
     if (settings.mode && !msg.fork) this.modes.set(msg.sessionId, settings.mode);
     const waiting = await pendingRewind(msg.sessionId);
-    if (waiting) return this.carryOnFrom(socket, waiting, text, settings, attachments, cleanReplyTo(msg.replyTo));
+    if (waiting) return this.carryOnFrom(socket, waiting, text, settings, attachments, cleanReplyTo(msg.replyTo), device);
     let runner = this.registry.get(msg.sessionId);
     if (runner && msg.fork) throw new Error("This session is already open here, so there is nothing to fork from.");
     // Full access needs Claude Code started in it: reopen an idle session that wasn't.
@@ -476,7 +479,7 @@ export class Hub {
       }
       this.broadcast({ type: "sessions_changed" });
     }
-    await runner.send(text, settings, { attachments, when: msg.when, id: msg.id, replyTo: cleanReplyTo(msg.replyTo), person: true });
+    await runner.send(text, settings, { attachments, when: msg.when, id: msg.id, replyTo: cleanReplyTo(msg.replyTo), person: true, device });
     return;
   }
 
@@ -733,19 +736,20 @@ export class Hub {
         const text = cleanText(msg.text, attachments.length > 0);
         // A new session takes Resonant's defaults for whatever the page leaves out, the mode too.
         const settings = { ...clodDefaults(), ...cleanSettings(msg.settings) };
+        const device = cleanDevice(msg.device);
         if (msg.worktree && typeof msg.worktree === "object") {
           // In new worktrees: one, or one per try, each on its own branch (worktrees.ts).
           const starts = await this.makeWorktrees(cwd, text, settings, msg.worktree);
           for (const s of starts) {
             const runner = this.registry.create(s.cwd, null, s.settings);
             this.starters.set(runner, { socket, clientRef: String(msg.clientRef), tryGroup: s.tryGroup });
-            await runner.send(text, s.settings, { attachments });
+            await runner.send(text, s.settings, { attachments, person: true, device });
           }
           return;
         }
         const runner = this.registry.create(cwd, null, settings);
         this.starters.set(runner, { socket, clientRef: String(msg.clientRef) });
-        await runner.send(text, settings, { attachments, person: true });
+        await runner.send(text, settings, { attachments, person: true, device });
         return;
       }
       case "mode": {
@@ -1065,7 +1069,7 @@ export class Hub {
   }
 
   /** The first message after going back: Claude Code resumes at the point before that message. */
-  private async carryOnFrom(socket: WebSocket, r: StoredRewind, text: string, settings: SessionSettings, attachments: Attachment[], replyTo: ReturnType<typeof cleanReplyTo>): Promise<void> {
+  private async carryOnFrom(socket: WebSocket, r: StoredRewind, text: string, settings: SessionSettings, attachments: Attachment[], replyTo: ReturnType<typeof cleanReplyTo>, device?: DeviceKind): Promise<void> {
     const id = r.sessionId;
     const old = this.registry.get(id);
     if (old && old.status !== "idle") throw new Error(`${agentName()} is working. Send once this turn ends.`);
@@ -1090,7 +1094,7 @@ export class Hub {
       // Back before the first message: the new one starts a new conversation in the same folder.
       const runner = this.registry.create(cwd, null, settings);
       const started = new Promise<string>((resolve, reject) => this.serverStarts.set(runner, { resolve, reject }));
-      await runner.send(text, settings, { attachments, replyTo, person: true });
+      await runner.send(text, settings, { attachments, replyTo, person: true, device });
       const next = await started;
       this.backdrops.carry(id, next);
       for (const s of this.subscriptions.get(id) ?? []) {
@@ -1104,7 +1108,7 @@ export class Hub {
     }
     const runner = this.registry.create(cwd, id, settings, { at: r.parent });
     this.broadcast({ type: "sessions_changed" });
-    await runner.send(text, settings, { attachments, replyTo, person: true });
+    await runner.send(text, settings, { attachments, replyTo, person: true, device });
   }
 
   /** Tell a page which other apps run a session now. */
@@ -1178,6 +1182,9 @@ function openElsewhere(processes: OutsideProcess[]): string {
   const p = processes[0];
   return `The session is open in another app (${p.name || "Claude Code"}, PID ${p.pid}), so Resonant won't open it too.`;
 }
+
+/** What a page says it's held in; an older page doesn't say. */
+const cleanDevice = (raw: unknown): DeviceKind | undefined => DEVICE_KINDS.find((d) => d === raw);
 
 function cleanText(text: unknown, hasFiles = false): string {
   if (typeof text !== "string") throw new Error("Write a message first.");

@@ -188,7 +188,7 @@ export interface Card {
 }
 
 /**
- * When the agent last checked on Home, for the Home line (home-note.ts). Only the agent's own
+ * When the agent last checked on Home, for the HUD (home-note.ts). Only the agent's own
  * look counts (the page reading Home doesn't), and these never sync to another machine.
  */
 export interface HomeChecks {
@@ -196,7 +196,7 @@ export interface HomeChecks {
   lookedAt: string | null;
   /** The agent said its mantel still fits, with nothing to change. */
   stillTrueAt: string | null;
-  /** The part of the day the Home line last came in, as "YYYY-MM-DD morning". */
+  /** The part of the day the HUD last asked about an old mantel in, as "YYYY-MM-DD morning". */
   lineFor: string | null;
 }
 
@@ -409,7 +409,7 @@ export class HomeStore {
     this.save();
   }
 
-  /** The Home line came in for this part of the day. */
+  /** The HUD asked about the mantel in this part of the day. */
   markLine(part: string): void {
     this.state.checks.lineFor = part;
     this.save();

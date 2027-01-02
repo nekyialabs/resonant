@@ -119,7 +119,7 @@ export function withNotes(notes: string, content: string | ContentBlock[]): { be
 }
 
 /**
- * Put a note ahead of a prompt as a text block of its own (the Keep line, keep-note.ts). Claude Code
+ * Put a note ahead of a prompt as a text block of its own (the HUD, hud.ts). Claude Code
  * names a session from its prompts, passing over any text that opens with a tag, so a block of its
  * own leaves the person's words to name it. A "/" command must stay first, so there the note joins
  * the message that goes just before it.

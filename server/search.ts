@@ -54,7 +54,7 @@ export function messageFromEntry(entry: any): SearchMessage | null {
       .map((block: any) => block.text)
       .join("\n");
   }
-  // How full the context was (context.ts), the day in Keep (keep-note.ts) and Home gone stale (home-note.ts): for Claude, not something the person wrote.
+  // The agent's HUD (hud.ts): for Claude, not something the person wrote.
   if (entry.type === "user") text = gifsAsWords(withoutContextNotes(text));
   text = text.trim();
   if (!text) return null;

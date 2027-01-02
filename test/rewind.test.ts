@@ -75,7 +75,7 @@ async function chain(sessionId: string) {
   return all.map((m) => {
     const c = (m.message as { content?: unknown })?.content;
     const text = typeof c === "string" ? c : Array.isArray(c) ? c.map((b: { text?: string; content?: unknown }) => b.text ?? "").join("") : "";
-    return `${m.type}: ${text.replace(/^<resonant-context\b[^>]*>[\s\S]*?<\/resonant-context>\s*/, "")}`;
+    return `${m.type}: ${text.replace(/^<resonant-hud>[\s\S]*?<\/resonant-hud>\s*/, "")}`;
   });
 }
 

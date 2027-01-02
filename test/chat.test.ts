@@ -19,7 +19,7 @@ const { registerChat } = await import("../server/chat-routes.ts");
 const { cleanEmoji, findPrompt, mergePrompts, personsMessage, promptText, setReaction, sessionReactions } = await import("../server/reactions.ts");
 const { withReply, withNotes, cleanReplyTo } = await import("../server/prompt.ts");
 const { pendingNotes, replyTitle } = await import("../server/library.ts");
-const { toContextInfo, contextLine, contextReport, wantsContextLine } = await import("../server/context.ts");
+const { toContextInfo, contextReport, wantsWindow, windowWords } = await import("../server/context.ts");
 const { updateSettings, contextNote } = await import("../server/clod-settings.ts");
 const { getSessionMessages } = await import("../server/sdk.ts");
 const { Transcript, splitReply, toBlocks } = await import("../web/src/transcript.ts");
@@ -244,14 +244,17 @@ test("the agent hears how full it is past half by default, every time, or never"
   const info = toContextInfo(REAL_USAGE)!;
   const half = { ...info, percent: 50 };
   assert.equal(contextNote(), "half");
-  assert.equal(wantsContextLine("half", info), false);
-  assert.equal(wantsContextLine("half", half), true);
-  assert.equal(wantsContextLine("always", info), true);
-  assert.equal(wantsContextLine("off", half), false);
-  assert.equal(wantsContextLine("always", null), false);
-  const line = contextLine(half);
-  assert.match(line, /^<resonant-context percent="50">Your context window is 50% full: 125k of 500k tokens after your last reply, about 342k left before it compacts\. Claude Code compacts on its own at about 467k\./);
-  assert.ok(line.endsWith("</resonant-context>\n\n"));
+  assert.equal(wantsWindow("half", info), false);
+  assert.equal(wantsWindow("half", half), true);
+  assert.equal(wantsWindow("always", info, info.percent), true);
+  assert.equal(wantsWindow("off", half), false);
+  assert.equal(wantsWindow("always", null), false);
+  // Said once, it's said again when it has filled by 5 points, and every time from 80.
+  assert.equal(wantsWindow("half", { ...info, percent: 54 }, 50), false);
+  assert.equal(wantsWindow("half", { ...info, percent: 55 }, 50), true);
+  assert.equal(wantsWindow("half", { ...info, percent: 80 }, 80), true);
+  assert.equal(windowWords(half), "window 50% full, about 342k left before it compacts");
+  const line = `<resonant-hud>\n08:31 · ${windowWords(half)}\n</resonant-hud>\n`;
   // The page and the react tool read past it, like Resonant's other notes.
   assert.equal(promptText(line + "Plan the beds"), "Plan the beds");
   const t = new Transcript();
@@ -351,7 +354,7 @@ const saysText = (text: string) => (m: Msg) => said(m).includes(text);
 const isIdle = (m: Msg) => m.type === "status" && m.status === "idle";
 const echoOf = (text: string) => (m: Msg) => {
   const msg = m.message as { local?: boolean; message?: { content?: unknown } };
-  return m.type === "sdk" && Boolean(msg?.local) && String(msg.message?.content ?? "").includes(text);
+  return m.type === "sdk" && Boolean(msg?.local) && JSON.stringify(msg.message?.content ?? "").includes(text);
 };
 /** The conversation as Claude Code would resume it: [role, text] in order. */
 async function chain(sessionId: string) {
@@ -359,8 +362,8 @@ async function chain(sessionId: string) {
   return all.map((m) => {
     const c = (m.message as { content?: unknown })?.content;
     const text = typeof c === "string" ? c : Array.isArray(c) ? c.map((b: { text?: string }) => b.text ?? "").join("") : "";
-    // The context line Resonant adds once the window is past half (tested on its own below).
-    return `${m.type}: ${text.replace(/^<resonant-context\b[^>]*>[\s\S]*?<\/resonant-context>\s*/, "")}`;
+    // The agent's HUD (tested on its own in hud.test.ts).
+    return `${m.type}: ${text.replace(/^<resonant-hud>[\s\S]*?<\/resonant-hud>\s*/, "")}`;
   });
 }
 
@@ -451,24 +454,24 @@ test("past half, Claude's next message says how full; the context tool measures 
   // The fake is at 50% after one turn.
   assert.equal(((await p.next((m) => m.type === "context", "the gauge")).context as { percent: number }).percent, 50);
   p.mark();
-  p.send({ type: "send", sessionId: id, text: "how full am i?" });
-  await p.next(saysText("Resonant says: Your context window is 50% full: 100k of 200k tokens after your last reply"), "the context line");
+  p.send({ type: "send", sessionId: id, text: "what's on your hud?" });
+  await p.next(saysText("window 50% full, about 67k left before it compacts"), "the HUD with the window in it");
   await p.next(isIdle, "idle");
   // The person doesn't see it: the echo and the saved prompt read as typed.
-  assert.ok((await chain(id)).includes("user: how full am i?"));
+  assert.ok((await chain(id)).includes("user: what's on your hud?"));
   // Regenerate doesn't send that reading again: it's out of date by then.
   p.mark();
   p.send({ type: "regenerate", sessionId: id });
   await p.next((m) => m.type === "rewound", "rewound");
   await p.next(isIdle, "idle");
   const resent = (await getSessionMessages(id, { dir: work })).filter((m) => m.type === "user").at(-1);
-  assert.ok(!JSON.stringify(resent?.message).includes("resonant-context"));
-  assert.ok(JSON.stringify(resent?.message).includes("how full am i?"));
+  assert.ok(!JSON.stringify(resent?.message).includes("window 50% full"));
+  assert.ok(JSON.stringify(resent?.message).includes("what's on your hud?"));
   updateSettings({ contextNote: "off" });
   try {
     p.mark();
-    p.send({ type: "send", sessionId: id, text: "how full am i?" });
-    await p.next(saysText("No context note came with this message."), "no context line");
+    p.send({ type: "send", sessionId: id, text: "what's on your hud?" });
+    await p.next(saysText("No HUD came with this message."), "nothing new, so no HUD");
     await p.next(isIdle, "idle");
   } finally {
     updateSettings({ contextNote: null });

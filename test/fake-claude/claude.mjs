@@ -28,9 +28,7 @@
 //   "background demo"      starts a dev server and a Monitor in the background, whose output
 //                          get_task_output reads and stop_task ends
 //   "long command"         a Bash command that runs until it ends (30 s) or is moved to the background
-//   "how full am i?"       replies with the <resonant-context> line that came with the message, or says none came
-//   "how is the day?"      replies with the <resonant-keep> line that came with the message, or says none came
-//   "how is home?"         replies with the <resonant-home> line that came with the message, or says none came
+//   "what's on your hud?"  replies with the <resonant-hud> that came with the message, or says none came
 //   "Name a git branch"    replies "plant-labels" (Resonant naming a worktree's branch)
 //   "plant labels"         writes src/labels.ts in its folder: longest with Opus, shorter with Sonnet, one line with Haiku
 //   "please run the dev server on <port>"  runs a Bash command that prints http://localhost:<port>/, as a dev server does
@@ -234,7 +232,7 @@ function init() {
   });
 }
 
-async function turn(text, uuid, content = text, heard = null, keepLine = null, homeLine = null) {
+async function turn(text, uuid, content = text, hud = null) {
   init();
   turns++;
   // Saved as sent, files included, the way Claude Code keeps a prompt.
@@ -267,20 +265,8 @@ async function turn(text, uuid, content = text, heard = null, keepLine = null, h
     result(said);
     return;
   }
-  if (/^how is home\?$/i.test(text.trim())) {
-    const said = homeLine ? `Home says: ${homeLine}` : "No Home line came with this message.";
-    assistant([{ type: "text", text: said }]);
-    result(said);
-    return;
-  }
-  if (/^how is the day\?$/i.test(text.trim())) {
-    const said = keepLine ? `Keep says: ${keepLine}` : "No Keep line came with this message.";
-    assistant([{ type: "text", text: said }]);
-    result(said);
-    return;
-  }
-  if (/^how full am i\?$/i.test(text.trim())) {
-    const said = heard ? `Resonant says: ${heard}` : "No context note came with this message.";
+  if (/^what's on your hud\?$/i.test(text.trim())) {
+    const said = hud ? `My HUD says: ${hud}` : "No HUD came with this message.";
     assistant([{ type: "text", text: said }]);
     result(said);
     return;
@@ -862,25 +848,13 @@ const RICH_REPLY = [
 
 function promptText(content) {
   let text = typeof content === "string" ? content : (content || []).filter((b) => b.type === "text").map((b) => b.text).join("\n");
-  // Resonant's Keep line comes first as a block of its own, then the context line at the front of the
-  // person's words; the scripts below match on the words.
-  const k = KEEP_LINE.exec(text);
-  heardKeep = k ? k[1] : null;
-  if (k) text = text.slice(k[0].length);
-  // The Home line (now and then) rides in the same block, after the Keep line.
-  const h = HOME_LINE.exec(text);
-  heardHome = h ? h[1] : null;
-  if (h) text = text.slice(h[0].length);
-  const m = CONTEXT_LINE.exec(text);
-  heardContext = m ? m[1] : null;
+  // Resonant's HUD comes first, as a block of its own; the scripts below match on the person's words.
+  const m = HUD.exec(text);
+  heardHud = m ? m[1].trim() : null;
   return m ? text.slice(m[0].length) : text;
 }
-const CONTEXT_LINE = /^\s*<resonant-context\b[^>]*>([\s\S]*?)<\/resonant-context>\s*/;
-const KEEP_LINE = /^\s*(<resonant-keep\b[^>]*>[\s\S]*?<\/resonant-keep>)\s*/;
-let heardContext = null;
-let heardKeep = null;
-const HOME_LINE = /^\s*(<resonant-home\b[^>]*>[\s\S]*?<\/resonant-home>)\s*/;
-let heardHome = null;
+const HUD = /^\s*<resonant-hud>([\s\S]*?)<\/resonant-hud>\s*/;
+let heardHud = null;
 
 let chain = Promise.resolve();
 const rl = readline.createInterface({ input: process.stdin });
@@ -1009,10 +983,8 @@ rl.on("line", (line) => {
       return;
     }
     const text = promptText(msg.message?.content);
-    const heard = heardContext;
-    const keepLine = heardKeep;
-    const homeLine = heardHome;
-    chain = chain.then(() => turn(text, msg.uuid, msg.message?.content ?? text, heard, keepLine, homeLine)).catch((err) => process.stderr.write(String(err?.stack || err) + "\n"));
+    const hud = heardHud;
+    chain = chain.then(() => turn(text, msg.uuid, msg.message?.content ?? text, hud)).catch((err) => process.stderr.write(String(err?.stack || err) + "\n"));
   }
 });
 rl.on("close", () => chain.then(() => process.exit(0)));

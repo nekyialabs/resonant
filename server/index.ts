@@ -33,6 +33,7 @@ import { CardSync } from "./card-sync.js";
 import { clodCommit, registerVersions } from "./versions.js";
 import { confirmSdkStart } from "./sdk.js";
 import { registerAgentSpace } from "./agent-space.js";
+import { registerHud } from "./hud.js";
 import { installCrashHandlers, noteCleanStop, startedAt } from "./diagnostics.js";
 import { registerDiagnostics } from "./diagnostics-routes.js";
 import { adoptAgentName, agentName, carryOnAfterRestart, onSettingsChange, registerSettings, sessionDefaults, setSpeechStatus, speechModel, tellVoicesApart, updateSettings } from "./clod-settings.js";
@@ -319,6 +320,7 @@ registerCloudVoice(app);
 registerGifs(app);
 registerUsual(app);
 registerAgentSpace(app);
+registerHud(app);
 registerVersions(app, { busy: () => hub.registry.all().some((r) => r.status !== "idle"), name: localName });
 // Notifications for sessions on paired machines reach your devices through this one.
 startWatchers((machine, notice) => void sendPush({ ...notice, machine: machine.id, title: notice.title && `${notice.title} · ${machine.name}` }));

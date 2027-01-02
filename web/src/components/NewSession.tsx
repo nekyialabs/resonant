@@ -10,6 +10,7 @@ import { Composer, readDraft, type SendRequest } from "./Composer";
 import { forgetPromptLink, peekPromptLink } from "../promptLink";
 import { FolderIcon } from "./FolderIcon";
 import { Select } from "./ui/Select";
+import { deviceKind } from "../mobile";
 import { AgentNameContext, agentNameOf } from "../agent";
 import { HERE, WorkspaceOptions, WorkspaceSelect, startLabel, worktreeAsk, type Workspace } from "./Worktrees";
 
@@ -164,6 +165,7 @@ export function NewSession({ machines, sessions, initialMachine, initialFolder, 
       settings,
       attachments: req.attachments.length ? req.attachments : undefined,
       worktree: branch ? worktreeAsk(workspace, models) : undefined,
+      device: deviceKind(),
     });
     return true;
   };

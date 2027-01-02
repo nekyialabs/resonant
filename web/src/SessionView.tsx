@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
+import { deviceKind } from "./mobile";
 import { ArrowDown, Bot, Brain, ClipboardList, Clock, FileDiff, FileDown, Info, Palette, PanelRight, Puzzle, RefreshCw, Search, Server, ShieldCheck, Sparkles } from "lucide-react";
 import { toast } from "./components/ui/toast";
 import { useSessionActions } from "./sessionActions";
@@ -796,6 +797,7 @@ export function SessionView({ sessionId, summary, socket, connected, onForked, p
       when: req.when,
       id: req.when ? newId() : undefined,
       replyTo: req.replyTo,
+      device: deviceKind(),
     }, { peaks: req.peaks });
     return true;
   };

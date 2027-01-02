@@ -71,6 +71,8 @@ export interface Note {
   say: string;
   /** What Claude reads. */
   text: string;
+  /** The same in a few words, for the HUD's "From them" line (hud.ts). With that line on, it goes there instead. */
+  hud?: string;
   at: number;
 }
 
@@ -488,13 +490,13 @@ export function removePin(key: string): Promise<Pin[]> {
 
 const notesFile = () => path.join(root(), "notes.json");
 
-export function queueNote(sessionId: string, say: string, text: string, key?: string): Promise<void> {
+export function queueNote(sessionId: string, say: string, text: string, key?: string, hud?: string): Promise<void> {
   if (!SESSION_ID.test(sessionId)) return Promise.resolve();
   return serial(async () => {
     const all = await readJson<Record<string, Note[]>>(notesFile(), {});
     // A later edit of the same artifact replaces the earlier note about it.
     const list = (all[sessionId] ?? []).filter((n) => !key || n.key !== key);
-    list.push({ id: randomUUID(), key, say: say.slice(0, 200), text: text.slice(0, MAX_NOTE), at: Date.now() });
+    list.push({ id: randomUUID(), key, say: say.slice(0, 200), text: text.slice(0, MAX_NOTE), ...(hud ? { hud: hud.slice(0, 200) } : {}), at: Date.now() });
     all[sessionId] = list.slice(-20);
     await writeJson(notesFile(), all);
   });
@@ -517,8 +519,11 @@ export async function pendingNotes(sessionId: string): Promise<Note[]> {
   return (await readJson<Record<string, Note[]>>(notesFile(), {}))[sessionId] ?? [];
 }
 
-/** Takes the session's waiting notes, as text to put in front of the next message. */
-export function takeNotes(sessionId: string | null | undefined): Promise<string> {
+/**
+ * Takes the session's waiting notes, as text to put in front of the next message. With `hud`, those
+ * that say it in a few words go in that list instead, for the HUD.
+ */
+export function takeNotes(sessionId: string | null | undefined, hud?: string[]): Promise<string> {
   if (!sessionId || !SESSION_ID.test(sessionId)) return Promise.resolve("");
   return serial(async () => {
     const all = await readJson<Record<string, Note[]>>(notesFile(), {});
@@ -526,7 +531,8 @@ export function takeNotes(sessionId: string | null | undefined): Promise<string>
     if (!list?.length) return "";
     delete all[sessionId];
     await writeJson(notesFile(), all);
-    return list.map((n) => `<resonant-note say="${attr(n.say)}">${n.text}</resonant-note>\n\n`).join("");
+    if (hud) hud.push(...list.flatMap((n) => n.hud ?? []));
+    return list.filter((n) => !hud || !n.hud).map((n) => `<resonant-note say="${attr(n.say)}">${n.text}</resonant-note>\n\n`).join("");
   });
 }
 

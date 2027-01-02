@@ -64,6 +64,8 @@ const targetOf = (device: string) => load().find((t) => t.device === device);
 /** iPhones that get alerts through Bark now (a device revoked while Resonant was off doesn't count). */
 const live = () => load().filter((t) => deviceExists(t.device));
 export const hasBark = (): boolean => live().length > 0;
+/** What each iPhone set up here wants to hear about. */
+export const barkPrefs = (): PushPrefs[] => live().map((t) => t.prefs);
 
 /**
  * What Bark's copy button gives: "https://api.day.app/<key>", with or without the example words
