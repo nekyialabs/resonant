@@ -6,8 +6,9 @@
 #                  put on the "ios-pr-screenshots" draft release as pr<number>-<screen>.png
 #   push to main   the same, then publish the IPA as its own pre-release (ios-preview-<version>-<build>)
 #                  and point sidestore-preview.json on the ios-source branch at it
-#   release        the same, then publish the IPA as ios-<tag> and point sidestore-source.json on the
-#                  ios-source branch at it
+#   release        nothing for now: the app isn't ready to go out with Resonant's releases. When it
+#                  is, add "release: types: [published]" back under "on:". The publish job still knows
+#                  what to do: the IPA as ios-<tag>, and sidestore-source.json pointed at it
 #
 # This repository has immutable releases: once a release is published its files can't change, so
 # each build gets a release of its own, made whole in one go, and the SideStore sources (the
@@ -20,8 +21,6 @@ on:
   push:
     branches: [main]
     paths: ["ios/**", ".github/workflows/ios.yml"]
-  release:
-    types: [published]
   workflow_dispatch:
 
 concurrency:

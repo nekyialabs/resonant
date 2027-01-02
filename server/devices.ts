@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import fs from "node:fs";
 import path from "node:path";
 import type { IncomingMessage } from "node:http";
 import { config } from "./config.js";
@@ -25,6 +26,13 @@ const store = new KeyStore({
 });
 
 export const deviceKeys = (): DeviceKey[] => store.keys();
+
+/**
+ * Whether Settings lists Devices. The iPhone app isn't ready for everyone yet, so its page stays
+ * out of the menu until an iPhone has been connected here once (it stays listed after a revoke
+ * or a new password, to connect it again), or RESONANT_IPHONE_APP=1 is set in .env.
+ */
+export const devicesListed = (): boolean => process.env.RESONANT_IPHONE_APP === "1" || fs.existsSync(path.join(config.dataDir, "devices.json"));
 
 /** A pairing code for the QR code. Nobody types it, so it's long and random. */
 export function createDevicePairing(): { code: string; expiresAt: number } {

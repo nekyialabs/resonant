@@ -34,6 +34,8 @@ const send = (method: string, body?: unknown): RequestInit => ({
 });
 
 export const listDevices = () => call<{ devices: DeviceInfo[] }>("/api/devices").then((r) => r.devices);
+/** Whether Settings lists Devices: only where the iPhone app is in use (devicesListed in server/devices.ts). */
+export const devicesListed = () => call<{ listed?: boolean }>("/api/devices").then((r) => r.listed === true);
 /** A new one-time QR code for this page's own address. */
 export const newPairing = () => call<DevicePairing>("/api/devices/pairing", send("POST", { origin: location.origin }));
 export const cancelPairing = (code: string) => call<{ ok: true }>("/api/devices/pairing", send("DELETE", { code }));
