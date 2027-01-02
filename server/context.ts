@@ -154,17 +154,25 @@ function roomLeft(info: ContextInfo): { tokens: number; until: string } {
   return { tokens: Math.max(0, at - info.used), until: info.compactAt ? "it compacts" : "the window is full" };
 }
 
-/** The line the agent reads with a message, once it's past half (Settings › General). */
-export function contextLine(info: ContextInfo): string {
+/** How full the window is, in a few words: "window 62% full, about 70k left before it compacts". */
+export function windowWords(info: ContextInfo): string {
   const left = roomLeft(info);
-  const compacts = info.compactAt ? ` Claude Code compacts on its own at about ${tokensShort(info.compactAt)}.` : " Auto-compact is off.";
-  return `<resonant-context percent="${info.percent}">Your context window is ${info.percent}% full: ${tokensShort(info.used)} of ${tokensShort(info.max)} tokens after your last reply, about ${tokensShort(left.tokens)} left before ${left.until}.${compacts} mcp__resonant__context shows what's using it.</resonant-context>\n\n`;
+  return `window ${info.percent}% full, about ${tokensShort(left.tokens)} left before ${left.until}`;
 }
 
-/** Whether this message should carry the context line, under the machine's setting. */
-export function wantsContextLine(mode: ContextNoteMode, info: ContextInfo | null): info is ContextInfo {
+/** Points the window has to fill before the HUD says so again, below WINDOW_FULL. */
+const WINDOW_STEP = 5;
+/** From here the HUD says it with every message. */
+const WINDOW_FULL = 80;
+
+/**
+ * Whether the HUD says how full the window is now, under the machine's setting. Past half, it's
+ * said when they come back and as it fills (`told`: what was last said, null when nothing was).
+ */
+export function wantsWindow(mode: ContextNoteMode, info: ContextInfo | null, told: number | null = null): info is ContextInfo {
   if (!info || mode === "off") return false;
-  return mode === "always" || info.percent >= 50;
+  if (mode === "always") return true;
+  return info.percent >= 50 && (told === null || info.percent >= WINDOW_FULL || info.percent - told >= WINDOW_STEP);
 }
 
 const PART_LABEL: Partial<Record<ContextPartId, string>> = { buffer: "Kept free for compacting", free: "Free" };

@@ -20,6 +20,9 @@ export function setRoutineBackend(orchestrator: Orchestrator): void {
   backend = orchestrator;
 }
 
+/** The routines on this machine, and when the person was last seen. Null when they aren't running here. */
+export const routinesNow = () => backend?.overview() ?? null;
+
 export interface ToolContext {
   /** This session's id, once Claude Code has given it. */
   sessionId: () => string | null;

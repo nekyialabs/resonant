@@ -503,6 +503,8 @@ export type ClientMessage =
       when?: "steer" | "queue";
       id?: string;
       replyTo?: ReplyTo;
+      /** What it was sent from, for the agent's HUD. */
+      device?: DeviceKind;
       /**
        * The page's own id for this message (once.ts). Sent again with the same cid when no
        * "sent" came back, and taken only once. Answered with "sent".
@@ -537,6 +539,8 @@ export type ClientMessage =
       text: string;
       settings?: SessionSettings;
       attachments?: Attachment[];
+      /** What it was sent from, for the agent's HUD. */
+      device?: DeviceKind;
       /**
        * Start in a new git worktree of the folder's repository instead of the folder itself, on a
        * branch named `branch` (or one Claude suggests from the message). With `tries`, the same
@@ -855,16 +859,18 @@ export interface ClodSettings {
   /** Sessions here start with Resonant's "your space" orientation. Missing from a Resonant older than it. */
   tellAgent?: boolean;
   /**
-   * How the agent hears how full its context window is: a hidden line on every message, only
-   * once it's past half, or never (it can still ask with mcp__resonant__context). Missing from a
+   * How the HUD says how full the context window is: with every message, only once it's past
+   * half, or never (the agent can still ask with mcp__resonant__context). Missing from a
    * Resonant older than it.
    */
   contextNote?: ContextNoteMode;
-  /**
-   * Now and then (morning, afternoon, evening), a hidden line on the person's message when Home
-   * has gone stale (home-note.ts). Missing from a Resonant older than it.
-   */
+  /** The HUD's "You, Home" line: how the agent looks on Home (hud.ts). Missing from a Resonant older than it. */
   homeNote?: boolean;
+  /**
+   * The HUD's other lines, each on or off (hud.ts). contextNote, homeNote and Keep's own note are
+   * the switches for the window, "You, Home" and the day. Missing from a Resonant older than it.
+   */
+  hud?: HudSwitches;
   /** Sessions here get Claude Code's Artifact tool (pages on claude.ai). Missing from a Resonant older than it. */
   claudeArtifacts?: boolean;
   /** Home sessions: run by another app, so Resonant shows them but never opens them. */
@@ -886,6 +892,15 @@ export interface ClodSettings {
   /** What writes the words down right now, or why nothing can ("Whisper base on this machine; getting Parakeet…"). */
   speechStatus?: string | null;
 }
+
+/** The parts of the HUD, in the order they read (hud.ts). */
+export type HudPart = "time" | "window" | "them" | "from" | "home" | "today" | "coming" | "mods" | "reach";
+/** The HUD lines with a switch of their own in `hud`. */
+export const HUD_SWITCHES = ["time", "them", "from", "coming", "mods", "reach"] as const;
+export type HudSwitches = Record<(typeof HUD_SWITCHES)[number], boolean>;
+/** What the person holds: a page says so with each message. */
+export const DEVICE_KINDS = ["phone", "tablet", "computer"] as const;
+export type DeviceKind = (typeof DEVICE_KINDS)[number];
 
 export type VoiceListening = "words" | "full";
 

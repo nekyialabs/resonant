@@ -85,7 +85,7 @@ export function KeepSection() {
         ))}
         <SettingsRow
           title={`Tell ${agent} about the day`}
-          hint={`With each of your messages, ${agent} also reads a line you don't see on where the day stands in the Ledger: doors ticked and still open, routines, anything owed, and whether each of you has written a win and a true thing.`}
+          hint={`In ${agent}'s HUD: where the day stands in the Ledger when you come back, and when something in it changed.`}
         >
           <Switch label={`Tell ${agent} about the day`} checked={Boolean(state?.on && state.note && state.shelves.includes("ledger"))} disabled={!state?.on || !state.shelves.includes("ledger")} onChange={(note) => void save({ note })} />
         </SettingsRow>

@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { House, X } from "lucide-react";
 import { api, apiFor, LOCAL, type SessionSummary } from "../api";
-import type { ContextNoteMode } from "../../../server/protocol";
 import { Select, type SelectOption } from "../components/ui/Select";
 import { folderName } from "../folders";
 import { ago } from "../time";
@@ -12,12 +11,7 @@ import { Switch } from "./ext";
 import { useMachineSettings } from "./useMachineSettings";
 import { PasskeysGroup } from "./Passkeys";
 import { GifsGroup } from "./GifSettings";
-
-const CONTEXT_NOTE_OPTIONS: SelectOption[] = [
-  { value: "half", label: "Once it's past half" },
-  { value: "always", label: "With every message" },
-  { value: "off", label: "Only when it asks" },
-];
+import { HudGroup } from "./HudSettings";
 
 /** How a machine's Resonant behaves, and this machine's password and passkeys. */
 export function GeneralSection() {
@@ -48,40 +42,6 @@ export function GeneralSection() {
           supported={!settings || settings.tellAgent !== undefined}
           onChange={(on) => void save({ tellAgent: on })}
         />
-        <SettingsRow
-          title={`Tell ${settings?.agentName || DEFAULT_AGENT} how full its context is`}
-          hint={
-            settings && settings.contextNote === undefined
-              ? `Update ${name}'s Resonant to use this.`
-              : `A hidden note on your message saying how much room is left before Claude Code compacts. ${settings?.agentName || DEFAULT_AGENT} can also check whenever it likes.`
-          }
-        >
-          <Select
-            className="align-end"
-            label="When to tell the agent how full its context is"
-            disabled={!settings || settings.contextNote === undefined}
-            value={settings?.contextNote ?? "half"}
-            onChange={(v) => void save({ contextNote: v as ContextNoteMode })}
-            options={CONTEXT_NOTE_OPTIONS}
-          />
-        </SettingsRow>
-        <SettingsRow
-          title={`Remind ${settings?.agentName || DEFAULT_AGENT} to look at Home`}
-          hint={
-            settings && settings.homeNote === undefined
-              ? `Update ${name}'s Resonant to use this.`
-              : "At most once each morning, afternoon and evening, a hidden note on your message, only when Home has gone stale: the mantel unchanged for 6 hours, a note from you not seen yet, a countdown that has passed, or your card changed."
-          }
-        >
-          {(!settings || settings.homeNote !== undefined) && (
-            <Switch
-              checked={settings?.homeNote ?? true}
-              disabled={!settings}
-              label={`Remind ${settings?.agentName || DEFAULT_AGENT} to look at Home`}
-              onChange={(on) => void save({ homeNote: on })}
-            />
-          )}
-        </SettingsRow>
         <SettingsRow
           title="claude.ai artifacts"
           hint={
@@ -122,6 +82,7 @@ export function GeneralSection() {
           <span className="st-value">{settings?.timeZone ?? "…"}</span>
         </SettingsRow>
       </SettingsGroup>
+      <HudGroup machine={machine} machineName={name} agent={settings?.agentName || DEFAULT_AGENT} settings={settings} save={save} />
       <GifsGroup machine={machine} machineName={name} agent={settings?.agentName || DEFAULT_AGENT} />
       <HomeSessionsGroup machine={machine} ids={settings?.noResume} onSave={(ids) => save({ noResume: ids })} />
       <SavedNote saved={saved} error={error} />

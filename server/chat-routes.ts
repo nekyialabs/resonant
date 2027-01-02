@@ -40,7 +40,7 @@ export function registerChat(app: Express, hub: Hub): void {
         const mine = r.reactions.you ?? [];
         const quote = typeof req.body?.text === "string" ? excerpt(req.body.text, 160) : "";
         if (mine.length) {
-          await queueNote(id, "", `The person reacted ${mine.join(" ")} to your message (id ${uuid})${quote ? `: "${quote}"` : ""}.`, key);
+          await queueNote(id, "", `The person reacted ${mine.join(" ")} to your message (id ${uuid})${quote ? `: "${quote}"` : ""}.`, key, `${mine.join(" ")} on ${quote ? `"${excerpt(quote, 60)}"` : "your message"}`);
         } else {
           await dropNote(id, key);
         }

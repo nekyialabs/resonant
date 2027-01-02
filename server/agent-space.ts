@@ -2,9 +2,8 @@ import path from "node:path";
 import type { Express } from "express";
 import { config, ROOT } from "./config.js";
 import { requireAuth } from "./auth.js";
-import { agentName, claudeArtifacts, contextNote, keepSettings, tellAgent, terminalSettings, voiceListening } from "./clod-settings.js";
-import { keepNoteOn } from "./keep-note.js";
-import { homeNoteOn } from "./home-note.js";
+import { agentName, claudeArtifacts, keepSettings, tellAgent, terminalSettings } from "./clod-settings.js";
+import { hudParts } from "./hud.js";
 import { worktreeTag } from "./worktrees.js";
 import { localName, pairedMachines, probe } from "./machines.js";
 import { homeGlance } from "./home-tools.js";
@@ -18,13 +17,14 @@ import type { McpServerInfo, SlashCommandInfo } from "./protocol.js";
 //
 //   GET /api/agent-orientation   { on, text }  what a session here starts with (Settings shows it)
 
-/** The orientation for a session starting now on this machine, or null when it's turned off. */
-export function orientationNow(): string | null {
+/** The orientation for a session starting now on this machine, in `cwd`, or null when it's turned off. */
+export function orientationNow(cwd?: string): string | null {
   if (!tellAgent()) return null;
-  return orientationText();
+  return orientationText(cwd);
 }
 
-function orientationText(): string {
+function orientationText(cwd?: string): string {
+  const worktree = worktreeTag(cwd);
   return orientation({
     machine: localName(),
     agentName: agentName(),
@@ -32,11 +32,9 @@ function orientationText(): string {
     dataDir: config.dataDir,
     claudeArtifacts: claudeArtifacts(),
     keep: keepSettings().on ? keepSettings().shelves : [],
-    voiceListening: voiceListening(),
-    contextNote: contextNote(),
-    keepNote: keepNoteOn(),
-    homeNote: homeNoteOn(),
+    hud: hudParts(),
     terminal: terminalSettings().enabled,
+    ...(worktree ? { worktree: { main: worktree.main, ...(worktree.try ? { try: worktree.try } : {}) } } : {}),
   });
 }
 

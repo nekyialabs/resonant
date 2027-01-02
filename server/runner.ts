@@ -8,7 +8,7 @@ import { ARTIFACT_SERVER, artifactServer, type ReactArgs } from "./artifacts.js"
 import { RESONANT_TOOLS } from "./clod-tools.js";
 import { orientationNow, spaceReport } from "./agent-space.js";
 import { cleanEmoji, excerpt, findPrompt, mergePrompts, personsMessage, savedPrompts, setReaction, type Prompt } from "./reactions.js";
-import { contextLine, contextReport, rememberContext, storedContext, toContextInfo, wantsContextLine } from "./context.js";
+import { contextReport, rememberContext, storedContext, toContextInfo } from "./context.js";
 import { ROUTINE_SERVER, routineServer } from "./routine-tools.js";
 import { HOME_SERVER, homeServer } from "./home-tools.js";
 import { KEEP_SERVER, keepServer } from "./keep-tools.js";
@@ -16,12 +16,12 @@ import { config } from "./config.js";
 import { syncSession, takeNotes } from "./library.js";
 import { isMode, rememberModels, toModelOptions } from "./models.js";
 import { toContent, withNoteBlock, withNotes, withReply, type ContentBlock, type ReplyTo } from "./prompt.js";
-import { greetDoors, keepNoteNow } from "./keep-note.js";
-import { homeNoteNow } from "./home-note.js";
+import { greetDoors } from "./keep-note.js";
+import { SessionHud, type HudMoment } from "./hud.js";
 import { extraPlugins, noteTerminalCommands, readModStatus, rememberAgents, rememberCommands, statusList, toAgentTypes, toCommandInfo } from "./mods.js";
 import { ModSurface } from "./surface.js";
 import { sameMcp, toMcpInfo } from "./mcp-info.js";
-import { agentName, claudeArtifacts, contextNote, keepSettings } from "./clod-settings.js";
+import { agentName, claudeArtifacts, hudSwitches, keepSettings } from "./clod-settings.js";
 import { ARTIFACT_ENV, CLAUDE_ARTIFACT_TOOL, resultText, snapshot } from "./claude-artifacts.js";
 import { AgentTasks } from "./agent-tasks.js";
 import { askLive, type SideAsk } from "./aside.js";
@@ -30,6 +30,7 @@ import type {
   AgentTypeInfo,
   Attachment,
   ContextInfo,
+  DeviceKind,
   ElicitationAsk,
   McpServerInfo,
   MessageReactions,
@@ -110,7 +111,11 @@ export class NeedsRestart extends Error {
 interface Waiting extends QueuedMessage {
   content: string | ContentBlock[];
   settings?: SessionSettings;
+  from: TurnFrom;
 }
+
+/** Who began a turn, and on what: the agent's HUD says so (hud.ts). */
+export type TurnFrom = Pick<HudMoment, "who" | "device">;
 
 export interface SendOptions {
   attachments?: Attachment[];
@@ -121,6 +126,10 @@ export interface SendOptions {
   replyTo?: ReplyTo;
   /** The person typed it (not a routine or Resonant itself), so it may tick a door by its greeting. */
   person?: boolean;
+  /** What the person sent it from. */
+  device?: DeviceKind;
+  /** A routine, timer or watcher sent it. */
+  routine?: boolean;
 }
 
 /** Start a resumed session at an earlier point, leaving out the turn after it (regenerate). */
@@ -186,10 +195,12 @@ export class Runner {
   private readonly prompts: Prompt[] = [];
   /** How full the context window is, after the last turn. */
   context: ContextInfo | null = null;
-  /** Doors the person's greeting ticked since the last turn began, for the Keep line. */
+  /** Doors the person's greeting ticked since the last turn began, for the HUD. */
   private greeted: string[] = [];
-  /** The next turn to start is one of the person's messages, so it may carry the Home line (home-note.ts). */
-  private personNext = false;
+  /** The agent's glance around the room, with the messages that begin a turn (hud.ts). */
+  private readonly hud = new SessionHud(() => ({ sessionId: this.sessionId, fresh: this.begunHere, context: this.context, mods: this.modStatus }));
+  /** The conversation began in this process (or with its /clear), rather than being carried on. */
+  private begunHere = false;
   /** Shells and Monitors running in the background (background.ts). */
   readonly background = new BackgroundTasks();
 
@@ -217,6 +228,7 @@ export class Runner {
     rewind?: RewindTo,
   ) {
     this.sessionId = resumeId;
+    this.begunHere = !resumeId;
     this.applied = { ...settings };
     this.mode = settings.mode ?? "default";
     this.startedBypass = this.mode === "bypassPermissions";
@@ -238,7 +250,7 @@ export class Runner {
         // Behave like the Claude Code CLI: its system prompt, settings, and CLAUDE.md files.
         // Plus, unless this machine turned it off, Resonant's "your space" orientation at the end
         // (agent-guide.ts): read once when the session starts, never per turn.
-        systemPrompt: systemPrompt(),
+        systemPrompt: systemPrompt(cwd),
         settingSources: ["user", "project", "local"],
         plugins: extraPlugins(),
         permissionMode: this.mode,
@@ -463,19 +475,18 @@ export class Runner {
     this.lastActivity = Date.now();
     // Typed by the person: a door whose greeting it opens with is ticked (Keep, off unless set).
     if (opts.person) this.greeted.push(...greetDoors(text));
-    // A steered message joins the running turn; only one that starts a turn carries the Home line.
-    if (opts.person && (this.status === "idle" || opts.when === "queue")) this.personNext = true;
+    const from: TurnFrom = { who: opts.person ? "person" : opts.routine ? "routine" : "other", device: opts.device };
     const content = withReply(toContent(text, opts.attachments ?? []), opts.replyTo);
     if (this.status !== "idle") {
       const id = opts.id && /^[\w-]{8,64}$/.test(opts.id) ? opts.id : crypto.randomUUID();
       const when = opts.when === "queue" ? "queue" : "steer";
-      this.waiting.push({ id, text, when, files: opts.attachments?.length ?? 0, content, settings });
+      this.waiting.push({ id, text, when, files: opts.attachments?.length ?? 0, content, settings, from });
       this.emitQueue();
       // Claude Code folds a "next" message into the running turn between tool calls.
       if (when === "steer") this.input.push(content, { priority: "next", uuid: id });
       return;
     }
-    await this.begin(content, settings);
+    await this.begin(content, settings, undefined, from);
   }
 
   /**
@@ -484,7 +495,7 @@ export class Runner {
    */
   async sendForRun(text: string, mode: PermissionMode, after: PermissionMode): Promise<void> {
     this.modeAfterTurn = mode === after ? null : after;
-    await this.send(text, { ...this.settings, mode });
+    await this.send(text, { ...this.settings, mode }, { routine: true });
   }
 
   /**
@@ -492,14 +503,15 @@ export class Runner {
    * The prompt gets its own uuid, which Claude Code saves it under, so the page can tell
    * which message a reaction or a reply is about while the turn still runs.
    */
-  async begin(content: string | ContentBlock[], settings?: SessionSettings, uuid: string = crypto.randomUUID()): Promise<void> {
+  async begin(content: string | ContentBlock[], settings?: SessionSettings, uuid: string = crypto.randomUUID(), from: TurnFrom = { who: "other" }): Promise<void> {
     this.setStatus("running");
-    const notes = (await takeNotes(this.sessionId).catch(() => "")) + (wantsContextLine(contextNote(), this.context) ? contextLine(this.context) : "");
-    // Where the day stands in Keep, beside each message (keep-note.ts), with any door the person's greeting just ticked,
-    // and now and then a reminder that Home has gone stale (home-note.ts), on the person's messages only.
-    const home = this.personNext ? homeNoteNow() : "";
-    this.personNext = false;
-    const prompt = withNoteBlock([keepNoteNow(this.greeted.splice(0)), home].filter(Boolean).join("\n"), withNotes(notes, content));
+    // A command that empties the window would take the HUD with it: it waits for the next message.
+    const skip = typeof content === "string" && /^\s*\/(compact|clear)\b/.test(content);
+    // Reactions go in the HUD's "From them" line while it's on, and as notes of their own otherwise.
+    const reactions = !skip && hudSwitches().from ? [] : undefined;
+    const notes = await takeNotes(this.sessionId, reactions).catch(() => "");
+    const hud = skip ? "" : await this.hud.next({ ...from, greeted: this.greeted.splice(0), reactions });
+    const prompt = withNoteBlock(hud, withNotes(notes, content));
     this.startTurn(prompt.content, uuid);
     if (settings) await this.applySettings(settings);
     if (prompt.before) this.input.push(prompt.before, { shouldQuery: false });
@@ -632,7 +644,7 @@ export class Runner {
     if (!next) return false;
     this.emitQueue();
     // Its id names it in Claude Code's transcript too, when it is a proper uuid.
-    void this.begin(next.content, next.settings, UUID.test(next.id) ? next.id : undefined);
+    void this.begin(next.content, next.settings, UUID.test(next.id) ? next.id : undefined, next.from);
     return true;
   }
 
@@ -794,6 +806,7 @@ export class Runner {
           this.turnMessages = [];
           // The messages before /clear stay with the old session: react can't reach them from here.
           this.prompts.length = 0;
+          this.begunHere = true;
           this.events.onSessionSwitch(this, from, sid);
         }
         if ((message as { type: string }).type === "conversation_reset") this.cleared = true;
@@ -808,10 +821,12 @@ export class Runner {
         if (this.agents.note(message)) this.emitAgents();
         if (message.type === "system") this.onSystem(message);
         if (message.type === "assistant" || message.type === "user") this.watchClaudeArtifacts(message);
+        if (message.type === "assistant") this.noteTools(message);
         if (message.type === "result") {
           // Copy this turn's kept artifacts into the library, so it lists them across sessions.
           if (this.sessionId) syncSession(this.sessionId).catch(() => {});
           void this.refreshContext();
+          this.hud.turnEnded();
           this.restoreMode();
           // A steered message that missed the turn runs as a turn of its own; queued ones wait for it.
           const more = (message as { queued_turn_count?: number }).queued_turn_count ?? 0;
@@ -848,6 +863,13 @@ export class Runner {
 
   /** claude.ai Artifact calls waiting for their answer, by tool call id. */
   private claudeArtifactCalls = new Map<string, Record<string, unknown>>();
+
+  /** The tools a reply used, for what the HUD says is in reach. */
+  private noteTools(message: SDKMessage): void {
+    const content = (message as { message?: { content?: unknown } }).message?.content;
+    if (!Array.isArray(content)) return;
+    for (const b of content as { type?: string; name?: string }[]) if (b?.type === "tool_use" && typeof b.name === "string") this.hud.used(b.name);
+  }
 
   /**
    * When a claude.ai Artifact call answers, copy its page now (claude-artifacts.ts): Claude may
@@ -892,7 +914,10 @@ export class Runner {
     if ((m.subtype === "init" || m.subtype === "status") && isMode(m.permissionMode)) this.noteMode(m.permissionMode);
     if (m.subtype === "task_started") this.noteSubagent(message);
     // The window just emptied out: the gauge shouldn't wait for the turn to end.
-    if (m.subtype === "compact_boundary") void this.refreshContext();
+    if (m.subtype === "compact_boundary") {
+      void this.refreshContext();
+      this.hud.squished();
+    }
     if (m.subtype === "init") {
       // Each turn's init lists the servers and their state; ask for the details when it moved.
       const listed = (message as { mcp_servers?: { name: string; status: string }[] }).mcp_servers ?? [];
@@ -1067,8 +1092,8 @@ export function sessionEnv(source: NodeJS.ProcessEnv = process.env): Record<stri
 }
 
 /** Claude Code's own system prompt, with Resonant's orientation at the end unless it's turned off. */
-function systemPrompt(): { type: "preset"; preset: "claude_code"; append?: string } {
-  const append = orientationNow();
+function systemPrompt(cwd: string): { type: "preset"; preset: "claude_code"; append?: string } {
+  const append = orientationNow(cwd);
   return append ? { type: "preset", preset: "claude_code", append } : { type: "preset", preset: "claude_code" };
 }
 

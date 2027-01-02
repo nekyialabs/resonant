@@ -6,8 +6,8 @@ import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import { tmp } from "./helpers.ts";
 
-// The Keep line the agent reads with each of the person's messages, and a door ticked by the
-// person's greeting. The live part runs end to end over a WebSocket with the stand-in Claude Code
+// The day in the agent's HUD (its words are in hud.test.ts), and a door ticked by the person's
+// greeting. The live part runs end to end over a WebSocket with the stand-in Claude Code
 // (test/fake-claude/claude.mjs), as in chat.test.ts.
 process.env.RESONANT_TIMEZONE = "Europe/London";
 process.env.RESONANT_CLAUDE_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), "fake-claude", "claude.mjs");
@@ -16,11 +16,10 @@ const { WebSocketServer, WebSocket } = await import("ws");
 const { Hub } = await import("../server/hub.ts");
 const { KeepStore, greets, greetingPhrases } = await import("../server/keep.ts");
 const { setKeepBackend } = await import("../server/keep-tools.ts");
-const { keepLine, keepNoteNow, keepNoteOn, greetDoors } = await import("../server/keep-note.ts");
-const { keepSettings, setKeepSettings } = await import("../server/clod-settings.ts");
+const { keepNoteOn, greetDoors } = await import("../server/keep-note.ts");
+const { keepSettings, setKeepSettings, updateSettings } = await import("../server/clod-settings.ts");
 const { withNoteBlock, withNotes } = await import("../server/prompt.ts");
 const { promptText } = await import("../server/reactions.ts");
-const { orientation } = await import("../server/agent-guide.ts");
 const { getSessionMessages, listSessions } = await import("../server/sdk.ts");
 const { splitNotes } = await import("../web/src/transcript.ts");
 
@@ -92,45 +91,6 @@ test("a door's greeting is off until set, keeps its old wording, and ticks the d
   assert.deepEqual(s.greet("meds done", YOU), []);
 });
 
-test("the Keep line says doors, routines, what's owed and who has written, in one line", () => {
-  const { s, set } = store("2026-11-28T07:00:00Z");
-  const morning = s.addDoor("Morning", YOU);
-  s.addDoor("Evening <wind down>", YOU);
-  s.addRoutine({ label: "Breakfast", kind: "meal", from: "07:30", to: "09:30" }, YOU);
-  s.addRoutine({ label: "Second meal", kind: "meal", from: "17:20", to: "21:00" }, YOU);
-  s.addRoutine({ label: "Tablets", kind: "medication", from: "08:00", to: "08:30" }, YOU);
-  s.addOwed({ what: "a song", owes: "agent" }, YOU);
-  s.addOwed({ what: "a walk", owes: "you" }, AGENT);
-  set("2026-11-28T08:12:00Z");
-  s.tickDoor(morning.id, true, YOU);
-  s.logCare({ kind: "meal", note: "toast" }, YOU);
-  s.writeWord("win", "Got up early", YOU);
-  set("2026-11-28T09:05:00Z");
-  const line = keepLine(s.day(undefined, "agent"), ["Morning"]);
-  assert.equal(line.split("\n").length, 1);
-  assert.match(line, /^<resonant-keep day="2026-11-28" now="09:05">/);
-  assert.ok(line.endsWith("</resonant-keep>"));
-  assert.match(line, /Their greeting just ticked Morning\./);
-  assert.match(line, /Doors: ticked Morning 08:12 \(them\); still open Evening &lt;wind down&gt;\./);
-  assert.match(line, /Routines: later Second meal \(from 17:20\); done Breakfast 08:12; missed Tablets\./);
-  assert.match(line, /Owed: you owe them "a song" and they owe you "a walk"\./);
-  assert.match(line, /Win: theirs written, yours not yet\. True thing: neither written yet\./);
-  // Nothing set up yet: just what's owed and the words.
-  const empty = store().s;
-  assert.equal(
-    keepLine(empty.day(undefined, "agent")),
-    '<resonant-keep day="2026-11-28" now="09:00">Owed: nothing open. Win: neither written yet. True thing: neither written yet.</resonant-keep>',
-  );
-});
-
-test("a part that can't be read says so in the line", () => {
-  const { s, dir } = store();
-  fs.mkdirSync(path.join(dir, "keep"), { recursive: true });
-  fs.writeFileSync(path.join(dir, "keep", "tally.json"), "{ not json");
-  s.reload();
-  assert.match(keepLine(s.day(undefined, "agent")), /Owed: couldn't be read\./);
-});
-
 test("the line goes as a block of its own ahead of the words, and a / command keeps it before", () => {
   const note = '<resonant-keep day="2026-11-28" now="09:00">Owed: nothing open.</resonant-keep>';
   assert.deepEqual(withNoteBlock("", { before: null, content: "hi" }), { before: null, content: "hi" });
@@ -162,13 +122,6 @@ test("the person never sees the line: page and server both take it out", () => {
   );
 });
 
-test("the agent is told about the line only when it comes", () => {
-  const base = { machine: "pc", agentName: "Wren", otherMachines: [], dataDir: "/d" };
-  assert.match(orientation({ ...base, keep: ["ledger"], keepNote: true }), /<resonant-keep day="\.\.\." now="\.\.\.">: where today stands in Keep's Ledger/);
-  assert.doesNotMatch(orientation({ ...base, keep: ["ledger"], keepNote: false }), /resonant-keep/);
-  assert.doesNotMatch(orientation({ ...base, keep: ["shelf"], keepNote: true }), /resonant-keep/);
-});
-
 test("the line is on with Keep and the Ledger, and can be turned off on its own", () => {
   setKeepSettings({ on: false });
   assert.equal(keepNoteOn(), false);
@@ -184,12 +137,14 @@ test("the line is on with Keep and the Ledger, and can be turned off on its own"
   setKeepSettings({ shelves: ["ledger", "shelf", "stickers"] });
   assert.equal(keepNoteOn(), true);
   setKeepSettings({ on: false });
-  assert.equal(keepNoteNow(), "");
+  assert.equal(keepNoteOn(), false);
   assert.deepEqual(greetDoors("good morning"), []);
 });
 
 // ---- live, end to end ----
 
+// The stand-in's window fills fast; only the day is looked at here.
+updateSettings({ contextNote: "off" });
 const hub = new Hub();
 const wss = new WebSocketServer({ port: 0, host: "127.0.0.1" });
 wss.on("connection", (ws) => hub.attach(ws));
@@ -253,23 +208,28 @@ test("the greeting ticks the door, the agent reads the line, and the person's wo
     // Saved with the line as its own block, ahead of the words.
     const first = (await getSessionMessages(id, { dir: work })).find((m) => m.type === "user");
     const blocks = (first?.message as { content: { type: string; text: string }[] }).content;
-    assert.match(blocks[0].text, /^<resonant-keep [^>]*>Their greeting just ticked Morning\. Doors: ticked Morning \d\d:\d\d \(them\); still open Evening\./);
+    assert.match(blocks[0].text, /^<resonant-hud>\n[^]*\nToday {7}their greeting ticked Morning · doors 1 of 2 \(open: Evening\)\n/);
     assert.equal(blocks[1].text, "Good morning love");
     // The session is named by the person's words, not the note.
     const info = (await listSessions({ dir: work })).find((x) => x.sessionId === id);
     assert.equal(info?.firstPrompt, "Good morning love");
-    // The next message carries the day as it is now.
+    // The next message says the day again only once something in it changed.
     p.mark();
-    p.send({ type: "send", sessionId: id, text: "how is the day?" });
-    const reply = said(await p.next(saying("Keep says:"), "the Keep line"));
-    assert.match(reply, /Doors: ticked Morning \d\d:\d\d \(them\); still open Evening\./);
-    assert.doesNotMatch(reply, /greeting just ticked/);
+    p.send({ type: "send", sessionId: id, text: "what's on your hud?" });
+    await p.next(saying("No HUD came with this message."), "nothing changed, so nothing came");
     await p.next(isIdle, "idle");
+    s.addDoor("Window", YOU);
+    p.mark();
+    p.send({ type: "send", sessionId: id, text: "what's on your hud?" });
+    const plain = said(await p.next(saying("My HUD says:"), "the day as it is now"));
+    assert.match(plain, /My HUD says: \d\d:\d\d · today: doors 1 of 3 \(open: Evening and Window\)$/);
+    await p.next(isIdle, "idle");
+    s.addDoor("Lantern", YOU);
     // Off in Settings › Keep: no line.
     setKeepSettings({ note: false });
     p.mark();
-    p.send({ type: "send", sessionId: id, text: "how is the day?" });
-    await p.next(saying("No Keep line came with this message."), "no line");
+    p.send({ type: "send", sessionId: id, text: "what's on your hud?" });
+    await p.next(saying("No HUD came with this message."), "no line");
     await p.next(isIdle, "idle");
   } finally {
     setKeepSettings({ on: false, note: true });

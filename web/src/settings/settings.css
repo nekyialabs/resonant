@@ -221,6 +221,8 @@
 .st-orientation { padding: 0 14px 12px; display: grid; gap: 8px; }
 .st-orientation pre { margin: 0; max-height: 26rem; overflow: auto; padding: 12px 14px; border-radius: var(--r-control); background: var(--input); border: 1px solid var(--line); font: 12px/1.6 var(--mono); color: var(--text-2); white-space: pre-wrap; word-break: break-word; }
 .st-card > .st-orientation { border-top: 0; }
+/* The HUD's words keep to their own column when a line wraps (its labels are 12 letters wide). */
+.hud-line { display: block; padding-left: 12ch; text-indent: -12ch; }
 
 /* Settings › Hearing › Voice server */
 .st-group.vs-connect { gap: 10px; }

@@ -16,7 +16,7 @@ test("a new session starts with the guide, and Settings can show it and turn it 
     await box.press("Enter");
     await expect(page.getByText("Resonant told me:")).toBeVisible();
     await expect(page.getByText("Your space in Resonant").first()).toBeVisible();
-    await expect(page.getByText(/When you're not sure what's here .*mcp__resonant__space/)).toBeVisible();
+    await expect(page.getByText(/Full names look like mcp__resonant__react/).first()).toBeVisible();
 
     // Settings › General: on, with what the agent reads.
     await page.keyboard.press("Control+,");
@@ -26,7 +26,7 @@ test("a new session starts with the guide, and Settings can show it and turn it 
     await page.getByRole("button", { name: "See what Claude reads" }).click();
     const preview = page.locator(".st-orientation pre");
     await expect(preview).toContainText("# Your space in Resonant");
-    await expect(preview).toContainText("## Reach for this when");
+    await expect(preview).toContainText("## In reach: in the chat");
 
     // Off: still shows what it would say, and new sessions start without it.
     await toggle.click({ force: true });
