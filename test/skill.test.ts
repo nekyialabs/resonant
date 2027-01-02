@@ -20,9 +20,12 @@ test("every page the skill points at is in Resonant's folder", () => {
   for (const l of links) assert.ok(fs.existsSync(l), path.relative(ROOT, l));
 });
 
+/** Pages kept out of the lists on purpose: the iPhone app isn't part of Resonant's releases yet. */
+const UNLISTED = ["README.md", "iphone-app.md"];
+
 test("every page in docs/ is on the skill's list, so a new one can't be missed", () => {
   const docs = path.join(ROOT, "docs");
-  for (const name of fs.readdirSync(docs).filter((f) => f.endsWith(".md") && f !== "README.md")) {
+  for (const name of fs.readdirSync(docs).filter((f) => f.endsWith(".md") && !UNLISTED.includes(f))) {
     assert.ok(links.includes(path.join(docs, name)), `docs/${name} isn't in plugin/skills/guide/SKILL.md`);
   }
 });

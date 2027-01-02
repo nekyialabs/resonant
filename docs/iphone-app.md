@@ -2,7 +2,7 @@
 
 Resonant has a native iPhone app, built in SwiftUI with iOS 26's glass look. It talks to a Resonant you already run, the same one you open in the browser. You install it with **SideStore** and a free Apple ID: no Mac, no App Store and no paid Apple developer account.
 
-**Where it stands.** The app is early. It connects to your Resonant, lists your sessions on every machine, shows conversations live, and keeps a copy to read when it can't reach your Resonant. You can write, send photos, files and voice notes, start sessions, answer approvals and questions, change your settings, and get alerts. Home, Command and Keep show what's really there: on Keep, that's today's Ledger, and the Shelf and the Sticker book are on the web page, as in [Use Resonant on your phone](phone.md).
+**Where it stands.** The app is early and isn't part of Resonant's releases yet: there are only preview builds, and Resonant keeps its page in Settings out of the way until you ask for it. It connects to your Resonant, lists your sessions on every machine, shows conversations live, and keeps a copy to read when it can't reach your Resonant. You can write, send photos, files and voice notes, start sessions, answer approvals and questions, change your settings, and get alerts. Home, Command and Keep show what's really there: on Keep, that's today's Ledger, and the Shelf and the Sticker book are on the web page, as in [Use Resonant on your phone](phone.md).
 
 A few settings stay on the web page for now: adding MCP servers, finding and installing plugins, writing routines, passkeys, and Keep's export and import.
 
@@ -26,19 +26,19 @@ SideStore is a free, open-source app that installs apps on your iPhone and renew
 
 ## Add Resonant to SideStore
 
-1. In SideStore, open **Sources**, tap **+**, and paste the address of Resonant's source:
-   - Released builds: `https://raw.githubusercontent.com/nekyialabs/resonant/ios-source/sidestore-source.json` (from the first release that includes the iPhone app).
-   - Preview builds, the newest from `main`: `https://raw.githubusercontent.com/nekyialabs/resonant/ios-source/sidestore-preview.json`.
+1. In SideStore, open **Sources**, tap **+**, and paste the address of the preview builds, the newest from `main`: `https://raw.githubusercontent.com/nekyialabs/resonant/ios-source/sidestore-preview.json`.
 2. Open Resonant in the source and tap **Install**.
 3. New builds show up in SideStore as updates.
 
 ## Connect it to your Resonant
 
+For your first iPhone, put `RESONANT_IPHONE_APP=1` in `.env` and restart Resonant, so **Settings › Devices** shows. Once an iPhone has been connected, the page stays without it.
+
 1. On your computer, open Resonant at its Tailscale address and go to **Settings › Devices › Add iPhone app**. A code appears for 10 minutes.
 2. Open the iPhone app and tap **Scan the code**, or point the iPhone's Camera at the code and tap the link it shows.
 3. That's it: your sessions appear. The iPhone gets a key of its own, kept in its Keychain. **Revoke** it in Settings › Devices, or tap **Disconnect** in the app's Settings, to stop it.
 
-Your Resonant must be new enough to have **Settings › Devices**. The iPhone reaches it the same way Safari does, so Tailscale has to be on on the phone.
+The iPhone reaches it the same way Safari does, so Tailscale has to be on on the phone.
 
 ## Alerts on your iPhone
 

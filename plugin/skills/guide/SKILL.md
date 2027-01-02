@@ -33,7 +33,7 @@ The docs in that folder match the version running there. Trust them over this pa
 | The side panel, artifacts, Preview | [docs/workbench.md](../../../docs/workbench.md) |
 | Voice messages, songs, your voice, the voice server | [docs/hearing.md](../../../docs/hearing.md) |
 | Another computer or a server | [docs/machines.md](../../../docs/machines.md) |
-| Their phone, and the iPhone app | [docs/phone.md](../../../docs/phone.md), [docs/iphone-app.md](../../../docs/iphone-app.md) |
+| Resonant on their phone | [docs/phone.md](../../../docs/phone.md) |
 | Change the code | [docs/architecture.md](../../../docs/architecture.md), then [CONTRIBUTING.md](../../../CONTRIBUTING.md) |
 | Build an app on its message feed | [docs/feed.md](../../../docs/feed.md) |
 | A setting that needs a restart | [.env.example](../../../.env.example) |
