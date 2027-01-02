@@ -328,6 +328,8 @@ export class Runner {
       model: this.applied.model ?? null,
       mcp,
       commands: this.commands,
+      context: this.context,
+      mods: this.modStatus,
     });
   }
 

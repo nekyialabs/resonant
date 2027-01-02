@@ -27,6 +27,8 @@ Pair one way only unless you need both. A machine that holds a key to another is
 
 The Resonant iPhone app connects with a device key instead of the password. It's yours, like a signed-in page, so unlike a peer key it can reach every paired machine through the one it connects to.
 
+The app isn't part of Resonant's releases yet, so **Settings › Devices** only shows once an iPhone has been connected to this Resonant, or with `RESONANT_IPHONE_APP=1` in `.env` and a restart.
+
 - **Connecting.** **Settings › Devices › Add iPhone app** shows a QR code that works once, for 10 minutes. It holds a `resonant://pair?...` link with this Resonant's address (the one the page is open at, or `RESONANT_PUBLIC_URL` or the Tailscale name when the page is at localhost) and a long one-time code. The app trades the code for its key. Nothing is typed. Closing the code without using it cancels it.
 - **Kept as a hash.** Resonant keeps only a hash of each device key, in `data/devices.json`, with its name and when it was last used.
 - **Web views.** The app can trade its key for a sign-in cookie that lasts a day, for the pages it shows inside itself (Preview, artifacts). That cookie stops working with the key.

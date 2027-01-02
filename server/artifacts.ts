@@ -65,7 +65,7 @@ note: one line shown with it, if it needs one.
 
 If no voice server with a voice is connected, it says so and nothing is sent.`;
 
-const SPACE_DESCRIPTION = `See what's here right now: this machine and the other machines Resonant can reach (and whether they're up), this session (folder, mode, model), every MCP server with its state and tool count, your skills and commands and the plugins and mods that added theirs, Home and routines at a glance, and where Resonant keeps its files. Call it when you're not sure what you have, or before telling the person something can't be done here.`;
+const SPACE_DESCRIPTION = `Look around: what's here right now, worked out as you ask. Your HUD in full and which of its lines are on, this machine and the others Resonant can reach (and whether they're up), this session (folder, mode, model), every MCP server with its state and tool count, your skills and commands and the plugins and mods that added theirs, Home, Keep and routines at a glance, and where Resonant and its files are. Call it when you're not sure what you have, or before telling the person something can't be done here. They see only that you looked around, among your steps.`;
 
 const REACT_DESCRIPTION = `React to one of the person's messages with an emoji, as in a chat app. They see it on their message in Resonant. The person can react to your replies too; you hear about those in a note with their next message.
 

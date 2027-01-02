@@ -82,6 +82,8 @@ export function step(s: State, e: Event): [State, Effect[]] {
 
 In a component, `useReducer` holds the state, and an effect carries out what `step` asked for. New code follows this rule; older code moves to it when it's next reworked.
 
+**Tell the agent too.** A new tool, or anything new the agent can see, comes with what the agent is told about it in the same pull request. Describe it by what the person gets: what they see, hear or find. See [Adding a tool or a feature](docs/agents.md#adding-a-tool-or-a-feature). The tests fail when a tool has no guide line.
+
 **Claude Code, not the API.** Resonant drives Claude Code through the Claude Agent SDK and never calls the Claude API directly. Import SDK functions from `server/sdk.ts`, not from the package.
 
 **Safety.** Everything under `/api` sits behind sign-in. Treat file paths, page content and anything from a session as untrusted. Don't log secrets, and don't send personal details to outside services.
@@ -95,7 +97,7 @@ In a component, `useReducer` holds the state, and an effect carries out what `st
 - One change per pull request. Keep unrelated tidying out; it makes review and merging harder.
 - Title it by what changes for the person using Resonant ("Sidebar: one section per machine"), not by the code.
 - Fill in the template: what changed, how you checked it, and screenshots for anything visible.
-- Update the page in `docs/` that describes the feature ([Using Resonant](docs/using-resonant.md) for most of the app). A new page goes in the lists in [docs/README.md](docs/README.md) and the README's Documentation section.
+- Update the page in `docs/` that describes the feature ([Using Resonant](docs/using-resonant.md) for most of the app). A new page goes in the lists in [docs/README.md](docs/README.md), the README's Documentation section and the agent's guide (`plugin/skills/guide/SKILL.md`; a test checks that one).
 
 ## Reporting a problem
 

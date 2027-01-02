@@ -56,7 +56,7 @@ Only make a voice from someone's recording with their consent. The first voice a
 ## Connecting a machine
 
 1. On the PC, open the page at <http://localhost:7871>, go to **Machines** and press **Make a connect link** (or run `resonant-voice connect "VPS"`). You get a link that works once, for 10 minutes.
-2. Paste it into Resonant on the other machine: Settings > Hearing > Voice server.
+2. Paste it into Resonant on the other machine: Settings > Hearing > Keys > Voice server.
 3. That machine now has its own key. The page lists it, with when it was last used and what it asked for, and **Revoke** takes the key away at once.
 
 The PC keeps only a fingerprint (SHA-256) of each key.

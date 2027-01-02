@@ -56,11 +56,11 @@ Approvals sit inline, with Allow and Deny. When a settings hook, an SDK hook or 
 
 ### Reacting, replying and pinning
 
-Each message shows when it was written. Hover a reply (or tap ⋯ on a phone) to react with an emoji, reply to it, pin it, keep it as a document in the side panel, or regenerate the last one (Claude Code rewinds the turn in place and answers again). Your reactions reach Claude as a short note with your next message, and Claude can react to yours by message id with its `react` tool (`mcp__resonant__react`). A reply to a message carries a quote of it, for you and for Claude.
+Each message shows when it was written. Hover a reply (or tap ⋯ on a phone) to react with an emoji, reply to it, pin it, keep it as a document in the side panel, or regenerate the last one (Claude Code rewinds the turn in place and answers again). Your reactions reach Claude with your next message, in its [HUD](hud.md), and Claude can react to yours by message id with its `react` tool (`mcp__resonant__react`). A reply to a message carries a quote of it, for you and for Claude.
 
 ### How full the context window is
 
-When Claude Code compacts the conversation, a line marks the spot (with the tokens before and after, when Claude Code reports them). The header shows how full the context window is, as Claude Code counts it (amber from 80%, rose from 90%; on a phone only then). Click it (or tap the Context row in the session details on a phone) for the breakdown `/context` gives: system prompt, Claude Code's tools, MCP tools by server, memory files, skills and the conversation (your messages, Claude's replies, tool calls and results, the heaviest tools), plus the compaction reserve, what's free, and a tick where Claude Code compacts on its own. Claude sees it too: its `context` tool (`mcp__resonant__context`) measures the window on demand, and once the window is past half each message carries a hidden `<resonant-context>` line saying how full it is (Settings › General picks past half, every message, or only when it asks, per machine). With Keep's Ledger on, each message also carries a hidden `<resonant-keep>` line on where the day stands (see [Keep](keep.md)). And at most once each morning, afternoon and evening, when Home has gone stale, a message carries a hidden `<resonant-home>` reminder to look at it (see [Home](home.md#reminders-to-look-at-home)).
+When Claude Code compacts the conversation, a line marks the spot (with the tokens before and after, when Claude Code reports them). The header shows how full the context window is, as Claude Code counts it (amber from 80%, rose from 90%; on a phone only then). Click it (or tap the Context row in the session details on a phone) for the breakdown `/context` gives: system prompt, Claude Code's tools, MCP tools by server, memory files, skills and the conversation (your messages, Claude's replies, tool calls and results, the heaviest tools), plus the compaction reserve, what's free, and a tick where Claude Code compacts on its own. Claude sees it too: its `context` tool (`mcp__resonant__context`) measures the window on demand, and its [HUD](hud.md) says how full it is once it's past half (Settings › General picks past half, every message, or only when it asks, per machine).
 
 ### Jumping, hiding thinking and exporting
 
@@ -187,7 +187,7 @@ The gear at the bottom of the sidebar (`Ctrl ,`) opens Settings. On a phone it's
 | Keep | Turn Keep on for this machine, its shelves, export and import |
 | Usage | Tokens and estimated cost on this machine |
 | Hearing | Voice messages (just the words or full listening), the speech to text model, a voice server on a graphics card that hears them first ([Hearing audio](hearing.md#a-voice-server-on-a-graphics-card)), and Speaking: who reads replies aloud and speaks the agent's voice notes (voice server, ElevenLabs or off; [Your agent's voice](hearing.md#your-agents-voice-play-and-voice-notes)) |
-| General | The agent's name, when the agent is told how full its context is, claude.ai artifacts, when idle sessions close, how long a session counts as maybe open in a terminal, the time zone, what the agent is told about Resonant, the [GIF](#gifs) key, the password and passkeys |
+| General | The agent's name, what the agent is told about Resonant, its [HUD](hud.md) line by line, claude.ai artifacts, when idle sessions close, how long a session counts as maybe open in a terminal, the time zone, the [GIF](#gifs) key, the password and passkeys |
 | Diagnostics | How Resonant last stopped and what a restart picked up, the Claude Code sessions running now (with Stop), versions, errors the page reported, and the server's log, with **Copy report** for a bug report |
 
 **All machines**
@@ -238,7 +238,9 @@ Install Resonant on another machine, run `npm run pair` there, and paste the lin
 
 ## What Claude knows about Resonant
 
-A session Resonant starts gets a short guide to Resonant at the end of Claude Code's system prompt: which machine it's on, how you see the chat, what Resonant's notes in a message mean, and which of Resonant's tools to use when. Each of Resonant's tool servers carries its own guide too, and the `space` tool tells the agent what's connected right now. It's read once per session, never per turn. Settings › General turns it off per machine and shows what the agent reads. See [What the agent knows about Resonant](agents.md).
+Two things tell the agent where it is. **The room** is a short text it reads once, when a session starts: which machine it's on, how it comes across to you, and what you see, hear or find from each of its tools. **The HUD** (`<resonant-hud>`) is a glance that comes with your message: the time, how you are, what you left, how it looks on Home, what's in reach. It's whole when you come back after an hour, and then only what changed. You don't see it in the chat, and Settings › General shows the latest one and has a switch for each line.
+
+When it wants more, the `space` tool has it look around at everything that's here now, and the `/resonant:guide` skill knows which page of these docs to read for which job. See [The HUD](hud.md) and [What the agent knows about Resonant](agents.md).
 
 ## Sign-in and safety
 

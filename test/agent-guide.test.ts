@@ -17,6 +17,7 @@ const { routineServer, setRoutineBackend } = await import("../server/routine-too
 const { HomeStore } = await import("../server/home.ts");
 const { keepServer, setKeepBackend } = await import("../server/keep-tools.ts");
 const { KeepStore } = await import("../server/keep.ts");
+const { extraPlugins, OWN_PLUGIN } = await import("../server/mods.ts");
 const { Orchestrator } = await import("../server/orchestrator.ts");
 const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
 const { InMemoryTransport } = await import("@modelcontextprotocol/sdk/inMemory.js");
@@ -161,6 +162,22 @@ test("the space report lists MCP servers, skills, mods, Home, routines and folde
   assert.match(text, /Routines: none yet/);
   assert.match(text, /No other machines paired/);
   assert.match(text, /home-files/);
+  // Where Resonant itself is, and the page on looking after it.
+  assert.match(text, /- Resonant itself: .+, version \d+\.\d+\.\d+.*for-your-agent\.md/);
+  assert.match(text, /\/resonant:guide/);
+});
+
+test("the space report has the whole HUD, says which lines are off, and marks nothing as told", async () => {
+  const facts = { sessionId: THIS, cwd: folder, mode: "default", model: null, mcp: [], commands: [], mods: new Map([["garden", "3 seeds growing"]]) };
+  const hudOf = (report: string) => report.split("## Your HUD, all of it\n")[1]!.split("\n\n## ")[0]!;
+  const text = hudOf(await spaceReport(facts));
+  assert.match(text, /^You, Home +your mantel isn't set yet/m);
+  assert.match(text, /^Your mods +garden: 3 seeds growing$/m);
+  assert.match(text, /^In reach +/m);
+  assert.doesNotMatch(text, /resonant-hud/);
+  // Asked again, it's all still there: looking isn't being told.
+  assert.match(hudOf(await spaceReport(facts)), /garden: 3 seeds growing/);
+  assert.match(text, /- Not here: .*Today/, "Keep is off on this machine");
 });
 
 test("the orientation is on unless this machine turns it off, and the page can read it", async () => {
@@ -189,6 +206,8 @@ test("the orientation is on unless this machine turns it off, and the page can r
 
   assert.equal(((await (await patch({ tellAgent: false })).json()) as { tellAgent: boolean }).tellAgent, false);
   assert.equal(orientationNow(), null);
+  // The same switch takes the /resonant:guide skill out of new sessions.
+  assert.ok(!extraPlugins().some((p) => p.path === OWN_PLUGIN));
   body = (await (await get("/api/agent-orientation")).json()) as { on: boolean; text: string };
   // Off, Settings can still show what it would say.
   assert.equal(body.on, false);

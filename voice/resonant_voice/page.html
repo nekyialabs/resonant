@@ -866,7 +866,7 @@
               className: "empty",
               style: "margin:0",
               textContent:
-                "No machine is connected yet. Make a connect link below and paste it into Resonant on that machine: Settings › Hearing › Voice server.",
+                "No machine is connected yet. Make a connect link below and paste it into Resonant on that machine: Settings › Hearing › Keys › Voice server.",
             }),
           );
           return;
@@ -990,7 +990,7 @@
       $("connect").onclick = async () => {
         const r = await post("/connect", { name: $("newname").value || "A machine" });
         $("link").textContent = r.link;
-        $("until").textContent = `Works once, until ${r.until}. Paste it into Resonant on that machine: Settings › Hearing › Voice server.`;
+        $("until").textContent = `Works once, until ${r.until}. Paste it into Resonant on that machine: Settings › Hearing › Keys › Voice server.`;
         $("copylink").textContent = "Copy link";
         $("linkbox").hidden = false;
       };

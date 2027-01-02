@@ -23,16 +23,16 @@ Every session gets a `home` MCP server, allowed without asking, since it only ch
 | `circling` | Name a topic you keep coming back to and link its sessions |
 | `command_card` | Cards on Command: `needs-you` (counts on Home too), `status`, `note`; optional expiry |
 
-## Reminders to look at Home
+## How Home stays true
 
-Home only stays true if Claude looks at it, and nothing in a normal day points there. So at most once each morning (from 5 am), afternoon (from noon) and evening (from 5 pm, through the small hours), your message carries a hidden `<resonant-home>` line, but only when Home has gone stale:
+Home only stays true if Claude looks at it, so Home has lines in the agent's [HUD](hud.md), the hidden glance that comes with your message:
 
-- Claude's mantel hasn't changed, or been checked, in 6 hours (the line gives its age and first words)
-- you left a note Claude hasn't seen since its last `look`
-- a countdown's day has passed and it's still up
-- you changed your card since Claude last looked
+- **Them** is your card: what was set on it in the last day.
+- **From them** names the notes you left, until Claude has looked.
+- **You, Home** is how Claude looks to you: the orb, the room, a few words, and how old they are. After 6 hours without a change or a look it asks whether they're still true, at most once each morning, afternoon and evening.
+- **Coming up** has the countdowns within a week, and says when one has passed and is still up.
 
-It asks Claude to look and change what has moved, and says that `mantel still_true` is enough when the mantel still fits, so nothing is changed just because a reminder came. When Home is fresh, no line comes, and a later message in the same part of the day can still bring it. It comes only on your own messages (not routine runs), you never see it, and the times follow this machine's time zone (`RESONANT_TIMEZONE`). Turn it off in Settings › General › Remind Claude to look at Home, per machine.
+`mantel still_true` is enough when the mantel still fits, so nothing is changed just because the HUD asked. Each line has a switch in Settings › General › [agent]'s HUD, per machine.
 
 ## The orb
 

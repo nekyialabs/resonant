@@ -87,7 +87,8 @@ The full walk-through, with what each step does, is in [Install](docs/install.md
 **For your agent**
 
 - [For your agent](docs/for-your-agent.md): a page to point your Claude at, so it can help look after Resonant
-- [What the agent knows about Resonant](docs/agents.md): the guide and tools every session gets
+- [What the agent knows about Resonant](docs/agents.md): the room, the tool guides and the skill every session gets
+- [The HUD](docs/hud.md): your agent's glance around the room, line by line
 
 **For contributors**
 
